@@ -11,6 +11,9 @@ type NumericParam = "w_left" | "w_right" | "bias" | "throttle";
  * server answers with a frame whose numbers come back as `value`. While the user is dragging, the
  * slider shows its own position so it does not jump around while the server catches up; once the
  * user lets go it shows the server's value again.
+ *
+ * Laid out as one row of the inspector rail (redesign step N3): the label, the slider and the
+ * number box side by side, like the what-if rows of the multilayer inspector.
  */
 export function ParamSlider({
   label,
@@ -52,7 +55,7 @@ export function ParamSlider({
   };
 
   return (
-    <div className="param">
+    <div className="param-row">
       <span className="param-label">{label}</span>
       <input
         type="range"
@@ -75,7 +78,7 @@ export function ParamSlider({
       />
       <input
         type="number"
-        className="param-number"
+        className="param-number num"
         data-testid={`number-${name}`}
         aria-label={`${label} (number)`}
         step={step}

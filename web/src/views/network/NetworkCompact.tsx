@@ -1,4 +1,5 @@
 import type { NetworkMessage, NetworkTrace } from "../../api/generated";
+import { ValueBar } from "../../components/ui/controls";
 import { useSelection } from "../../state/selection";
 import { describeSteer } from "./curve";
 import {
@@ -10,23 +11,6 @@ import {
   num,
 } from "./networkLayout";
 
-/**
- * A bar for one value. Unsigned values (0 to 1) grow from the left edge; signed values (-1 to 1)
- * grow from the middle, to the right for positive and to the left for negative.
- */
-export function ValueBar({ value, signed, big = false }: { value: number; signed: boolean; big?: boolean }) {
-  const v = Math.max(signed ? -1 : 0, Math.min(1, value));
-  const style = signed
-    ? { left: v >= 0 ? "50%" : `${50 + v * 50}%`, width: `${Math.abs(v) * 50}%` }
-    : { left: "0%", width: `${v * 100}%` };
-  return (
-    <span className={big ? "cnet-bar cnet-bar-big" : "cnet-bar"} aria-hidden="true">
-      {signed && <span className="cnet-bar-mid" />}
-      <span className={`cnet-bar-fill cnet-fill-${v < 0 ? "neg" : "pos"}`} style={style} />
-    </span>
-  );
-}
-
 const isSame = (a: { layer: number; index: number } | null, layer: number, index: number) =>
   a !== null && a.layer === layer && a.index === index;
 
@@ -36,6 +20,10 @@ const isSame = (a: { layer: number; index: number } | null, layer: number, index
  * (one per neuron: colour = sign, strength = size of its activation), and the two outputs as big
  * bars with words. Everything is clickable and uses the shared selection, so a click here
  * selects the same neuron in the full diagram and highlights its ray on the track.
+ *
+ * Restyled in redesign step N3: three groups under small capital titles, the shared ValueBar
+ * (rays from the left, the signed heading error from the middle), and the selection as the
+ * accent ring, read from `aria-pressed`.
  */
 export function NetworkCompact({ network, trace }: { network: NetworkMessage; trace: NetworkTrace }) {
   const selected = useSelection((s) => s.neuron);
@@ -74,44 +62,45 @@ export function NetworkCompact({ network, trace }: { network: NetworkMessage; tr
 
   return (
     <div className="cnet" data-testid="network-compact">
-      <div className="cnet-section-title">Inputs</div>
-      {inputs.map((value, k) => (
-        <button
-          key={`in-${k}`}
-          type="button"
-          className={isSame(selected, 0, k) ? "cnet-row cnet-selected" : "cnet-row"}
-          data-testid={`cnet-input-${k}`}
-          data-value={value}
-          aria-pressed={isSame(selected, 0, k)}
-          title={describeNode(0, k)}
-          onClick={() => toggleNeuron({ layer: 0, index: k }, layers)}
-        >
-          <span className="cnet-label">{nodeLabel(0, k, layers)}</span>
-          <ValueBar value={value} signed={k === 6} />
-          <span className="cnet-value">{num(value)}</span>
-        </button>
-      ))}
+      <div className="cnet-group">
+        <span className="eyebrow">Inputs · what the car senses</span>
+        {inputs.map((value, k) => (
+          <button
+            key={`in-${k}`}
+            type="button"
+            className="cnet-row"
+            data-testid={`cnet-input-${k}`}
+            data-value={value}
+            aria-pressed={isSame(selected, 0, k)}
+            title={describeNode(0, k)}
+            onClick={() => toggleNeuron({ layer: 0, index: k }, layers)}
+          >
+            <span className="cnet-label">{nodeLabel(0, k, layers)}</span>
+            <ValueBar value={value} signed={k === 6} tone={k === 6 ? undefined : "pos"} />
+            <span className="num">{num(value)}</span>
+          </button>
+        ))}
+      </div>
 
       {network.layer_sizes.slice(1, -1).map((size, h) => {
         const layer = h + 1;
         return (
-          <div key={`hidden-${layer}`} className="cnet-hidden">
-            <div className="cnet-section-title">
-              Hidden {layer} <span className="cnet-muted">({size} neurons)</span>
-            </div>
+          <div key={`hidden-${layer}`} className="cnet-group">
+            <span className="eyebrow">
+              Hidden {layer} · {size} neurons · {network.activations[h]}
+            </span>
             <div className="cnet-cells" style={{ gridTemplateColumns: `repeat(${Math.min(size, 16)}, 1fr)` }}>
               {Array.from({ length: size }, (_, i) => {
                 const a = trace.activations[layer]?.[i] ?? 0;
                 const fill = nodeFill(a);
-                const on = isSame(selected, layer, i);
                 return (
                   <button
                     key={i}
                     type="button"
-                    className={on ? "cnet-cell cnet-selected" : "cnet-cell"}
+                    className="cnet-cell"
                     data-testid={`cnet-cell-${layer}-${i}`}
                     data-activation={a}
-                    aria-pressed={on}
+                    aria-pressed={isSame(selected, layer, i)}
                     aria-label={nodeLabel(layer, i, layers)}
                     title={describeNode(layer, i)}
                     onClick={() => toggleNeuron({ layer, index: i }, layers)}
@@ -125,33 +114,34 @@ export function NetworkCompact({ network, trace }: { network: NetworkMessage; tr
         );
       })}
 
-      <div className="cnet-section-title">Outputs</div>
-      {outputs.map((value, k) => {
-        const on = isSame(selected, layers - 1, k);
-        return (
+      <div className="cnet-group">
+        <span className="eyebrow">Outputs · what the car does</span>
+        {outputs.map((value, k) => (
           <button
             key={`out-${k}`}
             type="button"
-            className={on ? "cnet-row cnet-output cnet-selected" : "cnet-row cnet-output"}
+            className="cnet-row cnet-out"
             data-testid={`cnet-output-${k}`}
             data-value={value}
-            aria-pressed={on}
+            aria-pressed={isSame(selected, layers - 1, k)}
             title={describeNode(layers - 1, k)}
             onClick={() => toggleNeuron({ layer: layers - 1, index: k }, layers)}
           >
-            <span className="cnet-label">{nodeLabel(layers - 1, k, layers)}</span>
-            <ValueBar value={value} signed big />
-            <span className="cnet-value">{num(value)}</span>
-            <span className="cnet-words">{k === 0 ? describeSteer(value) : describeThrottle(value)}</span>
+            <span className="cnet-label">
+              <b>{nodeLabel(layers - 1, k, layers)}</b>
+              <small>{k === 0 ? describeSteer(value) : describeThrottle(value)}</small>
+            </span>
+            <ValueBar value={value} />
+            <span className="num">{num(value)}</span>
           </button>
-        );
-      })}
+        ))}
+      </div>
 
       <p className="cnet-readout" data-testid="network-compact-readout">
         {readout}
       </p>
       <a className="cnet-open" href="#/network" data-testid="cnet-open-full">
-        Open the full diagram →
+        Open the full diagram and the inspector →
       </a>
     </div>
   );
