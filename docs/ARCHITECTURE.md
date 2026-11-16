@@ -859,6 +859,12 @@ neuron and a connection replace each other, and an output neuron also sets `outp
 emphasise come from `raysFor(selection, frame.selected)`: input k < 5 (or a weight leaving it) is
 ray k; the neuron driver's selected neuron gives its two rays.
 
+*As built (redesign step N2):* `peek` {layer, index} is a transient pointer, like a hover, set
+with `setPeek` by the rows of the Network view's inspector rail (a receipt row peeks at its hidden
+neuron, a sensitivity row at its input) and read by the diagram, which emphasises it (hover first,
+then peek, then the selection; the read-out line ignores it). It is cleared by `reset`, by a new
+scenario and when the rail's rows go away; nothing else reads it and it never reaches the server.
+
 *As built (task S2, `web/src/state/world.ts`, ADR-063 D2):* the **world selector** is the one
 answer to "what is on screen for the selected car right now". A pure function `buildWorld` reads
 the live store (scenario, geometry, frame, network, what-if answer, trail, moment, episode end),

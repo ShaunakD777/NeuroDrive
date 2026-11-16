@@ -9,7 +9,7 @@ import type {
   GhostPaths,
   OutputReceipt,
 } from "../../api/generated";
-import { describeSteer } from "./curve";
+import { type Box, curveBounds, describeSteer, offChart, plotX, plotY } from "./curve";
 import { describeThrottle, INPUT_LABELS, num, OUTPUT_LABELS } from "./networkLayout";
 
 /** Words for output `m`'s value: steer 0, throttle 1. */
@@ -46,6 +46,44 @@ export function topAndRest(rows: ReceiptRow[], top: number): { shown: ReceiptRow
 /** The largest |value| in a list (at least `floor`, so an all-zero list does not divide by 0). */
 export function maxAbs(values: number[], floor = 1e-6): number {
   return values.reduce((m, v) => Math.max(m, Math.abs(v)), floor);
+}
+
+/**
+ * The scale of the receipt's bars (redesign step N2): the largest size among every contribution,
+ * the bias and the sum of the rows not shown one by one, so no bar is longer than its box. Each
+ * bar is then its number divided by this scale (display only; every number is Python's).
+ */
+export function receiptScale(contributions: number[], bias: number, rest: number): number {
+  return maxAbs([...contributions, bias, rest]);
+}
+
+/** Where a point lands on the activation plot, and where its axes cross. */
+export interface PlotPoint {
+  /** The point (z, a) in plot units. */
+  x: number;
+  y: number;
+  /** Where z = 0 and a = 0 are drawn. */
+  x0: number;
+  y0: number;
+  /** True when z lies outside the sampled range, so the dot is parked at the plot's edge. */
+  off: boolean;
+}
+
+/**
+ * Place Python's (z, a) on a plot of Python's sampled curve `values` (redesign step N2): the same
+ * mapping as the Neuron view's chart (`curve.ts`): z from −5 to 5 across the box's width, and the
+ * curve's value range plus 12 % above and below up its height. Nothing is evaluated here; the dot
+ * sits on the curve because Python computed both.
+ */
+export function plotPoint(z: number, a: number, values: number[], box: Box): PlotPoint {
+  const bounds = curveBounds(values);
+  return {
+    x: plotX(z, box),
+    y: plotY(a, bounds, box),
+    x0: plotX(0, box),
+    y0: plotY(0, bounds, box),
+    off: offChart(z),
+  };
 }
 
 /**

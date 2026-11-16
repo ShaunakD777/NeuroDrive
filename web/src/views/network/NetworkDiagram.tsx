@@ -311,6 +311,7 @@ export function NetworkDiagram({
   const selectedConnection = useSelection((s) => s.connection);
   const output = useSelection((s) => s.output);
   const toggleNeuron = useSelection((s) => s.toggleNeuron);
+  const peek = useSelection((s) => s.peek);
   const selected: Focus = useMemo(
     () =>
       selectedNeuron !== null
@@ -320,8 +321,11 @@ export function NetworkDiagram({
           : null,
     [selectedNeuron, selectedConnection],
   );
-  // Hovering shows something for a moment; otherwise the selection stays emphasised.
-  const focus = hover ?? selected;
+  // Hovering shows something for a moment, and so does pointing at an inspector row (`peek`,
+  // redesign step N2); otherwise the selection stays emphasised.
+  const peeked: Focus = useMemo(() => (peek === null ? null : { kind: "node", ...peek }), [peek]);
+  const pointed = hover ?? peeked;
+  const focus = pointed ?? selected;
   const sizes = network.layer_sizes;
   const layers = sizes.length;
   const nodes = useMemo(() => layoutDiagram(sizes), [sizes]);
@@ -334,11 +338,12 @@ export function NetworkDiagram({
   );
 
   // The strongest contributors into the selected output, one layer back, from Python's receipt
-  // (N13). Not while hovering something else: then the hovered thing has the stage. (Hovering the
+  // (N13). Not while pointing at something else (hovering it here or peeking at it from the
+  // inspector): then that thing has the stage. (Hovering the
   // selected output itself keeps them: right after the click the pointer is still on it.)
   const m = output === null ? null : output === "steer" ? 0 : 1;
   const receipt = m === null ? null : (explain?.receipts[m] ?? null);
-  const hoverElsewhere = hover !== null && !sameThing(hover, selected);
+  const hoverElsewhere = pointed !== null && !sameThing(pointed, selected);
   const pathKeys =
     m !== null && receipt !== null && !hoverElsewhere ? strongestInto(receipt.contributions, m, layers - 2).join(",") : "";
   const paths = useMemo(() => (pathKeys === "" ? null : new Set(pathKeys.split(","))), [pathKeys]);
@@ -359,10 +364,14 @@ export function NetworkDiagram({
     f.kind === "node"
       ? describeNode(f.layer, f.index)
       : edgeDescription(f.layer, f.from, f.to, layers, network.weights[f.layer]?.[f.to]?.[f.from] ?? 0);
+  // The read-out line follows the diagram's own hover and the selection, not a peek: when the
+  // rail sits under the diagram, a longer sentence would push the row being pointed at away from
+  // the pointer, ending the peek, and the two would take turns for ever.
+  const readFocus = hover ?? selected;
   const hoverText =
-    focus === null
+    readFocus === null
       ? "Hover over a circle or a line to see its exact values; click to keep it selected."
-      : `${sameThing(focus, selected) ? "Selected: " : ""}${describe(focus)}`;
+      : `${sameThing(readFocus, selected) ? "Selected: " : ""}${describe(readFocus)}`;
 
   // The floating card (N5): the same numbers as rows, only ones Python sent.
   const card = (f: NonNullable<Focus>): { title: string; rows: Rows } => {

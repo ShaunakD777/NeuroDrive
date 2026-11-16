@@ -18,6 +18,27 @@ describe("selection store", () => {
     expect(state.step).toBe(0);
     expect(state.output).toBeNull();
     expect(state.whatIf).toEqual({});
+    expect(state.peek).toBeNull();
+  });
+
+  it("setPeek points at a neuron, keeps the same object for the same neuron, and stops with null", () => {
+    useSelection.getState().setPeek({ layer: 2, index: 6 });
+    const first = useSelection.getState().peek;
+    expect(first).toEqual({ layer: 2, index: 6 });
+    useSelection.getState().setPeek({ layer: 2, index: 6 }); // the same neuron again: no new state
+    expect(useSelection.getState().peek).toBe(first);
+    useSelection.getState().setPeek({ layer: 0, index: 3 });
+    expect(useSelection.getState().peek).toEqual({ layer: 0, index: 3 });
+    // peeking leaves the selection alone
+    expect(useSelection.getState().neuron).toBeNull();
+    useSelection.getState().setPeek(null);
+    expect(useSelection.getState().peek).toBeNull();
+  });
+
+  it("reset clears a peek", () => {
+    useSelection.getState().setPeek({ layer: 1, index: 0 });
+    useSelection.getState().reset();
+    expect(useSelection.getState().peek).toBeNull();
   });
 
   it("select changes only the named fields", () => {
