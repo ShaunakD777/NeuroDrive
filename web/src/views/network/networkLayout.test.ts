@@ -2,18 +2,26 @@ import { describe, expect, it } from "vitest";
 
 import {
   columnTitle,
+  DIAGRAM_FRAME,
   describeThrottle,
   edgeDescription,
   edgeOpacity,
+  edgePath,
   edgeWidth,
   INPUT_LABELS,
+  layoutDiagram,
   layoutNodes,
+  lineModeShown,
+  lineOpacity,
   nodeDescription,
   nodeFill,
   nodeLabel,
   num,
+  nodeRadius,
   OUTPUT_LABELS,
+  sharedGap,
   signOf,
+  strongestInto,
 } from "./networkLayout";
 
 const frame = { width: 800, height: 400, marginX: 100, marginY: 20 };
@@ -132,5 +140,86 @@ describe("describeThrottle", () => {
       "braking",
       "hard braking",
     ]);
+  });
+});
+
+describe("layoutDiagram (step N1)", () => {
+  it("places the Brief's [7, 16, 16, 2] example", () => {
+    const nodes = layoutDiagram([7, 16, 16, 2]);
+    expect(sharedGap([7, 16, 16, 2])).toBeCloseTo(27.2, 12);
+    expect(nodes.map((column) => column[0].x)).toEqual([200, 362, 524, 686]);
+    expect(nodes[1][0].y).toBeCloseTo(60, 12);
+    expect(nodes[1][15].y).toBeCloseTo(468, 12);
+    expect(nodes[0][0].y).toBeCloseTo(182.4, 12);
+    expect(nodes[3].map((p) => p.y)).toEqual([212, 316]);
+  });
+
+  it("keeps the inputs readable next to 64-neuron layers and shrinks the hidden neurons", () => {
+    const sizes = [7, 64, 64, 2];
+    const gap = sharedGap(sizes);
+    expect(gap).toBeCloseTo(408 / 63, 12);
+    const nodes = layoutDiagram(sizes);
+    expect(nodes[0][1].y - nodes[0][0].y).toBeCloseTo(26, 12);
+    expect(nodes[0][0].y).toBeCloseTo(186, 12);
+    expect(nodeRadius(1, 4, gap)).toBeCloseTo(2.59, 2);
+    expect(nodeRadius(0, 4, gap)).toBe(10);
+    expect(nodeRadius(3, 4, gap)).toBe(13);
+    expect(nodeRadius(1, 4, 27.2)).toBe(10); // capped
+    expect(nodeRadius(1, 4, 1)).toBe(2.5); // floored
+  });
+
+  it("keeps every node of every size inside the frame, in order", () => {
+    const bottom = DIAGRAM_FRAME.height - DIAGRAM_FRAME.bottom;
+    for (const sizes of [[7, 2], [7, 8, 2], [7, 16, 16, 2], [7, 64, 64, 2], [7, 16, 16, 16, 16, 2]]) {
+      const nodes = layoutDiagram(sizes);
+      expect(nodes.map((c) => c.length)).toEqual(sizes);
+      for (const column of nodes) {
+        for (const p of column) {
+          expect(p.y).toBeGreaterThanOrEqual(DIAGRAM_FRAME.top - 1e-9);
+          expect(p.y).toBeLessThanOrEqual(bottom + 1e-9);
+        }
+        for (let i = 1; i < column.length; i++) expect(column[i].y).toBeGreaterThan(column[i - 1].y);
+      }
+      expect(nodes[0][0].x).toBe(DIAGRAM_FRAME.left);
+      expect(nodes[sizes.length - 1][0].x).toBe(DIAGRAM_FRAME.right);
+    }
+  });
+});
+
+describe("edgePath (step N1)", () => {
+  it("is the Brief's curve, whose middle is half-way between the nodes", () => {
+    const d = edgePath({ x: 200, y: 182.4 }, { x: 362, y: 60 }, 10, 10);
+    expect(d).toBe("M210 182.4C281 182.4 281 60 352 60");
+    // B(1/2) = (P0 + 3 P1 + 3 P2 + P3) / 8
+    const [x0, y0, x1, y1, x2, y2, x3, y3] = d.match(/-?[\d.]+/g)!.map(Number);
+    expect((x0 + 3 * x1 + 3 * x2 + x3) / 8).toBeCloseTo(281, 12);
+    expect((y0 + 3 * y1 + 3 * y2 + y3) / 8).toBeCloseTo(121.2, 12);
+  });
+});
+
+describe("strongestInto (step N1, N13)", () => {
+  it("keeps the four largest |c| of the Brief's receipt", () => {
+    const c = [0.3, -0.45, 0.05, 0.2, -0.1, 0.02];
+    expect(strongestInto(c, 0, 2)).toEqual(["2-1-0", "2-0-0", "2-3-0", "2-4-0"]);
+    expect(strongestInto(c, 1, 2, 2)).toEqual(["2-1-1", "2-0-1"]);
+    expect(strongestInto([], 0, 2)).toEqual([]);
+  });
+});
+
+describe("line modes and brightness (step N1, N6, N11)", () => {
+  it("shows the chosen mode only when it is available", () => {
+    const all = { weights: true, mutation: true, change: true };
+    expect(lineModeShown("change", all)).toBe("change");
+    expect(lineModeShown("change", { ...all, change: false })).toBe("weights");
+    expect(lineModeShown("mutation", { ...all, mutation: false })).toBe("weights");
+    expect(lineModeShown("weights", { weights: true, mutation: false, change: false })).toBe("weights");
+  });
+
+  it("lights paths, keeps related lines readable and fades the rest", () => {
+    expect(lineOpacity(0.2, false, false, false)).toBe(0.2);
+    expect(lineOpacity(0.2, true, true, true)).toBe(0.85);
+    expect(lineOpacity(0.2, true, true, false)).toBe(0.45);
+    expect(lineOpacity(0.9, true, true, false)).toBe(0.9);
+    expect(lineOpacity(0.2, true, false, false)).toBeCloseTo(0.02, 12);
   });
 });

@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 
 import type { Explanation } from "../../api/generated";
 
+import { Segmented } from "../../components/ui/controls";
 import { useLive } from "../../state/live";
 import { useMoment, usePlayback } from "../../state/playback";
 import { useSelection } from "../../state/selection";
@@ -13,6 +14,7 @@ import { WhatIfPanel } from "./WhatIfPanel";
 import { NeuronView } from "./NeuronView";
 import { originText } from "./diff";
 import { useCheckpointChange, useMutation } from "./hooks";
+import { lineModeShown, type LineMode } from "./networkLayout";
 
 /**
  * The Network page: which picture to show depends on the driver. The random-networks driver, a
@@ -86,33 +88,41 @@ function CarStepper({ index: shown, count, compact }: { index: number; count: nu
   );
 }
 
-/** The full view's "show change" choice, kept while scrubbing from checkpoint to checkpoint. */
-let showChangeChoice = true;
-
-/** The "show mutation" choice in population mode (task 7.8), kept from car to car. */
-let showMutationChoice = false;
+/**
+ * What the lines show (N11), kept while scrubbing from checkpoint to checkpoint and from car to
+ * car. It starts on Change, so a replay opens showing what learning changed (as since task 5.9),
+ * and a GA child's mutation shows only once chosen (as since task 7.8); an unavailable choice
+ * draws the weights.
+ */
+let lineModeChoice: LineMode = "change";
 
 function MultilayerView({ compact, headerExtra }: { compact: boolean; headerExtra?: ReactNode }) {
   const frame = useLive((s) => s.frame);
   const checkpoint = useLive((s) => s.scenario?.checkpoint ?? null);
   const startShift = useLive((s) => s.scenario?.start_shift ?? null);
   const change = useCheckpointChange(compact ? null : checkpoint);
-  const [showChange, setShowChange] = useState(showChangeChoice);
+  const [choice, setChoice] = useState<LineMode>(lineModeChoice);
   const network = useLive((s) => s.network);
   const connected = useLive((s) => s.status === "connected");
   const population = useLive((s) => s.scenario?.population ?? null);
-  const [showMutation, setShowMutation] = useState(showMutationChoice);
 
   // Looking at an earlier step (task 2.11): the network as it was then.
   const moment = useMoment();
   const backToLive = usePlayback((s) => s.backToLive);
   const selected = frame?.selected ?? null;
   const trace = moment?.trace ?? selected?.trace ?? null;
+  const explain = moment === null ? (selected?.explain ?? null) : moment.explain;
   const count = frame?.cars.x.length ?? 0;
   // The weights arrive once, right after a car is selected; wait until they are the right car's.
   const ready = selected !== null && trace !== null && network !== null && network.car === selected.index;
   const origin = useMutation(compact ? null : population, selected?.index ?? null);
-  const mutation = showMutation ? origin.mutation : null;
+  const canMutate = origin.mutation !== null && origin.mutation.origin === "child";
+  const canChange = checkpoint !== null && change.from !== null;
+  const mode = lineModeShown(choice, { weights: true, mutation: canMutate, change: canChange });
+  const choose = (m: LineMode) => {
+    lineModeChoice = m;
+    setChoice(m);
+  };
 
   let body: ReactNode;
   if (frame === null) {
@@ -129,10 +139,12 @@ function MultilayerView({ compact, headerExtra }: { compact: boolean; headerExtr
           trace={trace}
           car={selected.index}
           atStep={moment?.step ?? null}
-          change={showChange ? change.diff : null}
-          mutation={mutation}
+          mode={mode}
+          change={mode === "change" ? change.diff : null}
+          mutation={mode === "mutation" ? origin.mutation : null}
+          explain={explain}
         />
-        <Inspection explain={moment === null ? (selected.explain ?? null) : moment.explain} />
+        <Inspection explain={explain} />
       </>
     );
   }
@@ -145,6 +157,44 @@ function MultilayerView({ compact, headerExtra }: { compact: boolean; headerExtr
       <div className="view-header">
         <h2>{compact ? "Network (compact)" : "Network"}</h2>
         {selected !== null && <CarStepper index={selected.index} count={count} compact={compact} />}
+        {!compact && ready && (
+          <div className="net-modes">
+            <span className="net-modes-label">Lines show</span>
+            <Segmented<LineMode>
+              label="Lines show"
+              value={mode}
+              onChange={choose}
+              options={[
+                {
+                  id: "weights",
+                  label: "Weights",
+                  hint: "What the network has learned: each weight's sign and size",
+                  testId: "show-weights",
+                },
+                {
+                  id: "mutation",
+                  label: "Mutation",
+                  disabled: !canMutate,
+                  hint: canMutate
+                    ? "What mutation changed since the parent"
+                    : "Only a child of a raced GA generation has a mutation to show",
+                  testId: "show-mutation",
+                },
+                {
+                  id: "change",
+                  label: "Change",
+                  disabled: !canChange,
+                  hint: canChange
+                    ? `What learning changed since unit ${change.from}`
+                    : checkpoint !== null
+                      ? "This is the first checkpoint: nothing to compare with"
+                      : "In a checkpoint replay: what changed since the previous checkpoint",
+                  testId: "show-change",
+                },
+              ]}
+            />
+          </div>
+        )}
         {headerExtra}
       </div>
       {checkpoint !== null && !compact && (
@@ -153,21 +203,6 @@ function MultilayerView({ compact, headerExtra }: { compact: boolean; headerExtr
             Replaying checkpoint <strong>unit {checkpoint.unit}</strong> of {checkpoint.run}: the same network
             drives every car, from {describeStarts(startShift)}.
           </span>
-          <label className="replay-toggle">
-            <input
-              type="checkbox"
-              data-testid="show-change"
-              checked={showChange && change.from !== null}
-              disabled={change.from === null}
-              onChange={(e) => {
-                showChangeChoice = e.target.checked;
-                setShowChange(e.target.checked);
-              }}
-            />
-            {change.from === null
-              ? " Colour lines by change: this is the first checkpoint, nothing to compare"
-              : ` Colour lines by change since unit ${change.from}`}
-          </label>
         </div>
       )}
       {population !== null && !compact && selected !== null && (
@@ -183,20 +218,6 @@ function MultilayerView({ compact, headerExtra }: { compact: boolean; headerExtr
             {selected.index < population.size ? ` = row ${selected.index} of generation ${population.unit}` : ""}:{" "}
             {origin.mutation !== null ? originText(origin.mutation) : (origin.note ?? `no lineage: ${origin.error}`)}.
           </span>
-          {origin.mutation !== null && origin.mutation.origin === "child" && (
-            <label className="replay-toggle">
-              <input
-                type="checkbox"
-                data-testid="show-mutation"
-                checked={showMutation}
-                onChange={(e) => {
-                  showMutationChoice = e.target.checked;
-                  setShowMutation(e.target.checked);
-                }}
-              />{" "}
-              Colour lines by mutation since the parent
-            </label>
-          )}
         </div>
       )}
       {moment !== null && frame !== null && (

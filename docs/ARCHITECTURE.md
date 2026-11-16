@@ -897,7 +897,7 @@ Moving the checkpoint slider (or clicking a ringed dot on the chart) sends `load
 exam starts (the Driver menu shows the checkpoint; cars and random start are fixed); the Network
 view shows a replay banner and, by default, colours every line by its change since the previous
 checkpoint (`changeStroke` in `views/network/diff.ts`: blue up, orange down, strength |change|,
-unchanged lines not drawn); the chart has a cursor; the card's 10 per-car results for the track are
+unchanged lines not drawn; since step N1 drawn faint, and the choice is "Lines show: Change"); the chart has a cursor; the card's 10 per-car results for the track are
 listed, the selected car's row highlighted, and clicking a row selects that car.
 *Since task 6.5 (ADR-048):* two inputs, sideways shift (m) and heading (°, sent in radians), are
 sent with the replay as `start_shift`; with a shift the card is hidden (it describes the unshifted
@@ -950,6 +950,18 @@ the Network view shows a banner with the selected car's origin and, for a child,
 (raised) or orange (lowered), thickness by |nudge| / D as in the checkpoint diff, genes from the
 second parent thin dashed grey, weights inherited unchanged from the main parent not drawn;
 mutated biases are counted in the legend. Generation 1, the ghost and elites have no toggle.
+
+*Since redesign step N1:* the diagram's connections are cubic Bézier curves
+(`networkLayout.ts` `layoutDiagram`, `edgePath`); inputs show a value bar, outputs a signed bar
+and words; column heads name the activation function and the gaps the weight and bias counts.
+The two check boxes are replaced by one choice in the view header, **Lines show: Weights /
+Mutation / Change** (`show-weights`, `show-mutation`, `show-change`), kept in one module-level
+value in `NetworkView.tsx` (default Change; an unavailable choice draws the weights). In Change and
+Mutation, unchanged weights are drawn faint and mutated biases get a dashed ring. Hovering shows a
+floating card (`net-tip`) with only numbers Python sent; the read-out line keeps its sentences.
+With an output selected, its four strongest contributors (largest |w·a| in Python's receipt,
+`strongestInto`) stay lit (`data-path`). The lineage sentence names the parents' ranks
+(`originText`).
 
 ### 8.3 Output-neuron inspector (built up over phases)
 1. Readout: the value plus its physical meaning ("−0.93 = hard left").

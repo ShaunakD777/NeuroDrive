@@ -69,14 +69,17 @@ export function mutatedCounts(m: {
 }
 
 /**
- * One sentence on where a GA network came from. Example: a crossed child of rows 3 and 15 that
- * took 204 of 434 genes from row 15 and had 9 mutated: "child of rows 3 and 15 of generation 11
- * (crossed: 230 genes from row 3, 204 from row 15), 9 genes mutated".
+ * One sentence on where a GA network came from, with the parents' ranks in their generation
+ * (`parents_rank` is 0-based, shown from 1) and how many of its N genes came from where (step N1).
+ * Example: a crossed child of rows 3 and 15 (ranks 0 and 3) that took 204 of 434 genes from row 15
+ * and had 9 mutated: "child of rows 3 and 15 of generation 11 (ranks 1 and 4; crossed: 230 genes
+ * from row 3, 204 from row 15), 9 of its 434 genes mutated".
  */
 export function originText(m: {
   origin: "elite" | "child";
   unit: number;
   parents: number[];
+  parents_rank?: number[];
   crossed: boolean | null;
   main_parent: number;
   other_parent: number | null;
@@ -85,12 +88,18 @@ export function originText(m: {
   n_from_other: number;
 }): string {
   const before = m.unit - 1;
-  if (m.origin === "elite") return `an exact copy (elite) of row ${m.parents[0]} of generation ${before}: nothing changed`;
-  const genes = `${m.n_mutated} gene${m.n_mutated === 1 ? "" : "s"} mutated`;
+  const rank = (i: number): number | null => {
+    const r = m.parents_rank?.[i];
+    return r === undefined ? null : r + 1;
+  };
+  const one = (i: number) => (rank(i) === null ? "" : ` (rank ${rank(i)})`);
+  if (m.origin === "elite") return `an exact copy (elite) of row ${m.parents[0]}${one(0)} of generation ${before}: nothing changed`;
+  const genes = `${m.n_mutated} of its ${m.n_genes} genes mutated`;
   const [a, b] = m.parents;
-  if (a === b) return `child of row ${a} of generation ${before} with itself, ${genes}`;
+  if (a === b) return `child of row ${a}${one(0)} of generation ${before} with itself, ${genes}`;
   const parents = `child of rows ${a} and ${b} of generation ${before}`;
-  if (!m.crossed) return `${parents} (not crossed: a copy of row ${a}), ${genes}`;
+  const ranks = rank(0) === null || rank(1) === null ? "" : `ranks ${rank(0)} and ${rank(1)}; `;
+  if (!m.crossed) return `${parents} (${ranks}not crossed: a copy of row ${a}), ${genes}`;
   const fromMain = m.n_genes - m.n_from_other;
-  return `${parents} (crossed: ${fromMain} genes from row ${m.main_parent}, ${m.n_from_other} from row ${m.other_parent}), ${genes}`;
+  return `${parents} (${ranks}crossed: ${fromMain} genes from row ${m.main_parent}, ${m.n_from_other} from row ${m.other_parent}), ${genes}`;
 }

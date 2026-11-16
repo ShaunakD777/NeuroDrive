@@ -65,7 +65,7 @@ test("the line of descent races its ancestors, and a child's mutations colour it
   const banner = page.getByTestId("lineage-banner").first();
   await expect(banner).toHaveAttribute("data-origin", "child");
   await expect(banner).toContainText(`child of rows ${mutation.parents[0]} and ${mutation.parents[1]} of generation 1`);
-  await page.getByTestId("show-mutation").first().check();
+  await page.getByTestId("show-mutation").first().click(); // "Lines show: Mutation" (step N1)
   const legend = page.getByTestId("network-mutation-legend").first();
   await expect(legend).toHaveAttribute("data-weights", String(mutatedWeights));
   await expect(page.locator('[data-testid^="net-edge-"][data-mutated="true"]')).toHaveCount(mutatedWeights);

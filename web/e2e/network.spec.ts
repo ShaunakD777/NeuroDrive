@@ -123,11 +123,11 @@ test("hovering a circle or a line shows its exact values", async ({ page }) => {
   await page.getByTestId("net-node-0-5").hover();
   await expect(readout).toContainText("Speed: value ");
 
-  // A line: its tooltip text holds the exact weight (4 decimals) and the two neurons it joins.
+  // A line: its description holds the exact weight (4 decimals) and the two neurons it joins.
   const edge = page.getByTestId("net-edge-2-3-1"); // Hidden 2, neuron 4 -> Throttle
   const weight = Number(await edge.getAttribute("data-weight"));
   const hit = page.getByTestId("net-hit-2-3-1"); // the wider, invisible line that takes the pointer
-  const text = (await hit.locator("title").textContent()) ?? "";
+  const text = (await hit.getAttribute("aria-label")) ?? ""; // the floating card replaced <title> (step N1)
   expect(text).toContain("Hidden 2, neuron 4 → Throttle: weight ");
   expect(text).toContain(`${weight < 0 ? "−" : ""}${Math.abs(weight).toFixed(4)}`);
   await hit.dispatchEvent("mouseover");

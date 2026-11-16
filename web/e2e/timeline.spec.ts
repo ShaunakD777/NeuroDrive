@@ -75,15 +75,16 @@ test("scrubbing the timeline changes all three views consistently", async ({ pag
   await page.getByTestId("timeline-slider").fill(String(last));
   await expectAllViewsAt(page, runId, units[last]);
   // Later checkpoints: the lines show what changed since the previous checkpoint.
-  await expect(page.getByTestId("show-change")).toBeChecked();
+  await expect(page.getByTestId("show-change")).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByTestId("network-change-legend")).toContainText(`since unit ${units[last - 1]}`);
   const diff = await (
     await page.request.get(`/api/runs/${runId}/checkpoints/${units[last]}/diff?from=${units[last - 1]}`)
   ).json();
   await expect(page.getByTestId("net-edge-0-0-0")).toHaveAttribute("data-change", String(diff.weight_change[0][0][0]));
-  await page.getByTestId("show-change").uncheck();
+  await page.getByTestId("show-weights").click(); // "Lines show: Weights" (step N1)
   await expect(page.getByTestId("network-legend")).toBeVisible();
-  await page.getByTestId("show-change").check();
+  await page.getByTestId("show-change").click();
+  await expect(page.getByTestId("network-change-legend")).toBeVisible();
 
   // Another track: the same checkpoint is replayed there.
   await page.getByTestId("timeline-track").selectOption("hairpins_01");
