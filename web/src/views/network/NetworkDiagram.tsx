@@ -205,13 +205,17 @@ function Legend({
   change,
   mutation,
   lit,
+  atStep,
 }: {
   mode: LineMode;
   change: CheckpointDiff | null;
   mutation: MutationView | null;
   /** The selected output's name while its strongest contributors are lit, else null. */
   lit: string | null;
+  /** The earlier step being looked at, or null for the present: the words "now" follow it. */
+  atStep: number | null;
 }) {
+  const when = atStep === null ? "now" : `at step ${atStep}`;
   const circles = (
     <Item
       swatch={
@@ -224,7 +228,7 @@ function Legend({
         </svg>
       }
     >
-      circle = the neuron&apos;s value now: stronger colour = larger |value|; blue positive, orange negative
+      circle = the neuron&apos;s value {when}: stronger colour = larger |value|; blue positive, orange negative
     </Item>
   );
   if (mode === "mutation" && mutation !== null) {
@@ -264,7 +268,7 @@ function Legend({
       <Item swatch={<Swatch tone="pos" />}>positive weight</Item>
       <Item swatch={<Swatch tone="neg" />}>negative weight</Item>
       <Item swatch={<Swatch tone="pos" width={0.8} />}>thin = small |weight|, thick = large</Item>
-      {lit !== null && <Item swatch={<Swatch tone="pos" width={2} />}>bright = the 4 strongest pulls on {lit} now</Item>}
+      {lit !== null && <Item swatch={<Swatch tone="pos" width={2} />}>bright = the 4 strongest pulls on {lit} {when}</Item>}
       {circles}
     </div>
   );
@@ -609,7 +613,7 @@ export function NetworkDiagram({
       <p className="net-readout" data-testid="network-readout">
         {hoverText}
       </p>
-      <Legend mode={mode} change={change} mutation={mutation} lit={paths !== null && output !== null ? (output === "steer" ? "Steer" : "Throttle") : null} />
+      <Legend mode={mode} change={change} mutation={mutation} lit={paths !== null && output !== null ? (output === "steer" ? "Steer" : "Throttle") : null} atStep={atStep} />
     </div>
   );
 }
