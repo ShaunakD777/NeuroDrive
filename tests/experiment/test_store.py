@@ -2,6 +2,7 @@
 
 import json
 import re
+import threading
 from datetime import UTC, datetime
 
 import numpy as np
@@ -51,6 +52,36 @@ def test_meta_contents_and_finish(tmp_path):
         store.finish("running")
     with pytest.raises(ValueError, match="final status"):
         store.finish("great")
+
+
+def test_meta_is_never_seen_half_written(tmp_path):
+    """Another process reads meta.json while the run rewrites it (the server, the launcher tests).
+    A reader must see the old text or the new, never an empty or cut file (CI, 2026-11-28)."""
+    store = new_store(tmp_path)
+    stop = threading.Event()
+    bad: list[str] = []  # every failed read, so a reader that dies cannot pass silently
+    reads = 0
+
+    def reader() -> None:
+        nonlocal reads
+        while not stop.is_set():
+            try:
+                store.read_meta()  # what the server calls
+                reads += 1
+            except Exception as error:  # noqa: BLE001 - any failure is what we look for
+                bad.append(repr(error))
+
+    thread = threading.Thread(target=reader)
+    thread.start()
+    try:
+        for i in range(300):
+            store.update_meta(counter=i)
+    finally:
+        stop.set()
+        thread.join()
+    assert bad[:3] == [] and reads > 0
+    assert store.read_meta()["counter"] == 299
+    assert list(store.path.rglob("*.tmp")) == []  # no temporary file left behind
 
 
 def test_no_absolute_paths_in_written_files(tmp_path):

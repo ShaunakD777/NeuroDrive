@@ -23,7 +23,9 @@ A run folder is the master record of a run (ADR-007). Version 1 (task 5.5) adds 
                          the run cleanly after the unit in progress
 
 ``status`` is one of running, completed, diverged, failed. The state file is replaced
-atomically (written to ``latest.tmp.npz``, then renamed), so a kill never leaves half a state.
+atomically (written to ``latest.tmp.npz``, then renamed), so a kill never leaves half a state;
+``meta.json`` and ``checkpoints/index.json`` are replaced the same way (via ``<name>.tmp``), so
+another process reading them while the run writes never finds them empty.
 Nothing personal is stored: no absolute paths, no user names. ``runs/`` is git-ignored.
 """
 
@@ -31,6 +33,7 @@ import json
 import os
 import platform
 import subprocess
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -81,6 +84,34 @@ def _git_info() -> dict[str, Any]:
 
 def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def _replace(tmp: Path, target: Path, tries: int = 50) -> None:
+    """Rename ``tmp`` over ``target``. On Windows the rename fails while another process has
+    ``target`` open (the server reading it), so it is tried again for up to about half a second;
+    on Linux and macOS the first try always succeeds."""
+    for attempt in range(tries):
+        try:
+            os.replace(tmp, target)
+            return
+        except PermissionError:
+            if attempt == tries - 1:
+                raise
+            time.sleep(0.01)
+
+
+def _read_json(path: Path, tries: int = 50) -> dict[str, Any]:
+    """Read a JSON file that another process may be replacing (see :func:`_replace`). On Windows
+    opening it fails for a moment while the rename happens, so it is tried again for up to about
+    half a second; the text read is always a whole file, the old one or the new."""
+    for attempt in range(tries):
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except PermissionError:
+            if attempt == tries - 1:
+                raise
+            time.sleep(0.01)
+    raise AssertionError("unreachable")
 
 
 class RunStore:
@@ -287,14 +318,14 @@ class RunStore:
             return yaml.safe_load(f)
 
     def read_meta(self) -> dict[str, Any]:
-        return json.loads((self.path / "meta.json").read_text(encoding="utf-8"))
+        return _read_json(self.path / "meta.json")
 
     def read_metrics(self) -> list[dict[str, Any]]:
         lines = (self.path / "metrics.jsonl").read_text(encoding="utf-8").splitlines()
         return [json.loads(line) for line in lines if line.strip()]
 
     def checkpoint_units(self) -> list[int]:
-        index = json.loads((self.path / "checkpoints/index.json").read_text(encoding="utf-8"))
+        index = _read_json(self.path / "checkpoints/index.json")
         return list(index["units"])
 
     def load_checkpoint(self, unit: int) -> Network:
@@ -362,5 +393,15 @@ class RunStore:
         return self.path / "extra" / name / f"unit_{unit}.npz"
 
     def _write_json(self, relative: str, obj: dict[str, Any]) -> None:
+        """Replace a JSON file atomically: a reader sees the old text or the new, never a half.
+
+        A running run rewrites ``meta.json`` while the server (and the tests) read it from
+        another process; written in place, a reader could open it between the truncation and
+        the write and find it empty. So the text goes to ``<name>.tmp`` first and is renamed over
+        the real file in one step (``.tmp`` is appended, so no ``unit_*.json`` glob matches it).
+        """
         text = json.dumps(obj, indent=2, allow_nan=False) + "\n"
-        (self.path / relative).write_text(text, encoding="utf-8")
+        target = self.path / relative
+        tmp = target.with_name(target.name + ".tmp")
+        tmp.write_text(text, encoding="utf-8")
+        _replace(tmp, target)
