@@ -1998,3 +1998,32 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - What we observed: live, both rays at 0.14 gave c = (−1.12, +1.10), z = 0.08, steer 0.08 "slightly right", bars 50 %, 49.29 %, 4.48 % (= Python's unrounded terms over 1.117); the dot sat on Python's curve within 0.06 plot units for all four activations. Browser tests 81/81 without changing one, 125/125 over five repeats of the plan's specs, web unit tests 298, Python 2,113 + 1 skipped, this time natively on Windows.
 - Surprise or difficulty: the same layout worked at 1440 px and broke at 390 px with the drawer open, where the view is only about 200 px wide: rows designed as name | bar | number need a second line there. A container query now gives each bar and slider its own line under 520 px of view width.
 - Open question: the diagram says "Left ray +60°" and the receipt "Ray +60° (left)"; should one name win everywhere?
+
+### 2026-11-28 — Redesign Network group complete (tag `phase-visual-network`)
+- What was built: N1, the network diagram with S-shaped connections, value bars and words on the
+  inputs and outputs, a floating card with Python's exact numbers, and "Lines show" (weights,
+  mutation, change), lighting the four strongest pulls on a selected output; N2, an inspector rail
+  beside the diagram (under it in a narrow view) with Steer and Throttle cards, the receipt, the
+  weighted sum and Python's activation curve with the output's dot, sensitivity, and a what-if
+  panel that says why it is locked and offers the fix (pause, or back to now); N3, the neuron
+  driver on the same two columns (its own receipt and curve, a rail of weight, activation and
+  throttle controls) and a restyled compact network in the drawer. At the gate one wording fault
+  was fixed: looking back, the legend now says "at step N" instead of "now", like the intro. Every
+  Network function of `UI_AUDIT.md` §4 was exercised, by a browser spec or by hand (the car
+  stepper and picker, both output cards, both locked what-if states and their buttons, the past
+  banner's Back to now, the drawer links, the neuron's throttle slider). Final checks: 2,113
+  Python tests (one skipped without PyTorch), 298 web unit tests, all 81 browser tests and every
+  pre-commit hook passed.
+- What was learned: an explanation reads best as a receipt, one row per term and the sum at the
+  bottom, with the curve showing where the sum lands; the page arranges Python's numbers and adds
+  none of them up, so what it shows can be checked against the server to the last decimal. Words
+  such as "now" in a legend are state too, and must follow the moment shown. The browser tests are
+  sensitive to the machine's speed: on battery, with other programs busy, the suites ran 2–4 times
+  slower and three timing-based tests failed (the expert's track change, the GA race's spread-out
+  cars, a launcher test), the same with or without the phase's last change; on mains power
+  everything passed. Faster isn't safe either: the trail test that plays for 1.5 s failed against
+  the faster Linux backend, because every car's episode had ended before its pause.
+- Open questions: should the timing-based browser tests wait for a step count instead of a
+  duration, so that neither a slow nor a fast machine breaks them? Should one ray name ("Left ray
+  +60°" or "Ray +60° (left)") win everywhere? R1 has to decide what a phone-width Network view
+  shows (N16's compact summary, the small diagram, the cramped rail).
