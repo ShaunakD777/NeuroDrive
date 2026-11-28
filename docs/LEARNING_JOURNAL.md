@@ -2099,3 +2099,29 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   "imitation-…": the name repeated its heading before being cut; rows now drop the method.
 - Open question: is grouping by study worth a `study` field in `GET runs` (a small API change),
   or is searching by tag enough?
+
+### 2026-11-28 — Redesign step X4: Toy lab and Datasets
+- What was built: the last two Experiment tools on the dashboard. Toy lab: a run summary (runs
+  grouped by task), a sticky checkpoint bar, the loss curve with the accent cursor column beside
+  the prediction (ringed data dots), and the gradient glow in the Network view's look (curved
+  connections, node size from the row spacing). Datasets: a summary with both datasets, the label
+  and observation histograms (dense stretches a 3 px rule, the reach a hairline), the map now drawn
+  on the Environment's own track with the frames as cased dots, and the episodes with chips. The
+  old plain road (`drawMap`) is gone. No browser test changed.
+- Concept: the same picture for the same thing. One track drawing, one cursor and one set of
+  chips across the app let the eye stop checking and start comparing. And colours follow the
+  background, not the theme: dots on asphalt use the on-asphalt colours in both themes.
+- Key equation(s) in words: the cursor sits at x(u) = L + W·log₁₀(u + 1) / log₁₀(E + 1), so epoch 0
+  is the left edge; a toy node's radius is min(7, max(2.5, 0.4 × the row spacing)), 5.12 px for
+  1-16-1 in the 280 px frame; a dot's colour mixes |v| / m of the pole into the neutral grey.
+- What we observed: the cursor column's centre fell on the selected ring to 0.01 px; 25 mouse moves
+  over the map redrew the world 0 times, a theme switch exactly once. A DAgger dataset's
+  episodes show the three endings side by side: finished, stalled, crashed.
+- Surprise or difficulty: the full browser suite failed one or two timing-sensitive specs in every
+  run with X4 (the Timeline's picker under load, a GA race counted by the clock), and one of them
+  also failed on X3's code. Stashing X4 and running the same suite was the only way to tell an
+  existing flake from a new fault; a probe then showed the new tools do no work while idle.
+  Also: Python's `write_text` on Windows writes CRLF unless told `newline="
+"`.
+- Open question: should the population spec pause its race at a fixed step instead of "after more
+  than 300", so the car positions it checks are the same in every run?

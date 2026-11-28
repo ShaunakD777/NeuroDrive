@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import type { RunMetrics, RunSummary } from "../../api/generated";
 import {
+  runsByTask,
+  toyNodeRadius,
   BAR_MAX,
   MAX_GROUPS,
   bandPath,
@@ -362,5 +364,23 @@ describe("compare and training helpers (step X3)", () => {
     expect(matchesQuery(g, "  S5C ")).toBe(true);
     expect(matchesQuery(g, "sweep-77")).toBe(true);
     expect(matchesQuery(g, "dagger")).toBe(false);
+  });
+});
+
+describe("runsByTask (step X4)", () => {
+  it("groups toy runs in course order and keeps the server's order inside a group", () => {
+    const r = (id: string, method: string) => ({ run_id: id, method });
+    const groups = runsByTask([r("a", "toy_xor"), r("b", "toy_sine"), r("c", "toy_xor"), r("d", "toy_other")]);
+    expect(groups.map((g) => g.task)).toEqual(["toy_sine", "toy_xor", "toy_other"]);
+    expect(groups[1].runs.map((x) => x.run_id)).toEqual(["a", "c"]);
+    expect(runsByTask([])).toEqual([]);
+  });
+});
+
+describe("toyNodeRadius (step X4)", () => {
+  it("is 0.4 of the row spacing between 2.5 and 7", () => {
+    expect(toyNodeRadius(208 / 15)).toBeCloseTo(5.547, 3); // the Brief's 1-16-1 example
+    expect(toyNodeRadius(208 / 7)).toBe(7); // XOR's 2-8-1: the ceiling
+    expect(toyNodeRadius(4)).toBe(2.5); // 64 nodes in a column: the floor
   });
 });

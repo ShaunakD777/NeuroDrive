@@ -2,58 +2,22 @@
 
 /* ---- Experiment view: toy lab (task 3.8) ---- */
 
-.toylab-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  margin-bottom: 8px;
-}
-
-.toylab-controls .picker,
-.toylab-controls select {
-  max-width: 100%;
-  min-width: 0;
-}
-
-.toylab-controls button {
-  padding: 2px 10px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--text);
-  cursor: pointer;
-}
-
-.toylab-summary {
-  margin: 0 0 8px !important;
-  font-size: 0.9rem;
-}
-
 .toylab-error {
   color: var(--bad) !important;
 }
 
-.toylab-slider {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 12px;
-  margin: 4px 0 10px;
-  font-size: 0.9rem;
-  font-variant-numeric: tabular-nums;
+/* The Datasets dashboard (step X4): the summary lines of A and B under the pickers. */
+.ds-summary {
+  margin: 0 !important;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-2);
 }
 
-.toylab-slider input {
-  flex: 1 1 220px;
-  max-width: 420px;
+.ds-summary strong {
+  color: var(--text);
 }
 
-.toylab-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
-  gap: 16px;
-}
 
 /* ── The chart kit (step X1, DESIGN_SPEC.md §8): every chart is drawn at its real size ───────── */
 
@@ -222,9 +186,11 @@
   pointer-events: none;
 }
 
+/* Data (targets): a ringed dot (DESIGN_SPEC §8.7). */
 .toy-dot {
-  fill: var(--text-muted);
-  opacity: 0.55;
+  fill: var(--text-2);
+  stroke: var(--surface);
+  stroke-width: 1.5;
 }
 
 .toy-point {
@@ -233,11 +199,11 @@
 }
 
 .toy-point-pos {
-  fill: var(--chart-pos);
+  fill: var(--pos);
 }
 
 .toy-point-neg {
-  fill: var(--chart-neg);
+  fill: var(--neg);
 }
 
 .toy-legend {
@@ -246,7 +212,7 @@
   gap: 4px 16px;
   margin-top: 4px;
   font-size: 0.8rem;
-  color: var(--text-muted);
+  color: var(--text-2);
 }
 
 .toy-legend-item {
@@ -263,11 +229,11 @@
 }
 
 .toy-swatch-pos {
-  background: var(--chart-pos);
+  background: var(--pos);
 }
 
 .toy-swatch-neg {
-  background: var(--chart-neg);
+  background: var(--neg);
 }
 
 .toy-swatch-dot {
@@ -275,15 +241,16 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--text-muted);
-  opacity: 0.55;
+  background: var(--text-2);
+  box-shadow: 0 0 0 1.5px var(--surface);
 }
 
 .toy-swatch-line {
   display: inline-block;
   width: 22px;
   height: 2px;
-  background: var(--chart-pos);
+  border-radius: 1px;
+  background: var(--series-1);
 }
 
 .toy-ramp {
@@ -291,30 +258,48 @@
   width: 70px;
   height: 10px;
   border-radius: 2px;
-  background: linear-gradient(90deg, var(--chart-neg), var(--chart-mid), var(--chart-pos));
+  background: linear-gradient(90deg, var(--neg), var(--mid), var(--pos));
+}
+
+/* The gradient glow in the Network view's look (DESIGN_SPEC §9, step X4): column headings in
+   condensed capitals, level-ended curves, nodes sized by the row spacing. */
+.toy-colhead {
+  font-family: var(--font-label);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  fill: var(--text);
+}
+
+.toy-colsub {
+  font-family: var(--font-label);
+  font-size: 11px;
+  fill: var(--text-3);
 }
 
 .toy-node {
   fill: var(--surface);
-  stroke: var(--text-muted);
+  stroke: var(--text-3);
   stroke-width: 1.5;
 }
 
 .toy-edge {
+  fill: none;
   stroke-linecap: round;
   pointer-events: none;
 }
 
 .toy-edge-pos {
-  stroke: var(--chart-pos);
+  stroke: var(--pos);
 }
 
 .toy-edge-neg {
-  stroke: var(--chart-neg);
+  stroke: var(--neg);
 }
 
 .toy-edge-mid {
-  stroke: var(--text-muted);
+  stroke: var(--text-3);
 }
 
 .toy-edge-hover {
@@ -322,6 +307,7 @@
 }
 
 .toy-edge-hit {
+  fill: none;
   stroke: transparent;
   stroke-width: 8;
   pointer-events: stroke;
@@ -510,26 +496,7 @@
   stroke: none;
 }
 
-.toylab-slider button {
-  padding: 2px 10px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--text);
-  cursor: pointer;
-}
-
-.toylab-slider button:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-
 /* Dataset inspector (task 6.2, ADR-045): label and observation histograms, and the track map. */
-.ds-heading {
-  font-size: 1rem;
-  margin: 18px 0 6px;
-}
-
 .ds-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
@@ -542,21 +509,27 @@
 
 .ds-covered {
   font-weight: 400;
-  color: var(--text-muted);
+  color: var(--text-2);
 }
 
 /* One dataset's bars and lines; while comparing (6.2 follow-up, ADR-046) A and B take the series
    pair of Compare runs. */
 .ds-side {
   --ds: var(--series-1);
+  --rule: var(--text);
+  --reach: var(--text-3);
 }
 
 .ds-side-a {
   --ds: var(--series-1);
+  --rule: var(--series-1);
+  --reach: var(--series-1);
 }
 
 .ds-side-b {
   --ds: var(--series-2);
+  --rule: var(--series-2);
+  --reach: var(--series-2);
 }
 
 .ds-bar {
@@ -567,64 +540,110 @@
   fill: var(--text);
 }
 
-/* The reach (min to max) as a thin line, the dense stretches as a thick one on top of it. */
+/* The reach (min to max) as a hairline, the dense stretches as a 3 px rule on top of it
+   (DESIGN_SPEC §8.7): in --text for one dataset, in A's and B's series colours while comparing. */
 .ds-range {
-  stroke: var(--text-muted);
-  stroke-width: 1.5;
-  stroke-linecap: round;
-}
-
-.ds-side-a .ds-range,
-.ds-side-b .ds-range {
-  stroke: var(--ds);
-  opacity: 0.6;
+  stroke: var(--reach);
+  stroke-width: 1;
 }
 
 .ds-dense {
-  stroke: var(--ds);
-  stroke-width: 5;
+  stroke: var(--rule);
+  stroke-width: 3;
 }
 
 /* τ = 1 % of the frames: the bar height a bin needs to count as dense. */
 .ds-threshold {
-  stroke: var(--text-muted);
+  stroke: var(--text-3);
   stroke-width: 1;
   stroke-dasharray: 3 3;
   pointer-events: none;
 }
 
+/* The map: the Environment's track on one canvas, the frames' dots on a second one above it. */
+.ds-stage {
+  overflow: hidden;
+  border-radius: var(--r-2);
+}
+
 .ds-canvas {
+  position: absolute;
+  inset: 0;
   display: block;
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  width: 100%;
+  height: 100%;
+}
+
+.ds-world {
+  pointer-events: none;
+}
+
+.ds-dots {
   cursor: grab;
 }
 
-.ds-canvas:active {
+.ds-dots:active {
   cursor: grabbing;
 }
 
-.ds-reset {
-  margin-left: auto;
-  padding: 2px 10px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--text);
-  cursor: pointer;
+.ds-legend-note {
+  color: var(--text-2);
 }
 
+.ds-map .toy-legend .btn {
+  margin-left: auto;
+}
+
+/* The legend's colours as they are on the map: on-track colours, framed in asphalt. */
 .ds-ramp {
   display: inline-block;
   width: 90px;
   height: 10px;
   margin: 0 6px;
-  border-radius: 2px;
-  background: linear-gradient(90deg, var(--chart-neg), var(--text-muted), var(--chart-pos));
+  border: 2px solid var(--w-asphalt);
+  border-radius: 3px;
+  background: linear-gradient(90deg, var(--track-neg), var(--track-mid), var(--track-pos));
 }
 
-.ds-legend-note {
-  color: var(--text-muted);
+.ds-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px var(--w-asphalt);
+}
+
+.ds-dot-a {
+  background: var(--car-livery-1);
+}
+
+.ds-dot-b {
+  background: var(--car-livery-2);
+}
+
+/* Episodes beside the map: the panel scrolls inside, about as tall as the map. */
+.ds-episodes-scroll {
+  max-height: 520px;
+  overflow: auto;
+}
+
+.ds-episodes caption {
+  padding: 0 10px 4px;
+  text-align: left;
+  font-family: var(--font-label);
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.ds-episodes + .ds-episodes {
+  margin-top: var(--sp-3);
+}
+
+.ds-episodes .chip {
+  vertical-align: middle;
 }
 
 /* ── The Timeline dashboard (step X2, DESIGN_SPEC.md §5.4) ────────────────────────────────────

@@ -10,7 +10,8 @@ const M = { left: 48, right: 16, top: 14, bottom: 40 };
 
 /**
  * What the network believes at one checkpoint, next to the data it learns from. One input (line,
- * sine): the data as dots and the network's output over x as a line. Two inputs (XOR, spirals):
+ * sine): the data as ringed dots and the network's output over x as a 2 px line in the first
+ * series colour (step X4). Two inputs (XOR, spirals):
  * a colour map of the output over the plane (orange towards the lower label, blue towards the
  * higher, grey halfway) with the data points on top. Every value comes from the server. It shows
  * a prediction, not an objective, so it carries no objective badge (step X1).
@@ -67,7 +68,7 @@ function Curve({ toy, curve }: { toy: ToyCheckpointResponse; curve: number[] }) 
         <YAxis box={box} scale={y} ticks={yTicks} format={formatNumber} />
         <XAxis box={box} scale={x} ticks={xTicks} format={formatNumber} label="input x" />
         {toy.data_x.map(([dx], i) => (
-          <circle key={i} className="toy-dot" cx={x(dx)} cy={y(toy.data_y[i])} r={3}>
+          <circle key={i} className="toy-dot" cx={x(dx)} cy={y(toy.data_y[i])} r={3.5}>
             <title>{`data: x ${formatNumber(dx)}, target ${formatNumber(toy.data_y[i])}`}</title>
           </circle>
         ))}
@@ -103,9 +104,9 @@ function Curve({ toy, curve }: { toy: ToyCheckpointResponse; curve: number[] }) 
 /** The colour of one value on the diverging map, as a CSS fill. */
 function mapFill(value: number, lo: number, hi: number): string {
   const { pole, percent } = divergingMix(value, lo, hi);
-  if (pole === "mid") return "var(--chart-mid)";
-  const hue = pole === "pos" ? "var(--chart-pos)" : "var(--chart-neg)";
-  return `color-mix(in oklab, ${hue} ${percent}%, var(--chart-mid))`;
+  if (pole === "mid") return "var(--mid)";
+  const hue = pole === "pos" ? "var(--pos)" : "var(--neg)";
+  return `color-mix(in oklab, ${hue} ${percent}%, var(--mid))`;
 }
 
 /** The plane map: a square of side = the plot's height, centred in the measured width. */

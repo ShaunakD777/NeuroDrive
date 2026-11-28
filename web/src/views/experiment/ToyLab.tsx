@@ -8,9 +8,12 @@ import {
   fetchRuns,
   fetchToyCheckpoint,
 } from "../../api/rest";
-import { formatNumber, lossCurve, toyRunSummary } from "./charts";
+import { Button, Chip, Stat } from "../../components/ui/controls";
+import { formatNumber, lossCurve, runsByTask, toyRunSummary } from "./charts";
+import { Loading, Missing } from "./Evolution";
 import { LossChart } from "./LossChart";
 import { PredictionPlot } from "./PredictionPlot";
+import { methodLabel, statusKind } from "./runSummary";
 import { ToyNetwork } from "./ToyNetwork";
 
 interface RunData {
@@ -25,7 +28,9 @@ interface RunData {
  * watch the predictions and the gradient glow change. Runs are made with
  * `uv run python -m neurodrive train --config configs/toy_<line|sine|xor|two_spirals>.yaml`
  * (task 4.6b). Everything shown is
- * computed by the Python server; this page only fetches and draws.
+ * computed by the Python server; this page only fetches and draws. Since step X4 it is a dashboard
+ * like the other tools: the run summary across the top (runs grouped by task), the sticky
+ * checkpoint bar, the loss curve beside the prediction, and the gradient glow under them.
  */
 export function ToyLab({ headerExtra }: { headerExtra?: ReactNode }) {
   const [runs, setRuns] = useState<RunSummary[] | null>(null);
@@ -93,85 +98,118 @@ export function ToyLab({ headerExtra }: { headerExtra?: ReactNode }) {
   const status = run?.detail.meta.status as string | undefined;
   const shown = toy !== null && run !== null && toy.run_id === run.runId ? toy : null;
 
+  const method = runs?.find((r) => r.run_id === runId)?.method;
+  const finalLoss = curve.loss.length ? curve.loss[curve.loss.length - 1] : null;
+  const at = run && unit !== null ? Math.min(index, run.units.length - 1) : null;
+
   return (
-    <section className="view toylab" data-testid="toylab">
+    <section className="view toylab dash-view" data-testid="toylab">
       <div className="view-header">
-        <h2>Experiment: toy lab</h2>
+        <h2>Toy lab</h2>
         {headerExtra}
       </div>
 
-      <div className="toylab-controls">
-        <label className="picker">
-          <span>Run </span>
-          <select
-            data-testid="run-pick"
-            value={runId ?? ""}
-            onChange={(e) => setRunId(e.target.value)}
-            disabled={!runs?.length}
-          >
-            {(runs ?? []).map((r) => (
-              <option key={r.run_id} value={r.run_id}>
-                {r.run_id} ({r.status})
-              </option>
-            ))}
-          </select>
-        </label>
-        <button type="button" onClick={loadRuns} data-testid="runs-refresh">
-          Refresh list
-        </button>
+      <div className="dash">
+        <section className="dash-head span-12">
+          <div className="dash-run">
+            <label className="picker">
+              <span>Run </span>
+              <select
+                data-testid="run-pick"
+                value={runId ?? ""}
+                onChange={(e) => setRunId(e.target.value)}
+                disabled={!runs?.length}
+              >
+                {runsByTask(runs ?? []).map((g) => (
+                  <optgroup key={g.task} label={methodLabel(g.task).replaceAll("_", " ")}>
+                    {g.runs.map((r) => (
+                      <option key={r.run_id} value={r.run_id}>
+                        {r.run_id} ({r.status})
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </label>
+            {method && <Chip kind="plain">{methodLabel(method).replaceAll("_", " ")}</Chip>}
+            {status && <Chip kind={statusKind(status)}>{status}</Chip>}
+            {run && config && (
+              <span className="dash-settings toy-settings" data-testid="toylab-summary" data-run-id={run.runId}>
+                network {config.layerSizes.join("-")} · {config.hiddenActivation} hidden · {config.outputActivation} output ·{" "}
+                {config.optimizer}, learning rate {config.learningRate}
+                {status === "diverged" && " · diverged: the curve stops at the last finite loss"}
+              </span>
+            )}
+            <Button testId="runs-refresh" icon="reset" variant="ghost" onClick={loadRuns}>
+              Refresh list
+            </Button>
+          </div>
+          {run && config && (
+            <div className="dash-stats">
+              <Stat label="Epochs" value={run.metrics.unit.length} note={status ?? ""} />
+              <Stat
+                label="Final loss"
+                value={finalLoss === null ? "–" : formatNumber(finalLoss)}
+                note={finalLoss === null ? "no finite loss" : `after epoch ${curve.unit[curve.unit.length - 1]}`}
+              />
+              <Stat label="Checkpoints" value={run.units.length} note="saved networks to step through" />
+              <Stat label="Network" value={config.layerSizes.join("-")} note="neurons per layer" />
+            </div>
+          )}
+        </section>
+
+        {error && <p className="toylab-error span-12">Could not load: {error}</p>}
+        {runs !== null && runs.length === 0 && (
+          <div className="panel span-12">
+            <Missing testId="toylab-empty">
+              No toy runs yet. Train one with <code>uv run python -m neurodrive train --config configs/toy_xor.yaml</code> and
+              press Refresh list.
+            </Missing>
+          </div>
+        )}
+
+        {run && unit !== null && at !== null && (
+          <section className="dash-bar span-12" data-testid="toylab-bar">
+            <div className="dash-gen">
+              <span className="eyebrow">Checkpoint</span>
+              <span className="dash-gen-value num">{unit}</span>
+              <input
+                id="checkpoint-slider"
+                data-testid="checkpoint-slider"
+                type="range"
+                aria-label="Checkpoint"
+                min={0}
+                max={run.units.length - 1}
+                step={1}
+                value={at}
+                onChange={(e) => setIndex(Number(e.target.value))}
+              />
+              <span className="dash-gen-of" data-testid="checkpoint-label">
+                epoch {unit}
+                {shown && shown.unit === unit ? ` · loss ${formatNumber(shown.loss)}` : " · loading…"}
+              </span>
+            </div>
+            <p className="dash-hint">
+              Checkpoint {at + 1} of {run.units.length}. Move the slider, or click a ring on the loss curve.
+            </p>
+          </section>
+        )}
+
+        {run && (
+          <>
+            <div className="panel span-7">
+              <LossChart
+                curve={curve}
+                checkpoints={run.units}
+                selected={unit}
+                onSelect={(u) => setIndex(run.units.indexOf(u))}
+              />
+            </div>
+            <div className="panel span-5">{shown ? <PredictionPlot toy={shown} /> : <Loading what="the prediction" height={300} />}</div>
+            <div className="panel span-12">{shown ? <ToyNetwork toy={shown} /> : <Loading what="the gradient glow" height={300} />}</div>
+          </>
+        )}
       </div>
-
-      {error && <p className="toylab-error">Could not load: {error}</p>}
-      {runs !== null && runs.length === 0 && (
-        <p className="hint" data-testid="toylab-empty">
-          No toy runs yet. Train one with{" "}
-          <code>uv run python -m neurodrive train --config configs/toy_xor.yaml</code>{" "}
-          and press Refresh list.
-        </p>
-      )}
-
-      {run && config && (
-        <p className="toylab-summary" data-testid="toylab-summary" data-run-id={run.runId}>
-          Task <strong>{config.task}</strong> · network {config.layerSizes.join("-")} (
-          {config.hiddenActivation} hidden, {config.outputActivation} output) · optimizer{" "}
-          {config.optimizer}, learning rate {config.learningRate} ·{" "}
-          {run.metrics.unit.length} epochs · {status}
-          {status === "diverged" && " (the curve stops at the last finite loss)"}
-        </p>
-      )}
-
-      {run && unit !== null && (
-        <div className="toylab-slider">
-          <label htmlFor="checkpoint-slider">Checkpoint</label>
-          <input
-            id="checkpoint-slider"
-            data-testid="checkpoint-slider"
-            type="range"
-            min={0}
-            max={run.units.length - 1}
-            step={1}
-            value={Math.min(index, run.units.length - 1)}
-            onChange={(e) => setIndex(Number(e.target.value))}
-          />
-          <span data-testid="checkpoint-label">
-            epoch {unit}
-            {shown && shown.unit === unit ? ` · loss ${formatNumber(shown.loss)}` : " · loading…"}
-          </span>
-        </div>
-      )}
-
-      {run && (
-        <div className="toylab-grid">
-          <LossChart
-            curve={curve}
-            checkpoints={run.units}
-            selected={unit}
-            onSelect={(u) => setIndex(run.units.indexOf(u))}
-          />
-          {shown && <PredictionPlot toy={shown} />}
-          {shown && <ToyNetwork toy={shown} />}
-        </div>
-      )}
     </section>
   );
 }

@@ -837,7 +837,8 @@ them (`npm run gen:types`), so the two sides cannot drift apart.
   (`trackArt.ts`) is worked out
   once per track from the geometry the server sends (curvature → kerbs and sand outside the edges,
   arrows, boards every 100 m) and is not data. The still world is kept as a picture per canvas
-  while the camera does not move. The Datasets map draws the old plain road (`drawMap`).
+  while the camera does not move. Since step X4 the Datasets map draws this same world too (the
+  pre-redesign plain road, `drawMap`, is gone).
 - The selection store (§8.1) and the live connection belong to the app, not to a page, so they
   survive page changes; the linking rules in §8.2 apply in every layout.
 
@@ -1008,6 +1009,28 @@ progress bar p = min(1, units done / budget) that shimmers while the run trains,
 beside the watched run (8: four stats, the `LiveChart`, the exam table). Until a run is picked
 the newest one training is watched. `LiveChart` gains, for Training only, the axis not yet reached
 shaded (`live-pending`) and a last-point marker that pulses while the run trains (`live-now`).
+
+*Since redesign step X4, the Toy lab and Datasets on the same grid:* every Experiment tool is now
+a dashboard. **Toy lab** (`ToyLab.tsx`): the run summary across the top (the run picker grouped
+by task in course order, `charts.ts` `runsByTask`; task and status chips; the network and
+optimiser in one line; epochs, final loss, checkpoints, network), the sticky checkpoint bar, the
+loss curve (7 columns; the chosen checkpoint as the accent column, 8 px, at
+x(u) = L + W·log₁₀(u + 1) / log₁₀(E + 1)) beside the prediction (5; data as ringed dots, the curve
+2 px in `--series-1`, XOR and spirals on `--pos` / `--mid` / `--neg`), and the gradient glow (12)
+in the Network view's look: `edgePath` curves, node radius min(7, max(2.5, 0.4·g)) for row spacing
+g (`toyNodeRadius`), column headings in capitals. It stays its own diagram: a fifth "Lines show"
+mode of `NetworkDiagram` (recommendation N18) was left out. **Datasets** (`DatasetView.tsx`): the
+summary across the top (both pickers, A's and B's summary lines, frames, episodes, share nearly
+straight, track), the label histograms (12), the observation histograms (12; the dense stretches
+a 3 px rule in `--text`, the reach a 1 px rule in `--text-3`, both in A's and B's series colours
+while comparing), then the map (7) beside the episodes (5, scrolling; endings as chips,
+`datasetMap.ts` `episodeKind`). The map is the Environment's world (`drawWorld`, `drawBoards`) on
+one canvas, redrawn only when the view, size, theme (`<html data-theme>`, watched) or track
+changes, with the frames as dots on a second canvas above, redrawn on hover; the dots take the
+on-track colours (`--track-neg` / `--track-mid` / `--track-pos` for steer and throttle, the first
+two liveries for A and B) with a dark casing. Throttle stays on the diverging pair rather than a
+ramp: its zero (coasting) means something. The "Colour by" switch is the shared `Segmented` in
+the map's header.
 
 ### 8.3 Output-neuron inspector (built up over phases)
 1. Readout: the value plus its physical meaning ("−0.93 = hard left").

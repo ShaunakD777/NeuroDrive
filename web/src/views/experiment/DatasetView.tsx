@@ -2,12 +2,16 @@ import { type CSSProperties, useEffect, useMemo, useRef, useState, type MouseEve
 
 import type { DatasetDetail, DatasetHistogram, DatasetMap, DatasetSummary, TrackGeometry } from "../../api/generated";
 import { fetchDataset, fetchDatasets, fetchTrack } from "../../api/rest";
-import { drawMap, readMapTheme } from "../environment/drawWorld";
+import { Button, Chip, Segmented, Stat } from "../../components/ui/controls";
+import { drawBoards, drawWorld } from "../environment/drawWorld";
 import { type Camera, fitCamera, panBy, scaleLimits, type Size, wheelFactor, worldToScreen, zoomAt } from "../environment/geometry";
+import { readTheme, type Theme, worldTransform } from "../environment/scene";
+import { trackArt } from "../environment/trackArt";
 import { ChartHover } from "./ChartHover";
 import { barRect, formatNumber, linearScale, niceTicks } from "./charts";
+import { barSpan, denseStretches, episodeKind, formatShare, type MapPalette, nearestPoint, parseHex, pointColour, sharedColourScale } from "./datasetMap";
+import { Missing } from "./Evolution";
 import { Figure, Plot, useBox, YAxis } from "./Plot";
-import { barSpan, denseStretches, formatShare, type MapPalette, nearestPoint, parseHex, pointColour, sharedColourScale } from "./datasetMap";
 
 /** What each quantity means, in words, for the axis titles. */
 const MEANING: Record<string, string> = {
@@ -205,52 +209,90 @@ type ColourBy = "steer" | "throttle" | "dataset";
 interface MapColours extends MapPalette {
   a: string;
   b: string;
+  /** The dark ring round every dot, so it reads on asphalt, kerb and grass alike. */
+  casing: string;
 }
 
 /**
- * The map's colours from the current theme (light or dark): the diverging chart pair, and as the
- * neutral midpoint the muted text grey, which stays visible on the white (or dark) road where the
- * charts' pale midpoint would vanish; for colouring by dataset, the series pair of the comparator.
+ * The dots' colours (step X4). The dots lie on the track, whose asphalt is dark in both themes
+ * (DESIGN_SPEC §2.4), so they take the on-track colours of the Environment view, not the page's:
+ * the sign pair on asphalt (`--track-neg` orange = steer left / brake, `--track-pos` blue = steer
+ * right / throttle) around the light grey `--track-mid`, and for A and B the first two liveries
+ * (the dark-surface series colours).
  */
-function readPalette(el: Element): MapColours {
-  const style = getComputedStyle(el);
-  const get = (name: string, fallback: [number, number, number]) => parseHex(style.getPropertyValue(name)) ?? fallback;
-  const css = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback;
+function readPalette(el: Element, theme: Theme): MapColours {
+  const rgb = (colour: string, fallback: [number, number, number]) => parseHex(colour) ?? fallback;
   return {
-    pos: get("--chart-pos", [37, 99, 235]),
-    neg: get("--chart-neg", [180, 83, 9]),
-    mid: get("--text-muted", [91, 100, 114]),
-    a: css("--series-1", "#2a78d6"),
-    b: css("--series-2", "#eb6834"),
+    pos: rgb(theme.pos, [106, 162, 255]),
+    neg: rgb(theme.neg, [255, 154, 74]),
+    mid: rgb(getComputedStyle(el).getPropertyValue("--track-mid"), [201, 206, 214]),
+    a: theme.livery[0],
+    b: theme.livery[1],
+    casing: theme.hudBg,
   };
 }
 
 /**
- * The track map (task 6.2, ADR-045): the road, and on it every k-th frame of the dataset at the
+ * The theme shown, as `<html data-theme>` says ("light" or "dark"; `applyTheme` writes it for
+ * every setting, "follow the system" included). A canvas does not follow CSS by itself, so the
+ * map redraws when this changes.
+ */
+function useShownTheme(): string {
+  const read = () => document.documentElement.dataset.theme ?? "";
+  const [theme, setTheme] = useState(read);
+  useEffect(() => {
+    const observer = new MutationObserver(() => setTheme(read()));
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => observer.disconnect();
+  }, []);
+  return theme;
+}
+
+/** A canvas sized to `size` in device pixels, its context set to draw in CSS pixels. */
+function prepare(el: HTMLCanvasElement, size: Size): CanvasRenderingContext2D | null {
+  const dpr = window.devicePixelRatio || 1;
+  el.width = Math.round(size.w * dpr);
+  el.height = Math.round(size.h * dpr);
+  const ctx = el.getContext("2d");
+  ctx?.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return ctx;
+}
+
+/**
+ * The track map (task 6.2, ADR-045): the track, and on it every k-th frame of the dataset at the
  * position it was recorded, coloured by its label on a symmetric scale −m..+m (`colourScale`):
  * blue = steer right / throttle, orange = steer left / brake, grey = 0. With a second dataset on
  * the same track (6.2 follow-up, ADR-046), its points are drawn too: coloured by dataset (A and
  * B in their series colours), or by a label on one scale for both, B as rings. The wheel zooms
  * around the mouse, dragging moves the map, and hovering a point shows that frame's labels.
- * Drawn on a canvas, since a dataset has thousands of points.
+ *
+ * Since step X4 the track is the Environment view's own drawing (`drawWorld`, `drawBoards`: grass,
+ * verge, sand, asphalt, kerbs, lines, boards), and the frames take the place of its cars, rays and
+ * labels. Two canvases, one over the other: the world below, redrawn only when the view, size,
+ * theme or track changes (it can take ~28 ms, task E1), and the cased dots above, redrawn on hover.
  */
 function TrackMap({
   geometry,
   map,
   mapB,
   colourBy,
+  colourSwitch,
 }: {
   geometry: TrackGeometry | null;
   map: DatasetMap;
   mapB: DatasetMap | null;
   colourBy: ColourBy;
+  colourSwitch: ReactNode;
 }) {
   const box = useRef<HTMLDivElement | null>(null);
+  const worldCanvas = useRef<HTMLCanvasElement | null>(null);
   const canvas = useRef<HTMLCanvasElement | null>(null);
+  const worldDraws = useRef(0);
   const [width, setWidth] = useState(600);
   const [camera, setCamera] = useState<Camera | null>(null);
   const [hover, setHover] = useState<number | null>(null);
   const drag = useRef<{ x: number; y: number } | null>(null);
+  const shownTheme = useShownTheme();
   const size: Size = useMemo(() => ({ w: width, h: MAP_HEIGHT }), [width]);
   const label = colourBy === "throttle" ? "throttle" : "steer";
   const values = map[label];
@@ -285,36 +327,62 @@ function TrackMap({
     return { xs, ys };
   }, [cam, size, map, mapB]);
 
+  // The world: only when the view, size, theme or track changes. `data-draws` counts the redraws
+  // (the step's hand check: hovering must not redraw it).
+  useEffect(() => {
+    const el = worldCanvas.current;
+    if (!el || !cam) return;
+    const ctx = prepare(el, size);
+    if (!ctx) return;
+    const theme = readTheme(el);
+    ctx.fillStyle = theme.grass;
+    ctx.fillRect(0, 0, size.w, size.h);
+    if (geometry !== null) {
+      const art = trackArt(geometry);
+      const base = ctx.getTransform();
+      ctx.save();
+      ctx.setTransform(base.multiply(new DOMMatrix(worldTransform(cam, size))));
+      drawWorld(ctx, theme, geometry, art, cam, size);
+      ctx.restore();
+      drawBoards(ctx, theme, art, cam, size);
+    }
+    worldDraws.current += 1;
+    el.dataset.draws = String(worldDraws.current);
+  }, [cam, size, geometry, shownTheme]);
+
+  // The dots: whenever what is shown changes, and on hover.
   useEffect(() => {
     const el = canvas.current;
     if (!el || !cam) return;
-    const dpr = window.devicePixelRatio || 1;
-    el.width = Math.round(size.w * dpr);
-    el.height = Math.round(size.h * dpr);
-    const ctx = el.getContext("2d");
+    const ctx = prepare(el, size);
     if (!ctx) return;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    drawMap(ctx, readMapTheme(el), size, cam, geometry);
-    const palette = readPalette(el);
-    const r = Math.max(2, Math.min(4, cam.scale * 0.4));
-    ctx.lineWidth = 1.5;
+    ctx.clearRect(0, 0, size.w, size.h);
+    const palette = readPalette(el, readTheme(el));
+    const r = Math.max(2.5, Math.min(4, cam.scale * 0.4));
     for (let i = 0; i < screen.xs.length; i++) {
       const isB = i >= nA;
       const v = isB ? valuesB![i - nA] : values[i];
       const colour = colourBy === "dataset" ? (isB ? palette.b : palette.a) : pointColour(v, -scale, scale, palette);
       const radius = i === hover ? r + 2 : r;
       ctx.beginPath();
+      ctx.arc(screen.xs[i], screen.ys[i], radius, 0, 2 * Math.PI);
       if (isB && colourBy !== "dataset") {
-        ctx.strokeStyle = colour; // B as rings, so both datasets stay apart on one colour scale
-        ctx.arc(screen.xs[i], screen.ys[i], radius, 0, 2 * Math.PI);
+        // B as rings, so both datasets stay apart on one colour scale; the ring is cased too.
+        ctx.lineWidth = 3.5;
+        ctx.strokeStyle = palette.casing;
+        ctx.stroke();
+        ctx.lineWidth = 1.75;
+        ctx.strokeStyle = colour;
         ctx.stroke();
       } else {
         ctx.fillStyle = colour;
-        ctx.arc(screen.xs[i], screen.ys[i], radius, 0, 2 * Math.PI);
         ctx.fill();
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = palette.casing;
+        ctx.stroke();
       }
     }
-  }, [cam, size, geometry, values, valuesB, nA, colourBy, scale, screen, hover]);
+  }, [cam, size, values, valuesB, nA, colourBy, scale, screen, hover, shownTheme]);
 
   // The wheel zooms around the cursor. Registered by hand, as in the Environment view, because
   // React's wheel listener cannot stop the page from scrolling.
@@ -358,18 +426,26 @@ function TrackMap({
       className="ds-map"
       testId="dataset-map"
       data={{ "data-points": nA, "data-points-b": mapB ? mapB.x.length : 0, "data-colour": colourBy }}
-      title={
+      title="Where the frames were recorded"
+      note={
         <>
-          Where the frames were recorded: {mapB ? <>A&apos;s {every(map)} and B&apos;s {every(mapB)}</> : every(map)}, coloured by{" "}
-          {colourBy === "dataset" ? "dataset" : `the ${colourBy} label`}
+          {mapB ? (
+            <>
+              A&apos;s {every(map)} and B&apos;s {every(mapB)}
+            </>
+          ) : (
+            every(map)
+          )}
+          , coloured by {colourBy === "dataset" ? "dataset" : `the ${colourBy} label`}. Scroll to zoom, drag to move.
         </>
       }
+      actions={colourSwitch}
     >
-      <div className="cmp-plot" ref={box}>
+      <div className="cmp-plot ds-stage" ref={box} style={{ height: MAP_HEIGHT }}>
+        <canvas ref={worldCanvas} className="ds-canvas ds-world" data-testid="dataset-map-world" aria-hidden="true" />
         <canvas
           ref={canvas}
-          className="ds-canvas"
-          style={{ width: "100%", height: MAP_HEIGHT }}
+          className="ds-canvas ds-dots"
           onMouseDown={(e) => {
             const [px, py] = local(e);
             drag.current = { x: px, y: py };
@@ -400,10 +476,10 @@ function TrackMap({
         {colourBy === "dataset" ? (
           <>
             <span className="toy-legend-item">
-              <Swatch side="a" /> A
+              <span className="ds-dot ds-dot-a" /> A
             </span>
             <span className="toy-legend-item">
-              <Swatch side="b" /> B
+              <span className="ds-dot ds-dot-b" /> B
             </span>
           </>
         ) : (
@@ -420,9 +496,9 @@ function TrackMap({
           </>
         )}
         {camera !== null && (
-          <button type="button" className="ds-reset" onClick={() => setCamera(null)} data-testid="dataset-map-reset">
+          <Button testId="dataset-map-reset" icon="reset" variant="ghost" onClick={() => setCamera(null)}>
             Show the whole track
-          </button>
+          </Button>
         )}
       </div>
     </Figure>
@@ -433,49 +509,62 @@ function episodesOf(detail: DatasetDetail): Episode[] {
   return (detail.meta.episodes as Episode[] | undefined) ?? [];
 }
 
+function teacherOf(detail: DatasetDetail): string {
+  return String((detail.meta.teacher as { kind?: string } | undefined)?.kind ?? "?");
+}
+
 /** The header line of one dataset: teacher, track, frames, episodes, the share steering straight. */
 function SummaryLine({ detail, side, testId }: { detail: DatasetDetail; side: Side | null; testId: string }) {
   const frames = Number(detail.meta.demo_frames);
   const episodes = episodesOf(detail);
   const finished = episodes.filter((e) => e.status === "finished").length;
-  const teacher = String((detail.meta.teacher as { kind?: string } | undefined)?.kind ?? "?");
   return (
-    <p className="toylab-summary" data-testid={testId} data-frames={frames}>
+    <p className="ds-summary" data-testid={testId} data-frames={frames}>
       {side && (
         <>
           <Swatch side={side} /> <strong>{side.toUpperCase()}</strong> <code>{detail.dataset_id}</code>:{" "}
         </>
       )}
-      Teacher <strong>{teacher}</strong> on <strong>{String(detail.meta.track)}</strong>: {frames} frames from {episodes.length} episodes (
-      {finished} finished). {formatShare(Number(detail.meta.straight_share))} of the frames steer nearly straight (|steer| &lt; 0.1).
+      Teacher <strong>{teacherOf(detail)}</strong> on <strong>{String(detail.meta.track)}</strong>: {frames} frames from{" "}
+      {episodes.length} episodes ({finished} finished). {formatShare(Number(detail.meta.straight_share))} of the frames steer
+      nearly straight (|steer| &lt; 0.1).
     </p>
   );
 }
 
-/** A dataset's episodes: where each drive started, how it ended and how many frames it gave. */
-function EpisodesTable({ detail, caption, testId }: { detail: DatasetDetail; caption: string; testId: string }) {
+/** How an episode ended, in words: the simulator's status, "timeout" said as "out of time". */
+function endingWord(status: string): string {
+  return status === "timeout" ? "out of time" : status;
+}
+
+/** A dataset's episodes: where each drive started, how it ended (a chip) and how many frames it gave. */
+function EpisodesTable({ detail, caption, testId }: { detail: DatasetDetail; caption: string | null; testId: string }) {
   return (
-    <table className="compare-table" data-testid={testId}>
-      <caption>{caption}</caption>
+    <table className="table ds-episodes" data-testid={testId}>
+      {caption !== null && <caption>{caption}</caption>}
       <thead>
         <tr>
           <th scope="col">Episode</th>
           <th scope="col">Start</th>
-          <th scope="col">Start (m along, m left)</th>
+          <th scope="col">m along, m left</th>
           <th scope="col">Ends</th>
-          <th scope="col">Frames</th>
+          <th scope="col" className="num">
+            Frames
+          </th>
         </tr>
       </thead>
       <tbody>
         {episodesOf(detail).map((e) => (
           <tr key={e.index} data-testid={`${testId}-row`}>
-            <td>{e.index}</td>
+            <td className="num">{e.index}</td>
             <td>{e.start_kind ?? "?"}</td>
-            <td>
+            <td className="num">
               {e.start_s0_m === undefined ? "?" : formatNumber(e.start_s0_m)}, {e.start_lateral_m === undefined ? "?" : formatNumber(e.start_lateral_m)}
             </td>
-            <td>{e.status}</td>
-            <td>{e.frames}</td>
+            <td>
+              <Chip kind={episodeKind(e.status)}>{endingWord(e.status)}</Chip>
+            </td>
+            <td className="num">{e.frames}</td>
           </tr>
         ))}
       </tbody>
@@ -499,13 +588,16 @@ function useDataset(id: string | null, onError: (message: string) => void): Data
   return detail !== null && detail.dataset_id === id ? detail : null;
 }
 
+const COLOUR_LABEL: Record<ColourBy, string> = { steer: "Steer", throttle: "Throttle", dataset: "Dataset" };
+
 /**
  * The dataset inspector (task 6.2, ADR-045): pick a demonstration dataset from `data/demos/` and
  * see what the teacher did (label histograms), what the student will get to see (a histogram of
  * every observation over its whole range, with the share of the range covered densely and
  * reached) and where on the track the frames were recorded. "Compare with" (6.2 follow-up,
  * ADR-046) adds a second dataset B to every chart. The page only draws: every number comes from
- * the server.
+ * the server. Since step X4 it is a dashboard like the other tools: the summary across the top,
+ * the labels, the observations, then the map on the Environment's track beside the episodes.
  */
 export function DatasetView({ headerExtra }: { headerExtra?: ReactNode }) {
   const [list, setList] = useState<DatasetSummary[] | null>(null);
@@ -548,115 +640,183 @@ export function DatasetView({ headerExtra }: { headerExtra?: ReactNode }) {
   const frames = shown ? Number(shown.meta.demo_frames) : 0;
   const framesB = shownB ? Number(shownB.meta.demo_frames) : 0;
   const colourChoices: ColourBy[] = sameTrack ? ["dataset", "steer", "throttle"] : ["steer", "throttle"];
+  const episodes = shown ? episodesOf(shown) : [];
+  const episodesB = shownB ? episodesOf(shownB) : [];
+  const finished = (list: Episode[]) => list.filter((e) => e.status === "finished").length;
+  const andB = (text: ReactNode) => (shownB ? <>B: {text}</> : null);
+
+  const colourSwitch = (
+    <Segmented
+      label="Colour the map by"
+      value={colourBy}
+      onChange={setColourBy}
+      options={colourChoices.map((c) => ({
+        id: c,
+        label: COLOUR_LABEL[c],
+        hint: `Colour the frames by ${c === "dataset" ? "dataset (A or B)" : `the ${c} label`}`,
+        testId: `dataset-colour-${c}`,
+      }))}
+    />
+  );
 
   return (
-    <section className="view toylab" data-testid="datasets">
+    <section className="view toylab dash-view" data-testid="datasets">
       <div className="view-header">
-        <h2>Experiment: demonstration datasets</h2>
+        <h2>Datasets</h2>
         {headerExtra}
       </div>
 
-      <div className="toylab-controls">
-        <label className="picker">
-          <span>Dataset </span>
-          <select
-            data-testid="dataset-select"
-            value={datasetId ?? ""}
-            onChange={(e) => {
-              if (e.target.value === compareId) setCompareId(null);
-              setDatasetId(e.target.value);
-            }}
-            disabled={!list?.length}
-          >
-            {(list ?? []).map((d) => (
-              <option key={d.dataset_id} value={d.dataset_id}>
-                {d.dataset_id} ({d.demo_frames} frames)
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="picker">
-          <span>Compare with </span>
-          <select
-            data-testid="dataset-compare"
-            value={compareId ?? ""}
-            onChange={(e) => setCompareId(e.target.value === "" ? null : e.target.value)}
-            disabled={(list?.length ?? 0) < 2}
-          >
-            <option value="">nothing</option>
-            {(list ?? [])
-              .filter((d) => d.dataset_id !== datasetId)
-              .map((d) => (
-                <option key={d.dataset_id} value={d.dataset_id}>
-                  {d.dataset_id} ({d.demo_frames} frames)
-                </option>
-              ))}
-          </select>
-        </label>
-        <button type="button" onClick={loadList} data-testid="dataset-refresh">
-          Refresh list
-        </button>
-        <div className="segmented" role="group" aria-label="Colour the map by">
-          {colourChoices.map((c) => (
-            <button key={c} type="button" aria-pressed={c === colourBy} onClick={() => setColourBy(c)} data-testid={`dataset-colour-${c}`}>
-              Colour by {c}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {error && <p className="toylab-error">Could not load: {error}</p>}
-      {list !== null && list.length === 0 && (
-        <p className="hint" data-testid="dataset-empty">
-          No datasets yet. Record one with <code>uv run python -m neurodrive demo-record --teacher expert</code> and press Refresh list.
-        </p>
-      )}
-
-      {shown && (
-        <>
-          <SummaryLine detail={shown} side={shownB ? "a" : null} testId="dataset-summary" />
+      <div className="dash">
+        <section className="dash-head span-12">
+          <div className="dash-run">
+            <label className="picker">
+              <span>Dataset </span>
+              <select
+                data-testid="dataset-select"
+                value={datasetId ?? ""}
+                onChange={(e) => {
+                  if (e.target.value === compareId) setCompareId(null);
+                  setDatasetId(e.target.value);
+                }}
+                disabled={!list?.length}
+              >
+                {(list ?? []).map((d) => (
+                  <option key={d.dataset_id} value={d.dataset_id}>
+                    {d.dataset_id} ({d.demo_frames} frames)
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="picker">
+              <span>Compare with </span>
+              <select
+                data-testid="dataset-compare"
+                value={compareId ?? ""}
+                onChange={(e) => setCompareId(e.target.value === "" ? null : e.target.value)}
+                disabled={(list?.length ?? 0) < 2}
+              >
+                <option value="">nothing</option>
+                {(list ?? [])
+                  .filter((d) => d.dataset_id !== datasetId)
+                  .map((d) => (
+                    <option key={d.dataset_id} value={d.dataset_id}>
+                      {d.dataset_id} ({d.demo_frames} frames)
+                    </option>
+                  ))}
+              </select>
+            </label>
+            {shown && <Chip kind="plain">{teacherOf(shown)}</Chip>}
+            <Button testId="dataset-refresh" icon="reset" variant="ghost" onClick={loadList}>
+              Refresh list
+            </Button>
+          </div>
+          {shown && <SummaryLine detail={shown} side={shownB ? "a" : null} testId="dataset-summary" />}
           {shownB && <SummaryLine detail={shownB} side="b" testId="dataset-summary-b" />}
-          {shownB && (
-            <p className="hint">
-              Each bar is the share of its own dataset&apos;s frames, so datasets of different sizes compare fairly.
-            </p>
+          {shown && (
+            <div className="dash-stats">
+              <Stat label="Frames" value={frames} note={andB(framesB) ?? "observation and label pairs"} />
+              <Stat
+                label="Episodes"
+                value={episodes.length}
+                note={
+                  shownB ? (
+                    <>
+                      {finished(episodes)} finished · B: {episodesB.length}, {finished(episodesB)} finished
+                    </>
+                  ) : (
+                    `${finished(episodes)} finished`
+                  )
+                }
+              />
+              <Stat
+                label="Nearly straight"
+                value={formatShare(Number(shown.meta.straight_share))}
+                note={andB(formatShare(Number(shownB?.meta.straight_share))) ?? "of the frames: |steer| < 0.1"}
+              />
+              <Stat label="Track" value={String(shown.meta.track)} note={andB(String(shownB?.meta.track)) ?? `teacher ${teacherOf(shown)}`} />
+            </div>
           )}
+        </section>
 
-          <h3 className="ds-heading">What the teacher did: the labels</h3>
-          <div className="ds-grid ds-grid-big">
-            {shown.labels.map((h, i) => (
-              <HistogramChart key={h.name} a={{ h, frames }} b={shownB ? { h: shownB.labels[i], frames: framesB } : null} big />
-            ))}
+        {error && <p className="toylab-error span-12">Could not load: {error}</p>}
+        {list !== null && list.length === 0 && (
+          <div className="panel span-12">
+            <Missing testId="dataset-empty">
+              No datasets yet. Record one with <code>uv run python -m neurodrive demo-record --teacher expert</code> and press
+              Refresh list.
+            </Missing>
           </div>
+        )}
 
-          <h3 className="ds-heading">What the student will see: the observations</h3>
-          <p className="hint">
-            Each histogram spans the input&apos;s whole range. Under the axis, the thin line is the range the values reach and the thick
-            line where they are dense: bins holding at least 1 % of the frames (the dashed line), enough for training to take them
-            into account. Outside the thick line a network trained on the dataset has seen few or no examples, so it has to guess there.
-          </p>
-          <div className="ds-grid">
-            {shown.observations.map((h, i) => (
-              <HistogramChart key={h.name} a={{ h, frames }} b={shownB ? { h: shownB.observations[i], frames: framesB } : null} />
-            ))}
-          </div>
+        {shown && (
+          <>
+            <section className="panel span-12">
+              <header className="panel-head">
+                <div className="panel-titles">
+                  <h3 className="panel-title">What the teacher did: the labels</h3>
+                  <span className="figure-note">
+                    {shownB
+                      ? "Each bar is the share of its own dataset's frames, so datasets of different sizes compare fairly."
+                      : "Each bar is the share of the dataset's frames in that bin."}
+                  </span>
+                </div>
+              </header>
+              <div className="ds-grid ds-grid-big">
+                {shown.labels.map((h, i) => (
+                  <HistogramChart key={h.name} a={{ h, frames }} b={shownB ? { h: shownB.labels[i], frames: framesB } : null} big />
+                ))}
+              </div>
+            </section>
 
-          <h3 className="ds-heading">Where the frames were recorded</h3>
-          {shownB && !sameTrack && (
-            <p className="hint" data-testid="dataset-map-other-track">
-              B was recorded on {String(shownB.meta.track)}, so the map shows A only.
-            </p>
-          )}
-          <TrackMap geometry={geometry} map={shown.map} mapB={sameTrack && shownB ? shownB.map : null} colourBy={colourBy} />
+            <section className="panel span-12">
+              <header className="panel-head">
+                <div className="panel-titles">
+                  <h3 className="panel-title">What the student will see: the observations</h3>
+                  <span className="figure-note">
+                    Each histogram spans the input&apos;s whole range. Under the axis, the hairline is the range the values reach and
+                    the thick rule where they are dense: bins holding at least 1 % of the frames (the dashed line), enough for
+                    training to take them into account. Outside the thick rule a network trained on the dataset has seen few or no
+                    examples, so it has to guess there.
+                  </span>
+                </div>
+              </header>
+              <div className="ds-grid">
+                {shown.observations.map((h, i) => (
+                  <HistogramChart key={h.name} a={{ h, frames }} b={shownB ? { h: shownB.observations[i], frames: framesB } : null} />
+                ))}
+              </div>
+            </section>
 
-          <EpisodesTable
-            detail={shown}
-            caption={`${shownB ? "A: the" : "The"} episodes: where each drive started, how it ended and how many frames it gave.`}
-            testId="dataset-episodes"
-          />
-          {shownB && <EpisodesTable detail={shownB} caption="B: the episodes." testId="dataset-episodes-b" />}
-        </>
-      )}
+            <div className="panel span-7">
+              {shownB && !sameTrack && (
+                <p className="dash-hint" data-testid="dataset-map-other-track">
+                  B was recorded on {String(shownB.meta.track)}, so the map shows A only.
+                </p>
+              )}
+              <TrackMap
+                geometry={geometry}
+                map={shown.map}
+                mapB={sameTrack && shownB ? shownB.map : null}
+                colourBy={colourBy}
+                colourSwitch={colourSwitch}
+              />
+            </div>
+
+            <section className="panel span-5 ds-episodes-panel">
+              <header className="panel-head">
+                <div className="panel-titles">
+                  <h3 className="panel-title">Episodes</h3>
+                  <span className="figure-note">Where each drive started, how it ended and how many frames it gave.</span>
+                </div>
+              </header>
+              <div className="ds-episodes-scroll">
+                <EpisodesTable detail={shown} caption={shownB ? "A" : null} testId="dataset-episodes" />
+                {shownB && <EpisodesTable detail={shownB} caption="B" testId="dataset-episodes-b" />}
+              </div>
+            </section>
+          </>
+        )}
+      </div>
     </section>
   );
 }

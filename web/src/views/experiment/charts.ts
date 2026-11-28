@@ -236,6 +236,41 @@ export function toyRunSummary(config: Record<string, unknown>): ToyRunSummary {
   };
 }
 
+// ---- Toy lab (step X4) ----
+
+/** The toy tasks in the order the course meets them (task 3.6): one input first, then two. */
+export const TOY_TASKS = ["toy_line", "toy_sine", "toy_noisy_sine", "toy_xor", "toy_two_spirals"];
+
+/**
+ * Toy runs grouped by task for the run picker: the known tasks in course order, then any other
+ * toy method by name; inside a group the server's order (newest first) is kept, and empty groups
+ * are left out. Example: runs [xor a, sine b, xor c] give [sine: b], [xor: a, c].
+ */
+export function runsByTask<R extends { method: string }>(runs: readonly R[]): { task: string; runs: R[] }[] {
+  const order = (task: string) => {
+    const i = TOY_TASKS.indexOf(task);
+    return i >= 0 ? i : TOY_TASKS.length;
+  };
+  const groups = new Map<string, R[]>();
+  for (const r of runs) {
+    if (!groups.has(r.method)) groups.set(r.method, []);
+    groups.get(r.method)!.push(r);
+  }
+  return [...groups.entries()]
+    .sort(([a], [b]) => order(a) - order(b) || a.localeCompare(b))
+    .map(([task, list]) => ({ task, runs: list }));
+}
+
+/**
+ * A toy network's node radius from the row spacing g of its widest layer: r = min(7, max(2.5,
+ * 0.4·g)), the Network view's rule (`nodeRadius`) with the toy lab's 7 px nodes as the ceiling.
+ * Example: 1-16-1 in a 260 px frame with 26 px free above and below: g = 208 / 15 = 13.87,
+ * r = 5.55 (neighbours 2.77 px apart instead of overlapping).
+ */
+export function toyNodeRadius(gap: number): number {
+  return Math.min(7, Math.max(2.5, 0.4 * gap));
+}
+
 // ---- Compare runs (task 4.7b, ADR-033) ----
 
 /** How many groups can be compared at once: one per categorical colour slot, never recycled. */

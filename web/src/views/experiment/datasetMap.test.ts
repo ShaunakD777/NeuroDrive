@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { barSpan, colourScale, denseStretches, formatShare, nearestPoint, parseHex, pointColour, sharedColourScale } from "./datasetMap";
+import { barSpan, colourScale, episodeKind, denseStretches, formatShare, nearestPoint, parseHex, pointColour, sharedColourScale } from "./datasetMap";
 
 const palette = { pos: [0, 0, 200] as [number, number, number], neg: [200, 100, 0] as [number, number, number], mid: [100, 100, 100] as [number, number, number] };
 
@@ -80,5 +80,15 @@ describe("formatShare", () => {
     expect(formatShare(0.8819)).toBe("88 %");
     expect(formatShare(0.0003)).toBe("0.03 %");
     expect(formatShare(0)).toBe("0 %");
+  });
+});
+
+describe("episodeKind (step X4)", () => {
+  it("gives each ending its chip", () => {
+    expect(episodeKind("finished")).toBe("ok");
+    expect(episodeKind("crashed")).toBe("bad");
+    expect(episodeKind("stalled")).toBe("warn");
+    expect(episodeKind("timeout")).toBe("idle");
+    expect(episodeKind("?")).toBe("idle");
   });
 });

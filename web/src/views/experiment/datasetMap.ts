@@ -2,6 +2,7 @@
 // finding the point under the mouse, and (6.2 follow-up) placing paired bars and the dense line. Pure functions, so they can be unit-tested. Every number
 // about the dataset comes from the server; this only decides how to draw it.
 
+import type { ChipKind } from "../../components/ui/controls";
 import { divergingMix } from "./charts";
 
 /** "#rrggbb" (or "#rgb") to [r, g, b] in 0..255; anything else gives null. */
@@ -119,4 +120,16 @@ export function formatShare(share: number): string {
   const p = share * 100;
   if (p < 0.1) return `${p.toPrecision(1)} %`;
   return `${p < 10 ? p.toFixed(1) : Math.round(p)} %`;
+}
+
+/**
+ * The chip of an episode's ending in the episodes table (step X4): finished is good, crashed bad,
+ * stalled a warning, anything else (out of time, unknown) neutral. Colour is never alone: the
+ * chip also carries an icon and the word.
+ */
+export function episodeKind(status: string): ChipKind {
+  if (status === "finished") return "ok";
+  if (status === "crashed") return "bad";
+  if (status === "stalled") return "warn";
+  return "idle";
 }

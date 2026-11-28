@@ -6,14 +6,17 @@ import { Figure, Plot, pointerIn, useBox, XAxis, YAxis } from "./Plot";
 
 const HEIGHT = 240;
 const M = { left: 56, right: 16, top: 14, bottom: 40 };
+/** The chosen checkpoint's column (DESIGN_SPEC §8.4): 8 px of accent under the line (step X4). */
+const CURSOR = 8;
 
 /** Position of epoch u on a log axis: u + 1, so epoch 0 sits at the left edge. */
 const shift = (u: number) => u + 1;
 
 /**
  * The run's loss after every epoch, both axes on a log scale (the loss falls by factors of ten and
- * most of that happens in the first epochs). Rings mark the checkpoints; the selected one has a
- * cursor line. Hovering shows the epoch and loss under the pointer; clicking a ring selects it.
+ * most of that happens in the first epochs). Rings mark the checkpoints; the selected one sits in
+ * the accent column every chart uses for the chosen moment (step X4), at x(u) = L + W·log₁₀(u + 1)
+ * / log₁₀(E + 1) for epoch u of E. Hovering shows the epoch and loss under the pointer; clicking a ring selects it.
  * Drawn at its real size (step X1).
  */
 export function LossChart({
@@ -76,18 +79,18 @@ export function LossChart({
       >
         <YAxis box={box} scale={y} ticks={yTicks} format={formatPowerOfTen} label="loss (log scale)" />
         <XAxis box={box} scale={(t) => x(shift(t))} ticks={xTicks} label="epoch (log scale)" />
-        <path className="toy-line" d={linePath(px, py)} data-testid="loss-line" />
         {selected !== null && (
-          <line
-            className="toy-cursor"
+          <rect
+            className="evolution-cursor"
             data-testid="loss-cursor"
             data-unit={selected}
-            x1={x(shift(selected))}
-            x2={x(shift(selected))}
-            y1={box.top}
-            y2={box.bottom}
+            x={x(shift(selected)) - CURSOR / 2}
+            y={box.top}
+            width={CURSOR}
+            height={box.bottom - box.top}
           />
         )}
+        <path className="toy-line" d={linePath(px, py)} data-testid="loss-line" />
         <rect
           className="toy-hit"
           x={box.left}
