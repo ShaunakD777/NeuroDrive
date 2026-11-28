@@ -969,6 +969,28 @@ With an output selected, its four strongest contributors (largest |w·a| in Pyth
 `strongestInto`) stay lit (`data-path`). The lineage sentence names the parents' ranks
 (`originText`).
 
+*Since redesign step X2, the Timeline as a dashboard:* `Timeline.tsx` lays the tool out on a
+12-column grid (`.dash`, container queries on the view: panels go full width under 860 px). On
+top the run (picker, method and status chips, a settings line from `GET runs/{id}` via
+`runSummary.ts` `configText`, track, start shift, "Watch the expert") with four headline numbers;
+then a sticky bar with the cursor and its buttons. For a GA run the cursor is a **generation**
+(slider `timeline-slider` over 1 … n, owned by the Timeline; a click on any chart or on the starts
+map sets it too) and nothing is loaded by moving it: **Replay champion** replays the newest
+checkpoint u ≤ g, **Race generation g** races it (as in 7.6). `Evolution.tsx` is the GA dashboard
+(it fetches the all-starts view always and `?start=k` for "Fitness on"); its charts are one file
+each (`FitnessChart`, `DistributionChart`, `Histogram`, `DiversityChart`, `StartsMap`,
+`OutcomeGrid`) on `GenerationFrame.tsx` (shared margins, the generation axis with generation 1
+added when it fits, the cursor as an accent column). The fitness chart adds the middle-half band
+(Q1 to Q3 from the server) and a ring per checkpoint (all-starts view only); the heat map sits
+under it with the same margins; outcome cells use `--ok-fill`, `--bad-fill`, `--warn-fill`,
+`--idle-fill`, the racing start is outlined dashed and the selected car solid; the ancestry is
+drawn in `--accent` over the dashed best. `ExamCard.tsx` shows the Driving Exam card of the newest
+examined unit u ≤ g (or of the chosen checkpoint): training and held-out blocks, a row per track
+(the chosen track marked), and under it the per-car rows of the chosen track (clicking one selects
+the car while that checkpoint is replayed). With no card up to g it offers the first examined
+generation. For every other method the cursor stays a checkpoint and every move replays it, as in
+5.9; its panels are the metric's `LiveChart` and the exam card.
+
 ### 8.3 Output-neuron inspector (built up over phases)
 1. Readout: the value plus its physical meaning ("−0.93 = hard left").
 2. Contributions: c_i = W[j, i] · a_i for each incoming connection, sorted; total = Σ c_i + b_j.

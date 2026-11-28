@@ -2045,3 +2045,30 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   old stretched charts did too; the margin is now computed from the longest label.
 - Open question: at 400 px a 117-generation axis shows only 50 and 100; should a generation axis
   always show generation 1 as well, as the prototype does?
+
+### 2026-11-28 — Redesign step X2: the Timeline dashboard
+- What was built: the Timeline as a 12-column dashboard. On top the run (method and status chips,
+  settings line, track, start shift) with four headline numbers; a bar that stays at the top of the
+  view while it scrolls; for a GA run the fitness chart (now with the middle-half band and a ring
+  per checkpoint) with the heat map under it on the same generation axis, beside the Driving Exam
+  card (training and held-out blocks, a row per track, the per-car rows under it); then histogram,
+  diversity and starts map; then the outcome grid (status fills, raced start dashed, selected car
+  solid) beside the ancestry (accent over a dashed best). `Evolution.tsx` was split into one file
+  per chart plus `GenerationFrame.tsx`. A GA run's slider now moves over generations (one cursor for
+  every chart); "Replay champion" replays the newest checkpoint at or before it. No browser test
+  changed: 20/20 Experiment specs, 307 unit tests, 2,114 Python tests.
+- Concept: linked selection. The chosen generation is one piece of state owned by the page; every
+  chart draws it (an accent column) and any chart can change it.
+- Key equation(s) in words: the exam card (and the champion) for generation g is the newest
+  examined (checkpointed) unit u ≤ g; the generation axis gives every generation a column of
+  (plot width) / n pixels, the same in every chart with the same margins.
+- What we observed: an S6 run has 31 checkpoints in 117 generations and one exam card (generation
+  117), so a checkpoint slider could never reach most generations, and the exam panel at
+  generation 50 now says so and offers "Go to generation 117". Under simulated protanopia,
+  deuteranopia and tritanopia the closest pair of outcome fills stays ΔE00 ≥ 15.4.
+- Surprise or difficulty: at 1440 px with the drawer open the Experiment view is only about
+  1,080 px wide, so a 1,100 px breakpoint stacked every panel; container queries on the view (not
+  the window) with an 860 px breakpoint fixed it. Tiny histogram bars put their counts side by
+  side ("2 2" read as 22); counts are now shown only where the band is at least 16 px wide.
+- Open question: should clicking an outcome cell of the start already racing only select that car
+  (as the prototype does) instead of restarting the race?

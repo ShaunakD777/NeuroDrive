@@ -4,7 +4,7 @@ import type { Ancestry as AncestryView, AncestryStepView, EvolutionView } from "
 import { fetchAncestry } from "../../api/rest";
 import { ChartHover } from "./ChartHover";
 import { formatNumber, linePath, nearestIndex } from "./charts";
-import { GenerationFrame, generationAt, generationScale, M, valueAxis } from "./Evolution";
+import { GenerationFrame, generationAt, generationScale, M, valueAxis } from "./GenerationFrame";
 import { Figure, Plot, pointerIn, useBox } from "./Plot";
 import { lineSummary, MARKS, markOf, stepText, type Mark } from "./ancestryChart";
 import { topEdge } from "./evolutionCharts";
@@ -38,7 +38,8 @@ function MarkKey({ mark }: { mark: Mark }) {
  * to generation 1, drawn over the generation's best fitness, with a marker per generation shaped by
  * how that ancestor came about, and a table. Clicking a marker races that generation with that
  * ancestor selected. The line comes from `GET .../generations/{g}/ancestry`. Drawn at its real
- * size (step X1).
+ * size (step X1); since step X2 it is one panel of the Timeline dashboard, the line in the accent
+ * colour over the dashed best of each generation, with the chosen generation's column.
  */
 export function Ancestry({
   runId,
@@ -79,29 +80,32 @@ export function Ancestry({
   const toUnit = generationAt(units, box);
 
   const header = (
-    <div className="evolution-actions">
-      <label className="picker">
-        <span>Line of descent of </span>
-        <select
-          data-testid="ancestry-row"
-          value={row === null ? "champion" : String(row)}
-          onChange={(e) => setRow(e.target.value === "champion" ? null : Number(e.target.value))}
-        >
-          <option value="champion">generation {unit}&apos;s champion</option>
-          {Array.from({ length: view.population }, (_, i) => (
-            <option key={i} value={i}>
-              row {i} of generation {unit}
-            </option>
-          ))}
-        </select>
-      </label>
-    </div>
+    <label className="picker ancestry-picker">
+      <span>Line of </span>
+      <select
+        data-testid="ancestry-row"
+        value={row === null ? "champion" : String(row)}
+        onChange={(e) => setRow(e.target.value === "champion" ? null : Number(e.target.value))}
+      >
+        <option value="champion">generation {unit}&apos;s champion</option>
+        {Array.from({ length: view.population }, (_, i) => (
+          <option key={i} value={i}>
+            row {i} of generation {unit}
+          </option>
+        ))}
+      </select>
+    </label>
   );
+  const title = `Ancestry of generation ${unit}'s ${row === null ? "champion" : `row ${row}`}`;
   if (error)
     return (
       <section className="ancestry" data-testid="ancestry" data-steps={0}>
-        <h3 className="evolution-title">Ancestry</h3>
-        {header}
+        <div className="figure-head">
+          <div className="figure-titles">
+            <span className="figure-title">{title}</span>
+          </div>
+          {header}
+        </div>
         <p className="hint" data-testid="ancestry-error">
           {error}
         </p>
@@ -109,7 +113,12 @@ export function Ancestry({
     );
   // While another line loads, keep showing this run's last one, so the section (and an opened
   // table) stays in place instead of flashing to a loading line.
-  if (answer === null || answer.run_id !== runId) return <p className="hint">Loading the line of descent…</p>;
+  if (answer === null || answer.run_id !== runId)
+    return (
+      <div className="skeleton-block" aria-busy="true">
+        <span>Loading the line of descent…</span>
+      </div>
+    );
   const steps = answer.steps;
   const sum = lineSummary(steps);
   const byUnit = steps.slice().reverse(); // oldest first, for the path
@@ -121,20 +130,13 @@ export function Ancestry({
   const parents = steps.length - 1;
   return (
     <section className="ancestry" data-testid="ancestry" data-steps={steps.length} data-row={answer.row}>
-      <h3 className="evolution-title">Ancestry</h3>
-      {header}
-      <p className="hint" data-testid="ancestry-summary">
-        Row {answer.row} of generation {unit} goes back {parents} generation{parents === 1 ? "" : "s"} to a network of
-        generation {steps[steps.length - 1].unit}: {sum.elite} elite cop{sum.elite === 1 ? "y" : "ies"}, {sum.child}{" "}
-        child{sum.child === 1 ? "" : "ren"} ({sum.crossed} crossed), {sum.mutated} gene{sum.mutated === 1 ? "" : "s"}{" "}
-        mutated along the line. Each step goes to the parent that gave more genes. Click a marker to race that
-        generation with that ancestor selected.
-      </p>
       <Figure
         testId="ancestry-chart"
         data={{ "data-points": steps.length }}
         objective="fitness"
-        title="Fitness F of each ancestor, over each generation's best"
+        title={title}
+        note="Fitness F of each ancestor, over each generation's best."
+        actions={header}
         footer={
           <div className="net-legend">
             {MARKS.filter((m) => m.key !== "unknown" || steps.some((s) => s.origin === "unknown")).map((m) => (
@@ -191,6 +193,13 @@ export function Ancestry({
           />
         </Plot>
       </Figure>
+      <p className="hint ancestry-summary" data-testid="ancestry-summary">
+        Row {answer.row} of generation {unit} goes back {parents} generation{parents === 1 ? "" : "s"} to a network of
+        generation {steps[steps.length - 1].unit}: {sum.elite} elite cop{sum.elite === 1 ? "y" : "ies"}, {sum.child}{" "}
+        child{sum.child === 1 ? "" : "ren"} ({sum.crossed} crossed), {sum.mutated} gene{sum.mutated === 1 ? "" : "s"}{" "}
+        mutated along the line. Each step goes to the parent that gave more genes. Click a marker to race that
+        generation with that ancestor selected.
+      </p>
       <details className="evolution-table">
         <summary>Table of the line of descent</summary>
         <table className="compare-table" data-testid="ancestry-table">

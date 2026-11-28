@@ -1,32 +1,19 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import type { RunSummary, StartShift } from "../../api/generated";
-import { fetchExamCard, fetchRuns } from "../../api/rest";
+import { fetchRunDetail, fetchRuns } from "../../api/rest";
+import { Button, Chip, Stat } from "../../components/ui/controls";
 import { useLive } from "../../state/live";
 import { useRunsSocket } from "../../state/runsSocket";
 import { defaultMetric, plottableKeys, series } from "../../state/runsWatch";
 import { useSelection } from "../../state/selection";
 import { defaultGhost } from "../environment/population";
 import { formatNumber, shortName } from "./charts";
-import { Evolution } from "./Evolution";
+import { CarRows, ExamCard, useExamCard } from "./ExamCard";
+import { Evolution, Loading, Missing } from "./Evolution";
 import { LiveChart } from "./LiveChart";
-
-/** One car's result on one exam track, as the card stores it (only the fields shown here). */
-interface Episode {
-  start_index: number;
-  start_s0_m: number;
-  start_lateral_m: number;
-  status: string;
-  progress_frac: number;
-  time_s: number;
-  laps: number;
-}
-
-interface CardTrack {
-  track: string;
-  split: string;
-  episodes: Episode[];
-}
+import { Figure } from "./Plot";
+import { atOrBefore, configText, configValue, methodLabel, percent, statusKind } from "./runSummary";
 
 /** Runs whose checkpoints drive: everything but toy runs, with at least one checkpoint. */
 function drivingRuns(runs: readonly RunSummary[]): RunSummary[] {
@@ -44,21 +31,24 @@ function sameShift(a: StartShift | null, b: StartShift | null): boolean {
 }
 
 /**
- * The run timeline (task 5.9, ADR-042): pick a driving run and a track, then move along the run's
- * checkpoints. Every move replays that checkpoint's exam drive in the live session (the
- * Environment view shows the 10 cars, the Network view the checkpoint's network and what changed),
- * puts the cursor on the run's chart, and lists what the exam card says each car did on that
- * track. The page only sends commands and draws: the drive, the card and the change come from
- * the server. The run's history arrives over /ws/runs, so a run still training grows here too.
- * For a GA run the Evolution panel (task 7.7) follows the slider's generation.
+ * The run timeline (task 5.9, ADR-042; a dashboard since step X2): pick a driving run and a track,
+ * then move along the run. For a GA run the page's cursor is a generation (the bar's slider, or a
+ * click on any chart), and "Replay champion" or "Race generation g" load it into the live session;
+ * for every other method the cursor is a checkpoint, and every move replays its exam drive (the
+ * Environment view shows the 10 cars, the Network view the checkpoint's network and what changed).
+ * Beside the run's chart sits the Driving Exam card of that checkpoint (for a GA run the newest
+ * one examined at or before the generation), with what each car did on the chosen track. The page
+ * only sends commands and draws: the drives, the cards and the change come from the server. The
+ * run's history arrives over /ws/runs, so a run still training grows here too.
  */
 export function Timeline({ headerExtra }: { headerExtra?: ReactNode }) {
   const [runs, setRuns] = useState<RunSummary[] | null>(null);
   const [runId, setRunId] = useState<string | null>(null);
   const [track, setTrack] = useState("train_loop_01");
-  const [index, setIndex] = useState<number | null>(null);
-  const [card, setCard] = useState<{ key: string; tracks: CardTrack[] } | null>(null);
+  const [index, setIndex] = useState<number | null>(null); // the checkpoint (other methods), null = newest
+  const [picked, setPicked] = useState<number | null>(null); // the generation (GA), null = newest
   const [error, setError] = useState<string | null>(null);
+  const [detail, setDetail] = useState<{ runId: string; config: Record<string, unknown> } | null>(null);
   // Perturbed starts (task 6.5, ADR-048): every exam start moved sideways and turned.
   const [shiftM, setShiftM] = useState(0);
   const [shiftDeg, setShiftDeg] = useState(0);
@@ -88,30 +78,55 @@ export function Timeline({ headerExtra }: { headerExtra?: ReactNode }) {
   useEffect(loadRuns, []);
 
   // The run's metrics, checkpoints and exam headlines over /ws/runs (task 5.8); never the previous
-  // run's in the render after a switch (task S0). A new run starts at its newest checkpoint.
+  // run's in the render after a switch (task S0). A new run starts at its newest moment.
   const { watch } = useRunsSocket(runId);
-  useEffect(() => setIndex(null), [runId]);
-
-  const units = watch.checkpoints;
-  const at = units.length === 0 ? null : Math.min(index ?? units.length - 1, units.length - 1);
-  const unit = at === null ? null : units[at];
-
-  // The card of the checkpoint shown (the per-car results of the replayed drive).
-  const hasCard = unit !== null && watch.exams.some((e) => e.unit === unit);
   useEffect(() => {
-    if (runId === null || unit === null || !hasCard) return;
+    setIndex(null);
+    setPicked(null);
+  }, [runId]);
+  useEffect(() => {
+    if (runId === null) return;
     let live = true;
-    const key = `${runId}/${unit}`;
-    fetchExamCard(runId, unit)
-      .then((answer) => live && setCard({ key, tracks: answer.card.tracks as CardTrack[] }))
-      .catch((e: Error) => live && setError(e.message));
+    fetchRunDetail(runId)
+      .then((d) => live && setDetail({ runId, config: d.config }))
+      .catch(() => live && setDetail(null));
     return () => {
       live = false;
     };
-  }, [runId, unit, hasCard]);
-  const shownCard = card !== null && card.key === `${runId}/${unit}` ? card : null;
-  const examTracks = shownCard?.tracks.map((t) => t.track) ?? [track];
-  const part = shownCard?.tracks.find((t) => t.track === track) ?? null;
+  }, [runId]);
+
+  const run = runs?.find((r) => r.run_id === runId) ?? null;
+  const isGa = run?.method === "ga";
+  const units = watch.checkpoints;
+  const examUnits = watch.exams.map((e) => e.unit);
+
+  // Other methods: the cursor is a checkpoint.
+  const at = isGa || units.length === 0 ? null : Math.min(index ?? units.length - 1, units.length - 1);
+  const unit = at === null ? null : units[at];
+  // A GA run: the cursor is a generation (its metrics lines are generations 1 … n).
+  const generations = useMemo(
+    () => watch.records.map((r) => r.unit).filter((u): u is number => typeof u === "number"),
+    [watch.records],
+  );
+  const lastGeneration = generations.length ? generations[generations.length - 1] : null;
+  const generation =
+    !isGa || lastGeneration === null
+      ? null
+      : Math.min(Math.max(picked ?? lastGeneration, Math.max(1, generations[0])), lastGeneration);
+
+  // The checkpoint the bar replays: the chosen one, or for a GA run the newest champion at or
+  // before the generation; the exam card shown: that checkpoint's, or the newest examined one.
+  const replayUnit = isGa ? (generation === null ? null : atOrBefore(units, generation)) : unit;
+  const examUnit = isGa
+    ? generation === null
+      ? null
+      : atOrBefore(examUnits, generation)
+    : unit !== null && examUnits.includes(unit)
+      ? unit
+      : null;
+  const { card, error: cardError } = useExamCard(runId, examUnit);
+  const examTracks = card?.tracks.map((t) => t.track) ?? [track];
+  const part = card?.tracks.find((t) => t.track === track) ?? null;
 
   /** Replay checkpoint `u` on `onTrack`; keeps playing if the live drive was playing. */
   function replay(u: number, onTrack = track) {
@@ -130,13 +145,11 @@ export function Timeline({ headerExtra }: { headerExtra?: ReactNode }) {
   const metric = defaultMetric(keys);
   const drawn = useMemo(() => (metric ? series(watch.records, metric) : { unit: [], value: [] }), [watch.records, metric]);
   const isReplayed =
-    replaying !== null && replaying.run === runId && replaying.unit === unit && sameShift(replayedShift, shift);
+    replaying !== null && replaying.run === runId && replaying.unit === replayUnit && sameShift(replayedShift, shift);
   const expertShown = policy === "expert" && replayedShift !== null && sameShift(replayedShift, shift);
-  const run = runs?.find((r) => r.run_id === runId) ?? null;
-  // A GA run (task 7.6): the checkpoint of unit u is generation u's champion, so the slider's unit
-  // names a generation to race (unit 0 is the first generation before it was scored).
-  const generation = unit === null ? null : Math.max(1, unit);
+  // A GA run (task 7.6): race the chosen generation (not only its champion).
   const isRaced = raced !== null && raced.run === runId && raced.unit === generation;
+  const racing = raced !== null && raced.run === runId ? { unit: raced.unit, start: raced.start } : null;
   /** Race generation `g` from evaluation start `start` (0-based); with `car`, select that car too. */
   function raceGeneration(g: number | null = generation, start = 0, car?: number) {
     if (runId === null || g === null) return;
@@ -148,14 +161,11 @@ export function Timeline({ headerExtra }: { headerExtra?: ReactNode }) {
     if (car !== undefined) send({ type: "select_car", index: car });
   }
 
-  return (
-    <section className="view toylab" data-testid="timeline">
-      <div className="view-header">
-        <h2>Experiment: run timeline</h2>
-        {headerExtra}
-      </div>
-
-      <div className="toylab-controls">
+  const status = (runId !== null ? watch.runs[runId]?.status : undefined) ?? run?.status ?? "";
+  const settings = run !== null && detail !== null && detail.runId === run.run_id ? configText(run.method, detail.config) : "";
+  const head = (
+    <>
+      <div className="dash-run">
         <label className="picker">
           <span>Run </span>
           <select
@@ -171,6 +181,18 @@ export function Timeline({ headerExtra }: { headerExtra?: ReactNode }) {
             ))}
           </select>
         </label>
+        {run && (
+          <Chip kind="plain" icon={isGa ? "dna" : null}>
+            {methodLabel(run.method)}
+          </Chip>
+        )}
+        {status && <Chip kind={statusKind(status)}>{status}</Chip>}
+        {settings && <span className="dash-settings">{settings}</span>}
+        <Button testId="timeline-refresh" icon="reset" variant="ghost" onClick={loadRuns}>
+          Refresh list
+        </Button>
+      </div>
+      <div className="dash-run dash-run-controls" data-testid="timeline-shift">
         <label className="picker">
           <span>Track </span>
           <select
@@ -178,7 +200,7 @@ export function Timeline({ headerExtra }: { headerExtra?: ReactNode }) {
             value={track}
             onChange={(e) => {
               setTrack(e.target.value);
-              if (unit !== null) replay(unit, e.target.value);
+              if (replayUnit !== null) replay(replayUnit, e.target.value);
             }}
           >
             {examTracks.map((t) => (
@@ -188,12 +210,6 @@ export function Timeline({ headerExtra }: { headerExtra?: ReactNode }) {
             ))}
           </select>
         </label>
-        <button type="button" onClick={loadRuns} data-testid="timeline-refresh">
-          Refresh list
-        </button>
-      </div>
-
-      <div className="toylab-controls" data-testid="timeline-shift">
         <label className="picker">
           <span>Start shift sideways (m, left +) </span>
           <input
@@ -218,136 +234,266 @@ export function Timeline({ headerExtra }: { headerExtra?: ReactNode }) {
             onChange={(e) => setShiftDeg(Number.isFinite(e.target.valueAsNumber) ? e.target.valueAsNumber : 0)}
           />
         </label>
-        <button
-          type="button"
-          data-testid="timeline-shift-expert"
+        <Button
+          testId="timeline-shift-expert"
           disabled={shift === null || expertShown}
           onClick={() => loadScenario({ track, policy: "expert", start_shift: shift })}
         >
           {expertShown ? "The expert drives these starts" : "Watch the expert from these starts"}
-        </button>
+        </Button>
       </div>
+    </>
+  );
 
-      {error && <p className="toylab-error">Could not load: {error}</p>}
-      {runs !== null && runs.length === 0 && (
-        <p className="hint" data-testid="timeline-empty">
+  // ── The Driving Exam panel ─────────────────────────────────────────────────────────────────
+  const firstExam = examUnits.length ? Math.min(...examUnits) : null;
+  let examBody: ReactNode;
+  if (isGa && generation === null) {
+    examBody = <Loading what="the run's history" height={260} />;
+  } else if (examUnit === null) {
+    if (isGa)
+      examBody =
+        firstExam !== null ? (
+          <Missing
+            testId="timeline-no-exam"
+            action={
+              <Button testId="timeline-go-exam" onClick={() => setPicked(firstExam)}>
+                Go to generation {firstExam}
+              </Button>
+            }
+          >
+            No champion was examined up to generation {generation}. The first exam is at generation {firstExam}.
+          </Missing>
+        ) : (
+          <Missing testId="timeline-no-exam">No champion of this run has been examined yet.</Missing>
+        );
+    else
+      examBody =
+        unit === null ? (
+          <Missing>This run has no checkpoint yet.</Missing>
+        ) : (
+          <Missing testId="timeline-no-exam">Unit {unit} has no exam card, so there are no per-car results to show.</Missing>
+        );
+  } else if (cardError !== null) {
+    examBody = <p className="toylab-error">Could not load the exam card: {cardError}</p>;
+  } else if (card === null) {
+    examBody = <Loading what={`the exam card of unit ${examUnit}`} height={260} />;
+  } else {
+    examBody = (
+      <>
+        <ExamCard card={card} subject={isGa ? `Champion of generation ${examUnit}` : `Checkpoint ${examUnit}`} track={track} />
+        {part !== null && shift !== null && (
+          <p className="hint" data-testid="timeline-card-shifted">
+            The exam card describes the exam&apos;s own starts, not shifted ones, so its per-car rows are not shown. Set
+            the shift to 0 m and 0° to see them; the Environment view&apos;s HUD shows how each shifted car ends.
+          </p>
+        )}
+        {part !== null && shift === null && (
+          <CarRows
+            part={part}
+            unit={examUnit}
+            selectable={isReplayed && replayUnit === examUnit}
+            selectedCar={selectedCar}
+            onSelect={selectCar}
+          />
+        )}
+      </>
+    );
+  }
+  const exam = (
+    <Figure
+      testId="exam-figure"
+      objective="exam"
+      title={examUnit === null ? "Driving Exam" : `Driving Exam · ${isGa ? `champion of generation ${examUnit}` : `checkpoint ${examUnit}`}`}
+      note={
+        isGa && examUnit !== null && examUnit !== generation
+          ? `The newest champion examined up to generation ${generation}.`
+          : "The same tracks, starts and limits for every method."
+      }
+    >
+      {examBody}
+    </Figure>
+  );
+
+  const replayHint = isReplayed
+    ? `The Environment view (page or drawer) drives ${isGa ? `generation ${replayUnit}'s champion` : "this checkpoint's network"} from the exam's 10 starts${shift === null ? "" : `, each moved ${shiftM} m sideways and turned ${shiftDeg}°`}; press Play there. The Network view shows the network and what changed since the previous checkpoint.`
+    : null;
+
+  let body: ReactNode;
+  if (error) body = <p className="toylab-error span-12">Could not load: {error}</p>;
+  else if (runs === null)
+    body = (
+      <div className="panel span-12">
+        <Loading what="the run folders" height={300} />
+      </div>
+    );
+  else if (runs.length === 0)
+    body = (
+      <div className="panel span-12">
+        <Missing testId="timeline-empty">
           No driving runs yet. Start one in the Training tab, or run{" "}
           <code>uv run python -m neurodrive train --config configs/random_search.yaml</code> and press Refresh list.
-        </p>
-      )}
+        </Missing>
+      </div>
+    );
 
-      {unit !== null && at !== null && (
-        <div className="toylab-slider">
-          <label htmlFor="timeline-slider">Checkpoint</label>
-          <input
-            id="timeline-slider"
-            data-testid="timeline-slider"
-            type="range"
-            min={0}
-            max={units.length - 1}
-            step={1}
-            value={at}
-            onChange={(e) => moveTo(Number(e.target.value))}
-          />
-          <span data-testid="timeline-label" data-unit={unit}>
-            unit {unit} ({at + 1} of {units.length})
-          </span>
-          <button type="button" onClick={() => replay(unit)} data-testid="timeline-replay" disabled={isReplayed}>
-            {isReplayed ? "Replaying in the Environment view" : "Replay this checkpoint"}
-          </button>
-          {run?.method === "ga" && (
-            <button type="button" onClick={() => raceGeneration()} data-testid="timeline-race" disabled={isRaced}>
-              {isRaced ? `Generation ${generation} races in the Environment view` : `Race generation ${generation}`}
-            </button>
-          )}
+  if (body === undefined && isGa && runId !== null) {
+    return (
+      <section className="view toylab dash-view" data-testid="timeline">
+        <div className="view-header">
+          <h2>Timeline</h2>
+          {headerExtra}
         </div>
-      )}
-      {run?.method === "ga" && unit !== null && (
-        <p className="hint" data-testid="timeline-race-hint">
-          {isRaced
-            ? `All ${raced?.size} networks of generation ${generation} race from start ${(raced?.start ?? 0) + 1} in the Environment view, coloured by their fitness rank, with ${raced?.ghost_unit === null ? "no ghost" : `generation ${raced?.ghost_unit}'s champion as a ghost`}; press Play there and click any car to see its network. Change the generation, start and ghost there.`
-            : `"Race generation ${generation}" puts the whole generation (not only its champion) on the track in the Environment view.`}
-        </p>
-      )}
-      {unit !== null && (
-        <p className="hint">
-          {isReplayed
-            ? `The Environment view (page or drawer) drives this checkpoint's network from the exam's 10 starts${shift === null ? "" : `, each moved ${shiftM} m sideways and turned ${shiftDeg}°`}; press Play there. The Network view shows the network and what changed since the previous checkpoint.`
-            : "Move the slider (or press Replay) to load this checkpoint into the Environment and Network views."}
-        </p>
-      )}
-
-      {metric !== null && unit !== null && (
-        <LiveChart
-          unit={drawn.unit}
-          value={drawn.value}
-          metric={metric}
-          budgetUnits={null}
-          examUnits={units}
-          cursor={unit}
-          onPick={(u) => {
-            const i = units.indexOf(u);
-            if (i >= 0) moveTo(i);
-          }}
-        />
-      )}
-
-      {run?.method === "ga" && runId !== null && (
         <Evolution
           runId={runId}
-          sliderUnit={unit}
+          head={head}
           generations={watch.records.length}
-          onRace={(g, start, car) => raceGeneration(g, start, car)}
-          racing={raced !== null && raced.run === runId ? { unit: raced.unit, start: raced.start } : null}
-        />
-      )}
-
-      {part !== null && unit !== null && shift !== null && (
-        <p className="hint" data-testid="timeline-card-shifted">
-          The exam card describes the exam's own starts, not shifted ones, so it is not shown. Set the shift to 0 m and 0°
-          to see it; the Environment view's HUD shows how each shifted car ends.
-        </p>
-      )}
-      {part !== null && unit !== null && shift === null && (
-        <table className="compare-table" data-testid="timeline-card">
-          <caption>
-            Exam card of unit {unit} on {part.track} ({part.split}): what each car of the replay does. Click a row to
-            select that car.
-          </caption>
-          <thead>
-            <tr>
-              <th scope="col">Car</th>
-              <th scope="col">Start (m along, m left)</th>
-              <th scope="col">Ends</th>
-              <th scope="col">Progress</th>
-              <th scope="col">After</th>
-            </tr>
-          </thead>
-          <tbody>
-            {part.episodes.map((e) => (
-              <tr
-                key={e.start_index}
-                data-testid="timeline-card-row"
-                data-status={e.status}
-                className={isReplayed && selectedCar === e.start_index ? "timeline-row-selected" : undefined}
-                onClick={() => isReplayed && selectCar(e.start_index)}
+          generation={generation}
+          onGeneration={setPicked}
+          checkpoints={units}
+          actions={
+            <>
+              <Button
+                testId="timeline-replay"
+                disabled={replayUnit === null || isReplayed}
+                onClick={() => replayUnit !== null && replay(replayUnit)}
+                title="Drive the newest champion up to this generation from the Driving Exam's 10 starts"
               >
-                <td>{e.start_index + 1}</td>
-                <td>
-                  {formatNumber(e.start_s0_m)}, {formatNumber(e.start_lateral_m)}
-                </td>
-                <td>{e.status}</td>
-                <td>{Math.round(e.progress_frac * 100)}% of 2 laps</td>
-                <td>{formatNumber(e.time_s)} s</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      {unit !== null && !hasCard && (
-        <p className="hint">Unit {unit} has no exam card, so there are no per-car results to show.</p>
-      )}
-      {run && <p className="hint">Run {shortName(run.run_id)} · {run.status}</p>}
+                {isReplayed
+                  ? "Replaying in the Environment view"
+                  : `Replay champion${replayUnit !== null && replayUnit !== generation ? ` (generation ${replayUnit})` : ""}`}
+              </Button>
+              <Button testId="timeline-race" variant="primary" icon="play" disabled={isRaced} onClick={() => raceGeneration()}>
+                {isRaced ? `Generation ${generation} races in the Environment view` : `Race generation ${generation}`}
+              </Button>
+            </>
+          }
+          hint={
+            <p className="dash-hint" data-testid="timeline-race-hint">
+              {isRaced
+                ? `All ${raced?.size} networks of generation ${generation} race from start ${(raced?.start ?? 0) + 1} in the Environment view, coloured by their fitness rank, with ${raced?.ghost_unit === null ? "no ghost" : `generation ${raced?.ghost_unit}'s champion as a ghost`}; press Play there and click any car to see its network. Change the generation, start and ghost there.`
+                : (replayHint ??
+                  `Choose a generation here or on any chart. "Race generation ${generation}" puts the whole generation (not only its champion) on the track in the Environment view; "Replay champion" drives its best network from the exam's 10 starts.`)}
+            </p>
+          }
+          exam={exam}
+          onRace={raceGeneration}
+          racing={racing}
+          selectedCar={selectedCar}
+        />
+      </section>
+    );
+  }
+
+  // ── Every other method: the cursor is a checkpoint ─────────────────────────────────────────
+  const lastValue = drawn.value.length ? drawn.value[drawn.value.length - 1] : null;
+  const newestExam = watch.exams.length ? watch.exams[watch.exams.length - 1] : null;
+  const budget = detail !== null && detail.runId === runId ? configValue(detail.config, "budget.units") : undefined;
+  const stats = run !== null && (
+    <div className="dash-stats">
+      <Stat
+        label="Units"
+        value={watch.records.length}
+        note={typeof budget === "number" ? `of a budget of ${budget}` : "metrics lines so far"}
+      />
+      <Stat label="Checkpoints" value={units.length} note={`${examUnits.length} examined`} />
+      <Stat
+        label={metric === null ? "Metric" : metric.replaceAll("_", " ")}
+        value={lastValue === null ? "–" : formatNumber(lastValue)}
+        note={lastValue === null ? "no metric over units" : `after unit ${drawn.unit[drawn.unit.length - 1]}`}
+      />
+      <Stat
+        label="Held-out finish"
+        value={newestExam === null ? "–" : percent(newestExam.heldout.completion_rate)}
+        note={newestExam === null ? "not examined yet" : `exam of unit ${newestExam.unit}`}
+      />
+    </div>
+  );
+
+  return (
+    <section className="view toylab dash-view" data-testid="timeline">
+      <div className="view-header">
+        <h2>Timeline</h2>
+        {headerExtra}
+      </div>
+      <div className="dash">
+        <section className="dash-head span-12">
+          {head}
+          {stats}
+        </section>
+        {body}
+        {body === undefined && unit !== null && at !== null && (
+          <section className="dash-bar span-12" data-testid="checkpoint-bar">
+            <div className="dash-gen">
+              <span className="eyebrow">Checkpoint</span>
+              <span className="dash-gen-value num">{unit}</span>
+              <input
+                id="timeline-slider"
+                data-testid="timeline-slider"
+                type="range"
+                aria-label="Checkpoint"
+                min={0}
+                max={units.length - 1}
+                step={1}
+                value={at}
+                onChange={(e) => moveTo(Number(e.target.value))}
+              />
+              <span className="dash-gen-of" data-testid="timeline-label" data-unit={unit}>
+                unit {unit} ({at + 1} of {units.length})
+              </span>
+            </div>
+            <div className="dash-actions">
+              <Button
+                testId="timeline-replay"
+                variant="primary"
+                icon="play"
+                disabled={isReplayed}
+                onClick={() => replay(unit)}
+                title="Drive this checkpoint from the Driving Exam's 10 starts"
+              >
+                {isReplayed ? "Replaying in the Environment view" : "Replay this checkpoint"}
+              </Button>
+            </div>
+            <p className="dash-hint">
+              {replayHint ?? "Move the slider (or press Replay) to load this checkpoint into the Environment and Network views."}
+            </p>
+          </section>
+        )}
+        {body === undefined && runId !== null && (
+          <>
+            <div className="panel span-7">
+              {metric !== null && unit !== null ? (
+                <LiveChart
+                  unit={drawn.unit}
+                  value={drawn.value}
+                  metric={metric}
+                  budgetUnits={null}
+                  examUnits={units}
+                  cursor={unit}
+                  onPick={(u) => {
+                    const i = units.indexOf(u);
+                    if (i >= 0) moveTo(i);
+                  }}
+                />
+              ) : (
+                <Figure title="The run's own score">
+                  <Missing>
+                    {unit === null
+                      ? "This run has no checkpoint yet."
+                      : "This run has no metric over units to draw (a baseline is one fixed network, examined once)."}
+                  </Missing>
+                </Figure>
+              )}
+            </div>
+            <div className="panel span-5">{exam}</div>
+          </>
+        )}
+        {run && (
+          <p className="hint span-12 dash-foot">
+            Run {shortName(run.run_id)} · {status}
+          </p>
+        )}
+      </div>
     </section>
   );
 }

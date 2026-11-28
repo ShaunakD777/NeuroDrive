@@ -3,6 +3,7 @@
 // this only maps them to shades, labels and positions.
 
 import type { EvolutionView } from "../../api/generated";
+import type { Scale } from "./charts";
 
 /**
  * Upper limits of the heat map's shades 1 to 4, as a share of the generation (shade 5 is above
@@ -123,19 +124,20 @@ export function finishLegend(): { shade: number; label: string }[] {
 export type Outcome = "finished" | "crashed" | "stalled" | "timeout";
 
 /**
- * How a drive can end, in words and colour. The colours are the reserved status colours, so a
- * cell is never read by colour alone: the legend names them and the hover and table say the word.
+ * How a drive can end, in words and colour. The colours are the status fills (step X2, checked
+ * apart under simulated colour blindness in both themes), and a cell is never read by colour
+ * alone: the legend names them and the hover and table say the word.
  */
 export const OUTCOMES: { key: Outcome; label: string; colour: string }[] = [
-  { key: "finished", label: "finished", colour: "var(--ok)" },
-  { key: "crashed", label: "crashed", colour: "var(--bad)" },
-  { key: "stalled", label: "stalled", colour: "var(--warn)" },
-  { key: "timeout", label: "out of time", colour: "var(--chart-mid)" },
+  { key: "finished", label: "finished", colour: "var(--ok-fill)" },
+  { key: "crashed", label: "crashed", colour: "var(--bad-fill)" },
+  { key: "stalled", label: "stalled", colour: "var(--warn-fill)" },
+  { key: "timeout", label: "out of time", colour: "var(--idle-fill)" },
 ];
 
 /** The words and colour of an outcome name from the server (an unknown name is shown as is, in grey). */
 export function outcomeOf(name: string): { key: string; label: string; colour: string } {
-  return OUTCOMES.find((o) => o.key === name) ?? { key: name, label: name, colour: "var(--chart-mid)" };
+  return OUTCOMES.find((o) => o.key === name) ?? { key: name, label: name, colour: "var(--idle-fill)" };
 }
 
 /** Where start k is, in words: "start 3: 40 % of the lap, 1.5 m left" (k is 0-based, shown from 1). */
@@ -148,4 +150,32 @@ export function startLabel(k: number, fraction: number | undefined, lateral: num
 /** The fitness symbol the charts use: F (the mean over every start) or f on start k (shown from 1). */
 export function fitnessName(start: number | null): string {
   return start === null ? "fitness F" : `fitness f on start ${start + 1}`;
+}
+
+// ── the Timeline dashboard (step X2) ─────────────────────────────────────────────────────────
+
+/**
+ * The generation axis's ticks with the first generation added in front, when the first round tick
+ * is at least `gap` px to its right (so "1" never crowds "5"): 117 generations over 400 px read
+ * 1, 50, 100.
+ */
+export function withFirstTick(ticks: readonly number[], first: number, x: Scale, gap = 28): number[] {
+  if (ticks.length === 0) return [first];
+  if (ticks[0] === first || x(ticks[0]) - x(first) < gap) return [...ticks];
+  return [first, ...ticks];
+}
+
+/**
+ * The checkpoint rings of the fitness chart: every checkpoint unit u ≥ 1 that the view has, at
+ * generation u's best F (the checkpoint of unit u is generation u's champion). Unit 0, the first
+ * generation before it was scored, has no point.
+ */
+export function checkpointPoints(view: EvolutionView, checkpoints: readonly number[]): { unit: number; best: number }[] {
+  const index = new Map(view.unit.map((u, g) => [u, g]));
+  const out: { unit: number; best: number }[] = [];
+  for (const u of checkpoints) {
+    const g = index.get(u);
+    if (u >= 1 && g !== undefined) out.push({ unit: u, best: view.best[g] });
+  }
+  return out;
 }

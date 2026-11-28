@@ -642,11 +642,6 @@
   stroke: none;
 }
 
-#timeline-slider {
-  flex: 1 1 200px;
-  min-width: 0;
-}
-
 .toylab-slider button {
   padding: 2px 10px;
   border: 1px solid var(--border);
@@ -659,15 +654,6 @@
 .toylab-slider button:disabled {
   opacity: 0.6;
   cursor: default;
-}
-
-[data-testid="timeline-card"] tbody tr {
-  cursor: pointer;
-}
-
-.timeline-row-selected td {
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  font-weight: 600;
 }
 
 /* Dataset inspector (task 6.2, ADR-045): label and observation histograms, and the track map. */
@@ -773,36 +759,212 @@
   color: var(--text-muted);
 }
 
-/* The evolution charts of a GA run (task 7.7, ADR-058), in the Timeline tab. The heat map's shades
-   reuse the rank ramp (--rank-1 strongest), the fitness lines the categorical --series-1..4. */
-.evolution {
-  margin-top: 16px;
-  padding-top: 8px;
+/* ── The Timeline dashboard (step X2, DESIGN_SPEC.md §5.4) ────────────────────────────────────
+   A 12-column grid of panels on the page colour: the run summary, the sticky bar with the chosen
+   generation or checkpoint, then the charts. The grid follows the view's own width (a container
+   query), so the page and the All layout both get a layout that fits. */
+
+.dash-view {
+  background: var(--bg);
+  container-type: inline-size;
+}
+
+.dash {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: var(--sp-3);
+  align-items: start;
+}
+
+.span-12 {
+  grid-column: span 12;
+}
+
+.span-7 {
+  grid-column: span 7;
+}
+
+.span-5 {
+  grid-column: span 5;
+}
+
+.span-4 {
+  grid-column: span 4;
+}
+
+.dash > .panel {
+  align-self: stretch;
+}
+
+.dash > .panel > .figure + .figure {
+  margin-top: var(--sp-4);
+  padding-top: var(--sp-3);
   border-top: 1px solid var(--border);
 }
 
-.evolution-title {
-  font-size: 1rem;
-  margin: 0 0 6px;
-}
-
-.evolution-actions {
+.dash-head {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 16px;
-  font-variant-numeric: tabular-nums;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-2);
 }
 
-.evolution-grid {
+.dash-run {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px var(--sp-3);
+  font-size: var(--fs-small);
+}
+
+.dash-run .picker,
+.dash-run select {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.dash-run input[type="number"] {
+  width: 5.5em;
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-1);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-family: var(--font-num);
+}
+
+.dash-run-controls {
+  color: var(--text-2);
+}
+
+.dash-settings {
+  order: 1;
+  flex: 1 1 100%;
+  min-width: 0;
+  font-family: var(--font-num);
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+
+.dash-stats {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
-  gap: 16px 24px;
-  margin-top: 8px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--sp-4);
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--border);
+}
+
+/* The generation bar stays in reach while the dashboard scrolls (the view is the scroller). */
+.dash-bar {
+  position: sticky;
+  top: calc(-1 * var(--sp-4));
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-4);
+  padding: 8px var(--sp-4);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-2);
+  box-shadow: var(--shadow-2);
+}
+
+.dash-gen {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px var(--sp-3);
+  flex: 1 1 420px;
+  min-width: 0;
+  font-size: var(--fs-small);
+  color: var(--text-2);
+}
+
+.dash-gen b {
+  font-weight: 500;
+  color: var(--text);
+}
+
+.dash-gen input[type="range"] {
+  flex: 1 1 160px;
+  max-width: 320px;
+  min-width: 120px;
+  accent-color: var(--accent);
+}
+
+.dash-gen-value {
+  min-width: 34px;
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1;
+  color: var(--accent);
+}
+
+.dash-gen-of {
+  font-family: var(--font-num);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.dash-gen-numbers {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.dash-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.dash-hint {
+  flex-basis: 100%;
+  font-size: 11.5px;
+  color: var(--text-3) !important;
+}
+
+.dash-tables > .evolution-table + .evolution-table {
+  margin-top: var(--sp-2);
+}
+
+.dash-foot {
+  text-align: right;
+}
+
+/* ── The marks of the generation charts ───────────────────────────────────────────────────── */
+
+/* The chosen generation: one accent column on every chart over generations. */
+.evolution-cursor {
+  fill: var(--accent);
+  opacity: 0.13;
+  pointer-events: none;
 }
 
 .evolution-dot {
   fill: var(--series, var(--chart-pos));
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+
+/* The middle half of each generation (Q1 to Q3): a faint band in the median's colour. */
+.evolution-band {
+  fill-opacity: 0.16;
+}
+
+.evolution-ring {
+  cursor: default;
+}
+
+.evolution-marker {
+  fill: var(--text);
   stroke: var(--surface);
   stroke-width: 2;
 }
@@ -815,10 +977,18 @@
   stroke: none;
 }
 
+/* The chosen generation's column over cells (heat map, starts map): an accent outline. */
 .evolution-column {
   fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  pointer-events: none;
+}
+
+.evolution-start-row {
+  fill: none;
   stroke: var(--text);
-  stroke-width: 1.5;
+  stroke-width: 1;
   pointer-events: none;
 }
 
@@ -827,6 +997,28 @@
   width: 12px;
   height: 12px;
   border-radius: 2px;
+}
+
+.evolution-swatch-band {
+  background: var(--series);
+  opacity: 0.3;
+}
+
+.evolution-swatch-ring {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--series-1);
+  border-radius: 50%;
+  background: var(--surface);
+}
+
+.evolution-swatch-raced {
+  border: 1.5px dashed var(--text);
+}
+
+.evolution-swatch-car {
+  border: 2px solid var(--accent);
 }
 
 .evolution-bar {
@@ -844,21 +1036,24 @@
   stroke: var(--text-2);
 }
 
+.evolution-diversity-hover {
+  fill: var(--text-2);
+}
+
 .evolution-table {
-  margin-top: 8px;
   max-width: 100%;
   overflow-x: auto;
 }
 
 .evolution-table summary {
   cursor: pointer;
-  color: var(--text-muted);
-  font-size: 0.85rem;
+  color: var(--text-2);
+  font-size: var(--fs-small);
 }
 
 /* One start at a time (task 7.7 follow-up, ADR-059). The starts map shades the share that finished
-   a start with the same rank ramp; the outcome grid uses the reserved status colours, never alone:
-   a legend names them, the hover and the table say the outcome in words. */
+   a start with the rank ramp; the outcome grid uses the status fills, never alone: a legend names
+   them, the hover and the table say the outcome in words. */
 .evolution-map-bg {
   fill: var(--bg);
   stroke: var(--border);
@@ -880,36 +1075,39 @@
   stroke-width: 1.5;
 }
 
+/* The start racing in the Environment view: dashed; the selected car's column: solid accent. */
 .evolution-raced {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+}
+
+.evolution-car {
   fill: none;
   stroke: var(--accent);
   stroke-width: 2;
-  stroke-dasharray: 4 3;
 }
 
-/* The line of descent in the Evolution panel (task 7.8) */
-.ancestry {
-  margin-top: 12px;
-}
-
+/* The line of descent (task 7.8; step X2: the accent colour over the dashed best of each generation) */
 .ancestry-best {
   fill: none;
-  stroke: var(--text-muted);
+  stroke: var(--text-3);
   stroke-width: 1.5;
-  stroke-dasharray: 4 3;
-  opacity: 0.7;
+  stroke-dasharray: 4 4;
 }
 
 .ancestry-path {
   fill: none;
-  stroke: var(--series-1);
+  stroke: var(--accent);
   stroke-width: 2;
+  stroke-linejoin: round;
 }
 
 .ancestry-mark {
-  stroke: var(--series-1);
+  stroke: var(--accent);
   stroke-width: 1.5;
-  fill: var(--series-1);
+  fill: var(--accent);
 }
 
 .ancestry-mark-elite {
@@ -917,12 +1115,214 @@
 }
 
 .ancestry-mark-random {
-  fill: var(--text-muted);
-  stroke: var(--text-muted);
+  fill: var(--text-2);
+  stroke: var(--text-2);
 }
 
 .ancestry-mark-unknown {
   fill: none;
   stroke: var(--bad);
   stroke-width: 2;
+}
+
+.ancestry-hover-ring {
+  fill: none;
+  stroke: var(--accent);
+}
+
+.ancestry-picker select {
+  max-width: 200px;
+}
+
+.ancestry-summary {
+  margin-top: var(--sp-2) !important;
+  font-size: 11.5px !important;
+}
+
+.ancestry > .evolution-table {
+  margin-top: var(--sp-2);
+}
+
+/* ── The Driving Exam card (step X2) ─────────────────────────────────────────────────────────── */
+
+.exam {
+  container-type: inline-size;
+}
+
+.exam-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2.4fr);
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-3);
+}
+
+.exam-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--r-2);
+  background: var(--surface-2);
+}
+
+.exam-block[data-heldout="true"] {
+  background: var(--accent-soft);
+}
+
+.exam-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-2);
+}
+
+.exam .stat-value {
+  font-size: 18px;
+}
+
+.exam-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-small);
+}
+
+.exam-table th {
+  padding: 5px 4px;
+  font-family: var(--font-label);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  text-align: left;
+  color: var(--text-3);
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.exam-table td {
+  padding: 5px 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.exam-table td:first-child,
+.exam-table th:first-child {
+  padding-left: 0;
+}
+
+.exam-table .r {
+  text-align: right;
+}
+
+/* The track the replay drives (the Track picker), marked as chosen. */
+.exam-row-chosen td {
+  background: var(--accent-soft);
+}
+
+.exam-row-chosen td:first-child {
+  box-shadow: inset 2px 0 0 var(--accent);
+  padding-left: 6px;
+}
+
+.exam-track {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.exam-track .chip {
+  height: 17px;
+  padding: 0 6px;
+  font-size: 9.5px;
+}
+
+.exam-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.exam-meter-track {
+  width: 34px;
+  height: 6px;
+  border-radius: 2px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.exam-meter-track span {
+  display: block;
+  height: 100%;
+  background: var(--ok-fill);
+}
+
+.figure-foot {
+  margin-top: var(--sp-2) !important;
+  font-size: 11.5px;
+  color: var(--text-3) !important;
+}
+
+.exam-cars {
+  margin-top: var(--sp-3);
+}
+
+.exam-cars .compare-table {
+  width: 100%;
+  margin-top: 6px;
+  font-size: var(--fs-small);
+}
+
+[data-testid="timeline-card"] tbody tr {
+  cursor: pointer;
+}
+
+.timeline-row-selected td {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  font-weight: 600;
+}
+
+@container (max-width: 470px) {
+  .exam-wide {
+    display: none;
+  }
+}
+
+/* ── Narrower views: panels take the full width, then the stats go two by two ─────────────── */
+
+@container (max-width: 860px) {
+  .span-7,
+  .span-5,
+  .span-4 {
+    grid-column: span 12;
+  }
+}
+
+@container (max-width: 700px) {
+  .dash-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .exam-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dash-bar {
+    position: static;
+  }
+
+  .dash-gen {
+    flex-basis: 100%;
+  }
+}
+
+@container (max-width: 360px) {
+  .dash-stats {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dash-run .btn,
+  .dash-actions .btn {
+    max-width: 100%;
+    height: auto;
+    min-height: 30px;
+    white-space: normal;
+    text-align: left;
+  }
 }
