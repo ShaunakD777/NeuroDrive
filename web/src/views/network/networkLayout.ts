@@ -33,6 +33,115 @@ export function layoutNodes(layerSizes: number[], frame: Frame): Point[][] {
   });
 }
 
+// ── the driving network's diagram (step N1 of the redesign) ──────────────────────────────────
+
+/** The diagram's drawing: columns from `left` (inputs) to `right` (outputs), rows between `top` and `height − bottom`. */
+export const DIAGRAM_FRAME = { width: 860, height: 510, left: 200, right: 686, top: 60, bottom: 42 };
+export type DiagramFrame = typeof DIAGRAM_FRAME;
+
+/** Inputs carry a name, a number and a bar; outputs also a large number and words: they need room. */
+export const INPUT_GAP_MIN = 26;
+export const OUTPUT_GAP_MIN = 104;
+export const NODE_R = 10;
+export const OUTPUT_R = 13;
+
+/**
+ * The row spacing g that every column shares: the widest layer of n_max nodes fills the usable
+ * height H, but no row is more than 30 units from the next. Example: [7, 16, 16, 2] in the
+ * 408-unit frame: g = min(30, 408 / 15) = 27.2.
+ */
+export function sharedGap(layerSizes: number[], frame: DiagramFrame = DIAGRAM_FRAME): number {
+  const widest = Math.max(...layerSizes);
+  const usable = frame.height - frame.top - frame.bottom;
+  return Math.min(30, widest > 1 ? usable / (widest - 1) : usable);
+}
+
+/**
+ * Node positions of the diagram, one array per layer. Column l of L sits at
+ * x = left + (right − left)·l / (L − 1). Rows share the spacing g of `sharedGap`, so hidden
+ * layers line up; the inputs use at least 26 and the outputs at least 104 units, and every column
+ * is centred on the middle of the usable height.
+ * Example: [7, 16, 16, 2] gives columns at 200, 362, 524 and 686; hidden 1 from y = 60 to 468,
+ * the inputs from 182.4, the outputs at 212 and 316.
+ */
+export function layoutDiagram(layerSizes: number[], frame: DiagramFrame = DIAGRAM_FRAME): Point[][] {
+  const columns = layerSizes.length;
+  const gap = sharedGap(layerSizes, frame);
+  const middle = frame.top + (frame.height - frame.top - frame.bottom) / 2;
+  return layerSizes.map((size, layer) => {
+    const x =
+      columns > 1 ? frame.left + ((frame.right - frame.left) * layer) / (columns - 1) : (frame.left + frame.right) / 2;
+    const g = layer === 0 ? Math.max(gap, INPUT_GAP_MIN) : layer === columns - 1 ? Math.max(gap, OUTPUT_GAP_MIN) : gap;
+    const top = middle - (g * (size - 1)) / 2;
+    return Array.from({ length: size }, (_, i) => ({ x, y: top + g * i }));
+  });
+}
+
+/**
+ * A node's radius: inputs 10, outputs 13, a hidden neuron 0.4 × the shared spacing, between 2.5
+ * and 10 (so 64 neurons in a column do not overlap). Example: g = 6.48 gives 2.59.
+ */
+export function nodeRadius(layer: number, layers: number, gap: number): number {
+  if (layer === 0) return NODE_R;
+  if (layer === layers - 1) return OUTPUT_R;
+  return Math.min(NODE_R, Math.max(2.5, 0.4 * gap));
+}
+
+/**
+ * A connection as a cubic Bézier curve from the right edge of node a (radius ra) to the left edge
+ * of node b: P0 = (a.x + ra, a.y), P3 = (b.x − rb, b.y), and the control points P1 = (m, a.y),
+ * P2 = (m, b.y) half-way between, so the curve leaves and arrives horizontally.
+ * Example: (200, 182.4) to (362, 60), radii 10: "M210 182.4C281 182.4 281 60 352 60".
+ */
+export function edgePath(a: Point, b: Point, ra: number, rb: number): string {
+  const x1 = a.x + ra;
+  const x2 = b.x - rb;
+  const m = (x1 + x2) / 2;
+  return `M${x1} ${a.y}C${m} ${a.y} ${m} ${b.y} ${x2} ${b.y}`;
+}
+
+/** The key of a connection: weight matrix `layer`, from neuron `from` to neuron `to`. */
+export const edgeKey = (layer: number, from: number, to: number): string => `${layer}-${from}-${to}`;
+
+/**
+ * The strongest contributors into output `output`, as connection keys: Python's receipt holds
+ * c_j = w_j · a_j for every neuron j of the last hidden layer; the `fan` largest |c_j| are kept.
+ * `lastLayer` is the index of the last weight matrix (layers − 2). Only ranking happens here.
+ * Example: c = (0.30, −0.45, 0.05, 0.20, −0.10, 0.02), fan 4, lastLayer 2 → 2-1-0, 2-0-0, 2-3-0, 2-4-0.
+ */
+export function strongestInto(
+  contributions: readonly number[],
+  output: number,
+  lastLayer: number,
+  fan = 4,
+): string[] {
+  return contributions
+    .map((c, from) => ({ from, size: Math.abs(c) }))
+    .sort((a, b) => b.size - a.size || a.from - b.from)
+    .slice(0, fan)
+    .map(({ from }) => edgeKey(lastLayer, from, output));
+}
+
+/** What the lines show (N11): the weights, a GA child's mutation, or a replay's change. */
+export type LineMode = "weights" | "mutation" | "change";
+export const LINE_MODES: readonly LineMode[] = ["weights", "mutation", "change"];
+
+/** The mode actually drawn: the chosen one if it is available, else the weights. */
+export function lineModeShown(choice: LineMode, available: Record<LineMode, boolean>): LineMode {
+  return available[choice] ? choice : "weights";
+}
+
+/**
+ * How bright a line is (opacity), given its usual strength `s`: with nothing in focus `s`; on a
+ * lit path max(s, 0.85); related to what is in focus max(s, 0.45); unrelated a tenth of `s`.
+ */
+export function lineOpacity(s: number, focus: boolean, related: boolean, onPath: boolean): number {
+  if (!focus) return s;
+  if (onPath) return Math.max(s, 0.85);
+  if (related) return Math.max(s, 0.45);
+  return s * 0.1;
+}
+
 /** Weights at or beyond this size are drawn at full thickness and strength. */
 export const WEIGHT_FULL = 1;
 

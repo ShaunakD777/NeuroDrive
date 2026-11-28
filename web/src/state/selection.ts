@@ -43,6 +43,11 @@ export interface SelectionState {
   output: OutputName | null;
   /** What-if overrides: observation index -> value typed or dragged by the user. */
   whatIf: Record<number, number>;
+  /**
+   * The neuron a row of the output inspector is pointing at right now (redesign step N2), or
+   * null. Transient, like a hover: the diagram emphasises it while the pointer is on the row.
+   */
+  peek: NeuronRef | null;
 }
 
 export interface SelectionActions {
@@ -68,6 +73,8 @@ export interface SelectionActions {
   setWhatIf: (k: number, value: number) => void;
   /** Remove every what-if override. */
   clearWhatIf: () => void;
+  /** Point at a neuron from outside the diagram (an inspector row), or stop pointing (null). */
+  setPeek: (ref: NeuronRef | null) => void;
 }
 
 export const initialSelection: SelectionState = {
@@ -81,6 +88,7 @@ export const initialSelection: SelectionState = {
   step: 0,
   output: null,
   whatIf: {},
+  peek: null,
 };
 
 const OUTPUT_NAMES: OutputName[] = ["steer", "throttle"];
@@ -121,6 +129,12 @@ export const useSelection = create<SelectionState & SelectionActions>()((set, ge
 
   setWhatIf: (k, value) => set({ whatIf: { ...get().whatIf, [k]: value } }),
   clearWhatIf: () => set({ whatIf: {} }),
+  setPeek: (ref) => {
+    const current = get().peek;
+    if (current === ref) return;
+    if (current !== null && ref !== null && current.layer === ref.layer && current.index === ref.index) return;
+    set({ peek: ref });
+  },
 }));
 
 /** Number of rays: inputs 0 to 4 of the observation are the rays, far-left to far-right. */
@@ -157,7 +171,7 @@ useLive.subscribe((live, previous) => {
   const selection = useSelection.getState();
   if (live.scenario !== previous.scenario && live.scenario !== null) {
     // the server starts every scenario at car 0, so an unanswered request no longer applies
-    useSelection.setState({ neuron: null, connection: null, output: null, whatIf: {}, pendingCar: null });
+    useSelection.setState({ neuron: null, connection: null, output: null, whatIf: {}, pendingCar: null, peek: null });
   }
   const moved =
     live.frame !== null &&

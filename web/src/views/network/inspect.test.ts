@@ -7,7 +7,9 @@ import {
   maxAbs,
   nudgeSentence,
   outputHeadline,
+  plotPoint,
   rankedReceipt,
+  receiptScale,
   raySensitivity,
   rayWidth,
   sliderRange,
@@ -122,5 +124,51 @@ describe("activeGhost", () => {
     expect(activeGhost({ whatIfResult: result, frame: frame(12, 5) }, { 0: 0.5 })).toBeNull();
     expect(activeGhost({ whatIfResult: null, frame: frame(12, 4) }, { 0: 0.5 })).toBeNull();
     expect(activeGhost({ whatIfResult: result, frame: null }, { 0: 0.5 })).toBeNull();
+  });
+});
+
+describe("the inspector rail's bars and plot (redesign step N2)", () => {
+  // The Brief's example: 8 hidden neurons and a bias of 0.10; z = 0.19.
+  const c = [0.3, -0.45, 0.05, 0.2, -0.1, 0.02, 0.08, -0.01];
+  const example: OutputReceipt = { output: 0, inputs: [], contributions: c, bias: 0.1, z: 0.19, value: 0.18775 };
+
+  it("shows the six largest, groups the rest, and the rows add up to z", () => {
+    const { shown, rest, restCount } = topAndRest(rankedReceipt(example, 2), 6);
+    expect(shown.map((r) => r.index + 1)).toEqual([2, 1, 4, 5, 7, 3]);
+    expect(restCount).toBe(2);
+    expect(rest).toBeCloseTo(0.01, 12);
+    const total = shown.reduce((sum, r) => sum + r.contribution, 0) + rest + example.bias;
+    expect(total).toBeCloseTo(example.z, 12);
+  });
+
+  it("scales the bars by the largest of the contributions, the bias and the rest", () => {
+    const s = receiptScale(c, 0.1, 0.01);
+    expect(s).toBeCloseTo(0.45, 12);
+    expect(-0.45 / s).toBeCloseTo(-1, 12); // neuron 2 fills the left half
+    expect(0.3 / s).toBeCloseTo(0.667, 3);
+    expect(0.1 / s).toBeCloseTo(0.222, 3);
+    // a rest larger than every row sets the scale, so its bar is not cut off
+    expect(receiptScale([0.1, -0.2], 0.05, -0.6)).toBeCloseTo(0.6, 12);
+  });
+
+  // tanh sampled like Python's GET activations: 201 points from -5 to 5.
+  const zs = Array.from({ length: 201 }, (_, i) => -5 + i * 0.05);
+  const tanh = zs.map((z) => Math.tanh(z));
+  const box = { left: 8, top: 8, width: 134, height: 70 };
+
+  it("puts z = 1, a = tanh(1) where the Brief computed it", () => {
+    const p = plotPoint(1, 0.7616, tanh, box);
+    expect(p.x).toBeCloseTo(88.4, 6);
+    expect(p.y).toBeCloseTo(21.5, 1);
+    expect(p.x0).toBeCloseTo(75, 6);
+    expect(p.y0).toBeCloseTo(43, 6);
+    expect(p.off).toBe(false);
+  });
+
+  it("draws larger values higher, and parks a z beyond the samples at the edge", () => {
+    expect(plotPoint(2, 0.96, tanh, box).y).toBeLessThan(plotPoint(-2, -0.96, tanh, box).y);
+    const far = plotPoint(7.5, 0.9999, tanh, box);
+    expect(far.x).toBeCloseTo(box.left + box.width, 6);
+    expect(far.off).toBe(true);
   });
 });

@@ -637,6 +637,63 @@ textarea {
   box-shadow: none;
 }
 
+/* ── Value bar (components/ui/controls.tsx ValueBar; first used in step N2) ──────── */
+
+.vbar {
+  position: relative;
+  display: block;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--surface-3);
+  min-width: 40px;
+}
+
+.vbar-signed::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -2px;
+  bottom: -2px;
+  width: 1px;
+  background: var(--border-strong);
+}
+
+.vbar-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 2px;
+  transition:
+    left 90ms linear,
+    width 90ms linear;
+}
+
+.vbar-pos {
+  background: var(--pos);
+}
+
+.vbar-neg {
+  background: var(--neg);
+}
+
+.vbar-accent {
+  background: var(--accent);
+}
+
+.vbar-neutral {
+  background: var(--text-3);
+}
+
+.vbar-tick {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--text);
+  border-radius: 1px;
+}
+
 /* ── Tooltips: short hints on controls (data-tip) ──────────────────────────────── */
 
 [data-tip]:hover::after {

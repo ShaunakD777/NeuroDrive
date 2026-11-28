@@ -1974,3 +1974,56 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   open the camera bar wraps under the transport); should ray label pills also avoid the floating
   panels, not just the canvas edge; and should the telemetry in the All layout become the compact
   one the drawer uses?
+
+### 2026-11-16 — Task N1: the Network diagram
+- Built: the redesign's network diagram. Connections are S-curves; inputs show name, value and a bar; outputs a large value, a signed bar and words ("slightly right", "braking"); column heads name the activation function, the gaps the weight and bias counts; hovering opens a floating card with only numbers Python sent; a selected neuron has an accent ring and halo, unrelated lines fade; "Lines show: Weights / Mutation / Change" replaces two check boxes; the lineage sentence names the parents' ranks; with Steer or Throttle selected its four strongest contributors stay lit.
+- Learned: a *cubic Bézier curve* leaves and arrives horizontally when its inner control points share the end points' heights, so a fan of 16 lines into one neuron reads as a fan. *The strongest contributors* of an output are simply the largest |w·a| of the receipt Python already sends; the browser only ranks them, it computes nothing.
+- Key equation(s) in words: B(t) = (1 − t)³P₀ + 3(1 − t)²t·P₁ + 3(1 − t)t²·P₂ + t³P₃; for P₀ = (210, 182.4), P₃ = (352, 60) and control points at x = 281, B(½) = (281, 121.2), half-way. Row spacing g = min(30, 408 / (n_max − 1)) = 27.2 for [7, 16, 16, 2]; inputs at least 26 and outputs at least 104 apart, hidden radius 0.4·g between 2.5 and 10.
+- What we observed: in the live app the four lit lines into Steer were exactly the four largest |w × a| read back from the cards of all 16 connections; the card's tanh(z) and weight matched `data-activation` and `data-weight`; 11 mutated weights in the legend, 11 lines marked mutated. The scratch renders of [7, 2], [7, 8, 2], [7, 64, 64, 2] and four hidden layers found two collisions (heads 97 units apart, 4-digit weight counts) that the only real size, [7, 16, 16, 2], never shows. Browser tests 81/81, web unit tests 292, Python 2,113 + 1 skipped (in the Linux container).
+- Surprise or difficulty: right after clicking Steer the pointer is still on it, so "hide the lit lines while hovering" hid them exactly when they were wanted; hovering the selected thing itself must not count. And a Playwright filter "network" matched every spec, because the folder is named "Racing with Neural Networks".
+- Open question: should the "faint" unchanged lines of Change and Mutation be fainter still in dark mode, where opacity 0.12 reads stronger than on white?
+
+### 2026-11-16 — Task N2: the inspector rail
+- Built: the Network view in two columns: the diagram, and beside it a rail that explains the selected car's decision without scrolling. Two cards (Steer, Throttle) with value, bar and words; with one chosen, the receipt (the six largest contributions, the rest together, the bias), the sum z beside a small plot of Python's activation curve with the output's own point, the sensitivity rows, and what-if, whose locked states now offer Pause or Back to now. Pointing at a receipt or sensitivity row lights that neuron in the diagram. Under 860 px of view width the rail goes under the diagram.
+- Learned: *saturation* can be seen rather than told: the dot on the tanh curve shows whether the output sits on the steep middle (a nudge to z moves it) or a flat end (nothing moves it). The plot needs no maths in the browser: Python sends the sampled curve and the (z, value) pair, so the dot is on the curve by construction. And a *container query* lets one rule fit every layout, because it asks how wide the view is, not the window.
+- Key equation(s) in words: the receipt is z = Σ c_j + b with c_j = w_j·a_j; in the Brief's example the six shown rows, the rest (0.01) and the bias (0.10) add up to 0.19, and tanh(0.19) = 0.188; the bars are each number over s = max(|c_j|, |b|, |rest|) = 0.45. On the plot, x = 8 + 134·(z + 5)/10 and y = 8 + 70·(1 − (a − min)/(max − min)); for z = 1, a = 0.7616, x = 88.4 and y = 21.5.
+- What we observed: over ten live frames of car 5 the plot's value equalled the diagram's Steer output to 4 decimals and sat on Python's curve within 0.0009 (the error of drawing straight lines between samples 0.1 apart). At 1280 × 720 with the drawer open the view is 916 px wide, the rail is beside the diagram and the sum ends 65 px above the rail's bottom. Browser tests 81/81 without changing one, web unit tests 298, Python 2,113 + 1 skipped.
+- Surprise or difficulty: a feedback loop made of layout. With the rail under the diagram, pointing at a row made the diagram's read-out sentence longer, the sentence wrapped to another line, the rail moved down, the row left the pointer, the sentence shrank, the row came back: Playwright reported the row as "not stable" for ever. The read-out now ignores a peek. A second layout surprise: turning the view into a flex column let its wrapped header shrink and overlap the text below; every part but the columns now keeps its height.
+- Open question: should the rail stay visible, perhaps as a bottom sheet, when the view is narrower than 860 px, instead of going under a diagram that can be taller than the screen?
+
+### 2026-11-16 — Task N3: compact network and the neuron driver
+- Built: the neuron driver's page in the redesign's two columns. On the left the wiring diagram and "The neuron now", a receipt with one row per term of the sum (each ray's weight × reading, the bias), the sum z, the steer and N2's activation plot with the neuron's own point; on the right a rail with the weight, bias and throttle sliders and the activation menu. The Environment page's drawer got the redesign's compact network (input bars, coloured cells per hidden layer, outputs with words, the accent ring for the selection) and a restyled neuron summary.
+- Learned: *a single neuron is a weighted vote*: each ray votes w·x, the bias votes regardless, and the activation turns the total into a command it can actually give. Laid out as a receipt, the one-neuron page and the multilayer inspector are the same picture with more rows, which is the point of showing it this way. And once more, a test hook can fix a design choice: the activation stays a drop-down because the spec chooses it with `selectOption`.
+- Key equation(s) in words: z = w_L·x_L + w_R·x_R + b, steer = f(z); with w = (−8, 8), x = (0.40, 0.25), b = 0.1: z = −3.2 + 2.0 + 0.1 = −1.1 and tanh(−1.1) = −0.80, "hard left"; the bars are each term over s = max|term| = 3.2: −1, 0.625, 0.031; the dot at (60.26, 65.60) on the plot and the dial at −56°.
+- What we observed: live, both rays at 0.14 gave c = (−1.12, +1.10), z = 0.08, steer 0.08 "slightly right", bars 50 %, 49.29 %, 4.48 % (= Python's unrounded terms over 1.117); the dot sat on Python's curve within 0.06 plot units for all four activations. Browser tests 81/81 without changing one, 125/125 over five repeats of the plan's specs, web unit tests 298, Python 2,113 + 1 skipped, this time natively on Windows.
+- Surprise or difficulty: the same layout worked at 1440 px and broke at 390 px with the drawer open, where the view is only about 200 px wide: rows designed as name | bar | number need a second line there. A container query now gives each bar and slider its own line under 520 px of view width.
+- Open question: the diagram says "Left ray +60°" and the receipt "Ray +60° (left)"; should one name win everywhere?
+
+### 2026-11-28 — Redesign Network group complete (tag `phase-visual-network`)
+- What was built: N1, the network diagram with S-shaped connections, value bars and words on the
+  inputs and outputs, a floating card with Python's exact numbers, and "Lines show" (weights,
+  mutation, change), lighting the four strongest pulls on a selected output; N2, an inspector rail
+  beside the diagram (under it in a narrow view) with Steer and Throttle cards, the receipt, the
+  weighted sum and Python's activation curve with the output's dot, sensitivity, and a what-if
+  panel that says why it is locked and offers the fix (pause, or back to now); N3, the neuron
+  driver on the same two columns (its own receipt and curve, a rail of weight, activation and
+  throttle controls) and a restyled compact network in the drawer. At the gate one wording fault
+  was fixed: looking back, the legend now says "at step N" instead of "now", like the intro. Every
+  Network function of `UI_AUDIT.md` §4 was exercised, by a browser spec or by hand (the car
+  stepper and picker, both output cards, both locked what-if states and their buttons, the past
+  banner's Back to now, the drawer links, the neuron's throttle slider). Final checks: 2,113
+  Python tests (one skipped without PyTorch), 298 web unit tests, all 81 browser tests and every
+  pre-commit hook passed.
+- What was learned: an explanation reads best as a receipt, one row per term and the sum at the
+  bottom, with the curve showing where the sum lands; the page arranges Python's numbers and adds
+  none of them up, so what it shows can be checked against the server to the last decimal. Words
+  such as "now" in a legend are state too, and must follow the moment shown. The browser tests are
+  sensitive to the machine's speed: on battery, with other programs busy, the suites ran 2–4 times
+  slower and three timing-based tests failed (the expert's track change, the GA race's spread-out
+  cars, a launcher test), the same with or without the phase's last change; on mains power
+  everything passed. Faster isn't safe either: the trail test that plays for 1.5 s failed against
+  the faster Linux backend, because every car's episode had ended before its pause.
+- Open questions: should the timing-based browser tests wait for a step count instead of a
+  duration, so that neither a slow nor a fast machine breaks them? Should one ray name ("Left ray
+  +60°" or "Ray +60° (left)") win everywhere? R1 has to decide what a phone-width Network view
+  shows (N16's compact summary, the small diagram, the cramped rail).

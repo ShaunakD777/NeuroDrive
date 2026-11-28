@@ -38,18 +38,27 @@ describe("mutationStroke (task 7.8)", () => {
 
 describe("originText and mutatedCounts (task 7.8)", () => {
   const base = { unit: 12, n_genes: 434, n_from_other: 0, other_parent: null, crossed: null, n_mutated: 0 };
-  it("names elites, copies and crossed children", () => {
+  it("names elites, copies and crossed children, with the parents' ranks (step N1)", () => {
+    expect(originText({ ...base, origin: "elite", parents: [4], parents_rank: [0], main_parent: 4 })).toBe(
+      "an exact copy (elite) of row 4 (rank 1) of generation 11: nothing changed",
+    );
+    const crossed = { ...base, origin: "child" as const, parents: [3, 15], parents_rank: [0, 3], main_parent: 3, other_parent: 15 };
+    expect(originText({ ...crossed, crossed: true, n_from_other: 204, n_mutated: 9 })).toBe(
+      "child of rows 3 and 15 of generation 11 (ranks 1 and 4; crossed: 230 genes from row 3, 204 from row 15), 9 of its 434 genes mutated",
+    );
+    expect(originText({ ...crossed, crossed: false, n_mutated: 1 })).toBe(
+      "child of rows 3 and 15 of generation 11 (ranks 1 and 4; not crossed: a copy of row 3), 1 of its 434 genes mutated",
+    );
+    expect(originText({ ...base, origin: "child", parents: [5, 5], parents_rank: [1, 1], main_parent: 5, crossed: false, n_mutated: 2 })).toBe(
+      "child of row 5 (rank 2) of generation 11 with itself, 2 of its 434 genes mutated",
+    );
+  });
+  it("leaves the ranks out when they are not known", () => {
     expect(originText({ ...base, origin: "elite", parents: [4], main_parent: 4 })).toBe(
       "an exact copy (elite) of row 4 of generation 11: nothing changed",
     );
-    expect(
-      originText({ ...base, origin: "child", parents: [3, 15], main_parent: 3, other_parent: 15, crossed: true, n_from_other: 204, n_mutated: 9 }),
-    ).toBe("child of rows 3 and 15 of generation 11 (crossed: 230 genes from row 3, 204 from row 15), 9 genes mutated");
     expect(originText({ ...base, origin: "child", parents: [3, 15], main_parent: 3, other_parent: 15, crossed: false, n_mutated: 1 })).toBe(
-      "child of rows 3 and 15 of generation 11 (not crossed: a copy of row 3), 1 gene mutated",
-    );
-    expect(originText({ ...base, origin: "child", parents: [5, 5], main_parent: 5, crossed: false, n_mutated: 2 })).toBe(
-      "child of row 5 of generation 11 with itself, 2 genes mutated",
+      "child of rows 3 and 15 of generation 11 (not crossed: a copy of row 3), 1 of its 434 genes mutated",
     );
   });
   it("counts mutated weights and biases", () => {

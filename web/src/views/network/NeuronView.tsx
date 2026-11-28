@@ -1,20 +1,14 @@
 import type { ReactNode } from "react";
 
 import type { NeuronReadout } from "../../api/generated";
+import { Button, ValueBar } from "../../components/ui/controls";
 import { useLive } from "../../state/live";
 import { useSelection } from "../../state/selection";
 import { formatRayAngle } from "../environment/status";
-import {
-  type Box,
-  curveBounds,
-  curvePoints,
-  describeSteer,
-  dialAngle,
-  offChart,
-  plotX,
-  plotY,
-  RANGE_TEXT,
-} from "./curve";
+import { ActivationPlot } from "./ActivationPlot";
+import { describeSteer, dialAngle, RANGE_TEXT } from "./curve";
+import { receiptScale } from "./inspect";
+import { INPUT_LABELS } from "./networkLayout";
 import { ParamSlider } from "./ParamSlider";
 
 const ACTIVATIONS = ["tanh", "sigmoid", "relu", "linear"] as const;
@@ -110,43 +104,113 @@ function Diagram({ n, selected, onSelect }: { n: NeuronReadout; selected: boolea
   );
 }
 
-/** The activation curve with a dot at the neuron's current (z, output). */
-function CurveChart({ n }: { n: NeuronReadout }) {
-  const activations = useLive((s) => s.activations);
-  const box: Box = { left: 34, top: 12, width: 250, height: 130 };
-  const values = activations?.curves[n.activation];
-  if (!activations || !values) {
-    return <p className="hint">The activation curve is loading…</p>;
-  }
-  const bounds = curveBounds(values);
-  const zeroY = plotY(0, bounds, box);
-  const dotX = plotX(n.z, box);
-  const dotY = plotY(n.output, bounds, box);
+/**
+ * "The neuron now" (redesign step N3): the neuron's sum laid out as a receipt, like the
+ * multilayer inspector's. One row per term of z = w_L·x_L + w_R·x_R + b, each with a bar scaled
+ * by the largest |term|, then z, the steer f(z) and where z lands on the activation curve. Every
+ * number is Python's readout; nothing is added up here.
+ */
+function NeuronReceipt({ n }: { n: NeuronReadout }) {
+  const scale = receiptScale(n.contributions, n.bias, 0);
   return (
-    <svg viewBox="0 0 300 175" className="curve-chart" role="img" aria-label={`The ${n.activation} curve`}>
-      <rect x={box.left} y={box.top} width={box.width} height={box.height} className="chart-frame" />
-      <line x1={box.left} x2={box.left + box.width} y1={zeroY} y2={zeroY} className="chart-axis" />
-      <line x1={plotX(0, box)} x2={plotX(0, box)} y1={box.top} y2={box.top + box.height} className="chart-axis" />
-      <polyline points={curvePoints(activations.z, values, bounds, box)} className="chart-curve" fill="none" />
-      <line x1={dotX} x2={dotX} y1={dotY} y2={zeroY} className="chart-guide" />
-      <line x1={plotX(-5, box)} x2={dotX} y1={dotY} y2={dotY} className="chart-guide" />
-      <circle cx={dotX} cy={dotY} r={6} className="chart-dot" data-testid="curve-dot" />
-      <text x={box.left} y={box.top + box.height + 14} className="chart-label">
-        z = −5
-      </text>
-      <text x={box.left + box.width} y={box.top + box.height + 14} textAnchor="end" className="chart-label">
-        z = +5
-      </text>
-      <text x={box.left - 4} y={box.top + 8} textAnchor="end" className="chart-label">
-        {bounds.max.toFixed(1)}
-      </text>
-      <text x={box.left - 4} y={box.top + box.height} textAnchor="end" className="chart-label">
-        {bounds.min.toFixed(1)}
-      </text>
-      <text x={box.left + box.width / 2} y={171} textAnchor="middle" className="chart-label">
-        {offChart(n.z) ? "z is beyond the chart" : "weighted sum z"}
-      </text>
-    </svg>
+    <section className="insp-section neuron-receipt" data-testid="neuron-receipt">
+      <h4 className="insp-h">
+        <span>The neuron now</span> each row is one term of the sum
+      </h4>
+      <div className="insp-rows">
+        <div className="insp-row insp-head" aria-hidden="true">
+          <span>input · w × x</span>
+          <span>pushes steer</span>
+          <span>w·x</span>
+        </div>
+        {n.contributions.map((c, k) => (
+          <div key={k} className="insp-row" data-testid={`neuron-line-${k === 0 ? "left" : "right"}`}>
+            <span>
+              {INPUT_LABELS[n.input_rays[k]] ?? `Ray ${n.input_rays[k] + 1}`} ({k === 0 ? "left" : "right"}) ·{" "}
+              <span className="num">
+                {plain(n.weights[k], 1)} × <span data-testid={`neuron-input-${k}`}>{n.inputs[k].toFixed(2)}</span>
+              </span>
+            </span>
+            <ValueBar value={c / scale} />
+            <span className="num" data-testid={`neuron-contribution-${k}`}>
+              {signed(c)}
+            </span>
+          </div>
+        ))}
+        <div className="insp-row insp-muted">
+          <span>bias</span>
+          <ValueBar value={n.bias / scale} />
+          <span className="num">{signed(n.bias)}</span>
+        </div>
+      </div>
+      <div className="insp-sum">
+        <div className="insp-eq">
+          <span className="eyebrow">Weighted sum</span>
+          <span className="num insp-eq-line" data-testid="neuron-sum">
+            z = {plain(n.contributions[0])} {signed(n.contributions[1])} {signed(n.bias)} ={" "}
+            <strong data-testid="neuron-z">{plain(n.z)}</strong>
+          </span>
+          <span className="eyebrow">Steer</span>
+          <span className="num insp-eq-line">
+            {n.activation}(z) = <strong data-testid="neuron-output">{plain(n.output)}</strong>
+            {" → "}
+            <span data-testid="neuron-steer-label">{describeSteer(n.output)}</span>
+          </span>
+        </div>
+        <ActivationPlot z={n.z} a={n.output} name={n.activation} dotTestId="curve-dot" />
+      </div>
+      <p className="insp-note" data-testid="neuron-range">
+        {n.activation} can output: {RANGE_TEXT[n.activation]}. Positive steers right.
+      </p>
+    </section>
+  );
+}
+
+/** The rail: what you can change (weights, activation, throttle). Each change sends `set_param`. */
+function NeuronParams({ n }: { n: NeuronReadout }) {
+  const send = useLive((s) => s.send);
+  return (
+    <aside className="inspector" data-testid="neuron-params">
+      <section className="insp-section">
+        <h4 className="insp-h">
+          <span>Weights</span> what the neuron listens to
+        </h4>
+        <ParamSlider label="w left" name="w_left" value={n.weights[0]} min={-20} max={20} step={0.1} />
+        <ParamSlider label="w right" name="w_right" value={n.weights[1]} min={-20} max={20} step={0.1} />
+        <ParamSlider label="bias" name="bias" value={n.bias} min={-2} max={2} step={0.01} />
+        <p className="insp-note">
+          Drag a slider or type a number and press Enter; the car follows from its next step.
+        </p>
+      </section>
+      <section className="insp-section">
+        <h4 className="insp-h">
+          <span>Activation</span> how z becomes the steer
+        </h4>
+        <label className="param-row param-row-select">
+          <span className="param-label">activation</span>
+          <select
+            data-testid="select-activation"
+            value={n.activation}
+            onChange={(e) => {
+              send({ type: "set_param", name: "activation", value: e.target.value });
+              e.target.blur(); // so the arrow keys drive the car instead of changing this menu
+            }}
+          >
+            {ACTIVATIONS.map((a) => (
+              <option key={a} value={a}>
+                {a}
+              </option>
+            ))}
+          </select>
+        </label>
+      </section>
+      <section className="insp-section">
+        <h4 className="insp-h">
+          <span>Throttle</span> fixed, not decided by the neuron
+        </h4>
+        <ParamSlider label="throttle" name="throttle" value={n.throttle} min={0} max={1} step={0.01} />
+      </section>
+    </aside>
   );
 }
 
@@ -156,6 +220,9 @@ function CurveChart({ n }: { n: NeuronReadout }) {
  * value, and an arrow for the steering command. Every number comes from the Python server (the
  * neuron readout in each frame); dragging a slider sends `set_param`. Clicking the neuron selects
  * it, which highlights the two rays it reads in the Environment view.
+ *
+ * Since redesign step N3 the full page has the multilayer page's two columns: the diagram and the
+ * neuron's receipt on the left, the parameters in a rail on the right (under them when narrow).
  */
 export function NeuronView({
   compact = false,
@@ -166,7 +233,6 @@ export function NeuronView({
 }) {
   const scenario = useLive((s) => s.scenario);
   const frame = useLive((s) => s.frame);
-  const send = useLive((s) => s.send);
   const loadScenario = useLive((s) => s.loadScenario);
   const connected = useLive((s) => s.status === "connected");
   const neuronSelected = useSelection((s) => s.neuron !== null);
@@ -185,7 +251,8 @@ export function NeuronView({
     body = <p className="hint">{connected ? "Loading the scenario…" : "Waiting for the server…"}</p>;
   } else if (n === null) {
     body = (
-      <div className="neuron-empty" data-testid="neuron-empty">
+      <div className="insp-empty neuron-empty" data-testid="neuron-empty">
+        <span className="insp-empty-title">No neuron to show</span>
         {scenario.policy === "expert" ? (
           <p data-testid="expert-note">
             The expert has no network: it reads its exact place on the track, aims at a point
@@ -198,89 +265,57 @@ export function NeuronView({
             Choose the neuron driver to see and change it.
           </p>
         )}
-        <button type="button" data-testid="use-neuron" onClick={() => loadScenario({ policy: "neuron" })}>
-          Use the neuron driver
-        </button>
+        <span>
+          <Button onClick={() => loadScenario({ policy: "neuron" })} testId="use-neuron">
+            Use the neuron driver
+          </Button>
+        </span>
       </div>
     );
   } else if (compact) {
     body = (
-      <div className="neuron-compact" data-testid="neuron-compact">
-        <svg viewBox="0 0 100 90" className="neuron-compact-dial">
-          <SteerDial output={n.output} x={50} y={45} />
-        </svg>
-        <div>
-          <div>
-            z = <span data-testid="neuron-z">{plain(n.z)}</span>
+      <div className="cnet">
+        <div className="cnet-group">
+          <span className="eyebrow">One neuron · what it decides</span>
+          <div className="neuron-compact" data-testid="neuron-compact">
+            <svg viewBox="0 0 100 90" className="neuron-compact-dial">
+              <SteerDial output={n.output} x={50} y={45} />
+            </svg>
+            <div className="neuron-compact-lines num">
+              <div>
+                z = <span data-testid="neuron-z">{plain(n.z)}</span>
+              </div>
+              <div>
+                {n.activation}(z) = <strong data-testid="neuron-output">{plain(n.output)}</strong>
+              </div>
+              <div className="neuron-compact-word">{describeSteer(n.output)}</div>
+            </div>
           </div>
-          <div>
-            {n.activation}(z) = <span data-testid="neuron-output">{plain(n.output)}</span>
-          </div>
-          <div className="hint">{describeSteer(n.output)}</div>
         </div>
+        <a className="cnet-open" href="#/network" data-testid="neuron-open-full">
+          Open the neuron and its weights →
+        </a>
       </div>
     );
   } else {
     body = (
-      <>
-        <p className="neuron-intro">
-          Neuron of car {car + 1}. It reads the far-left and far-right rays; steer = f(w
-          <sub>L</sub>·x<sub>L</sub> + w<sub>R</sub>·x<sub>R</sub> + bias). Positive steers right.
-        </p>
-        <Diagram n={n} selected={neuronSelected} onSelect={toggleNeuron} />
-        <div className="neuron-grid">
-          <div className="neuron-params">
-            <ParamSlider label="w left" name="w_left" value={n.weights[0]} min={-20} max={20} step={0.1} />
-            <div className="param-note" data-testid="neuron-line-left">
-              x = <span data-testid="neuron-input-0">{n.inputs[0].toFixed(2)}</span> → w·x ={" "}
-              <span data-testid="neuron-contribution-0">{signed(n.contributions[0])}</span>
-            </div>
-            <ParamSlider label="w right" name="w_right" value={n.weights[1]} min={-20} max={20} step={0.1} />
-            <div className="param-note" data-testid="neuron-line-right">
-              x = <span data-testid="neuron-input-1">{n.inputs[1].toFixed(2)}</span> → w·x ={" "}
-              <span data-testid="neuron-contribution-1">{signed(n.contributions[1])}</span>
-            </div>
-            <ParamSlider label="bias" name="bias" value={n.bias} min={-2} max={2} step={0.01} />
-            <div className="param-sum" data-testid="neuron-sum">
-              z = {plain(n.contributions[0])} {signed(n.contributions[1])} {signed(n.bias)} ={" "}
-              <strong data-testid="neuron-z">{plain(n.z)}</strong>
-            </div>
-            <label className="param">
-              <span className="param-label">activation</span>
-              <select
-                data-testid="select-activation"
-                value={n.activation}
-                onChange={(e) => {
-                  send({ type: "set_param", name: "activation", value: e.target.value });
-                  e.target.blur(); // so the arrow keys drive the car instead of changing this menu
-                }}
-              >
-                {ACTIVATIONS.map((a) => (
-                  <option key={a} value={a}>
-                    {a}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div className="param-sum">
-              {n.activation}(z) = <strong data-testid="neuron-output">{plain(n.output)}</strong>
-              {" → "}
-              <span data-testid="neuron-steer-label">{describeSteer(n.output)}</span>
-            </div>
-            <div className="hint" data-testid="neuron-range">
-              {n.activation} can output: {RANGE_TEXT[n.activation]}
-            </div>
-            <ParamSlider label="throttle" name="throttle" value={n.throttle} min={0} max={1} step={0.01} />
-          </div>
-          <CurveChart n={n} />
+      <div className="net-body">
+        <div className="net-main">
+          <p className="net-intro neuron-intro">
+            Neuron of car {car + 1}. It reads the far-left and far-right rays; steer = f(w
+            <sub>L</sub>·x<sub>L</sub> + w<sub>R</sub>·x<sub>R</sub> + bias). Throttle is fixed.
+          </p>
+          <Diagram n={n} selected={neuronSelected} onSelect={toggleNeuron} />
+          <NeuronReceipt n={n} />
         </div>
-      </>
+        <NeuronParams n={n} />
+      </div>
     );
   }
 
   return (
     <section
-      className={compact ? "view view-compact neuron-view" : "view neuron-view"}
+      className={compact ? "view view-compact neuron-view" : "view network-view neuron-view"}
       data-testid={compact ? "neuron-view-compact" : "neuron-view"}
     >
       <div className="view-header">
