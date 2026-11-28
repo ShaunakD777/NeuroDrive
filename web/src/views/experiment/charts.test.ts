@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import type { RunMetrics, RunSummary } from "../../api/generated";
 import {
+  BAR_MAX,
   MAX_GROUPS,
   bandPath,
+  barRect,
   colorSlots,
   divergingMix,
   extent,
@@ -21,7 +23,9 @@ import {
   sweepSeed,
   niceTicks,
   stepDirection,
+  tickCount,
   toyRunSummary,
+  yAxisMargin,
 } from "./charts";
 
 const metrics = (over: Partial<RunMetrics> = {}): RunMetrics => ({
@@ -258,5 +262,30 @@ describe("extent on long inputs", () => {
   it("handles 200 000 values (Math.min(...values) would overflow the call stack)", () => {
     const values = Array.from({ length: 200_000 }, (_, i) => (i === 123_456 ? 1e-7 : 1 + (i % 7)));
     expect(extent(values)).toEqual([1e-7, 7]);
+  });
+});
+
+describe("chart kit (step X1)", () => {
+  it("asks for about one tick per 80 px, so a wider chart shows more numbers, not bigger ones", () => {
+    // The Brief's example: generations 1..30 in charts 400, 800 and 1600 px wide (128 px of margins).
+    expect([272, 672, 1472].map(tickCount)).toEqual([3, 8, 18]);
+    expect(niceTicks(1, 30, tickCount(272))).toEqual([10, 20, 30]);
+    expect(niceTicks(1, 30, tickCount(672))).toEqual([5, 10, 15, 20, 25, 30]);
+    expect(niceTicks(1, 30, tickCount(1472))).toHaveLength(15);
+    expect(tickCount(40)).toBe(2); // never fewer than two
+  });
+
+  it("caps a bar at 24 px, centred in its span, reaching 3 px below the baseline", () => {
+    expect(barRect(100, 140, 60, 160)).toEqual({ x: 108, y: 60, width: BAR_MAX, height: 103, rx: 3 });
+    // a narrow span keeps 1 px free on each side
+    expect(barRect(100, 110, 60, 160)).toMatchObject({ x: 101, width: 8 });
+    // a span already spaced by its caller (gap 0) is filled up to the cap
+    expect(barRect(10, 22, 0, 50, 0)).toMatchObject({ x: 10, width: 12, height: 53 });
+  });
+
+  it("widens the left margin for long tick labels, e.g. a diverged run's", () => {
+    expect(yAxisMargin(["1e-5", "0.1"], 40)).toBe(57);
+    expect(yAxisMargin(["1", "1.00e+260"], 56)).toBe(89);
+    expect(yAxisMargin(["0", "1"], 56)).toBe(56); // short labels keep the chart's own margin
   });
 });

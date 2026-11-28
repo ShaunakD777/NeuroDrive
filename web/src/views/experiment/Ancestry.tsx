@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 
 import type { Ancestry as AncestryView, AncestryStepView, EvolutionView } from "../../api/generated";
 import { fetchAncestry } from "../../api/rest";
 import { ChartHover } from "./ChartHover";
-import { formatNumber, linePath, linearScale, nearestIndex } from "./charts";
-import { GenerationFrame, generationScale, H, M, pointerX, valueAxis, W } from "./Evolution";
+import { formatNumber, linePath, nearestIndex } from "./charts";
+import { GenerationFrame, generationAt, generationScale, M, valueAxis } from "./Evolution";
+import { Figure, Plot, pointerIn, useBox } from "./Plot";
 import { lineSummary, MARKS, markOf, stepText, type Mark } from "./ancestryChart";
 import { topEdge } from "./evolutionCharts";
 
@@ -36,7 +37,8 @@ function MarkKey({ mark }: { mark: Mark }) {
  * generation (its champion unless another row is picked), through each network's main parent back
  * to generation 1, drawn over the generation's best fitness, with a marker per generation shaped by
  * how that ancestor came about, and a table. Clicking a marker races that generation with that
- * ancestor selected. The line comes from `GET .../generations/{g}/ancestry`.
+ * ancestor selected. The line comes from `GET .../generations/{g}/ancestry`. Drawn at its real
+ * size (step X1).
  */
 export function Ancestry({
   runId,
@@ -55,6 +57,7 @@ export function Ancestry({
   const [answer, setAnswer] = useState<AncestryView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [hover, setHover] = useState<number | null>(null);
+  const [ref, box] = useBox(220, M);
   useEffect(() => setRow(null), [runId, unit]);
   useEffect(() => {
     let live = true;
@@ -71,9 +74,9 @@ export function Ancestry({
   }, [runId, unit, row]);
 
   const units = view.unit;
-  const x = useMemo(() => generationScale(units), [units]);
-  const { ticks, y } = useMemo(() => valueAxis(topEdge(view)), [view]);
-  const toUnit = linearScale(M.left, W - M.right, units[0] - 0.5, units[units.length - 1] + 0.5);
+  const x = generationScale(units, box);
+  const { ticks, y } = valueAxis(topEdge(view), box);
+  const toUnit = generationAt(units, box);
 
   const header = (
     <div className="evolution-actions">
@@ -127,62 +130,67 @@ export function Ancestry({
         mutated along the line. Each step goes to the parent that gave more genes. Click a marker to race that
         generation with that ancestor selected.
       </p>
-      <figure className="toy-figure" data-testid="ancestry-chart" data-points={steps.length}>
-        <figcaption className="toy-figure-title">Fitness F of each ancestor, over each generation&apos;s best</figcaption>
-        <div className="cmp-plot">
-          <svg
-            className="toy-svg"
-            viewBox={`0 0 ${W} ${H}`}
-            role="img"
-            aria-label={`Line of descent over ${steps.length} generations`}
-          >
-            <GenerationFrame x={x} units={units} yTicks={ticks} y={y} yTitle="fitness F" cursor={unit}>
-              {units.length > 1 && (
-                <path className="ancestry-best" d={linePath(units.map(x), view.best.map(y))} data-testid="ancestry-best" />
-              )}
-              {byUnit.length > 1 && <path className="ancestry-path" d={linePath(px, py)} data-testid="ancestry-path" />}
-              {byUnit.map((s, i) => (
-                <g key={s.unit} data-testid={`ancestry-step-${s.unit}`} data-row={s.row} data-origin={markOf(s)}>
-                  <Marker mark={markOf(s)} x={px[i]} y={py[i]} />
-                </g>
-              ))}
-            </GenerationFrame>
-            {h !== null && <circle className="toy-hover-dot" pointerEvents="none" cx={px[h]} cy={py[h]} r={7} />}
-            <rect
-              className="toy-hit evolution-hit"
-              data-testid="ancestry-hit"
-              x={M.left}
-              y={M.top}
-              width={W - M.left - M.right}
-              height={H - M.top - M.bottom}
-              onMouseMove={(e) => setHover(nearestIndex(stepUnits, toUnit(pointerX(e))))}
-              onMouseLeave={() => setHover(null)}
-              onClick={(e) => pick(byUnit[nearestIndex(stepUnits, toUnit(pointerX(e)))])}
-            />
-          </svg>
-          {h !== null && (
-            <ChartHover x={px[h]} y={M.top} width={W} height={H} testId="ancestry-hover">
-              <div className="cmp-hover-title">generation {byUnit[h].unit}</div>
-              <div>{stepText(byUnit[h])}</div>
-              {byUnit[h].distance !== null && <div>distance from its parent {formatNumber(byUnit[h].distance!)}</div>}
-              <div>Click to race generation {byUnit[h].unit} with this network selected.</div>
-            </ChartHover>
-          )}
-        </div>
-        <div className="net-legend">
-          {MARKS.filter((m) => m.key !== "unknown" || steps.some((s) => s.origin === "unknown")).map((m) => (
-            <span key={m.key} className="net-legend-item">
-              <MarkKey mark={m.key} /> {m.label}
+      <Figure
+        testId="ancestry-chart"
+        data={{ "data-points": steps.length }}
+        objective="fitness"
+        title="Fitness F of each ancestor, over each generation's best"
+        footer={
+          <div className="net-legend">
+            {MARKS.filter((m) => m.key !== "unknown" || steps.some((s) => s.origin === "unknown")).map((m) => (
+              <span key={m.key} className="net-legend-item">
+                <MarkKey mark={m.key} /> {m.label}
+              </span>
+            ))}
+            <span className="net-legend-item">
+              <svg width="38" height="14" aria-hidden="true">
+                <line x1="2" y1="7" x2="36" y2="7" className="ancestry-best" />
+              </svg>
+              the generation&apos;s best
             </span>
-          ))}
-          <span className="net-legend-item">
-            <svg width="38" height="14" aria-hidden="true">
-              <line x1="2" y1="7" x2="36" y2="7" className="ancestry-best" />
-            </svg>
-            the generation&apos;s best
-          </span>
-        </div>
-      </figure>
+          </div>
+        }
+      >
+        <Plot
+          plotRef={ref}
+          box={box}
+          label={`Line of descent over ${steps.length} generations`}
+          overlay={
+            h !== null && (
+              <ChartHover x={px[h]} y={box.top} width={box.width} testId="ancestry-hover">
+                <div className="cmp-hover-title">generation {byUnit[h].unit}</div>
+                <div>{stepText(byUnit[h])}</div>
+                {byUnit[h].distance !== null && <div>distance from its parent {formatNumber(byUnit[h].distance!)}</div>}
+                <div>Click to race generation {byUnit[h].unit} with this network selected.</div>
+              </ChartHover>
+            )
+          }
+        >
+          <GenerationFrame box={box} x={x} units={units} yTicks={ticks} y={y} yTitle="fitness F" cursor={unit}>
+            {units.length > 1 && (
+              <path className="ancestry-best" d={linePath(units.map(x), view.best.map(y))} data-testid="ancestry-best" />
+            )}
+            {byUnit.length > 1 && <path className="ancestry-path" d={linePath(px, py)} data-testid="ancestry-path" />}
+            {byUnit.map((s, i) => (
+              <g key={s.unit} data-testid={`ancestry-step-${s.unit}`} data-row={s.row} data-origin={markOf(s)}>
+                <Marker mark={markOf(s)} x={px[i]} y={py[i]} />
+              </g>
+            ))}
+          </GenerationFrame>
+          {h !== null && <circle className="toy-hover-dot ancestry-hover-ring" pointerEvents="none" cx={px[h]} cy={py[h]} r={7} />}
+          <rect
+            className="toy-hit evolution-hit"
+            data-testid="ancestry-hit"
+            x={box.left}
+            y={box.top}
+            width={box.right - box.left}
+            height={box.bottom - box.top}
+            onMouseMove={(e) => setHover(nearestIndex(stepUnits, toUnit(pointerIn(e).x)))}
+            onMouseLeave={() => setHover(null)}
+            onClick={(e) => pick(byUnit[nearestIndex(stepUnits, toUnit(pointerIn(e).x))])}
+          />
+        </Plot>
+      </Figure>
       <details className="evolution-table">
         <summary>Table of the line of descent</summary>
         <table className="compare-table" data-testid="ancestry-table">

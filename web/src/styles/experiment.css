@@ -55,74 +55,171 @@
   gap: 16px;
 }
 
-.toy-figure {
+/* ── The chart kit (step X1, DESIGN_SPEC.md §8): every chart is drawn at its real size ───────── */
+
+.figure {
   margin: 0;
   min-width: 0;
 }
 
-.toy-figure-title {
-  font-size: 0.88rem;
-  font-weight: 600;
-  margin-bottom: 4px;
+.figure-head {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 4px var(--sp-2);
+  margin-bottom: 6px;
 }
 
-.toy-svg {
+.figure-titles {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.figure-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.figure-note {
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
+/* What kind of number the chart shows: outlined, the Driving Exam's alone filled. */
+.objective {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-1);
+  font-family: var(--font-label);
+  font-size: 10.5px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-2);
+  white-space: nowrap;
+  cursor: help;
+  flex-shrink: 0;
+}
+
+.objective b,
+.objective i {
+  font-style: normal;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.objective[data-kind="exam"] {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--surface);
+}
+
+.objective[data-kind="exam"] b,
+.objective[data-kind="exam"] i {
+  color: var(--surface);
+}
+
+/* The badge sits at a chart's right edge: its hint opens inwards and wraps. */
+.objective[data-tip]:hover::after {
+  left: auto;
+  right: 0;
+  transform: none;
+  width: max-content;
+  max-width: 280px;
+  white-space: normal;
+}
+
+.plot {
+  position: relative;
   width: 100%;
-  height: auto;
+}
+
+.plot svg {
   display: block;
 }
 
-.toy-grid {
-  stroke: var(--border);
+.plot .grid {
+  stroke: var(--grid);
   stroke-width: 1;
 }
 
-.toy-tick {
-  fill: var(--text-muted);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
+.plot .baseline {
+  stroke: var(--axis);
+  stroke-width: 1;
 }
 
-.toy-axis-title {
-  fill: var(--text-muted);
-  font-size: 13px;
+.plot .tick {
+  font-family: var(--font-num);
+  font-size: 10.5px;
+  fill: var(--text-3);
 }
 
+.plot .tick-strong {
+  fill: var(--text);
+  font-weight: 500;
+}
+
+.plot .axis-label {
+  font-family: var(--font-label);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  fill: var(--text-3);
+}
+
+/* Marks (DESIGN_SPEC.md §8.2) */
 .toy-line {
   fill: none;
-  stroke: var(--chart-pos);
+  stroke: var(--series-1);
   stroke-width: 2;
   stroke-linejoin: round;
   stroke-linecap: round;
 }
 
-.toy-cursor,
+/* The chosen checkpoint or generation: the selection colour. */
+.toy-cursor {
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  pointer-events: none;
+}
+
 .toy-crosshair {
-  stroke: var(--text-muted);
+  stroke: var(--text-3);
   stroke-width: 1;
-  stroke-dasharray: 3 3;
+  pointer-events: none;
 }
 
 .toy-hit {
   fill: transparent;
+  cursor: crosshair;
 }
 
+/* A checkpoint: a hollow ring on its line; the chosen one filled in the selection colour. */
 .toy-checkpoint {
   fill: var(--surface);
-  stroke: var(--chart-pos);
+  stroke: var(--series-1);
   stroke-width: 2;
   cursor: pointer;
 }
 
 .toy-checkpoint-selected {
-  fill: var(--chart-pos);
+  fill: var(--accent);
   stroke: var(--surface);
 }
 
+/* The hovered point: a marker with a ring in the surface colour. */
 .toy-hover-dot {
-  fill: var(--chart-pos);
+  fill: var(--series-1);
   stroke: var(--surface);
   stroke-width: 2;
+  pointer-events: none;
 }
 
 .toy-dot {
@@ -195,11 +292,6 @@
   height: 10px;
   border-radius: 2px;
   background: linear-gradient(90deg, var(--chart-neg), var(--chart-mid), var(--chart-pos));
-}
-
-.toy-caption {
-  fill: var(--text-muted);
-  font-size: 14px;
 }
 
 .toy-node {
@@ -341,7 +433,7 @@
 
 .cmp-band {
   fill: var(--series);
-  fill-opacity: 0.16;
+  fill-opacity: 0.14;
   stroke: none;
 }
 
@@ -349,7 +441,7 @@
   fill: none;
   stroke: var(--series);
   stroke-width: 1;
-  stroke-opacity: 0.4;
+  stroke-opacity: 0.35;
 }
 
 .cmp-median {
@@ -367,7 +459,7 @@
 
 .cmp-label {
   fill: var(--text);
-  font-size: 12px;
+  font-size: 11.5px;
 }
 
 .compare-table {
@@ -390,34 +482,41 @@
   border-bottom: 1px solid var(--border);
 }
 
-/* The hover read-out of the compare chart: an HTML box, so its text keeps its size and stays sharp. */
+/* A chart's hover read-out (ChartHover): an HTML card over the chart, dark in both themes like
+   the Network diagram's card, so it reads as lying over the interface. */
 .cmp-plot {
   position: relative;
 }
 
 .cmp-hover {
   position: absolute;
-  transform: translateX(8px);
+  z-index: 5;
+  transform: translateX(10px);
   pointer-events: none;
-  padding: 6px 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--text);
-  font-size: 0.8rem;
+  padding: 8px 10px;
+  border: 1px solid #2a303b;
+  border-radius: var(--r-2);
+  background: var(--tip-bg);
+  color: #c3cad6;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
-  line-height: 1.4;
+  line-height: 1.45;
   white-space: nowrap;
-  box-shadow: var(--shadow-pop);
+  box-shadow: var(--shadow-2);
 }
 
 .cmp-hover-left {
-  transform: translateX(calc(-100% - 8px));
+  transform: translateX(calc(-100% - 10px));
 }
 
 .cmp-hover-title {
-  color: var(--text-muted);
-  margin-bottom: 2px;
+  margin-bottom: 3px;
+  font-family: var(--font-label);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #8e97a6;
 }
 
 .cmp-hover-row {
@@ -428,7 +527,9 @@
 
 .cmp-hover-value {
   margin-left: auto;
-  padding-left: 10px;
+  padding-left: 14px;
+  font-family: var(--font-num);
+  color: #ffffff;
 }
 
 /* The Training tab (task 5.8): launch form, the runs being trained, the live chart. */
@@ -508,7 +609,7 @@
 }
 
 .live-dot {
-  fill: var(--chart-pos);
+  fill: var(--series-1);
 }
 
 .live-latest {
@@ -593,7 +694,7 @@
 /* One dataset's bars and lines; while comparing (6.2 follow-up, ADR-046) A and B take the series
    pair of Compare runs. */
 .ds-side {
-  --ds: var(--chart-pos);
+  --ds: var(--series-1);
 }
 
 .ds-side-a {
@@ -729,13 +830,18 @@
 }
 
 .evolution-bar {
-  fill: var(--chart-pos);
+  fill: var(--series-1);
 }
 
 .evolution-bar-label {
-  fill: var(--text-muted);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
+  fill: var(--text);
+  font-family: var(--font-num);
+  font-size: 10.5px;
+}
+
+/* The diversity describes the population and is not an objective: no series colour. */
+.evolution-diversity-line {
+  stroke: var(--text-2);
 }
 
 .evolution-table {

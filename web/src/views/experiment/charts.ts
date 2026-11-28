@@ -56,6 +56,60 @@ export function niceTicks(lo: number, hi: number, count = 5): number[] {
   return ticks;
 }
 
+// ---- The chart kit (step X1): charts drawn at their real size ----
+
+/** About one x-axis tick per this many pixels of plot. */
+export const TICK_SPACING = 80;
+
+/**
+ * How many ticks to ask `niceTicks` for along an axis `plotWidth` px long: k = max(2, ⌊P / 80⌋),
+ * so a wide chart shows more numbers instead of bigger ones. Example: P = 272 → 3, 672 → 8, 1472 → 18.
+ */
+export function tickCount(plotWidth: number): number {
+  return Math.max(2, Math.floor(plotWidth / TICK_SPACING));
+}
+
+/** The width of one tick character: IBM Plex Mono is 0.6 em wide, at 10.5 px about 6.4 px. */
+export const TICK_CHAR_PX = 6.4;
+
+/**
+ * The left margin a y-axis needs for its tick labels: 24 px for the turned axis title, 7 px gap,
+ * then the longest label at TICK_CHAR_PX per character; never less than `min`. Example: "1e-5" →
+ * 24 + 7 + 4 · 6.4 = 56.6 → 57; a diverged run's "1.00e+260" → 89.
+ */
+export function yAxisMargin(labels: readonly string[], min: number): number {
+  const longest = labels.reduce((n, label) => Math.max(n, label.length), 0);
+  return Math.max(min, Math.ceil(24 + 7 + longest * TICK_CHAR_PX));
+}
+
+/** The widest a bar is drawn, and the radius of its rounded top (DESIGN_SPEC.md §8.2). */
+export const BAR_MAX = 24;
+export const BAR_RADIUS = 3;
+
+/**
+ * A capped bar in the span x0..x1 (px) from `top` down to the baseline `base`: at most BAR_MAX px
+ * wide with `gap` px kept free on each side, centred in the span. The rectangle reaches BAR_RADIUS
+ * px below the baseline with rounded corners; the chart clips it at the baseline, so the top is
+ * round and the base square. Example: span 100..140, top 60, base 160 → x 108, width 24, y 60,
+ * height 103, rx 3.
+ */
+export function barRect(
+  x0: number,
+  x1: number,
+  top: number,
+  base: number,
+  gap = 1,
+): { x: number; y: number; width: number; height: number; rx: number } {
+  const width = Math.max(1, Math.min(BAR_MAX, x1 - x0 - 2 * gap));
+  return {
+    x: x0 + (x1 - x0 - width) / 2,
+    y: top,
+    width,
+    height: Math.max(0, base - top) + BAR_RADIUS,
+    rx: BAR_RADIUS,
+  };
+}
+
 /**
  * The loss curve to draw: unit 0 is the untrained network (its loss is unit 1's `loss_before`),
  * then every unit's loss after its step. Diverged units (null loss) are left out.

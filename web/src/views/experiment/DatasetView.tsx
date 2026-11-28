@@ -5,7 +5,8 @@ import { fetchDataset, fetchDatasets, fetchTrack } from "../../api/rest";
 import { drawMap, readMapTheme } from "../environment/drawWorld";
 import { type Camera, fitCamera, panBy, scaleLimits, type Size, wheelFactor, worldToScreen, zoomAt } from "../environment/geometry";
 import { ChartHover } from "./ChartHover";
-import { formatNumber, linearScale, niceTicks } from "./charts";
+import { barRect, formatNumber, linearScale, niceTicks } from "./charts";
+import { Figure, Plot, useBox, YAxis } from "./Plot";
 import { barSpan, denseStretches, formatShare, type MapPalette, nearestPoint, parseHex, pointColour, sharedColourScale } from "./datasetMap";
 
 /** What each quantity means, in words, for the axis titles. */
@@ -54,15 +55,16 @@ interface Hist {
  * holding at least τ = 1 % of the frames (6.2 follow-up, ADR-046); the dashed line is that 1 %
  * bar height. With a second dataset `b`, each bin holds two bars, A's and B's, each the share of
  * its own dataset's frames, and each dataset gets its own reach and dense line. Every number
- * comes from the server; hovering a bin shows its counts and shares.
+ * comes from the server; hovering a bin shows its counts and shares. Drawn at its real size, with
+ * capped bars (step X1); it shows data, not an objective, so it has no objective badge.
  */
 function HistogramChart({ a, b = null, big = false }: { a: Hist; b?: Hist | null; big?: boolean }) {
   const [hover, setHover] = useState<number | null>(null);
   const { h } = a;
   const sides: [Side, Hist][] = b ? [["a", a], ["b", b]] : [["a", a]];
-  const W = big ? 420 : 300;
   const H = big ? 196 : 156;
-  const M = { left: 44, right: 10, top: 10, bottom: 44 };
+  const M = { left: 44, right: 12, top: 10, bottom: 44 };
+  const [ref, box] = useBox(H, M);
   const share = (s: Hist, c: number) => (s.frames > 0 ? c / s.frames : 0);
   const tau = a.frames > 0 ? h.dense_threshold / a.frames : 0;
   // The share axis runs from 0 to the first round tick at or above the tallest bar (or τ).
@@ -71,128 +73,127 @@ function HistogramChart({ a, b = null, big = false }: { a: Hist; b?: Hist | null
   const step = rough.length > 1 ? rough[1] - rough[0] : tallest;
   const yMax = Math.max(Math.ceil(tallest / step - 1e-9) * step, 1e-9);
   const yTicks = Array.from({ length: Math.round(yMax / step) + 1 }, (_, i) => Number((i * step).toPrecision(6)));
-  const x = linearScale(h.lo, h.hi, M.left, W - M.right);
-  const y = linearScale(0, yMax, H - M.bottom, M.top);
-  const base = H - M.bottom;
+  const x = linearScale(h.lo, h.hi, box.left, box.right);
+  const y = linearScale(0, yMax, box.bottom, box.top);
+  const base = box.bottom;
   const label = MEANING[h.name] ?? h.name;
   const stretches = sides.map(([, s]) => denseStretches(s.h.edges, s.h.counts, s.h.dense_threshold, s.h.min, s.h.max));
   const drawnDense = stretches[0].reduce((sum, [lo, hi]) => sum + hi - lo, 0) / (h.hi - h.lo);
 
   return (
-    <figure
-      className="toy-figure ds-hist"
-      data-testid="dataset-histogram"
-      data-name={h.name}
-      data-dense-drawn={drawnDense}
-      data-bars-b={b ? b.h.counts.filter((c) => c > 0).length : 0}
+    <Figure
+      className="ds-hist"
+      testId="dataset-histogram"
+      data={{
+        "data-name": h.name,
+        "data-dense-drawn": drawnDense,
+        "data-bars-b": b ? b.h.counts.filter((c) => c > 0).length : 0,
+      }}
+      title={
+        <>
+          {h.name.replaceAll("_", " ")}
+          <span className="ds-covered" data-testid="dataset-covered" data-covered={h.covered} data-dense={h.dense} data-dense-b={b?.h.dense}>
+            {" "}
+            ·{" "}
+            {b ? (
+              <>
+                densely covers <Swatch side="a" /> {formatShare(h.dense)} · <Swatch side="b" /> {formatShare(b.h.dense)} of its range (reaches{" "}
+                {formatShare(h.covered)} · {formatShare(b.h.covered)})
+              </>
+            ) : (
+              <>
+                densely covers {formatShare(h.dense)} of its range (reaches {formatShare(h.covered)}
+                {h.min !== null && h.max !== null && `: ${formatNumber(h.min)} to ${formatNumber(h.max)}`})
+              </>
+            )}
+          </span>
+        </>
+      }
     >
-      <figcaption className="toy-figure-title">
-        {h.name.replaceAll("_", " ")}
-        <span className="ds-covered" data-testid="dataset-covered" data-covered={h.covered} data-dense={h.dense} data-dense-b={b?.h.dense}>
-          {" "}
-          ·{" "}
-          {b ? (
-            <>
-              densely covers <Swatch side="a" /> {formatShare(h.dense)} · <Swatch side="b" /> {formatShare(b.h.dense)} of its range (reaches{" "}
-              {formatShare(h.covered)} · {formatShare(b.h.covered)})
-            </>
-          ) : (
-            <>
-              densely covers {formatShare(h.dense)} of its range (reaches {formatShare(h.covered)}
-              {h.min !== null && h.max !== null && `: ${formatNumber(h.min)} to ${formatNumber(h.max)}`})
-            </>
-          )}
-        </span>
-      </figcaption>
-      <div className="cmp-plot">
-        <svg className="toy-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Histogram of ${label}`}>
-          {yTicks.map((t) => (
-            <g key={t}>
-              <line className="toy-grid" x1={M.left} x2={W - M.right} y1={y(t)} y2={y(t)} />
-              <text className="toy-tick" x={M.left - 5} y={y(t) + 4} textAnchor="end">
-                {formatShare(t)}
-              </text>
-            </g>
-          ))}
-          {[h.lo, (h.lo + h.hi) / 2, h.hi].map((t) => (
-            <text key={`x${t}`} className="toy-tick" x={x(t)} y={base + 28} textAnchor="middle">
-              {formatNumber(t)}
-            </text>
-          ))}
-          <text className="toy-axis-title" x={(M.left + W - M.right) / 2} y={H - 3} textAnchor="middle">
-            {label}
-          </text>
-          {sides.map(([side, s], i) => (
-            <g key={side} className={b ? `ds-side ds-side-${side}` : "ds-side"}>
-              {s.h.counts.map((c, bin) => {
-                if (c === 0) return null;
-                const [x0, x1] = barSpan(x(h.edges[bin]), x(h.edges[bin + 1]), i, sides.length);
-                const yTop = Math.min(y(share(s, c)), base - 1); // a non-empty bin is always visible
-                return (
-                  <rect
-                    key={bin}
-                    className={bin === hover ? "ds-bar ds-bar-hover" : "ds-bar"}
-                    data-bin={bin}
-                    x={x0}
-                    y={yTop}
-                    width={x1 - x0}
-                    height={base - yTop}
-                    rx={1.5}
-                  />
-                );
-              })}
-              {s.h.min !== null && s.h.max !== null && (
-                <line
-                  className="ds-range"
-                  data-testid="dataset-range"
-                  x1={x(s.h.min)}
-                  x2={Math.max(x(s.h.max), x(s.h.min) + 2)}
-                  y1={base + 7 + 7 * i}
-                  y2={base + 7 + 7 * i}
-                />
-              )}
-              {stretches[i].map(([lo, hi]) => (
-                <line
-                  key={lo}
-                  className="ds-dense"
-                  data-testid="dataset-dense"
-                  x1={x(lo)}
-                  x2={Math.max(x(hi), x(lo) + 2)}
-                  y1={base + 7 + 7 * i}
-                  y2={base + 7 + 7 * i}
-                />
-              ))}
-            </g>
-          ))}
-          {tau > 0 && <line className="ds-threshold" data-testid="dataset-threshold" x1={M.left} x2={W - M.right} y1={y(tau)} y2={y(tau)} />}
-          {h.counts.map((_, bin) => (
-            <rect
-              key={`hit${bin}`}
-              className="toy-hit"
-              x={x(h.edges[bin])}
-              y={M.top}
-              width={x(h.edges[bin + 1]) - x(h.edges[bin])}
-              height={base - M.top + 8}
-              onMouseEnter={() => setHover(bin)}
-              onMouseLeave={() => setHover(null)}
-            />
-          ))}
-        </svg>
-        {hover !== null && (
-          <ChartHover x={x(h.edges[hover + 1])} y={M.top} width={W} height={H} testId="dataset-hist-hover">
-            <div className="cmp-hover-title">
-              {formatNumber(h.edges[hover])} to {formatNumber(h.edges[hover + 1])}
-            </div>
-            {sides.map(([side, s]) => (
-              <div key={side}>
-                {b && <Swatch side={side} />} {s.h.counts[hover]} frames ({formatShare(share(s, s.h.counts[hover]))})
-                {s.h.counts[hover] > 0 && s.h.counts[hover] >= s.h.dense_threshold ? ", dense" : ""}
+      <Plot
+        plotRef={ref}
+        box={box}
+        label={`Histogram of ${label}`}
+        overlay={
+          hover !== null && (
+            <ChartHover x={x(h.edges[hover + 1])} y={box.top} width={box.width} testId="dataset-hist-hover">
+              <div className="cmp-hover-title">
+                {formatNumber(h.edges[hover])} to {formatNumber(h.edges[hover + 1])}
               </div>
+              {sides.map(([side, s]) => (
+                <div key={side}>
+                  {b && <Swatch side={side} />} {s.h.counts[hover]} frames ({formatShare(share(s, s.h.counts[hover]))})
+                  {s.h.counts[hover] > 0 && s.h.counts[hover] >= s.h.dense_threshold ? ", dense" : ""}
+                </div>
+              ))}
+            </ChartHover>
+          )
+        }
+      >
+        <YAxis box={box} scale={y} ticks={yTicks} format={formatShare} />
+        <line className="baseline" x1={box.left} x2={box.right} y1={base} y2={base} />
+        {[h.lo, (h.lo + h.hi) / 2, h.hi].map((t) => (
+          <text key={`x${t}`} className="tick" x={x(t)} y={base + 28} textAnchor="middle">
+            {formatNumber(t)}
+          </text>
+        ))}
+        <text className="axis-label" x={(box.left + box.right) / 2} y={box.height - 3} textAnchor="middle">
+          {label}
+        </text>
+        {sides.map(([side, s], i) => (
+          <g key={side} className={b ? `ds-side ds-side-${side}` : "ds-side"}>
+            {s.h.counts.map((c, bin) => {
+              if (c === 0) return null;
+              const [x0, x1] = barSpan(x(h.edges[bin]), x(h.edges[bin + 1]), i, sides.length);
+              const yTop = Math.min(y(share(s, c)), base - 1); // a non-empty bin is always visible
+              return (
+                <rect
+                  key={bin}
+                  className={bin === hover ? "ds-bar ds-bar-hover" : "ds-bar"}
+                  data-bin={bin}
+                  clipPath={`url(#${box.clip})`}
+                  {...barRect(x0, x1, yTop, base, 0)}
+                />
+              );
+            })}
+            {s.h.min !== null && s.h.max !== null && (
+              <line
+                className="ds-range"
+                data-testid="dataset-range"
+                x1={x(s.h.min)}
+                x2={Math.max(x(s.h.max), x(s.h.min) + 2)}
+                y1={base + 7 + 7 * i}
+                y2={base + 7 + 7 * i}
+              />
+            )}
+            {stretches[i].map(([lo, hi]) => (
+              <line
+                key={lo}
+                className="ds-dense"
+                data-testid="dataset-dense"
+                x1={x(lo)}
+                x2={Math.max(x(hi), x(lo) + 2)}
+                y1={base + 7 + 7 * i}
+                y2={base + 7 + 7 * i}
+              />
             ))}
-          </ChartHover>
-        )}
-      </div>
-    </figure>
+          </g>
+        ))}
+        {tau > 0 && <line className="ds-threshold" data-testid="dataset-threshold" x1={box.left} x2={box.right} y1={y(tau)} y2={y(tau)} />}
+        {h.counts.map((_, bin) => (
+          <rect
+            key={`hit${bin}`}
+            className="toy-hit"
+            x={x(h.edges[bin])}
+            y={box.top}
+            width={x(h.edges[bin + 1]) - x(h.edges[bin])}
+            height={base - box.top + 8}
+            onMouseEnter={() => setHover(bin)}
+            onMouseLeave={() => setHover(null)}
+          />
+        ))}
+      </Plot>
+    </Figure>
   );
 }
 
@@ -353,17 +354,17 @@ function TrackMap({
   const hoverRow = h !== null && h >= nA ? h - nA : h;
   const every = (m: DatasetMap) => `every ${m.stride === 1 ? "" : `${m.stride}th `}frame (${m.x.length} points)`;
   return (
-    <figure
-      className="toy-figure ds-map"
-      data-testid="dataset-map"
-      data-points={nA}
-      data-points-b={mapB ? mapB.x.length : 0}
-      data-colour={colourBy}
+    <Figure
+      className="ds-map"
+      testId="dataset-map"
+      data={{ "data-points": nA, "data-points-b": mapB ? mapB.x.length : 0, "data-colour": colourBy }}
+      title={
+        <>
+          Where the frames were recorded: {mapB ? <>A&apos;s {every(map)} and B&apos;s {every(mapB)}</> : every(map)}, coloured by{" "}
+          {colourBy === "dataset" ? "dataset" : `the ${colourBy} label`}
+        </>
+      }
     >
-      <figcaption className="toy-figure-title">
-        Where the frames were recorded: {mapB ? <>A&apos;s {every(map)} and B&apos;s {every(mapB)}</> : every(map)}, coloured by{" "}
-        {colourBy === "dataset" ? "dataset" : `the ${colourBy} label`}
-      </figcaption>
       <div className="cmp-plot" ref={box}>
         <canvas
           ref={canvas}
@@ -381,7 +382,7 @@ function TrackMap({
           }}
         />
         {h !== null && hoverRow !== null && (
-          <ChartHover x={screen.xs[h]} y={screen.ys[h]} width={size.w} height={size.h} testId="dataset-map-hover">
+          <ChartHover x={screen.xs[h]} y={screen.ys[h]} width={size.w} testId="dataset-map-hover">
             <div className="cmp-hover-title">
               {mapB && (
                 <>
@@ -424,7 +425,7 @@ function TrackMap({
           </button>
         )}
       </div>
-    </figure>
+    </Figure>
   );
 }
 

@@ -2027,3 +2027,21 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   duration, so that neither a slow nor a fast machine breaks them? Should one ray name ("Left ray
   +60°" or "Ray +60° (left)") win everywhere? R1 has to decide what a phone-width Network view
   shows (N16's compact summary, the small diagram, the cramped rail).
+
+### 2026-11-28 — Redesign step X1: the chart kit
+- What was built: `Plot.tsx`, a small chart kit (a plot that measures its panel and draws at that
+  many pixels, the two axes, the figure with its title, the objective badge), and all fourteen
+  Experiment charts rebuilt on it: the loss and live charts, Compare, the prediction curve and
+  map, the toy network, the six evolution charts, the ancestry and the dataset histograms. The
+  read-out card is dark in both themes, bars are capped at 24 px with round tops, the x-axis shows
+  about one tick per 80 px, and a chart's left margin grows to fit long tick labels. No browser
+  test changed: 20/20 Experiment specs, 301 unit tests and 2,114 Python tests passed.
+- What was learned: a stretched `viewBox` couples three things that should be separate (the data's
+  layout, the text size and the hover maths); measuring the width first and drawing in pixels
+  separates them, and the hover then needs no conversion, which removes a whole class of the old
+  "stretched read-out" bugs. A run-once resize effect is not enough when the chart appears after a
+  loading message: a callback ref measures the element whenever it appears. The hand check found a
+  defect the tests could not: a diverged toy run's tick labels ("1.00e+260") were cut off, which the
+  old stretched charts did too; the margin is now computed from the longest label.
+- Open question: at 400 px a 117-generation axis shows only 50 and 100; should a generation axis
+  always show generation 1 as well, as the prototype does?
