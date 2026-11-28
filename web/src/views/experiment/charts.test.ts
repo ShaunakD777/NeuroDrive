@@ -12,7 +12,14 @@ import {
   formatNumber,
   formatPowerOfTen,
   groupRuns,
+  groupsByMethod,
   glowStroke,
+  hasLoss,
+  listName,
+  matchesQuery,
+  progressShare,
+  spreadLabels,
+  taskOf,
   linePath,
   linearScale,
   logScale,
@@ -287,5 +294,73 @@ describe("chart kit (step X1)", () => {
     expect(yAxisMargin(["1e-5", "0.1"], 40)).toBe(57);
     expect(yAxisMargin(["1", "1.00e+260"], 56)).toBe(89);
     expect(yAxisMargin(["0", "1"], 56)).toBe(56); // short labels keep the chart's own margin
+  });
+});
+
+describe("compare and training helpers (step X3)", () => {
+  const of = (method: string, run_id: string, tag: string, sweep: string | null): RunSummary => ({
+    ...run(run_id, tag, sweep),
+    method,
+  });
+
+  it("spreadLabels is the Brief's worked example: apart by 14 px and back inside the plot", () => {
+    // ends at 100, 105, 290, 295 on a plot from 14 to 300: top down 100, 114, 290, 304; bottom up
+    // 304 -> 300, 290 -> 286
+    expect(spreadLabels([100, 105, 290, 295], 14, 14, 300)).toEqual([100, 114, 286, 300]);
+  });
+
+  it("spreadLabels keeps the input order and lifts a label above the top edge", () => {
+    expect(spreadLabels([200, 50, 52], 14, 14, 300)).toEqual([200, 50, 64]);
+    expect(spreadLabels([0], 14, 14, 300)).toEqual([14]);
+    expect(spreadLabels([], 14, 14, 300)).toEqual([]);
+  });
+
+  it("spreadLabels keeps the gaps when the labels cannot all fit", () => {
+    expect(spreadLabels([10, 10, 10], 14, 0, 20)).toEqual([10, 24, 38]);
+  });
+
+  it("progressShare is d / b, capped at a full bar, and null without a budget", () => {
+    expect(progressShare(3, 30)).toBeCloseTo(0.1, 12);
+    expect(progressShare(35, 30)).toBe(1);
+    expect(progressShare(3, null)).toBeNull();
+    expect(progressShare(3, 0)).toBeNull();
+  });
+
+  it("taskOf joins imitation and DAgger; hasLoss names the methods with a loss", () => {
+    expect(taskOf("dagger")).toBe(taskOf("imitation"));
+    expect(taskOf("toy_sine")).not.toBe(taskOf("toy_xor"));
+    expect(["toy_xor", "imitation", "dagger"].every(hasLoss)).toBe(true);
+    expect(["ga", "random_search", "random_network", "scripted_expert"].some(hasLoss)).toBe(false);
+  });
+
+  it("groupsByMethod puts entries under their method in order of the newest entry", () => {
+    const groups = groupRuns([
+      of("toy_xor", "20261101-000004-toy_xor-a", "a", null),
+      of("toy_sine", "20261101-000003-toy_sine-b-s1", "b-s1", "sw"),
+      of("toy_xor", "20261101-000002-toy_xor-c", "c", null),
+      of("toy_sine", "20261101-000001-toy_sine-b-s0", "b-s0", "sw"),
+    ]);
+    const methods = groupsByMethod(groups);
+    expect(methods.map((m) => m.method)).toEqual(["toy_xor", "toy_sine"]);
+    expect(methods[0].groups.map((g) => g.groupId)).toEqual([
+      "20261101-000004-toy_xor-a",
+      "20261101-000002-toy_xor-c",
+    ]);
+    expect(methods[1].groups[0].runs).toHaveLength(2);
+  });
+
+  it("listName drops the time stamp and the method the heading already names", () => {
+    expect(listName("20261121-101112-imitation-s5c-efull", "imitation")).toBe("s5c-efull");
+    expect(listName("20261031-130259-toy_sine-s3-sgd-diverged", "toy_sine")).toBe("s3-sgd-diverged");
+    expect(listName("20261031-130259-toy_sine", "toy_sine")).toBe("toy_sine");
+    expect(listName("sweep-without-stamp", "toy_xor")).toBe("sweep-without-stamp");
+  });
+
+  it("matchesQuery looks in the run id, tag and sweep id, in any case", () => {
+    const [g] = groupRuns([of("imitation", "20261121-101112-imitation-s5c-efull-s3", "s5c-efull-s3", "sweep-77")]);
+    expect(matchesQuery(g, "")).toBe(true);
+    expect(matchesQuery(g, "  S5C ")).toBe(true);
+    expect(matchesQuery(g, "sweep-77")).toBe(true);
+    expect(matchesQuery(g, "dagger")).toBe(false);
   });
 });

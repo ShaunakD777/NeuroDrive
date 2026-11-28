@@ -2072,3 +2072,30 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   side ("2 2" read as 22); counts are now shown only where the band is at least 16 px wide.
 - Open question: should clicking an outcome cell of the start already racing only select that car
   (as the prototype does) instead of restarting the race?
+
+### 2026-11-28 — Redesign step X3: Compare runs and Training
+- What was built: both tools on the Timeline's 12-column dashboard. Compare: a note that comparing
+  methods on the Driving Exam comes with task 8.1, the run list (only runs with a loss, under one
+  heading per method, each sweep one row whose seeds open when ticked, a search box, a line saying
+  how many runs were left out) beside the chart and the table. One task per chart: ticking another
+  task starts a new comparison (imitation and DAgger count as one). End labels stay inside the plot.
+  Training: launch form and run cards (status chip, progress bar that shimmers while the run trains,
+  units, Stop) beside the watched run (four stats, the live chart with the not-yet-reached axis
+  shaded and a pulsing last point, the exam table). The tools switch got icons. No browser test
+  changed: 5/5 Compare and Training specs, 33/33 other Experiment and smoke specs, 315 unit tests,
+  2,114 Python tests.
+- Concept: the honest denominator. "Unit 3" says little; "3 of 40", a bar 7.5 % full and 92.5 % of
+  the axis still grey say the run has barely started. The same for a list that says how many runs
+  it leaves out.
+- Key equation(s) in words: the bar is p = min(1, units done / budget); the grey area runs from the
+  last unit to the budget, W · (b − u) / b pixels; end labels are pushed apart top-down
+  (y_i ≥ y_{i−1} + 14) and then back up from the plot's bottom.
+- What we observed: on a 591 px plot with a budget of 40 the grey area shrank by exactly 14.775 px
+  (591 / 40) per unit (576.225 → 561.45 → 546.675). The real run folders: 360, of which 170 have a
+  loss; 33 list entries under 6 headings; a search for "s5c" leaves 6 in 12 ms.
+- Surprise or difficulty: at 390 px with the drawer open the Experiment view is about 190 px wide,
+  narrower than the chart's 130 px label margin, so the plot collapsed and the label hung outside.
+  Narrow charts now leave the end labels to the legend. Also, every row under "imitation" read
+  "imitation-…": the name repeated its heading before being cut; rows now drop the method.
+- Open question: is grouping by study worth a `study` field in `GET runs` (a small API change),
+  or is searching by tag enough?

@@ -13,7 +13,9 @@ const MAX_DOTS = 120; // a dot per unit while there are few; beyond that, only t
  * axis runs to the run's unit budget when it has one, so the line visibly grows towards the end.
  * Losses use a log axis (they fall by factors of ten); everything else, such as fitness, a linear
  * one. Rings mark the units whose checkpoint has an exam card. Hovering shows the value. Drawn at
- * its real size, with the badge of the metric's objective (step X1).
+ * its real size, with the badge of the metric's objective (step X1). For the Training tool (step
+ * X3) the axis not yet reached, from the last unit to the budget, is shaded, and `latest` marks the
+ * last point (pulsing while the run trains).
  */
 export function LiveChart({
   unit,
@@ -23,6 +25,7 @@ export function LiveChart({
   examUnits,
   cursor = null,
   onPick,
+  latest,
 }: {
   unit: number[];
   value: number[];
@@ -33,6 +36,8 @@ export function LiveChart({
   cursor?: number | null;
   /** Called with an examined unit when its ring is clicked (the timeline jumps there). */
   onPick?: (unit: number) => void;
+  /** Mark the last point: "pulse" while the run trains, "still" once it has ended; none if unset. */
+  latest?: "pulse" | "still";
 }) {
   const [hover, setHover] = useState<number | null>(null);
   const log = metric.includes("loss") && value.length > 0 && value.every((v) => v > 0);
@@ -116,6 +121,18 @@ export function LiveChart({
           label={`${label}${log ? " (log scale)" : ""}`}
         />
         <XAxis box={box} scale={x} ticks={xTicks} label={`unit${budgetUnits ? ` (budget ${budgetUnits})` : ""}`} />
+        {xEnd > lastUnit && unit.length > 0 && (
+          <rect
+            className="live-pending"
+            data-testid="live-pending"
+            x={x(lastUnit)}
+            y={box.top}
+            width={Math.max(0, box.right - x(lastUnit))}
+            height={box.bottom - box.top}
+          >
+            <title>{`units ${lastUnit + 1} to ${xEnd}: not trained yet`}</title>
+          </rect>
+        )}
         {unit.length > 1 && <path className="toy-line" d={linePath(px, py)} data-testid="live-line" />}
         {unit.length <= MAX_DOTS &&
           px.map((cx, i) => <circle key={unit[i]} className="live-dot" cx={cx} cy={py[i]} r={2.5} data-testid="live-point" />)}
@@ -156,6 +173,17 @@ export function LiveChart({
             </circle>
           );
         })}
+        {latest !== undefined && unit.length > 0 && (
+          <circle
+            className="live-now"
+            data-testid="live-now"
+            data-live={latest === "pulse"}
+            pointerEvents="none"
+            cx={px[px.length - 1]}
+            cy={py[py.length - 1]}
+            r={4.5}
+          />
+        )}
         {h !== null && <circle className="toy-hover-dot" pointerEvents="none" cx={px[h]} cy={py[h]} r={4.5} />}
       </Plot>
     </Figure>

@@ -991,6 +991,24 @@ the car while that checkpoint is replayed). With no card up to g it offers the f
 generation. For every other method the cursor stays a checkpoint and every move replays it, as in
 5.9; its panels are the metric's `LiveChart` and the exam card.
 
+*Since redesign step X3, Compare runs and Training on the same grid:* the Experiment tools are the
+shared `Segmented` with icons (Timeline, Compare runs, Training, Toy lab, Datasets; the Toy lab
+still opens first). **Compare runs** (`CompareRuns.tsx`): a note across the top (comparing methods
+on the Driving Exam comes with task 8.1), the run list (3 columns) beside the chart and its table
+(9). The list holds only runs with a loss (`charts.ts` `hasLoss`: toy tasks, imitation, DAgger),
+under one heading per method (`groupsByMethod`), each sweep one row whose seed rows open while one
+is ticked; a search box matches run id, tag and sweep id (`matchesQuery`); a line says how many
+runs were left out. One task per chart: ticking a group of another task (`taskOf`; imitation and
+DAgger are one task) starts a new comparison, with a notice. The run list is kept for the session
+(module-level) and fetched again when the tool opens. There is no grouping by study: `GET runs`
+has no `study` field. `CompareChart` keeps its end labels inside the plot (`spreadLabels`) and
+leaves them out under 420 px of chart width, where the legend names the groups. **Training**
+(`TrainingRuns.tsx`): the launch form on `Field` / `Select` and the run cards (4 columns: chip,
+progress bar p = min(1, units done / budget) that shimmers while the run trains, units, Stop)
+beside the watched run (8: four stats, the `LiveChart`, the exam table). Until a run is picked
+the newest one training is watched. `LiveChart` gains, for Training only, the axis not yet reached
+shaded (`live-pending`) and a last-point marker that pulses while the run trains (`live-now`).
+
 ### 8.3 Output-neuron inspector (built up over phases)
 1. Readout: the value plus its physical meaning ("−0.93 = hard left").
 2. Contributions: c_i = W[j, i] · a_i for each incoming connection, sorted; total = Σ c_i + b_j.

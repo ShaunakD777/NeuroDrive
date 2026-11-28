@@ -330,3 +330,87 @@ export function sweepSeed(run: RunSummary): number | null {
 export function shortName(id: string): string {
   return id.replace(/^\d{8}-\d{6}-/, "");
 }
+
+// ---- Compare and Training (step X3) ----
+
+/**
+ * The task a run's loss belongs to: runs of one task may share a loss chart, runs of two may
+ * not. Imitation and DAgger are one task (the cloning loss on demonstration data, Study S5c);
+ * every toy task and every other method is its own.
+ */
+export function taskOf(method: string): string {
+  return method === "dagger" ? "imitation" : method;
+}
+
+/** Whether a method's runs write a loss after each epoch (the only runs `GET runs/compare` draws). */
+export function hasLoss(method: string): boolean {
+  return method.startsWith("toy_") || method === "imitation" || method === "dagger";
+}
+
+/** The run-list entries of one method, under that method's heading. */
+export interface MethodGroups {
+  method: string;
+  groups: RunGroup[];
+}
+
+/** The entries of `groupRuns` under their method, methods in order of their newest entry. */
+export function groupsByMethod(groups: readonly RunGroup[]): MethodGroups[] {
+  const out: MethodGroups[] = [];
+  const byMethod = new Map<string, MethodGroups>();
+  for (const g of groups) {
+    const method = g.runs[0]?.method ?? "";
+    let entry = byMethod.get(method);
+    if (!entry) {
+      entry = { method, groups: [] };
+      byMethod.set(method, entry);
+      out.push(entry);
+    }
+    entry.groups.push(g);
+  }
+  return out;
+}
+
+/** Whether a run-list entry matches a search: q is empty, or in a run's id, tag or sweep id (any case). */
+export function matchesQuery(group: RunGroup, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (q === "") return true;
+  return group.runs.some((r) =>
+    [r.run_id, r.tag, r.sweep ?? ""].some((text) => text.toLowerCase().includes(q)),
+  );
+}
+
+/** How full a progress bar is: p = min(1, d / b) for d units done of a budget b; null without a budget. */
+export function progressShare(done: number, budget: number | null): number | null {
+  if (budget === null || budget <= 0) return null;
+  return Math.min(1, Math.max(0, done / budget));
+}
+
+/**
+ * Heights for end-of-line labels: at least `gap` px apart and inside [top, bottom]. Sorted top to
+ * bottom; first pass y_i ← max(y_i, y_{i−1} + gap) pushes overlapping labels down, second pass
+ * y_n ← min(y_n, bottom), y_i ← min(y_i, y_{i+1} − gap) pushes them back up from the bottom.
+ * Labels that cannot all fit keep the first pass's order and gaps. Returns the heights in the
+ * order of the input.
+ */
+export function spreadLabels(ys: readonly number[], gap: number, top: number, bottom: number): number[] {
+  const order = ys.map((y, i) => ({ y: Math.max(top, y), i })).sort((a, b) => a.y - b.y);
+  for (let k = 1; k < order.length; k++) order[k].y = Math.max(order[k].y, order[k - 1].y + gap);
+  if ((order.length - 1) * gap <= bottom - top) {
+    for (let k = order.length - 1; k >= 0; k--) {
+      const limit = k === order.length - 1 ? bottom : order[k + 1].y - gap;
+      order[k].y = Math.min(order[k].y, limit);
+    }
+  }
+  const out = new Array<number>(ys.length);
+  for (const o of order) out[o.i] = o.y;
+  return out;
+}
+
+/**
+ * A run-list entry's name under its method heading: the id without its time stamp and without
+ * the method, which the heading already says ("…-imitation-s5c-efull" → "s5c-efull").
+ */
+export function listName(groupId: string, method: string): string {
+  const name = shortName(groupId);
+  return name.startsWith(`${method}-`) && name.length > method.length + 1 ? name.slice(method.length + 1) : name;
+}

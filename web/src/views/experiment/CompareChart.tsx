@@ -12,6 +12,7 @@ import {
   logTicks,
   nearestIndex,
   shortName,
+  spreadLabels,
   yAxisMargin,
 } from "./charts";
 import { Figure, Plot, pointerIn, useBox, XAxis, YAxis } from "./Plot";
@@ -19,6 +20,8 @@ import { Figure, Plot, pointerIn, useBox, XAxis, YAxis } from "./Plot";
 const HEIGHT = 340;
 const M = { left: 58, right: 130, top: 14, bottom: 40 };
 const LABEL_GAP = 14; // minimum vertical distance between two end-of-line labels, in px
+const LABELS_FROM = 420; // chart width (px) from which the end labels are drawn (step X3)
+const NARROW_RIGHT = 16; // right margin of a chart too narrow for end labels, in px
 
 /** An end-of-line label: long names keep their end, where sweeps of one task differ. */
 const endLabel = (name: string) => (name.length > 16 ? `…${name.slice(-15)}` : name);
@@ -35,7 +38,7 @@ const seriesStyle = (slot: number) =>
  * band (Q1 to Q3 across its runs at every epoch), the median line and each run's own faint line.
  * Both axes are logarithmic. Everything comes from the server; a null median or quartile means
  * +infinity (diverged runs) and is drawn at the top edge. Hovering shows each group's median and
- * IQR at that epoch. Drawn at its real size (step X1).
+ * IQR at that epoch. Drawn at its real size (step X1); its end labels stay inside the plot (X3).
  */
 export function CompareChart({
   data,
@@ -68,10 +71,16 @@ export function CompareChart({
       all.length > 7 ? all.filter((_, i) => i % Math.ceil(all.length / 6) === 0) : all;
     return { domain: [all[0], all[all.length - 1]], yTicks, first, last, allUnits };
   }, [data]);
-  const [ref, box] = useBox(HEIGHT, {
+  const [ref, measured] = useBox(HEIGHT, {
     ...M,
     left: yAxisMargin(range.yTicks.map(formatPowerOfTen), M.left),
   });
+  // A chart narrower than LABELS_FROM px has no room for end labels beside the plot: it leaves
+  // them out (the legend under the chart still names every group) and keeps a narrow margin.
+  const labelled = measured.width === 0 || measured.width >= LABELS_FROM;
+  const box = labelled
+    ? measured
+    : { ...measured, right: Math.max(measured.left + 1, measured.width - NARROW_RIGHT) };
 
   const geometry = useMemo(() => {
     const { domain, yTicks, first, last, allUnits } = range;
@@ -101,13 +110,15 @@ export function CompareChart({
     };
   });
 
-  // End-of-line labels (identity is never colour alone): nudged apart so they do not overlap.
-  const labels = [...groups]
-    .sort((a, b) => a.end.y - b.end.y)
-    .map((g) => ({ id: g.group.group_id, y: g.end.y }));
-  for (let i = 1; i < labels.length; i++)
-    labels[i].y = Math.max(labels[i].y, labels[i - 1].y + LABEL_GAP);
-  const labelY = Object.fromEntries(labels.map((l) => [l.id, l.y]));
+  // End-of-line labels (identity is never colour alone): at least LABEL_GAP apart, and pushed
+  // back up from the bottom so none leaves the plot (step X3, `spreadLabels`).
+  const spread = spreadLabels(
+    groups.map((g) => g.end.y),
+    LABEL_GAP,
+    box.top,
+    box.bottom,
+  );
+  const labelY = Object.fromEntries(groups.map((g, i) => [g.group.group_id, spread[i]]));
 
   function onMove(event: MouseEvent<SVGRectElement>) {
     const t = linearScale(
@@ -224,7 +235,7 @@ export function CompareChart({
             data-group-id={g.group.group_id}
           />
         ))}
-        {groups.map((g) => (
+        {labelled && groups.map((g) => (
           <g key={`label-${g.group.group_id}`} style={seriesStyle(g.slot)}>
             <line
               className="cmp-label-mark"
