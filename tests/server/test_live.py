@@ -1,8 +1,10 @@
 """Tests for live sessions: the clock logic with a hand-driven clock, then the real WebSocket."""
 
+import asyncio.base_events
 import json
 import math
 import shutil
+import time
 from pathlib import Path
 
 import numpy as np
@@ -12,7 +14,7 @@ from fastapi.testclient import TestClient
 from neurodrive.env.experts import ScriptedExpert
 from neurodrive.env.track import Track
 from neurodrive.env.world import World, WorldConfig
-from neurodrive.server.app import create_app
+from neurodrive.server.app import TICK_SECONDS, create_app
 from neurodrive.server.live import LiveSession, TrackLibrary
 from neurodrive.server.schemas import (
     API_VERSION,
@@ -406,6 +408,43 @@ def test_each_connection_has_its_own_session():
         b.send_text(json.dumps({"type": "step"}))
         frame_b = json.loads(b.receive_text())
         assert frame_a["step"] == 3 and frame_b["step"] == 1
+
+
+def test_tick_is_not_shorter_than_the_clock_step_and_faster_than_frames():
+    # Shorter than the monotonic clock's step (15.6 ms on Windows, 1 ns on Linux), two tickers
+    # could keep each other due; longer than 1/30 s, the live view could not reach 30 frames/s.
+    assert time.get_clock_info("monotonic").resolution <= TICK_SECONDS < 1.0 / 30.0
+
+
+@pytest.mark.slow
+def test_several_live_sessions_do_not_spin_the_event_loop(monkeypatch):
+    # With a 1/120 s tick on Windows, two sessions on one server made its event loop run
+    # 180,000-250,000 cycles a second instead of ~100, one core busy and every REST answer late
+    # (found at the Experiment gate, 2026-11-30). Plain asyncio sleepers did it only for some
+    # start offsets, so the second connection (a ticker starts when its connection opens) opens
+    # 0 to 14 ms after the first. Each ticker wakes once per tick: about 2 / TICK_SECONDS
+    # cycles a second, plus a few for the connections; 2,000 leaves a wide margin either way.
+    cycles = [0]
+    run_once = asyncio.base_events.BaseEventLoop._run_once
+
+    def counted(loop):
+        cycles[0] += 1
+        return run_once(loop)
+
+    monkeypatch.setattr(asyncio.base_events.BaseEventLoop, "_run_once", counted)
+    rates = {}
+    # Entered with `with`, the client runs every connection on one event loop, as the server
+    # does; without it, each connection would get a loop of its own and the tickers never meet.
+    with TestClient(create_app()) as client:
+        for offset_ms in range(0, 16, 2):
+            with client.websocket_connect("/ws/live") as a:
+                time.sleep(offset_ms / 1000)
+                with client.websocket_connect("/ws/live") as b:
+                    a.receive_text(), b.receive_text()
+                    start, began = cycles[0], time.perf_counter()
+                    time.sleep(0.25)
+                    rates[offset_ms] = (cycles[0] - start) / (time.perf_counter() - began)
+    assert max(rates.values()) < 2000, f"event-loop cycles a second by offset (ms): {rates}"
 
 
 # ── the neuron driver: readout, set_param, activation curves (api v1.3) ─────────────────────

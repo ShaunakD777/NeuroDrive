@@ -53,7 +53,12 @@ DEFAULT_TRACKS_DIR = Path(__file__).resolve().parents[3] / "tracks"  # <reposito
 DEFAULT_RUNS_DIR = Path(__file__).resolve().parents[3] / "runs"  # <repository>/runs (git-ignored)
 DEFAULT_CONFIGS_DIR = Path(__file__).resolve().parents[3] / "configs"  # what the app may launch
 MAX_COMPARE_RUNS = 64  # runs per comparison request (8 groups of 8 seeds)
-TICK_SECONDS = 1.0 / 120.0  # timer period; Windows rounds it up to about 15 ms, which is still fine
+# Timer period of every live session's ticker. It must not be shorter than the event loop's clock
+# step (15.6 ms on Windows): with 1/120 s, two sessions open at once (two tabs, or a tab and a
+# test) could make their timers wake each other ~90,000 times a second, a whole core busy and every
+# REST answer 7-15 s late. 20 ms is still under the 33 ms between frames at 30 per second, and the
+# simulation advances by the real time that passed (LiveSession.tick), not by the number of ticks.
+TICK_SECONDS = 0.02
 
 
 def create_app(
