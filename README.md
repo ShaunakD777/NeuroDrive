@@ -15,16 +15,20 @@ floating bars, a minimap, a telemetry strip, a look-back strip, a gliding camera
 tab), tagged `phase-visual-environment`, and its Network group (N1–N3: a diagram of curved
 connections with value bars and the four strongest contributors lit, an inspector rail beside it
 with output cards, a receipt and the activation curve, and the neuron driver on the same two
-columns), tagged `phase-visual-network`; the Experiment group follows
-(`prototypes/2d-redesign/IMPLEMENTATION_ROADMAP.md`). Phase 7 ("Genetic algorithm") complete, tagged `phase-7`: a genome with a named address for every
+columns), tagged `phase-visual-network`, and its Experiment group (X1–X4: a chart kit drawing
+every chart at its real size with an objective badge, the Timeline as a dashboard with one
+generation cursor for every chart and the Driving Exam card beside it, Compare runs and Training
+on the same grid, and the Toy lab and Datasets as dashboards with the dataset map on the
+Environment's own track), tagged `phase-visual-experiment`; step R1, small windows and the All
+layout, follows (`prototypes/2d-redesign/IMPLEMENTATION_ROADMAP.md`). Phase 7 ("Genetic algorithm") complete, tagged `phase-7`: a genome with a named address for every
 gene, tournament and rank selection, Gaussian mutation, uniform crossover, elitism, a population mode
 that races a whole generation, evolution charts, exact lineage with a mutation diff, and Study S6 on the
 GA against random search, its settings, fitness ablations and a documented fitness exploit. Phase 6
 ("Supervised imitation") is tagged `phase-6`, Phase 5 ("The Driving Exam, baselines and training
 infrastructure") `phase-5`, Phase 4 ("Optimisers and experiment basics") `phase-4`, Phase 3
 ("Backpropagation (toy lab)") `phase-3`, Phase 2 ("Multilayer network and Network view") `phase-2`,
-Phase 1 ("One neuron can drive") `phase-1` and Phase 0 (foundations) `phase-0`. Next: the redesign's Experiment
-group (X1–X4) and Phase 8, "Imitation vs evolution" (see `docs/CHECKLIST.md`).
+Phase 1 ("One neuron can drive") `phase-1` and Phase 0 (foundations) `phase-0`. Next: the redesign's step R1
+(small windows and the All layout) and Phase 8, "Imitation vs evolution" (see `docs/CHECKLIST.md`).
 
 ## Prerequisites
 - [uv](https://docs.astral.sh/uv/) for Python. It downloads Python 3.12 by itself; your system

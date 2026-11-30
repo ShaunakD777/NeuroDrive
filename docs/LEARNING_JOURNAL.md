@@ -2121,7 +2121,32 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   run with X4 (the Timeline's picker under load, a GA race counted by the clock), and one of them
   also failed on X3's code. Stashing X4 and running the same suite was the only way to tell an
   existing flake from a new fault; a probe then showed the new tools do no work while idle.
-  Also: Python's `write_text` on Windows writes CRLF unless told `newline="
-"`.
+  Also: Python's `write_text` on Windows writes CRLF unless told `newline="\n"`.
 - Open question: should the population spec pause its race at a fixed step instead of "after more
   than 300", so the car positions it checks are the same in every run?
+
+### 2026-11-30 — Redesign Experiment group complete (tag `phase-visual-experiment`)
+- What was built: X1, a chart kit that measures each chart's panel and draws at that real size
+  (ticks from the width, the same 10.5 px tick text at any width, capped bars, an objective badge
+  saying whether lower or higher is better); X2, the Timeline as a dashboard: run summary, a
+  sticky bar, one generation cursor shared by every GA chart, the fitness band over its heat
+  map, and the Driving Exam card beside the first chart; X3, Compare runs (list by method with
+  search, one task per chart) and Training (progress bars, a pulsing live point, the axis still
+  to come shaded) on the same grid; X4, the Toy lab and Datasets as dashboards, with the
+  dataset map drawn on the Environment's own track. At the gate every Experiment function of
+  `UI_AUDIT.md` §4 was exercised, by a browser spec or by hand (the Timeline's track picker and
+  the Training chart's metric picker were checked here). Final checks: 2,114 Python tests (one
+  skipped without PyTorch), 318 web unit tests, all 81 browser tests and every pre-commit hook
+  passed.
+- What was learned: a chart is easier to read when it is drawn for the space it really has, and
+  easier to trust when the same kind of mark means the same thing everywhere (one cursor, one
+  set of chips, one track drawing). The gate's first browser run also found an old server bug:
+  with two live sessions at once (here the user's own open tab plus the test page) the server's
+  two simulation timers, each sleeping 8.3 ms, woke each other about 85,000 times a second
+  instead of about 130, so one core stayed busy and a 0.06 s run list took 7–15 s. One session
+  is fine, and a 20 ms tick removes it. Before blaming a page, the fastest clue was timing the
+  same request from curl and from the page: the same code, so the difference had to be in what
+  else the server was doing at the time.
+- Open questions: the timer fix comes next, on its own branch, with a test that two sessions do
+  not spin the loop. Does it also cure the old Timeline picker timeouts under parallel workers?
+  R1 has to make every view work from 390 to 1920 px and in the All layout.
