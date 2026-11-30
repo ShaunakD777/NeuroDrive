@@ -1,19 +1,23 @@
 import { useMemo, useState, type MouseEvent } from "react";
 
 import { ChartHover } from "./ChartHover";
-import { formatNumber, formatPowerOfTen, linePath, linearScale, logScale, logTicks, nearestIndex } from "./charts";
+import { formatNumber, formatPowerOfTen, linePath, linearScale, logScale, logTicks, nearestIndex, yAxisMargin } from "./charts";
+import { Figure, Plot, pointerIn, useBox, XAxis, YAxis } from "./Plot";
 
-const W = 440;
-const H = 230;
-const M = { left: 56, right: 14, top: 14, bottom: 40 };
+const HEIGHT = 240;
+const M = { left: 56, right: 16, top: 14, bottom: 40 };
+/** The chosen checkpoint's column (DESIGN_SPEC §8.4): 8 px of accent under the line (step X4). */
+const CURSOR = 8;
 
 /** Position of epoch u on a log axis: u + 1, so epoch 0 sits at the left edge. */
 const shift = (u: number) => u + 1;
 
 /**
  * The run's loss after every epoch, both axes on a log scale (the loss falls by factors of ten and
- * most of that happens in the first epochs). Dots mark the checkpoints; the selected one has a
- * cursor line. Hovering shows the epoch and loss under the pointer; clicking a dot selects it.
+ * most of that happens in the first epochs). Rings mark the checkpoints; the selected one sits in
+ * the accent column every chart uses for the chosen moment (step X4), at x(u) = L + W·log₁₀(u + 1)
+ * / log₁₀(E + 1) for epoch u of E. Hovering shows the epoch and loss under the pointer; clicking a ring selects it.
+ * Drawn at its real size (step X1).
  */
 export function LossChart({
   curve,
@@ -28,17 +32,22 @@ export function LossChart({
 }) {
   const [hover, setHover] = useState<number | null>(null);
   const last = curve.unit.length ? curve.unit[curve.unit.length - 1] : 1;
-  const { x, y, yTicks, xTicks } = useMemo(() => {
+  // The y ticks depend on the data only; the left margin fits their longest label.
+  const { domain, yTicks } = useMemo(() => {
     const positive = curve.loss.filter((l) => l > 0);
     const lo = positive.length ? Math.min(...positive) : 1e-3;
     const hi = positive.length ? Math.max(...positive) : 1;
-    let yTicks = logTicks(lo, hi);
-    const y = logScale(yTicks[0], yTicks[yTicks.length - 1], H - M.bottom, M.top);
-    if (yTicks.length > 7) yTicks = yTicks.filter((_, i) => i % Math.ceil(yTicks.length / 6) === 0);
-    const x = logScale(1, shift(Math.max(last, 1)), M.left, W - M.right);
+    const all = logTicks(lo, hi);
+    const shown = all.length > 7 ? all.filter((_, i) => i % Math.ceil(all.length / 6) === 0) : all;
+    return { domain: [all[0], all[all.length - 1]], yTicks: shown };
+  }, [curve]);
+  const [ref, box] = useBox(HEIGHT, { ...M, left: yAxisMargin(yTicks.map(formatPowerOfTen), M.left) });
+  const { x, y, xTicks } = useMemo(() => {
+    const y = logScale(domain[0], domain[1], box.bottom, box.top);
+    const x = logScale(1, shift(Math.max(last, 1)), box.left, box.right);
     const xTicks = [0, ...logTicks(1, Math.max(last, 1)).filter((t) => t <= last)];
-    return { x, y, yTicks, xTicks };
-  }, [curve, last]);
+    return { x, y, xTicks };
+  }, [domain, last, box.left, box.right, box.top, box.bottom]);
 
   const px = curve.unit.map((u) => x(shift(u)));
   const py = curve.loss.map((l) => y(Math.max(l, Number.MIN_VALUE)));
@@ -48,60 +57,46 @@ export function LossChart({
   };
 
   function onMove(event: MouseEvent<SVGRectElement>) {
-    const box = event.currentTarget.ownerSVGElement!.getBoundingClientRect();
-    const sx = ((event.clientX - box.left) / box.width) * W;
-    const t = linearScale(M.left, W - M.right, 0, Math.log10(shift(Math.max(last, 1))))(sx);
+    const t = linearScale(box.left, box.right, 0, Math.log10(shift(Math.max(last, 1))))(pointerIn(event).x);
     setHover(nearestIndex(curve.unit, 10 ** t - 1));
   }
 
   const hoverPoint = hover !== null && curve.unit.length ? hover : null;
   return (
-    <figure className="toy-figure" data-testid="loss-chart">
-      <figcaption className="toy-figure-title">Loss after each epoch</figcaption>
-      <div className="cmp-plot">
-      <svg
-        className="toy-svg"
-        viewBox={`0 0 ${W} ${H}`}
-        role="img"
-        aria-label={`Loss curve over ${last} epochs, from ${formatNumber(curve.loss[0] ?? 0)} to ${formatNumber(curve.loss[curve.loss.length - 1] ?? 0)}`}
+    <Figure title="Loss after each epoch" objective="loss" testId="loss-chart">
+      <Plot
+        plotRef={ref}
+        box={box}
+        label={`Loss curve over ${last} epochs, from ${formatNumber(curve.loss[0] ?? 0)} to ${formatNumber(curve.loss[curve.loss.length - 1] ?? 0)}`}
+        overlay={
+          hoverPoint !== null && (
+            <ChartHover x={px[hoverPoint]} y={box.top} width={box.width} testId="loss-hover">
+              <div className="cmp-hover-title">epoch {curve.unit[hoverPoint]}</div>
+              <div>loss {formatNumber(curve.loss[hoverPoint])}</div>
+            </ChartHover>
+          )
+        }
       >
-        {yTicks.map((t) => (
-          <g key={`y${t}`}>
-            <line className="toy-grid" x1={M.left} x2={W - M.right} y1={y(t)} y2={y(t)} />
-            <text className="toy-tick" x={M.left - 6} y={y(t) + 4} textAnchor="end">
-              {formatPowerOfTen(t)}
-            </text>
-          </g>
-        ))}
-        {xTicks.map((t) => (
-          <text key={`x${t}`} className="toy-tick" x={x(shift(t))} y={H - M.bottom + 16} textAnchor="middle">
-            {t}
-          </text>
-        ))}
-        <text className="toy-axis-title" x={(M.left + W - M.right) / 2} y={H - 4} textAnchor="middle">
-          epoch (log scale)
-        </text>
-        <text className="toy-axis-title" transform={`translate(12 ${(M.top + H - M.bottom) / 2}) rotate(-90)`} textAnchor="middle">
-          loss (log scale)
-        </text>
-        <path className="toy-line" d={linePath(px, py)} data-testid="loss-line" />
+        <YAxis box={box} scale={y} ticks={yTicks} format={formatPowerOfTen} label="loss (log scale)" />
+        <XAxis box={box} scale={(t) => x(shift(t))} ticks={xTicks} label="epoch (log scale)" />
         {selected !== null && (
-          <line
-            className="toy-cursor"
+          <rect
+            className="evolution-cursor"
             data-testid="loss-cursor"
             data-unit={selected}
-            x1={x(shift(selected))}
-            x2={x(shift(selected))}
-            y1={M.top}
-            y2={H - M.bottom}
+            x={x(shift(selected)) - CURSOR / 2}
+            y={box.top}
+            width={CURSOR}
+            height={box.bottom - box.top}
           />
         )}
+        <path className="toy-line" d={linePath(px, py)} data-testid="loss-line" />
         <rect
           className="toy-hit"
-          x={M.left}
-          y={M.top}
-          width={W - M.left - M.right}
-          height={H - M.top - M.bottom}
+          x={box.left}
+          y={box.top}
+          width={box.right - box.left}
+          height={box.bottom - box.top}
           onMouseMove={onMove}
           onMouseLeave={() => setHover(null)}
         />
@@ -116,7 +111,7 @@ export function LossChart({
               data-testid="loss-checkpoint"
               cx={x(shift(u))}
               cy={y(Math.max(l, Number.MIN_VALUE))}
-              r={isSelected ? 6 : 4.5}
+              r={isSelected ? 5 : 3.5}
               onClick={() => onSelect(u)}
             >
               <title>{`checkpoint at epoch ${u}: loss ${formatNumber(l)}`}</title>
@@ -124,16 +119,9 @@ export function LossChart({
           );
         })}
         {hoverPoint !== null && (
-          <circle className="toy-hover-dot" pointerEvents="none" cx={px[hoverPoint]} cy={py[hoverPoint]} r={4} />
+          <circle className="toy-hover-dot" pointerEvents="none" cx={px[hoverPoint]} cy={py[hoverPoint]} r={4.5} />
         )}
-      </svg>
-      {hoverPoint !== null && (
-        <ChartHover x={px[hoverPoint]} y={M.top} width={W} height={H} testId="loss-hover">
-          <div className="cmp-hover-title">epoch {curve.unit[hoverPoint]}</div>
-          <div>loss {formatNumber(curve.loss[hoverPoint])}</div>
-        </ChartHover>
-      )}
-      </div>
-    </figure>
+      </Plot>
+    </Figure>
   );
 }

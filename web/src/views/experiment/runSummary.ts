@@ -1,0 +1,85 @@
+// Pure helpers for the Timeline's run summary (step X2): a run's method in words, its settings in
+// one line, and which of a run's units belongs to a chosen moment. Nothing here computes a
+// network output or a statistic; the numbers come from the server (ADR-012).
+
+import type { ChipKind } from "../../components/ui/controls";
+
+const METHOD_LABEL: Record<string, string> = {
+  ga: "genetic algorithm",
+  random_search: "random search",
+  imitation: "imitation (cloning)",
+  dagger: "DAgger",
+  random_network: "random network",
+  hand_neuron: "hand-wired neuron",
+  scripted_expert: "scripted expert",
+};
+
+/** A run's method in words: "genetic algorithm", "toy · xor", or the name with spaces. */
+export function methodLabel(method: string): string {
+  if (method.startsWith("toy_")) return `toy · ${method.slice(4)}`;
+  return METHOD_LABEL[method] ?? method.replaceAll("_", " ");
+}
+
+/** A value deep inside a run's config by a dotted path ("population.size"), or undefined. */
+export function configValue(config: Record<string, unknown>, path: string): unknown {
+  let at: unknown = config;
+  for (const part of path.split(".")) {
+    if (typeof at !== "object" || at === null) return undefined;
+    at = (at as Record<string, unknown>)[part];
+  }
+  return at;
+}
+
+/**
+ * The settings that tell runs of one method apart, in one line, e.g. "seed 3 · 7 → 8 → 2 · 50
+ * networks, 2 elites · tournament of 3". Only the settings the config has are named.
+ */
+export function configText(method: string, config: Record<string, unknown>): string {
+  const v = (path: string) => configValue(config, path);
+  const parts: string[] = [];
+  if (typeof v("seed") === "number") parts.push(`seed ${v("seed")}`);
+  const sizes = v("network.layer_sizes");
+  if (Array.isArray(sizes)) parts.push(sizes.join(" → "));
+  if (method === "ga") {
+    if (v("population.size") !== undefined) parts.push(`${v("population.size")} networks, ${v("population.elite")} elites`);
+    if (v("selection.tournament_size") !== undefined) parts.push(`tournament of ${v("selection.tournament_size")}`);
+    if (v("variation.crossover_rate") !== undefined) parts.push(`crossover ${v("variation.crossover_rate")}`);
+    if (v("variation.mutation_rate") !== undefined)
+      parts.push(`mutation ${v("variation.mutation_rate")} × σ ${v("variation.mutation_strength")}`);
+    if (typeof v("fitness.formula") === "string") parts.push(`fitness ${v("fitness.formula")}`);
+  } else if (method === "imitation" || method === "dagger") {
+    if (v("data.dataset") !== undefined) parts.push(`data ${v("data.dataset")}`);
+    if (v("optim.name") !== undefined) parts.push(`${v("optim.name")} lr ${v("optim.lr")}`);
+  } else if (method === "random_search") {
+    if (v("budget.units") !== undefined) parts.push(`${v("budget.units")} units`);
+  }
+  return parts.join(" · ");
+}
+
+/**
+ * The newest of `units` at or before `at`: e(g) = max{u ∈ units : u ≤ g}, or null when there is
+ * none. It picks the exam card and the champion to replay for a chosen generation.
+ */
+export function atOrBefore(units: readonly number[], at: number): number | null {
+  let best: number | null = null;
+  for (const u of units) if (u <= at && (best === null || u > best)) best = u;
+  return best;
+}
+
+/** The status chip's kind: running live, completed fine, diverged or failed bad, anything else idle. */
+export function statusKind(status: string): ChipKind {
+  if (status === "running") return "run";
+  if (status === "completed") return "ok";
+  if (status === "diverged" || status === "failed") return "bad";
+  return "idle";
+}
+
+/** A share 0..1 as a whole percentage, "28 %". */
+export function percent(share: number): string {
+  return `${Math.round(share * 100)} %`;
+}
+
+/** How many of `n` episodes a rate stands for: ⌊rate · n + ½⌋. */
+export function countOf(rate: number, n: number): number {
+  return Math.round(rate * n);
+}

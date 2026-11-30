@@ -2,15 +2,26 @@ import { describe, expect, it } from "vitest";
 
 import type { RunMetrics, RunSummary } from "../../api/generated";
 import {
+  runsByTask,
+  toyNodeRadius,
+  BAR_MAX,
   MAX_GROUPS,
   bandPath,
+  barRect,
   colorSlots,
   divergingMix,
   extent,
   formatNumber,
   formatPowerOfTen,
   groupRuns,
+  groupsByMethod,
   glowStroke,
+  hasLoss,
+  listName,
+  matchesQuery,
+  progressShare,
+  spreadLabels,
+  taskOf,
   linePath,
   linearScale,
   logScale,
@@ -21,7 +32,9 @@ import {
   sweepSeed,
   niceTicks,
   stepDirection,
+  tickCount,
   toyRunSummary,
+  yAxisMargin,
 } from "./charts";
 
 const metrics = (over: Partial<RunMetrics> = {}): RunMetrics => ({
@@ -258,5 +271,116 @@ describe("extent on long inputs", () => {
   it("handles 200 000 values (Math.min(...values) would overflow the call stack)", () => {
     const values = Array.from({ length: 200_000 }, (_, i) => (i === 123_456 ? 1e-7 : 1 + (i % 7)));
     expect(extent(values)).toEqual([1e-7, 7]);
+  });
+});
+
+describe("chart kit (step X1)", () => {
+  it("asks for about one tick per 80 px, so a wider chart shows more numbers, not bigger ones", () => {
+    // The Brief's example: generations 1..30 in charts 400, 800 and 1600 px wide (128 px of margins).
+    expect([272, 672, 1472].map(tickCount)).toEqual([3, 8, 18]);
+    expect(niceTicks(1, 30, tickCount(272))).toEqual([10, 20, 30]);
+    expect(niceTicks(1, 30, tickCount(672))).toEqual([5, 10, 15, 20, 25, 30]);
+    expect(niceTicks(1, 30, tickCount(1472))).toHaveLength(15);
+    expect(tickCount(40)).toBe(2); // never fewer than two
+  });
+
+  it("caps a bar at 24 px, centred in its span, reaching 3 px below the baseline", () => {
+    expect(barRect(100, 140, 60, 160)).toEqual({ x: 108, y: 60, width: BAR_MAX, height: 103, rx: 3 });
+    // a narrow span keeps 1 px free on each side
+    expect(barRect(100, 110, 60, 160)).toMatchObject({ x: 101, width: 8 });
+    // a span already spaced by its caller (gap 0) is filled up to the cap
+    expect(barRect(10, 22, 0, 50, 0)).toMatchObject({ x: 10, width: 12, height: 53 });
+  });
+
+  it("widens the left margin for long tick labels, e.g. a diverged run's", () => {
+    expect(yAxisMargin(["1e-5", "0.1"], 40)).toBe(57);
+    expect(yAxisMargin(["1", "1.00e+260"], 56)).toBe(89);
+    expect(yAxisMargin(["0", "1"], 56)).toBe(56); // short labels keep the chart's own margin
+  });
+});
+
+describe("compare and training helpers (step X3)", () => {
+  const of = (method: string, run_id: string, tag: string, sweep: string | null): RunSummary => ({
+    ...run(run_id, tag, sweep),
+    method,
+  });
+
+  it("spreadLabels is the Brief's worked example: apart by 14 px and back inside the plot", () => {
+    // ends at 100, 105, 290, 295 on a plot from 14 to 300: top down 100, 114, 290, 304; bottom up
+    // 304 -> 300, 290 -> 286
+    expect(spreadLabels([100, 105, 290, 295], 14, 14, 300)).toEqual([100, 114, 286, 300]);
+  });
+
+  it("spreadLabels keeps the input order and lifts a label above the top edge", () => {
+    expect(spreadLabels([200, 50, 52], 14, 14, 300)).toEqual([200, 50, 64]);
+    expect(spreadLabels([0], 14, 14, 300)).toEqual([14]);
+    expect(spreadLabels([], 14, 14, 300)).toEqual([]);
+  });
+
+  it("spreadLabels keeps the gaps when the labels cannot all fit", () => {
+    expect(spreadLabels([10, 10, 10], 14, 0, 20)).toEqual([10, 24, 38]);
+  });
+
+  it("progressShare is d / b, capped at a full bar, and null without a budget", () => {
+    expect(progressShare(3, 30)).toBeCloseTo(0.1, 12);
+    expect(progressShare(35, 30)).toBe(1);
+    expect(progressShare(3, null)).toBeNull();
+    expect(progressShare(3, 0)).toBeNull();
+  });
+
+  it("taskOf joins imitation and DAgger; hasLoss names the methods with a loss", () => {
+    expect(taskOf("dagger")).toBe(taskOf("imitation"));
+    expect(taskOf("toy_sine")).not.toBe(taskOf("toy_xor"));
+    expect(["toy_xor", "imitation", "dagger"].every(hasLoss)).toBe(true);
+    expect(["ga", "random_search", "random_network", "scripted_expert"].some(hasLoss)).toBe(false);
+  });
+
+  it("groupsByMethod puts entries under their method in order of the newest entry", () => {
+    const groups = groupRuns([
+      of("toy_xor", "20261101-000004-toy_xor-a", "a", null),
+      of("toy_sine", "20261101-000003-toy_sine-b-s1", "b-s1", "sw"),
+      of("toy_xor", "20261101-000002-toy_xor-c", "c", null),
+      of("toy_sine", "20261101-000001-toy_sine-b-s0", "b-s0", "sw"),
+    ]);
+    const methods = groupsByMethod(groups);
+    expect(methods.map((m) => m.method)).toEqual(["toy_xor", "toy_sine"]);
+    expect(methods[0].groups.map((g) => g.groupId)).toEqual([
+      "20261101-000004-toy_xor-a",
+      "20261101-000002-toy_xor-c",
+    ]);
+    expect(methods[1].groups[0].runs).toHaveLength(2);
+  });
+
+  it("listName drops the time stamp and the method the heading already names", () => {
+    expect(listName("20261121-101112-imitation-s5c-efull", "imitation")).toBe("s5c-efull");
+    expect(listName("20261031-130259-toy_sine-s3-sgd-diverged", "toy_sine")).toBe("s3-sgd-diverged");
+    expect(listName("20261031-130259-toy_sine", "toy_sine")).toBe("toy_sine");
+    expect(listName("sweep-without-stamp", "toy_xor")).toBe("sweep-without-stamp");
+  });
+
+  it("matchesQuery looks in the run id, tag and sweep id, in any case", () => {
+    const [g] = groupRuns([of("imitation", "20261121-101112-imitation-s5c-efull-s3", "s5c-efull-s3", "sweep-77")]);
+    expect(matchesQuery(g, "")).toBe(true);
+    expect(matchesQuery(g, "  S5C ")).toBe(true);
+    expect(matchesQuery(g, "sweep-77")).toBe(true);
+    expect(matchesQuery(g, "dagger")).toBe(false);
+  });
+});
+
+describe("runsByTask (step X4)", () => {
+  it("groups toy runs in course order and keeps the server's order inside a group", () => {
+    const r = (id: string, method: string) => ({ run_id: id, method });
+    const groups = runsByTask([r("a", "toy_xor"), r("b", "toy_sine"), r("c", "toy_xor"), r("d", "toy_other")]);
+    expect(groups.map((g) => g.task)).toEqual(["toy_sine", "toy_xor", "toy_other"]);
+    expect(groups[1].runs.map((x) => x.run_id)).toEqual(["a", "c"]);
+    expect(runsByTask([])).toEqual([]);
+  });
+});
+
+describe("toyNodeRadius (step X4)", () => {
+  it("is 0.4 of the row spacing between 2.5 and 7", () => {
+    expect(toyNodeRadius(208 / 15)).toBeCloseTo(5.547, 3); // the Brief's 1-16-1 example
+    expect(toyNodeRadius(208 / 7)).toBe(7); // XOR's 2-8-1: the ceiling
+    expect(toyNodeRadius(4)).toBe(2.5); // 64 nodes in a column: the floor
   });
 });

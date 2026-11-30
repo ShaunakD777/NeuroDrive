@@ -131,14 +131,6 @@
   --w-board: #f3f4f1;
   --w-board-ink: #1b1f27;
   --w-shadow: rgba(8, 12, 10, 0.34); /* car shadows */
-
-  /* The Datasets view's track map keeps the plain look it had before the redesign (task E1,
-     drawWorld.ts drawMap); task X4 decides its new look. */
-  --map-bg: #f6f7f9;
-  --map-road: #ffffff;
-  --map-edge: #5b6472;
-  --map-text: #1b1f27;
-  --map-muted: #d5d9e0;
 }
 
 :root[data-theme="dark"] {
@@ -206,12 +198,6 @@
   --w-board: #c9ccc8;
   --w-board-ink: #14171c;
   --w-shadow: rgba(0, 0, 0, 0.5);
-
-  --map-bg: #12151a;
-  --map-road: #1b1f27;
-  --map-edge: #9aa3b2;
-  --map-text: #e8ebf0;
-  --map-muted: #2f3541;
 }
 
 /* Everything drawn on the track, and the panels that float over it: one set of values in both
@@ -254,6 +240,7 @@
   --ray-none: rgba(255, 255, 255, 0.34);
   --track-pos: #6aa2ff; /* the sign pair on asphalt */
   --track-neg: #ff9a4a;
+  --track-mid: #c9ced6; /* the pair's neutral middle on asphalt: the Datasets map's zero (task X4) */
   --track-select: #b9a6ff; /* the selection on asphalt: reticle, helmet, trail, what-if */
 }
 

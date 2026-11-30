@@ -56,6 +56,60 @@ export function niceTicks(lo: number, hi: number, count = 5): number[] {
   return ticks;
 }
 
+// ---- The chart kit (step X1): charts drawn at their real size ----
+
+/** About one x-axis tick per this many pixels of plot. */
+export const TICK_SPACING = 80;
+
+/**
+ * How many ticks to ask `niceTicks` for along an axis `plotWidth` px long: k = max(2, ⌊P / 80⌋),
+ * so a wide chart shows more numbers instead of bigger ones. Example: P = 272 → 3, 672 → 8, 1472 → 18.
+ */
+export function tickCount(plotWidth: number): number {
+  return Math.max(2, Math.floor(plotWidth / TICK_SPACING));
+}
+
+/** The width of one tick character: IBM Plex Mono is 0.6 em wide, at 10.5 px about 6.4 px. */
+export const TICK_CHAR_PX = 6.4;
+
+/**
+ * The left margin a y-axis needs for its tick labels: 24 px for the turned axis title, 7 px gap,
+ * then the longest label at TICK_CHAR_PX per character; never less than `min`. Example: "1e-5" →
+ * 24 + 7 + 4 · 6.4 = 56.6 → 57; a diverged run's "1.00e+260" → 89.
+ */
+export function yAxisMargin(labels: readonly string[], min: number): number {
+  const longest = labels.reduce((n, label) => Math.max(n, label.length), 0);
+  return Math.max(min, Math.ceil(24 + 7 + longest * TICK_CHAR_PX));
+}
+
+/** The widest a bar is drawn, and the radius of its rounded top (DESIGN_SPEC.md §8.2). */
+export const BAR_MAX = 24;
+export const BAR_RADIUS = 3;
+
+/**
+ * A capped bar in the span x0..x1 (px) from `top` down to the baseline `base`: at most BAR_MAX px
+ * wide with `gap` px kept free on each side, centred in the span. The rectangle reaches BAR_RADIUS
+ * px below the baseline with rounded corners; the chart clips it at the baseline, so the top is
+ * round and the base square. Example: span 100..140, top 60, base 160 → x 108, width 24, y 60,
+ * height 103, rx 3.
+ */
+export function barRect(
+  x0: number,
+  x1: number,
+  top: number,
+  base: number,
+  gap = 1,
+): { x: number; y: number; width: number; height: number; rx: number } {
+  const width = Math.max(1, Math.min(BAR_MAX, x1 - x0 - 2 * gap));
+  return {
+    x: x0 + (x1 - x0 - width) / 2,
+    y: top,
+    width,
+    height: Math.max(0, base - top) + BAR_RADIUS,
+    rx: BAR_RADIUS,
+  };
+}
+
 /**
  * The loss curve to draw: unit 0 is the untrained network (its loss is unit 1's `loss_before`),
  * then every unit's loss after its step. Diverged units (null loss) are left out.
@@ -182,6 +236,41 @@ export function toyRunSummary(config: Record<string, unknown>): ToyRunSummary {
   };
 }
 
+// ---- Toy lab (step X4) ----
+
+/** The toy tasks in the order the course meets them (task 3.6): one input first, then two. */
+export const TOY_TASKS = ["toy_line", "toy_sine", "toy_noisy_sine", "toy_xor", "toy_two_spirals"];
+
+/**
+ * Toy runs grouped by task for the run picker: the known tasks in course order, then any other
+ * toy method by name; inside a group the server's order (newest first) is kept, and empty groups
+ * are left out. Example: runs [xor a, sine b, xor c] give [sine: b], [xor: a, c].
+ */
+export function runsByTask<R extends { method: string }>(runs: readonly R[]): { task: string; runs: R[] }[] {
+  const order = (task: string) => {
+    const i = TOY_TASKS.indexOf(task);
+    return i >= 0 ? i : TOY_TASKS.length;
+  };
+  const groups = new Map<string, R[]>();
+  for (const r of runs) {
+    if (!groups.has(r.method)) groups.set(r.method, []);
+    groups.get(r.method)!.push(r);
+  }
+  return [...groups.entries()]
+    .sort(([a], [b]) => order(a) - order(b) || a.localeCompare(b))
+    .map(([task, list]) => ({ task, runs: list }));
+}
+
+/**
+ * A toy network's node radius from the row spacing g of its widest layer: r = min(7, max(2.5,
+ * 0.4·g)), the Network view's rule (`nodeRadius`) with the toy lab's 7 px nodes as the ceiling.
+ * Example: 1-16-1 in a 260 px frame with 26 px free above and below: g = 208 / 15 = 13.87,
+ * r = 5.55 (neighbours 2.77 px apart instead of overlapping).
+ */
+export function toyNodeRadius(gap: number): number {
+  return Math.min(7, Math.max(2.5, 0.4 * gap));
+}
+
 // ---- Compare runs (task 4.7b, ADR-033) ----
 
 /** How many groups can be compared at once: one per categorical colour slot, never recycled. */
@@ -275,4 +364,88 @@ export function sweepSeed(run: RunSummary): number | null {
 /** A short name for a run or sweep id: without the leading `YYYYMMDD-HHMMSS-` time stamp. */
 export function shortName(id: string): string {
   return id.replace(/^\d{8}-\d{6}-/, "");
+}
+
+// ---- Compare and Training (step X3) ----
+
+/**
+ * The task a run's loss belongs to: runs of one task may share a loss chart, runs of two may
+ * not. Imitation and DAgger are one task (the cloning loss on demonstration data, Study S5c);
+ * every toy task and every other method is its own.
+ */
+export function taskOf(method: string): string {
+  return method === "dagger" ? "imitation" : method;
+}
+
+/** Whether a method's runs write a loss after each epoch (the only runs `GET runs/compare` draws). */
+export function hasLoss(method: string): boolean {
+  return method.startsWith("toy_") || method === "imitation" || method === "dagger";
+}
+
+/** The run-list entries of one method, under that method's heading. */
+export interface MethodGroups {
+  method: string;
+  groups: RunGroup[];
+}
+
+/** The entries of `groupRuns` under their method, methods in order of their newest entry. */
+export function groupsByMethod(groups: readonly RunGroup[]): MethodGroups[] {
+  const out: MethodGroups[] = [];
+  const byMethod = new Map<string, MethodGroups>();
+  for (const g of groups) {
+    const method = g.runs[0]?.method ?? "";
+    let entry = byMethod.get(method);
+    if (!entry) {
+      entry = { method, groups: [] };
+      byMethod.set(method, entry);
+      out.push(entry);
+    }
+    entry.groups.push(g);
+  }
+  return out;
+}
+
+/** Whether a run-list entry matches a search: q is empty, or in a run's id, tag or sweep id (any case). */
+export function matchesQuery(group: RunGroup, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (q === "") return true;
+  return group.runs.some((r) =>
+    [r.run_id, r.tag, r.sweep ?? ""].some((text) => text.toLowerCase().includes(q)),
+  );
+}
+
+/** How full a progress bar is: p = min(1, d / b) for d units done of a budget b; null without a budget. */
+export function progressShare(done: number, budget: number | null): number | null {
+  if (budget === null || budget <= 0) return null;
+  return Math.min(1, Math.max(0, done / budget));
+}
+
+/**
+ * Heights for end-of-line labels: at least `gap` px apart and inside [top, bottom]. Sorted top to
+ * bottom; first pass y_i ← max(y_i, y_{i−1} + gap) pushes overlapping labels down, second pass
+ * y_n ← min(y_n, bottom), y_i ← min(y_i, y_{i+1} − gap) pushes them back up from the bottom.
+ * Labels that cannot all fit keep the first pass's order and gaps. Returns the heights in the
+ * order of the input.
+ */
+export function spreadLabels(ys: readonly number[], gap: number, top: number, bottom: number): number[] {
+  const order = ys.map((y, i) => ({ y: Math.max(top, y), i })).sort((a, b) => a.y - b.y);
+  for (let k = 1; k < order.length; k++) order[k].y = Math.max(order[k].y, order[k - 1].y + gap);
+  if ((order.length - 1) * gap <= bottom - top) {
+    for (let k = order.length - 1; k >= 0; k--) {
+      const limit = k === order.length - 1 ? bottom : order[k + 1].y - gap;
+      order[k].y = Math.min(order[k].y, limit);
+    }
+  }
+  const out = new Array<number>(ys.length);
+  for (const o of order) out[o.i] = o.y;
+  return out;
+}
+
+/**
+ * A run-list entry's name under its method heading: the id without its time stamp and without
+ * the method, which the heading already says ("…-imitation-s5c-efull" → "s5c-efull").
+ */
+export function listName(groupId: string, method: string): string {
+  const name = shortName(groupId);
+  return name.startsWith(`${method}-`) && name.length > method.length + 1 ? name.slice(method.length + 1) : name;
 }

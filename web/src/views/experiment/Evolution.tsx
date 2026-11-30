@@ -1,142 +1,98 @@
-import { useEffect, useMemo, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import type { EvolutionView, GenerationStarts } from "../../api/generated";
 import { fetchEvolution, fetchGenerationStarts } from "../../api/rest";
+import { Button, Stat } from "../../components/ui/controls";
 import { Ancestry } from "./Ancestry";
-import { ChartHover } from "./ChartHover";
-import { formatNumber, linePath, linearScale, nearestIndex, niceTicks, type Scale } from "./charts";
-import {
-  bandLabel,
-  filledBands,
-  finishLegend,
-  finishShade,
-  FITNESS_LINES,
-  fitnessName,
-  OUTCOMES,
-  outcomeOf,
-  panelGeneration,
-  shadeColour,
-  shadeLegend,
-  shadeOf,
-  spreadLabels,
-  startLabel,
-  topEdge,
-  type StatKey,
-} from "./evolutionCharts";
+import { formatNumber } from "./charts";
+import { DistributionChart } from "./DistributionChart";
+import { DiversityChart } from "./DiversityChart";
+import { panelGeneration } from "./evolutionCharts";
+import { FitnessChart } from "./FitnessChart";
+import type { Racing } from "./GenerationFrame";
+import { Histogram } from "./Histogram";
+import { OutcomeGrid, OutcomeLegend, OutcomeTable } from "./OutcomeGrid";
+import { Figure } from "./Plot";
+import { StartsMap } from "./StartsMap";
 
-/** The generation and start racing in the Environment view, if they are this run's. */
-export type Racing = { unit: number; start: number } | null;
+export type { Racing } from "./GenerationFrame";
 
-// shared with the Ancestry section (task 7.8)
-export const W = 640;
-export const H = 240;
-export const M = { left: 58, right: 70, top: 14, bottom: 40 };
-const LABEL_GAP = 14;
+type RaceFn = (generation: number, start?: number, car?: number) => void;
 
-const seriesStyle = (slot: number) => ({ "--series": `var(--series-${slot + 1})` }) as CSSProperties;
-
-/** 0 up to the first round tick above `hi`, so a line never runs along the top edge. */
-export function valueAxis(hi: number): { ticks: number[]; y: Scale } {
-  const top = hi > 0 ? hi : 1;
-  const rough = niceTicks(0, top, 4);
-  const step = rough.length > 1 ? rough[1] - rough[0] : top;
-  const end = Math.ceil(top / step + 1e-9) * step;
-  return { ticks: niceTicks(0, end, 4), y: linearScale(0, end, H - M.bottom, M.top) };
-}
-
-/** Where the pointer is along the generation axis (viewBox units), from a mouse event. */
-export function pointerX(event: MouseEvent<SVGRectElement>): number {
-  const box = event.currentTarget.ownerSVGElement!.getBoundingClientRect();
-  return ((event.clientX - box.left) / box.width) * W;
-}
-
-function pointerY(event: MouseEvent<SVGRectElement>): number {
-  const box = event.currentTarget.ownerSVGElement!.getBoundingClientRect();
-  return ((event.clientY - box.top) / box.height) * H;
-}
-
-/** Axes, grid and the generation cursor shared by the three charts over generations. */
-export function GenerationFrame({
-  x,
-  units,
-  yTicks,
-  y,
-  yTitle,
-  cursor,
-  children,
-}: {
-  x: Scale;
-  units: number[];
-  yTicks: number[];
-  y: Scale;
-  yTitle: string;
-  cursor: number | null;
-  children: ReactNode;
-}) {
-  const first = units[0];
-  const last = units[units.length - 1];
-  const xTicks = niceTicks(first, last, 6).filter((t) => Number.isInteger(t));
+/** A panel whose content is missing, with the reason in words (and what to do, if anything). */
+export function Missing({ children, testId, action }: { children: ReactNode; testId?: string; action?: ReactNode }) {
   return (
-    <>
-      {yTicks.map((t) => (
-        <g key={`y${t}`}>
-          <line className="toy-grid" x1={M.left} x2={W - M.right} y1={y(t)} y2={y(t)} />
-          <text className="toy-tick" x={M.left - 6} y={y(t) + 4} textAnchor="end">
-            {formatNumber(t)}
-          </text>
-        </g>
-      ))}
-      {(xTicks.length ? xTicks : [first]).map((t) => (
-        <text key={`x${t}`} className="toy-tick" x={x(t)} y={H - M.bottom + 16} textAnchor="middle">
-          {t}
-        </text>
-      ))}
-      <text className="toy-axis-title" x={(M.left + W - M.right) / 2} y={H - 4} textAnchor="middle">
-        generation
-      </text>
-      <text className="toy-axis-title" transform={`translate(12 ${(M.top + H - M.bottom) / 2}) rotate(-90)`} textAnchor="middle">
-        {yTitle}
-      </text>
-      {children}
-      {cursor !== null && (
-        <line className="toy-cursor" data-testid="evolution-cursor" x1={x(cursor)} x2={x(cursor)} y1={M.top} y2={H - M.bottom} />
-      )}
-    </>
+    <div className="empty" data-testid={testId}>
+      <span>{children}</span>
+      {action}
+    </div>
   );
 }
 
+/** A panel whose content is on its way: a shimmering block with one line saying what. */
+export function Loading({ what, height = 190 }: { what: string; height?: number }) {
+  return (
+    <div className="skeleton-block" style={{ minHeight: height }} aria-busy="true">
+      <span>Loading {what}…</span>
+    </div>
+  );
+}
+
+/** The fetched view, if it is this run's (and this start's), else null: never another run's numbers. */
+function mine(view: EvolutionView | null, runId: string, start: number | null): EvolutionView | null {
+  return view !== null && view.run_id === runId && view.start === start ? view : null;
+}
+
 /**
- * The evolution panel of a GA run (task 7.7, ADR-058): the generation's best, median, mean and
- * worst fitness, its whole fitness distribution as a heat map (generations across, fitness bands
- * up, shade = how many networks), the chosen generation's histogram, and the diversity. Every
- * number comes from `GET /api/runs/{id}/evolution`; it is fetched again whenever the run's metrics
- * history gains a line, so a run still training grows here. The chosen generation follows the
- * timeline slider; clicking any chart chooses another one.
+ * The Timeline of a GA run as a dashboard (task 7.7, ADR-058, ADR-059, step X2,
+ * DESIGN_SPEC.md §5.4). Reading order: the run and its headline numbers; the generation bar,
+ * which stays in reach while the page scrolls; fitness over the generations with the heat map
+ * under it, beside the Driving Exam; then the chosen generation in detail (histogram, diversity,
+ * starts, outcomes, ancestry); the tables last.
  *
- * Since the follow-up (ADR-059, api v1.24) also one start at a time: the start picker redraws the
- * fitness charts with f on that start, the starts map shows which starts each generation finishes,
- * and the outcome grid shows how every network of the chosen generation drove from every start
- * (clicking a cell races that generation from that start with that network selected).
+ * One generation is chosen for the whole page (linked selection): the Timeline owns it, the bar's
+ * slider and a click on any chart change it, and every chart draws it as one accent column. Every
+ * number comes from `GET /api/runs/{id}/evolution` (all starts, and `?start=k` for one start),
+ * fetched again whenever the run's metrics gain a line, so a run still training grows here.
  */
 export function Evolution({
   runId,
-  sliderUnit,
+  head,
   generations,
+  generation,
+  onGeneration,
+  checkpoints,
+  actions,
+  hint,
+  exam,
   onRace,
   racing,
+  selectedCar,
 }: {
   runId: string;
-  /** The timeline slider's checkpoint unit (null while there is none). */
-  sliderUnit: number | null;
+  /** The run row of the summary (picker, chips, settings, track and shift). */
+  head: ReactNode;
   /** How many metrics lines the run has so far (a change fetches the charts again). */
   generations: number;
-  /** Race a generation from a start (0-based, default 0), selecting a car if given. */
-  onRace: (generation: number, start?: number, car?: number) => void;
+  /** The page's generation (null: the newest). */
+  generation: number | null;
+  onGeneration: (generation: number) => void;
+  /** The run's checkpoint units, ringed on the fitness chart. */
+  checkpoints: readonly number[];
+  /** The bar's buttons (Replay champion, Race generation g). */
+  actions: ReactNode;
+  /** One line under the bar on what those buttons do. */
+  hint: ReactNode;
+  /** The Driving Exam panel's content for the chosen generation. */
+  exam: ReactNode;
+  onRace: RaceFn;
   racing: Racing;
+  /** The car selected in the Environment view, outlined in the outcome grid while it races. */
+  selectedCar: number | null;
 }) {
-  const [view, setView] = useState<EvolutionView | null>(null);
+  const [all, setAll] = useState<EvolutionView | null>(null);
+  const [one, setOne] = useState<EvolutionView | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [picked, setPicked] = useState<number | null>(null);
   const [start, setStart] = useState<number | null>(null);
   const [grid, setGrid] = useState<GenerationStarts | null>(null);
   const [gridError, setGridError] = useState<string | null>(null);
@@ -144,26 +100,38 @@ export function Evolution({
   useEffect(() => setStart(null), [runId]);
   useEffect(() => {
     let live = true;
-    fetchEvolution(runId, start)
+    fetchEvolution(runId)
       .then((answer) => {
         if (!live) return;
-        setView(answer);
+        setAll(answer);
         setError(null);
       })
       .catch((e: Error) => live && setError(e.message));
     return () => {
       live = false;
     };
-  }, [runId, generations, start]);
-  useEffect(() => setPicked(null), [sliderUnit, runId]);
-
-  const units = view !== null && view.run_id === runId ? view.unit : [];
-  const shownUnit = picked !== null && units.includes(picked) ? picked : panelGeneration(sliderUnit, units);
-  const hasStarts = view !== null && view.run_id === runId && view.n_starts !== null;
+  }, [runId, generations]);
   useEffect(() => {
-    if (!hasStarts || shownUnit === null) return;
+    if (start === null) return;
     let live = true;
-    fetchGenerationStarts(runId, shownUnit)
+    fetchEvolution(runId, start)
+      .then((answer) => live && setOne(answer))
+      .catch((e: Error) => live && setError(e.message));
+    return () => {
+      live = false;
+    };
+  }, [runId, generations, start]);
+
+  const allView = mine(all, runId, null);
+  // The fitness charts show one start once its view is here; until then all starts.
+  const view = (start !== null ? mine(one, runId, start) : null) ?? allView;
+  const units = allView?.unit ?? [];
+  const shown = panelGeneration(generation, units);
+  const hasStarts = allView !== null && allView.n_starts !== null;
+  useEffect(() => {
+    if (!hasStarts || shown === null) return;
+    let live = true;
+    fetchGenerationStarts(runId, shown)
       .then((answer) => {
         if (!live) return;
         setGrid(answer);
@@ -173,412 +141,213 @@ export function Evolution({
     return () => {
       live = false;
     };
-  }, [runId, shownUnit, generations, hasStarts]);
+  }, [runId, shown, generations, hasStarts]);
 
-  if (error) return <p className="toylab-error">Could not load the evolution charts: {error}</p>;
-  if (view === null || view.run_id !== runId) return <p className="hint">Loading the evolution charts…</p>;
-  if (view.unit.length === 0)
+  const headSection = (stats?: ReactNode) => (
+    <section className="dash-head span-12">
+      {head}
+      {stats}
+    </section>
+  );
+  if (error)
     return (
-      <p className="hint" data-testid="evolution-empty">
-        No generation has been scored yet.
-      </p>
+      <div className="dash" data-testid="evolution">
+        {headSection()}
+        <div className="panel span-12">
+          <p className="toylab-error">Could not load the evolution charts: {error}</p>
+        </div>
+      </div>
+    );
+  if (allView === null || view === null)
+    return (
+      <div className="dash" data-testid="evolution">
+        {headSection()}
+        <div className="panel span-12">
+          <Loading what="the evolution charts" height={420} />
+        </div>
+      </div>
+    );
+  if (units.length === 0 || shown === null)
+    return (
+      <div className="dash" data-testid="evolution" data-generations={0}>
+        {headSection()}
+        <div className="panel span-12">
+          <Missing testId="evolution-empty">No generation has been scored yet.</Missing>
+        </div>
+      </div>
     );
 
-  const shown = shownUnit!;
-  const g = view.unit.indexOf(shown);
+  const g = units.indexOf(shown);
+  const last = units.length - 1;
   const k = view.start;
   const startShare = k !== null && view.start_finish_share !== null ? view.start_finish_share[g]?.[k] : undefined;
-  const raceStart = k ?? 0;
+  const raceStart = start ?? 0;
   const isRacing = racing !== null && racing.unit === shown && racing.start === raceStart;
   const shownGrid = grid !== null && grid.run_id === runId && grid.unit === shown ? grid : null;
+  const finishers = allView.finishers[last];
+  const diversity = allView.diversity[last];
+  const hasDiversity = allView.diversity.some((d) => d !== null);
+
+  const stats = (
+    <div className="dash-stats">
+      <Stat label="Generations" value={units.length} note={`${allView.population} networks, ${allView.elite} elite${allView.elite === 1 ? "" : "s"} kept each time`} />
+      <Stat
+        label="Best fitness so far"
+        value={formatNumber(allView.best_so_far[last])}
+        note={`from ${formatNumber(allView.best[0])} in generation ${units[0]}`}
+      />
+      <Stat
+        label="Finish every start"
+        value={finishers === null ? "–" : `${finishers} of ${allView.population}`}
+        note={finishers === null ? "not recorded by this run" : "in the last generation"}
+      />
+      <Stat
+        label="Diversity D"
+        value={diversity === null ? "–" : formatNumber(diversity)}
+        note={allView.diversity[0] === null ? "not recorded by this run" : `from ${formatNumber(allView.diversity[0])}`}
+      />
+    </div>
+  );
+
+  const raceButton = (
+    <Button testId="evolution-race" disabled={isRacing} onClick={() => onRace(shown, raceStart)}>
+      {isRacing
+        ? `Generation ${shown} races from start ${raceStart + 1} in the Environment view`
+        : `Race generation ${shown} from start ${raceStart + 1}`}
+    </Button>
+  );
+
   return (
-    <section
-      className="evolution"
+    <div
+      className="dash"
       data-testid="evolution"
-      data-generations={view.unit.length}
+      data-generations={units.length}
       data-generation={shown}
       data-start={k ?? "all"}
     >
-      <h3 className="evolution-title">
-        Evolution: {view.unit.length} generation{view.unit.length === 1 ? "" : "s"} of {view.population} networks
-        {view.elite > 0 ? `, ${view.elite} elite${view.elite === 1 ? "" : "s"} kept each time` : ""}
-      </h3>
-      <div className="evolution-actions">
-        {view.n_starts !== null && (
-          <label className="picker">
-            <span>Fitness on </span>
-            <select
-              data-testid="evolution-start"
-              value={start === null ? "all" : String(start)}
-              onChange={(e) => setStart(e.target.value === "all" ? null : Number(e.target.value))}
-            >
-              <option value="all">all starts (mean F)</option>
-              {Array.from({ length: view.n_starts }, (_, i) => (
-                <option key={i} value={i}>
-                  start {i + 1}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        <span data-testid="evolution-generation">
-          Generation {shown}
-          {k === null ? "" : ` on start ${k + 1}`}: best {formatNumber(view.best[g])}, median{" "}
-          {formatNumber(view.median[g])}, worst {formatNumber(view.worst[g])}
-          {k === null && view.finishers[g] !== null ? `, ${view.finishers[g]} of ${view.population} finish every start` : ""}
-          {startShare !== undefined ? `, ${Math.round(startShare * view.population)} of ${view.population} finish it` : ""}
-        </span>
-        <button type="button" data-testid="evolution-race" disabled={isRacing} onClick={() => onRace(shown, raceStart)}>
-          {isRacing
-            ? `Generation ${shown} races from start ${raceStart + 1} in the Environment view`
-            : `Race generation ${shown} from start ${raceStart + 1}`}
-        </button>
+      {headSection(stats)}
+
+      <section className="dash-bar span-12" data-testid="generation-bar">
+        <div className="dash-gen">
+          <span className="eyebrow">Generation</span>
+          <span className="dash-gen-value num">{shown}</span>
+          <input
+            id="timeline-slider"
+            data-testid="timeline-slider"
+            type="range"
+            aria-label="Generation"
+            min={units[0]}
+            max={units[last]}
+            step={1}
+            value={shown}
+            onChange={(e) => onGeneration(Number(e.target.value))}
+          />
+          <span className="dash-gen-of" data-testid="timeline-label" data-unit={shown}>
+            of {units[last]}
+          </span>
+          <span className="dash-gen-numbers" data-testid="evolution-generation">
+            Generation {shown}
+            {k === null ? "" : ` on start ${k + 1}`}: best <b className="num">{formatNumber(view.best[g])}</b>, median{" "}
+            <b className="num">{formatNumber(view.median[g])}</b>, worst <b className="num">{formatNumber(view.worst[g])}</b>
+            {k === null && view.finishers[g] !== null ? `, ${view.finishers[g]} of ${view.population} finish every start` : ""}
+            {startShare !== undefined ? `, ${Math.round(startShare * view.population)} of ${view.population} finish it` : ""}
+          </span>
+        </div>
+        <div className="dash-actions">
+          {allView.n_starts !== null && (
+            <label className="picker">
+              <span>Fitness on </span>
+              <select
+                data-testid="evolution-start"
+                value={start === null ? "all" : String(start)}
+                onChange={(e) => setStart(e.target.value === "all" ? null : Number(e.target.value))}
+              >
+                <option value="all">all starts (mean F)</option>
+                {Array.from({ length: allView.n_starts }, (_, i) => (
+                  <option key={i} value={i}>
+                    start {i + 1} alone (f)
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {actions}
+        </div>
+        {hint}
+      </section>
+
+      <div className="panel span-7">
+        <FitnessChart view={view} cursor={shown} onPick={onGeneration} checkpoints={checkpoints} />
+        <DistributionChart view={view} cursor={shown} onPick={onGeneration} />
       </div>
-      <p className="hint">
-        Click any chart to choose a generation; moving the timeline slider chooses its generation again.
-        {view.n_starts !== null
-          ? " Each network's fitness F is its mean over the starts; pick a start to see f on that start alone."
-          : ""}
-      </p>
-      {view.n_starts === null && (
-        <p className="hint" data-testid="evolution-no-starts">
-          This run was trained before every network's drive from every start was saved, so only the mean over the
-          starts can be shown. Train it again to see each start.
-        </p>
-      )}
-      <div className="evolution-grid">
-        <FitnessChart view={view} cursor={shown} onPick={setPicked} />
-        <DistributionChart view={view} cursor={shown} onPick={setPicked} />
+      <div className="panel span-5">{exam}</div>
+
+      <div className="panel span-4">
         <Histogram view={view} g={g} />
-        <DiversityChart view={view} cursor={shown} onPick={setPicked} />
       </div>
-      {view.n_starts !== null && (
-        <div className="evolution-grid evolution-grid-starts">
+      <div className="panel span-4">
+        {hasDiversity ? (
+          <DiversityChart view={allView} cursor={shown} onPick={onGeneration} />
+        ) : (
+          <Figure title="Diversity: how different the networks are" objective="diversity">
+            <Missing>This run did not record the diversity.</Missing>
+          </Figure>
+        )}
+      </div>
+      <div className="panel span-4">
+        {allView.n_starts !== null ? (
           <StartsMap
-            view={view}
+            view={allView}
             cursor={shown}
             names={shownGrid}
+            selected={start}
+            marked={racing?.start ?? null}
             onPick={(u, s) => {
-              setPicked(u);
+              onGeneration(u);
               setStart(s);
             }}
           />
-          {shownGrid !== null ? (
-            <OutcomeGrid grid={shownGrid} start={k} racing={racing} onRace={onRace} />
-          ) : (
-            <p className={gridError ? "toylab-error" : "hint"}>
-              {gridError ? `Could not load generation ${shown}'s drives: ${gridError}` : `Loading generation ${shown}'s drives…`}
+        ) : (
+          <Figure title="Which starts each generation finishes">
+            <Missing testId="evolution-no-starts">
+              This run was trained before every network&apos;s drive from every start was saved, so only the mean over the
+              starts can be shown. Train it again to see each start.
+            </Missing>
+          </Figure>
+        )}
+      </div>
+
+      <div className="panel span-7">
+        <Figure
+          testId="evolution-outcomes"
+          data={shownGrid === null ? undefined : { "data-generation": shownGrid.unit, "data-networks": shownGrid.population, "data-starts": shownGrid.n_starts }}
+          title={`Generation ${shown}: how each network drove from each start`}
+          note="Columns: the networks by rank of F (best on the left). Click a cell to race that start with that car selected."
+          actions={raceButton}
+          footer={allView.n_starts !== null ? <OutcomeLegend /> : undefined}
+        >
+          {allView.n_starts === null ? (
+            <Missing>This run did not keep every network&apos;s drive from every start. Train it again to see them.</Missing>
+          ) : shownGrid !== null ? (
+            <OutcomeGrid grid={shownGrid} start={start} racing={racing} selectedCar={selectedCar} onRace={onRace} />
+          ) : gridError ? (
+            <p className="toylab-error">
+              Could not load generation {shown}&apos;s drives: {gridError}
             </p>
+          ) : (
+            <Loading what={`generation ${shown}'s drives`} height={220} />
           )}
-        </div>
-      )}
-      <Ancestry runId={runId} view={view} unit={shown} raceStart={raceStart} onRace={onRace} />
-      <EvolutionTable view={view} />
-      {shownGrid !== null && <OutcomeTable grid={shownGrid} />}
-    </section>
-  );
-}
-
-type ChartProps = { view: EvolutionView; cursor: number; onPick: (generation: number) => void };
-
-export function generationScale(units: number[]): Scale {
-  return linearScale(units[0] - 0.5, units[units.length - 1] + 0.5, M.left, W - M.right);
-}
-
-/** Best, median, mean and worst fitness per generation (hover: every statistic of that generation). */
-function FitnessChart({ view, cursor, onPick }: ChartProps) {
-  const [hover, setHover] = useState<number | null>(null);
-  const units = view.unit;
-  const x = useMemo(() => generationScale(units), [units]);
-  // the same fitness axis as the heat map (its top band is at or above the best), so the grids line up
-  const { ticks, y } = useMemo(() => valueAxis(topEdge(view)), [view]);
-  const toUnit = linearScale(M.left, W - M.right, units[0] - 0.5, units[units.length - 1] + 0.5);
-  const px = units.map(x);
-  const lastX = px[px.length - 1];
-  const labels = spreadLabels(
-    FITNESS_LINES.map((line) => ({ ...line, y: y(view[line.key][units.length - 1]) })),
-    LABEL_GAP,
-    M.top + 4,
-    H - M.bottom,
-  );
-  const h = hover !== null && hover < units.length ? hover : null;
-  const rows: [string, number | null, number | null][] =
-    h === null
-      ? []
-      : [
-          ["best so far", view.best_so_far[h], null],
-          ["best", view.best[h], 0],
-          ["upper quartile", view.q3[h], null],
-          ["median", view.median[h], 1],
-          ["mean", view.mean[h], 2],
-          ["lower quartile", view.q1[h], null],
-          ["worst", view.worst[h], 3],
-        ];
-  return (
-    <figure className="toy-figure" data-testid="evolution-fitness" data-points={units.length}>
-      <figcaption className="toy-figure-title">
-        {view.start === null ? "Fitness F of each generation's networks" : `Fitness f on start ${view.start + 1} of each generation's networks`}
-      </figcaption>
-      <div className="cmp-plot">
-        <svg className="toy-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Best, median, mean and worst fitness over ${units.length} generations`}>
-          <GenerationFrame x={x} units={units} yTicks={ticks} y={y} yTitle={fitnessName(view.start)} cursor={cursor}>
-            {FITNESS_LINES.map((line) => {
-              const py = view[line.key as StatKey].map(y);
-              return units.length > 1 ? (
-                <path key={line.key} className="cmp-median" style={seriesStyle(line.slot)} d={linePath(px, py)} data-testid={`evolution-line-${line.key}`} />
-              ) : (
-                <circle key={line.key} className="evolution-dot" style={seriesStyle(line.slot)} cx={px[0]} cy={py[0]} r={4} />
-              );
-            })}
-            {labels.map((l) => (
-              <g key={`l${l.key}`} style={seriesStyle(l.slot)}>
-                <line className="cmp-label-mark" x1={lastX + 4} x2={lastX + 12} y1={l.y} y2={l.y} />
-                <text className="cmp-label" x={lastX + 15} y={l.y + 4}>
-                  {l.label}
-                </text>
-              </g>
-            ))}
-          </GenerationFrame>
-          {h !== null && <line className="toy-crosshair" x1={px[h]} x2={px[h]} y1={M.top} y2={H - M.bottom} pointerEvents="none" />}
-          {h !== null &&
-            FITNESS_LINES.map((line) => (
-              <circle key={`h${line.key}`} className="evolution-dot" style={seriesStyle(line.slot)} cx={px[h]} cy={y(view[line.key][h])} r={4} pointerEvents="none" />
-            ))}
-          <rect
-            className="toy-hit evolution-hit"
-            data-testid="evolution-fitness-hit"
-            x={M.left}
-            y={M.top}
-            width={W - M.left - M.right}
-            height={H - M.top - M.bottom}
-            onMouseMove={(e) => setHover(nearestIndex(units, toUnit(pointerX(e))))}
-            onMouseLeave={() => setHover(null)}
-            onClick={(e) => onPick(units[nearestIndex(units, toUnit(pointerX(e)))])}
-          />
-        </svg>
-        {h !== null && (
-          <ChartHover x={px[h]} y={M.top} width={W} height={H} testId="evolution-fitness-hover">
-            <div className="cmp-hover-title">generation {units[h]}</div>
-            {rows.map(([name, value, slot]) => (
-              <div key={name} className="cmp-hover-row" style={slot === null ? undefined : seriesStyle(slot)}>
-                <span className={slot === null ? "cmp-swatch cmp-swatch-off" : "cmp-swatch"} />
-                <span>{name}</span>
-                <span className="cmp-hover-value">{value === null ? "–" : formatNumber(value)}</span>
-              </div>
-            ))}
-            {view.finishers[h] !== null && (
-              <div className="cmp-hover-row">
-                <span className="cmp-swatch cmp-swatch-off" />
-                <span>finish every start</span>
-                <span className="cmp-hover-value">
-                  {view.finishers[h]} of {view.population}
-                </span>
-              </div>
-            )}
-            {view.start !== null && view.start_finish_share !== null && (
-              <div className="cmp-hover-row">
-                <span className="cmp-swatch cmp-swatch-off" />
-                <span>finish start {view.start + 1}</span>
-                <span className="cmp-hover-value">
-                  {Math.round(view.start_finish_share[h][view.start] * view.population)} of {view.population}
-                </span>
-              </div>
-            )}
-          </ChartHover>
-        )}
+        </Figure>
       </div>
-      <div className="toy-legend" data-testid="evolution-fitness-legend">
-        {FITNESS_LINES.map((line) => (
-          <span key={line.key} className="toy-legend-item" style={seriesStyle(line.slot)}>
-            <span className="cmp-swatch" /> {line.label}
-          </span>
-        ))}
+      <div className="panel span-5">
+        <Ancestry runId={runId} view={allView} unit={shown} raceStart={raceStart} onRace={onRace} />
       </div>
-    </figure>
-  );
-}
 
-/** The heat map: one column per generation, one row per fitness band, shaded by how many networks it holds. */
-function DistributionChart({ view, cursor, onPick }: ChartProps) {
-  const [hover, setHover] = useState<{ g: number; k: number } | null>(null);
-  const units = view.unit;
-  const x = useMemo(() => generationScale(units), [units]);
-  const top = topEdge(view);
-  const { ticks, y } = valueAxis(top);
-  const toUnit = linearScale(M.left, W - M.right, units[0] - 0.5, units[units.length - 1] + 0.5);
-  const colWidth = x(units[0] + 0.5) - x(units[0] - 0.5);
-  const gap = colWidth > 6 ? 1 : 0; // a thin surface gap between columns while they are wide enough
-  const cells: ReactNode[] = [];
-  let drawn = 0;
-  units.forEach((u, g) => {
-    for (const [k, count] of filledBands(view, g)) {
-      if (view.edges[k] >= top) continue;
-      drawn += count;
-      const y0 = y(Math.min(view.edges[k + 1], top));
-      const y1 = y(view.edges[k]);
-      cells.push(
-        <rect
-          key={`${u}:${k}`}
-          className="evolution-cell"
-          data-testid="evolution-cell"
-          data-count={count}
-          x={x(u - 0.5) + gap}
-          y={y0}
-          width={Math.max(colWidth - 2 * gap, 0.5)}
-          height={Math.max(y1 - y0 - 0.5, 0.5)}
-          style={{ fill: shadeColour(shadeOf(count / view.population)) }}
-        />,
-      );
-    }
-  });
-  const gi = units.indexOf(cursor);
-  const hk = hover === null ? null : (view.counts[hover.g]?.[hover.k] ?? 0);
-  function locate(e: MouseEvent<SVGRectElement>) {
-    const g = nearestIndex(units, toUnit(pointerX(e)));
-    const f = linearScale(y(0), y(1), 0, 1)(pointerY(e)); // pixels back to fitness
-    let k = view.edges.findIndex((edge, i) => i < view.edges.length - 1 && f >= edge && f < view.edges[i + 1]);
-    if (k < 0) k = 0;
-    return { g, k };
-  }
-  return (
-    <figure className="toy-figure" data-testid="evolution-distribution" data-networks={drawn}>
-      <figcaption className="toy-figure-title">
-        Fitness distribution{view.start === null ? "" : ` on start ${view.start + 1}`}: networks per band of {view.band_width}
-      </figcaption>
-      <div className="cmp-plot">
-        <svg className="toy-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Heat map of the fitness of every network in ${units.length} generations`}>
-          <GenerationFrame x={x} units={units} yTicks={ticks} y={y} yTitle={fitnessName(view.start)} cursor={null}>
-            {cells}
-            {gi >= 0 && (
-              <rect className="evolution-column" data-testid="evolution-column" x={x(cursor - 0.5)} y={M.top} width={colWidth} height={H - M.top - M.bottom} />
-            )}
-          </GenerationFrame>
-          <rect
-            className="toy-hit evolution-hit"
-            data-testid="evolution-distribution-hit"
-            x={M.left}
-            y={M.top}
-            width={W - M.left - M.right}
-            height={H - M.top - M.bottom}
-            onMouseMove={(e) => setHover(locate(e))}
-            onMouseLeave={() => setHover(null)}
-            onClick={(e) => onPick(units[locate(e).g])}
-          />
-        </svg>
-        {hover !== null && (
-          <ChartHover x={x(units[hover.g])} y={M.top} width={W} height={H} testId="evolution-distribution-hover">
-            <div className="cmp-hover-title">generation {units[hover.g]}</div>
-            <div>
-              {view.start === null ? "F" : "f"} {bandLabel(view.edges, hover.k)}: {hk} network{hk === 1 ? "" : "s"} ({Math.round(((hk ?? 0) / view.population) * 100)} %)
-            </div>
-          </ChartHover>
-        )}
+      <div className="panel span-12 dash-tables">
+        <EvolutionTable view={view} />
+        {shownGrid !== null && <OutcomeTable grid={shownGrid} />}
       </div>
-      <div className="toy-legend" data-testid="evolution-shade-legend">
-        <span className="toy-legend-item">share of the generation in a band:</span>
-        {shadeLegend(view.population).map((s) => (
-          <span key={s.shade} className="toy-legend-item">
-            <span className="evolution-swatch" style={{ background: shadeColour(s.shade) }} /> {s.label}
-          </span>
-        ))}
-      </div>
-    </figure>
-  );
-}
-
-/** The chosen generation's networks per band, as bars (a label on each filled band). */
-function Histogram({ view, g }: { view: EvolutionView; g: number }) {
-  const top = topEdge(view);
-  const x = linearScale(0, top, M.left, W - M.right);
-  const bands = filledBands(view, g);
-  const { ticks, y } = valueAxis(Math.max(1, ...bands.map(([, c]) => c)));
-  const xTicks = niceTicks(0, top, 5);
-  const width = x(view.band_width) - x(0);
-  const u = view.unit[g];
-  return (
-    <figure className="toy-figure" data-testid="evolution-histogram" data-generation={u}>
-      <figcaption className="toy-figure-title">
-        Generation {u}{view.start === null ? "" : ` on start ${view.start + 1}`}: networks per fitness band ({view.zero[g]} at exactly 0)
-      </figcaption>
-      <svg className="toy-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Histogram of generation ${u}'s fitness`}>
-        {ticks.map((t) => (
-          <g key={`y${t}`}>
-            <line className="toy-grid" x1={M.left} x2={W - M.right} y1={y(t)} y2={y(t)} />
-            <text className="toy-tick" x={M.left - 6} y={y(t) + 4} textAnchor="end">
-              {formatNumber(t)}
-            </text>
-          </g>
-        ))}
-        {xTicks.map((t) => (
-          <text key={`x${t}`} className="toy-tick" x={x(t)} y={H - M.bottom + 16} textAnchor="middle">
-            {formatNumber(t)}
-          </text>
-        ))}
-        <text className="toy-axis-title" x={(M.left + W - M.right) / 2} y={H - 4} textAnchor="middle">
-          {fitnessName(view.start)}
-        </text>
-        <text className="toy-axis-title" transform={`translate(12 ${(M.top + H - M.bottom) / 2}) rotate(-90)`} textAnchor="middle">
-          networks
-        </text>
-        {bands.map(([k, count]) => (
-          <g key={k} data-testid="evolution-bar" data-band={k} data-count={count}>
-            <rect className="evolution-bar" x={x(view.edges[k]) + 1} y={y(count)} width={Math.max(width - 2, 1)} height={y(0) - y(count)} rx={2}>
-              <title>{`${view.start === null ? "F" : "f"} ${bandLabel(view.edges, k)}: ${count} network${count === 1 ? "" : "s"}`}</title>
-            </rect>
-            <text className="evolution-bar-label" x={x(view.edges[k]) + width / 2} y={y(count) - 4} textAnchor="middle">
-              {count}
-            </text>
-          </g>
-        ))}
-      </svg>
-    </figure>
-  );
-}
-
-/** D, the mean distance between every pair of genomes, per generation. */
-function DiversityChart({ view, cursor, onPick }: ChartProps) {
-  const [hover, setHover] = useState<number | null>(null);
-  const units = view.unit;
-  const x = useMemo(() => generationScale(units), [units]);
-  const values = view.diversity.map((d) => d ?? 0);
-  const { ticks, y } = valueAxis(Math.max(...values));
-  const toUnit = linearScale(M.left, W - M.right, units[0] - 0.5, units[units.length - 1] + 0.5);
-  const px = units.map(x);
-  const py = values.map(y);
-  const h = hover !== null && hover < units.length ? hover : null;
-  return (
-    <figure className="toy-figure" data-testid="evolution-diversity" data-points={units.length}>
-      <figcaption className="toy-figure-title">Diversity D: mean distance between two networks' weights</figcaption>
-      <div className="cmp-plot">
-        <svg className="toy-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Diversity over ${units.length} generations`}>
-          <GenerationFrame x={x} units={units} yTicks={ticks} y={y} yTitle="diversity D" cursor={cursor}>
-            {units.length > 1 ? (
-              <path className="toy-line" d={linePath(px, py)} data-testid="evolution-line-diversity" />
-            ) : (
-              <circle className="evolution-dot" cx={px[0]} cy={py[0]} r={4} />
-            )}
-          </GenerationFrame>
-          {h !== null && <circle className="toy-hover-dot" pointerEvents="none" cx={px[h]} cy={py[h]} r={4} />}
-          <rect
-            className="toy-hit evolution-hit"
-            data-testid="evolution-diversity-hit"
-            x={M.left}
-            y={M.top}
-            width={W - M.left - M.right}
-            height={H - M.top - M.bottom}
-            onMouseMove={(e) => setHover(nearestIndex(units, toUnit(pointerX(e))))}
-            onMouseLeave={() => setHover(null)}
-            onClick={(e) => onPick(units[nearestIndex(units, toUnit(pointerX(e)))])}
-          />
-        </svg>
-        {h !== null && (
-          <ChartHover x={px[h]} y={M.top} width={W} height={H} testId="evolution-diversity-hover">
-            <div className="cmp-hover-title">generation {units[h]}</div>
-            <div>D {view.diversity[h] === null ? "–" : formatNumber(view.diversity[h]!)}</div>
-          </ChartHover>
-        )}
-      </div>
-    </figure>
+    </div>
   );
 }
 
@@ -615,315 +384,6 @@ function EvolutionTable({ view }: { view: EvolutionView }) {
               <td>{view.zero[g]}</td>
               <td>{view.finishers[g] ?? "–"}</td>
               <td>{view.diversity[g] === null ? "–" : formatNumber(view.diversity[g]!)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </details>
-  );
-}
-
-// ── one start at a time (task 7.7 follow-up, ADR-059) ───────────────────────────────────────
-
-const ROW = 18; // the height of one start's row in the starts map and the outcome grid
-const MAP_BOTTOM = 40;
-
-function gridHeight(starts: number): number {
-  return M.top + starts * ROW + MAP_BOTTOM;
-}
-
-/** Start labels down the left side of the starts map and the outcome grid. */
-function StartRows({ starts, selected }: { starts: number; selected: number | null }) {
-  return (
-    <>
-      {Array.from({ length: starts }, (_, s) => (
-        <text
-          key={s}
-          className="toy-tick"
-          x={M.left - 6}
-          y={M.top + s * ROW + ROW / 2 + 4}
-          textAnchor="end"
-          fontWeight={s === selected ? 700 : undefined}
-        >
-          start {s + 1}
-        </text>
-      ))}
-      {selected !== null && (
-        <rect
-          className="evolution-column"
-          data-testid="evolution-start-row"
-          x={M.left - 2}
-          y={M.top + selected * ROW}
-          width={W - M.left - M.right + 4}
-          height={ROW}
-        />
-      )}
-    </>
-  );
-}
-
-/**
- * The starts map: one row per start, one column per generation, shaded by the share of the
- * generation that finished that start. Click a cell to choose that generation and that start.
- */
-function StartsMap({
-  view,
-  cursor,
-  names,
-  onPick,
-}: {
-  view: EvolutionView;
-  cursor: number;
-  /** The chosen generation's grid, for where each start is (null while loading). */
-  names: GenerationStarts | null;
-  onPick: (generation: number, start: number) => void;
-}) {
-  const [hover, setHover] = useState<{ g: number; s: number } | null>(null);
-  const units = view.unit;
-  const shares = view.start_finish_share!;
-  const means = view.start_mean!;
-  const starts = view.n_starts!;
-  const h = gridHeight(starts);
-  const x = useMemo(() => generationScale(units), [units]);
-  const toUnit = linearScale(M.left, W - M.right, units[0] - 0.5, units[units.length - 1] + 0.5);
-  const colWidth = x(units[0] + 0.5) - x(units[0] - 0.5);
-  const gap = colWidth > 6 ? 1 : 0;
-  const xTicks = niceTicks(units[0], units[units.length - 1], 6).filter((t) => Number.isInteger(t));
-  function locate(e: MouseEvent<SVGRectElement>) {
-    const box = e.currentTarget.ownerSVGElement!.getBoundingClientRect();
-    const py = ((e.clientY - box.top) / box.height) * h;
-    const s = Math.min(Math.max(Math.floor((py - M.top) / ROW), 0), starts - 1);
-    return { g: nearestIndex(units, toUnit(pointerX(e))), s };
-  }
-  const hs = hover === null ? null : shares[hover.g][hover.s];
-  return (
-    <figure className="toy-figure" data-testid="evolution-starts" data-starts={starts}>
-      <figcaption className="toy-figure-title">Which starts each generation finishes: share of its networks</figcaption>
-      <div className="cmp-plot">
-        <svg className="toy-svg" viewBox={`0 0 ${W} ${h}`} role="img" aria-label={`Finish share of ${starts} starts over ${units.length} generations`}>
-          <rect className="evolution-map-bg" x={M.left} y={M.top} width={W - M.left - M.right} height={starts * ROW} />
-          {units.map((u, g) =>
-            shares[g].map((share, s) => {
-              const shade = finishShade(share);
-              return shade === 0 ? null : (
-                <rect
-                  key={`${u}:${s}`}
-                  className="evolution-cell"
-                  data-testid="evolution-start-cell"
-                  data-share={share}
-                  x={x(u - 0.5) + gap}
-                  y={M.top + s * ROW + 1}
-                  width={Math.max(colWidth - 2 * gap, 0.5)}
-                  height={ROW - 2}
-                  style={{ fill: shadeColour(shade) }}
-                />
-              );
-            }),
-          )}
-          <StartRows starts={starts} selected={view.start} />
-          {(xTicks.length ? xTicks : [units[0]]).map((t) => (
-            <text key={`x${t}`} className="toy-tick" x={x(t)} y={h - MAP_BOTTOM + 16} textAnchor="middle">
-              {t}
-            </text>
-          ))}
-          <text className="toy-axis-title" x={(M.left + W - M.right) / 2} y={h - 4} textAnchor="middle">
-            generation
-          </text>
-          <rect
-            className="evolution-column"
-            data-testid="evolution-starts-column"
-            x={x(cursor - 0.5)}
-            y={M.top}
-            width={colWidth}
-            height={starts * ROW}
-          />
-          <rect
-            className="toy-hit evolution-hit"
-            data-testid="evolution-starts-hit"
-            x={M.left}
-            y={M.top}
-            width={W - M.left - M.right}
-            height={starts * ROW}
-            onMouseMove={(e) => setHover(locate(e))}
-            onMouseLeave={() => setHover(null)}
-            onClick={(e) => {
-              const at = locate(e);
-              onPick(units[at.g], at.s);
-            }}
-          />
-        </svg>
-        {hover !== null && hs !== null && (
-          <ChartHover x={x(units[hover.g])} y={M.top} width={W} height={h} testId="evolution-starts-hover">
-            <div className="cmp-hover-title">
-              generation {units[hover.g]}, {startLabel(hover.s, names?.start_fraction[hover.s], names?.start_lateral_m[hover.s])}
-            </div>
-            <div>
-              {Math.round(hs * view.population)} of {view.population} finish ({Math.round(hs * 100)} %)
-            </div>
-            <div>mean f {formatNumber(means[hover.g][hover.s])}</div>
-          </ChartHover>
-        )}
-      </div>
-      <div className="toy-legend" data-testid="evolution-starts-legend">
-        <span className="toy-legend-item">share that finishes:</span>
-        {finishLegend().map((l) => (
-          <span key={l.shade} className="toy-legend-item">
-            <span
-              className={l.shade === 0 ? "evolution-swatch evolution-swatch-empty" : "evolution-swatch"}
-              style={l.shade === 0 ? undefined : { background: shadeColour(l.shade) }}
-            />{" "}
-            {l.label}
-          </span>
-        ))}
-      </div>
-    </figure>
-  );
-}
-
-function driveWords(grid: GenerationStarts, i: number, s: number): string {
-  const outcome = outcomeOf(grid.status[i][s]).label;
-  const t = grid.finish_time[i][s];
-  const time = t === null ? "" : `, ${formatNumber(t)} s`;
-  return `${outcome}, f ${formatNumber(grid.start_fitness[i][s])}, ${Math.round(grid.progress[i][s] * 100)} % of the way${time}`;
-}
-
-/**
- * The chosen generation's outcome grid: one row per start, one column per network (best F on the
- * left), each cell coloured by how that drive ended. Click a cell to race the generation from that
- * start with that network selected.
- */
-function OutcomeGrid({
-  grid,
-  start,
-  racing,
-  onRace,
-}: {
-  grid: GenerationStarts;
-  start: number | null;
-  racing: Racing;
-  onRace: (generation: number, start?: number, car?: number) => void;
-}) {
-  const [hover, setHover] = useState<{ rank: number; s: number } | null>(null);
-  const n = grid.population;
-  const starts = grid.n_starts;
-  const h = gridHeight(starts);
-  const colWidth = (W - M.left - M.right) / n;
-  const gap = colWidth > 5 ? 1 : 0;
-  const x = (rank: number) => M.left + rank * colWidth;
-  const ticks = [...new Set([1, ...niceTicks(1, n, 5).filter((t) => Number.isInteger(t) && t > 1 && t < n), n])];
-  const raced = racing !== null && racing.unit === grid.unit ? racing.start : null;
-  const elite = new Set(grid.elite);
-  const hi = hover === null ? null : grid.order[hover.rank];
-  return (
-    <figure
-      className="toy-figure"
-      data-testid="evolution-outcomes"
-      data-generation={grid.unit}
-      data-networks={n}
-      data-starts={starts}
-    >
-      <figcaption className="toy-figure-title">
-        Generation {grid.unit}: how each network drove from each start (best F on the left)
-      </figcaption>
-      <div className="cmp-plot">
-        <svg className="toy-svg" viewBox={`0 0 ${W} ${h}`} role="img" aria-label={`Outcome of ${n} networks on ${starts} starts in generation ${grid.unit}`}>
-          {grid.order.map((i, rank) =>
-            grid.status[i].map((status, s) => (
-              <rect
-                key={`${i}:${s}`}
-                className="evolution-outcome"
-                data-testid="evolution-outcome-cell"
-                data-status={status}
-                data-row={i}
-                data-start={s}
-                data-rank={rank + 1}
-                x={x(rank) + gap / 2}
-                y={M.top + s * ROW + 1}
-                width={Math.max(colWidth - gap, 0.5)}
-                height={ROW - 2}
-                style={{ fill: outcomeOf(status).colour }}
-                onMouseEnter={() => setHover({ rank, s })}
-                onMouseLeave={() => setHover(null)}
-                onClick={() => onRace(grid.unit, s, i)}
-              />
-            )),
-          )}
-          <StartRows starts={starts} selected={start} />
-          {raced !== null && (
-            <rect
-              className="evolution-raced"
-              data-testid="evolution-raced-row"
-              x={M.left - 2}
-              y={M.top + raced * ROW - 1}
-              width={W - M.left - M.right + 4}
-              height={ROW + 2}
-              pointerEvents="none"
-            />
-          )}
-          {grid.finish_share.map((share, s) => (
-            <text key={`f${s}`} className="toy-tick" x={W - M.right + 6} y={M.top + s * ROW + ROW / 2 + 4}>
-              {Math.round(share * n)} finish
-            </text>
-          ))}
-          {ticks.map((t) => (
-            <text key={`x${t}`} className="toy-tick" x={x(t - 0.5)} y={h - MAP_BOTTOM + 16} textAnchor="middle">
-              {t}
-            </text>
-          ))}
-          <text className="toy-axis-title" x={(M.left + W - M.right) / 2} y={h - 4} textAnchor="middle">
-            network, by rank of F (1 = best)
-          </text>
-        </svg>
-        {hover !== null && hi !== null && (
-          <ChartHover x={x(hover.rank + 0.5)} y={M.top} width={W} height={h} testId="evolution-outcomes-hover">
-            <div className="cmp-hover-title">
-              rank {hover.rank + 1} (car {hi + 1}){elite.has(hi) ? ", kept as an elite" : ""}, F {formatNumber(grid.fitness[hi])}
-            </div>
-            <div>{startLabel(hover.s, grid.start_fraction[hover.s], grid.start_lateral_m[hover.s])}</div>
-            <div>{driveWords(grid, hi, hover.s)}</div>
-            <div>Click to race generation {grid.unit} from start {hover.s + 1} with this car selected.</div>
-          </ChartHover>
-        )}
-      </div>
-      <div className="toy-legend" data-testid="evolution-outcomes-legend">
-        <span className="toy-legend-item">the drive ended:</span>
-        {OUTCOMES.map((o) => (
-          <span key={o.key} className="toy-legend-item">
-            <span className="evolution-swatch" style={{ background: o.colour }} /> {o.label}
-          </span>
-        ))}
-      </div>
-    </figure>
-  );
-}
-
-/** The outcome grid as a table: every network's drive from every start, in words. */
-function OutcomeTable({ grid }: { grid: GenerationStarts }) {
-  return (
-    <details className="evolution-table">
-      <summary>Table of generation {grid.unit}'s drives from every start</summary>
-      <table className="compare-table" data-testid="evolution-outcomes-table">
-        <thead>
-          <tr>
-            <th scope="col">Rank</th>
-            <th scope="col">Car</th>
-            <th scope="col">F</th>
-            {Array.from({ length: grid.n_starts }, (_, s) => (
-              <th key={s} scope="col">
-                Start {s + 1}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {grid.order.map((i, rank) => (
-            <tr key={i}>
-              <td>{rank + 1}</td>
-              <td>{i + 1}</td>
-              <td>{formatNumber(grid.fitness[i])}</td>
-              {grid.status[i].map((_, s) => (
-                <td key={s}>{driveWords(grid, i, s)}</td>
-              ))}
             </tr>
           ))}
         </tbody>

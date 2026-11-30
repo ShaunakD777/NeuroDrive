@@ -837,7 +837,8 @@ them (`npm run gen:types`), so the two sides cannot drift apart.
   (`trackArt.ts`) is worked out
   once per track from the geometry the server sends (curvature → kerbs and sand outside the edges,
   arrows, boards every 100 m) and is not data. The still world is kept as a picture per canvas
-  while the camera does not move. The Datasets map draws the old plain road (`drawMap`).
+  while the camera does not move. Since step X4 the Datasets map draws this same world too (the
+  pre-redesign plain road, `drawMap`, is gone).
 - The selection store (§8.1) and the live connection belong to the app, not to a page, so they
   survive page changes; the linking rules in §8.2 apply in every layout.
 
@@ -968,6 +969,68 @@ floating card (`net-tip`) with only numbers Python sent; the read-out line keeps
 With an output selected, its four strongest contributors (largest |w·a| in Python's receipt,
 `strongestInto`) stay lit (`data-path`). The lineage sentence names the parents' ranks
 (`originText`).
+
+*Since redesign step X2, the Timeline as a dashboard:* `Timeline.tsx` lays the tool out on a
+12-column grid (`.dash`, container queries on the view: panels go full width under 860 px). On
+top the run (picker, method and status chips, a settings line from `GET runs/{id}` via
+`runSummary.ts` `configText`, track, start shift, "Watch the expert") with four headline numbers;
+then a sticky bar with the cursor and its buttons. For a GA run the cursor is a **generation**
+(slider `timeline-slider` over 1 … n, owned by the Timeline; a click on any chart or on the starts
+map sets it too) and nothing is loaded by moving it: **Replay champion** replays the newest
+checkpoint u ≤ g, **Race generation g** races it (as in 7.6). `Evolution.tsx` is the GA dashboard
+(it fetches the all-starts view always and `?start=k` for "Fitness on"); its charts are one file
+each (`FitnessChart`, `DistributionChart`, `Histogram`, `DiversityChart`, `StartsMap`,
+`OutcomeGrid`) on `GenerationFrame.tsx` (shared margins, the generation axis with generation 1
+added when it fits, the cursor as an accent column). The fitness chart adds the middle-half band
+(Q1 to Q3 from the server) and a ring per checkpoint (all-starts view only); the heat map sits
+under it with the same margins; outcome cells use `--ok-fill`, `--bad-fill`, `--warn-fill`,
+`--idle-fill`, the racing start is outlined dashed and the selected car solid; the ancestry is
+drawn in `--accent` over the dashed best. `ExamCard.tsx` shows the Driving Exam card of the newest
+examined unit u ≤ g (or of the chosen checkpoint): training and held-out blocks, a row per track
+(the chosen track marked), and under it the per-car rows of the chosen track (clicking one selects
+the car while that checkpoint is replayed). With no card up to g it offers the first examined
+generation. For every other method the cursor stays a checkpoint and every move replays it, as in
+5.9; its panels are the metric's `LiveChart` and the exam card.
+
+*Since redesign step X3, Compare runs and Training on the same grid:* the Experiment tools are the
+shared `Segmented` with icons (Timeline, Compare runs, Training, Toy lab, Datasets; the Toy lab
+still opens first). **Compare runs** (`CompareRuns.tsx`): a note across the top (comparing methods
+on the Driving Exam comes with task 8.1), the run list (3 columns) beside the chart and its table
+(9). The list holds only runs with a loss (`charts.ts` `hasLoss`: toy tasks, imitation, DAgger),
+under one heading per method (`groupsByMethod`), each sweep one row whose seed rows open while one
+is ticked; a search box matches run id, tag and sweep id (`matchesQuery`); a line says how many
+runs were left out. One task per chart: ticking a group of another task (`taskOf`; imitation and
+DAgger are one task) starts a new comparison, with a notice. The run list is kept for the session
+(module-level) and fetched again when the tool opens. There is no grouping by study: `GET runs`
+has no `study` field. `CompareChart` keeps its end labels inside the plot (`spreadLabels`) and
+leaves them out under 420 px of chart width, where the legend names the groups. **Training**
+(`TrainingRuns.tsx`): the launch form on `Field` / `Select` and the run cards (4 columns: chip,
+progress bar p = min(1, units done / budget) that shimmers while the run trains, units, Stop)
+beside the watched run (8: four stats, the `LiveChart`, the exam table). Until a run is picked
+the newest one training is watched. `LiveChart` gains, for Training only, the axis not yet reached
+shaded (`live-pending`) and a last-point marker that pulses while the run trains (`live-now`).
+
+*Since redesign step X4, the Toy lab and Datasets on the same grid:* every Experiment tool is now
+a dashboard. **Toy lab** (`ToyLab.tsx`): the run summary across the top (the run picker grouped
+by task in course order, `charts.ts` `runsByTask`; task and status chips; the network and
+optimiser in one line; epochs, final loss, checkpoints, network), the sticky checkpoint bar, the
+loss curve (7 columns; the chosen checkpoint as the accent column, 8 px, at
+x(u) = L + W·log₁₀(u + 1) / log₁₀(E + 1)) beside the prediction (5; data as ringed dots, the curve
+2 px in `--series-1`, XOR and spirals on `--pos` / `--mid` / `--neg`), and the gradient glow (12)
+in the Network view's look: `edgePath` curves, node radius min(7, max(2.5, 0.4·g)) for row spacing
+g (`toyNodeRadius`), column headings in capitals. It stays its own diagram: a fifth "Lines show"
+mode of `NetworkDiagram` (recommendation N18) was left out. **Datasets** (`DatasetView.tsx`): the
+summary across the top (both pickers, A's and B's summary lines, frames, episodes, share nearly
+straight, track), the label histograms (12), the observation histograms (12; the dense stretches
+a 3 px rule in `--text`, the reach a 1 px rule in `--text-3`, both in A's and B's series colours
+while comparing), then the map (7) beside the episodes (5, scrolling; endings as chips,
+`datasetMap.ts` `episodeKind`). The map is the Environment's world (`drawWorld`, `drawBoards`) on
+one canvas, redrawn only when the view, size, theme (`<html data-theme>`, watched) or track
+changes, with the frames as dots on a second canvas above, redrawn on hover; the dots take the
+on-track colours (`--track-neg` / `--track-mid` / `--track-pos` for steer and throttle, the first
+two liveries for A and B) with a dark casing. Throttle stays on the diverging pair rather than a
+ramp: its zero (coasting) means something. The "Colour by" switch is the shared `Segmented` in
+the map's header.
 
 ### 8.3 Output-neuron inspector (built up over phases)
 1. Readout: the value plus its physical meaning ("−0.93 = hard left").

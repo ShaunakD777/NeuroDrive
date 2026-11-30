@@ -2027,3 +2027,126 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   duration, so that neither a slow nor a fast machine breaks them? Should one ray name ("Left ray
   +60°" or "Ray +60° (left)") win everywhere? R1 has to decide what a phone-width Network view
   shows (N16's compact summary, the small diagram, the cramped rail).
+
+### 2026-11-28 — Redesign step X1: the chart kit
+- What was built: `Plot.tsx`, a small chart kit (a plot that measures its panel and draws at that
+  many pixels, the two axes, the figure with its title, the objective badge), and all fourteen
+  Experiment charts rebuilt on it: the loss and live charts, Compare, the prediction curve and
+  map, the toy network, the six evolution charts, the ancestry and the dataset histograms. The
+  read-out card is dark in both themes, bars are capped at 24 px with round tops, the x-axis shows
+  about one tick per 80 px, and a chart's left margin grows to fit long tick labels. No browser
+  test changed: 20/20 Experiment specs, 301 unit tests and 2,114 Python tests passed.
+- What was learned: a stretched `viewBox` couples three things that should be separate (the data's
+  layout, the text size and the hover maths); measuring the width first and drawing in pixels
+  separates them, and the hover then needs no conversion, which removes a whole class of the old
+  "stretched read-out" bugs. A run-once resize effect is not enough when the chart appears after a
+  loading message: a callback ref measures the element whenever it appears. The hand check found a
+  defect the tests could not: a diverged toy run's tick labels ("1.00e+260") were cut off, which the
+  old stretched charts did too; the margin is now computed from the longest label.
+- Open question: at 400 px a 117-generation axis shows only 50 and 100; should a generation axis
+  always show generation 1 as well, as the prototype does?
+
+### 2026-11-28 — Redesign step X2: the Timeline dashboard
+- What was built: the Timeline as a 12-column dashboard. On top the run (method and status chips,
+  settings line, track, start shift) with four headline numbers; a bar that stays at the top of the
+  view while it scrolls; for a GA run the fitness chart (now with the middle-half band and a ring
+  per checkpoint) with the heat map under it on the same generation axis, beside the Driving Exam
+  card (training and held-out blocks, a row per track, the per-car rows under it); then histogram,
+  diversity and starts map; then the outcome grid (status fills, raced start dashed, selected car
+  solid) beside the ancestry (accent over a dashed best). `Evolution.tsx` was split into one file
+  per chart plus `GenerationFrame.tsx`. A GA run's slider now moves over generations (one cursor for
+  every chart); "Replay champion" replays the newest checkpoint at or before it. No browser test
+  changed: 20/20 Experiment specs, 307 unit tests, 2,114 Python tests.
+- Concept: linked selection. The chosen generation is one piece of state owned by the page; every
+  chart draws it (an accent column) and any chart can change it.
+- Key equation(s) in words: the exam card (and the champion) for generation g is the newest
+  examined (checkpointed) unit u ≤ g; the generation axis gives every generation a column of
+  (plot width) / n pixels, the same in every chart with the same margins.
+- What we observed: an S6 run has 31 checkpoints in 117 generations and one exam card (generation
+  117), so a checkpoint slider could never reach most generations, and the exam panel at
+  generation 50 now says so and offers "Go to generation 117". Under simulated protanopia,
+  deuteranopia and tritanopia the closest pair of outcome fills stays ΔE00 ≥ 15.4.
+- Surprise or difficulty: at 1440 px with the drawer open the Experiment view is only about
+  1,080 px wide, so a 1,100 px breakpoint stacked every panel; container queries on the view (not
+  the window) with an 860 px breakpoint fixed it. Tiny histogram bars put their counts side by
+  side ("2 2" read as 22); counts are now shown only where the band is at least 16 px wide.
+- Open question: should clicking an outcome cell of the start already racing only select that car
+  (as the prototype does) instead of restarting the race?
+
+### 2026-11-28 — Redesign step X3: Compare runs and Training
+- What was built: both tools on the Timeline's 12-column dashboard. Compare: a note that comparing
+  methods on the Driving Exam comes with task 8.1, the run list (only runs with a loss, under one
+  heading per method, each sweep one row whose seeds open when ticked, a search box, a line saying
+  how many runs were left out) beside the chart and the table. One task per chart: ticking another
+  task starts a new comparison (imitation and DAgger count as one). End labels stay inside the plot.
+  Training: launch form and run cards (status chip, progress bar that shimmers while the run trains,
+  units, Stop) beside the watched run (four stats, the live chart with the not-yet-reached axis
+  shaded and a pulsing last point, the exam table). The tools switch got icons. No browser test
+  changed: 5/5 Compare and Training specs, 33/33 other Experiment and smoke specs, 315 unit tests,
+  2,114 Python tests.
+- Concept: the honest denominator. "Unit 3" says little; "3 of 40", a bar 7.5 % full and 92.5 % of
+  the axis still grey say the run has barely started. The same for a list that says how many runs
+  it leaves out.
+- Key equation(s) in words: the bar is p = min(1, units done / budget); the grey area runs from the
+  last unit to the budget, W · (b − u) / b pixels; end labels are pushed apart top-down
+  (y_i ≥ y_{i−1} + 14) and then back up from the plot's bottom.
+- What we observed: on a 591 px plot with a budget of 40 the grey area shrank by exactly 14.775 px
+  (591 / 40) per unit (576.225 → 561.45 → 546.675). The real run folders: 360, of which 170 have a
+  loss; 33 list entries under 6 headings; a search for "s5c" leaves 6 in 12 ms.
+- Surprise or difficulty: at 390 px with the drawer open the Experiment view is about 190 px wide,
+  narrower than the chart's 130 px label margin, so the plot collapsed and the label hung outside.
+  Narrow charts now leave the end labels to the legend. Also, every row under "imitation" read
+  "imitation-…": the name repeated its heading before being cut; rows now drop the method.
+- Open question: is grouping by study worth a `study` field in `GET runs` (a small API change),
+  or is searching by tag enough?
+
+### 2026-11-28 — Redesign step X4: Toy lab and Datasets
+- What was built: the last two Experiment tools on the dashboard. Toy lab: a run summary (runs
+  grouped by task), a sticky checkpoint bar, the loss curve with the accent cursor column beside
+  the prediction (ringed data dots), and the gradient glow in the Network view's look (curved
+  connections, node size from the row spacing). Datasets: a summary with both datasets, the label
+  and observation histograms (dense stretches a 3 px rule, the reach a hairline), the map now drawn
+  on the Environment's own track with the frames as cased dots, and the episodes with chips. The
+  old plain road (`drawMap`) is gone. No browser test changed.
+- Concept: the same picture for the same thing. One track drawing, one cursor and one set of
+  chips across the app let the eye stop checking and start comparing. And colours follow the
+  background, not the theme: dots on asphalt use the on-asphalt colours in both themes.
+- Key equation(s) in words: the cursor sits at x(u) = L + W·log₁₀(u + 1) / log₁₀(E + 1), so epoch 0
+  is the left edge; a toy node's radius is min(7, max(2.5, 0.4 × the row spacing)), 5.12 px for
+  1-16-1 in the 280 px frame; a dot's colour mixes |v| / m of the pole into the neutral grey.
+- What we observed: the cursor column's centre fell on the selected ring to 0.01 px; 25 mouse moves
+  over the map redrew the world 0 times, a theme switch exactly once. A DAgger dataset's
+  episodes show the three endings side by side: finished, stalled, crashed.
+- Surprise or difficulty: the full browser suite failed one or two timing-sensitive specs in every
+  run with X4 (the Timeline's picker under load, a GA race counted by the clock), and one of them
+  also failed on X3's code. Stashing X4 and running the same suite was the only way to tell an
+  existing flake from a new fault; a probe then showed the new tools do no work while idle.
+  Also: Python's `write_text` on Windows writes CRLF unless told `newline="\n"`.
+- Open question: should the population spec pause its race at a fixed step instead of "after more
+  than 300", so the car positions it checks are the same in every run?
+
+### 2026-11-30 — Redesign Experiment group complete (tag `phase-visual-experiment`)
+- What was built: X1, a chart kit that measures each chart's panel and draws at that real size
+  (ticks from the width, the same 10.5 px tick text at any width, capped bars, an objective badge
+  saying whether lower or higher is better); X2, the Timeline as a dashboard: run summary, a
+  sticky bar, one generation cursor shared by every GA chart, the fitness band over its heat
+  map, and the Driving Exam card beside the first chart; X3, Compare runs (list by method with
+  search, one task per chart) and Training (progress bars, a pulsing live point, the axis still
+  to come shaded) on the same grid; X4, the Toy lab and Datasets as dashboards, with the
+  dataset map drawn on the Environment's own track. At the gate every Experiment function of
+  `UI_AUDIT.md` §4 was exercised, by a browser spec or by hand (the Timeline's track picker and
+  the Training chart's metric picker were checked here). Final checks: 2,114 Python tests (one
+  skipped without PyTorch), 318 web unit tests, all 81 browser tests and every pre-commit hook
+  passed.
+- What was learned: a chart is easier to read when it is drawn for the space it really has, and
+  easier to trust when the same kind of mark means the same thing everywhere (one cursor, one
+  set of chips, one track drawing). The gate's first browser run also found an old server bug:
+  with two live sessions at once (here the user's own open tab plus the test page) the server's
+  two simulation timers, each sleeping 8.3 ms, woke each other about 85,000 times a second
+  instead of about 130, so one core stayed busy and a 0.06 s run list took 7–15 s. One session
+  is fine, and a 20 ms tick removes it. Before blaming a page, the fastest clue was timing the
+  same request from curl and from the page: the same code, so the difference had to be in what
+  else the server was doing at the time.
+- Open questions: the timer fix comes next, on its own branch, with a test that two sessions do
+  not spin the loop. Does it also cure the old Timeline picker timeouts under parallel workers?
+  R1 has to make every view work from 390 to 1920 px and in the All layout.

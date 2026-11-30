@@ -12,12 +12,16 @@ import {
   logTicks,
   nearestIndex,
   shortName,
+  spreadLabels,
+  yAxisMargin,
 } from "./charts";
+import { Figure, Plot, pointerIn, useBox, XAxis, YAxis } from "./Plot";
 
-const W = 640;
-const H = 300;
-const M = { left: 58, right: 120, top: 14, bottom: 40 };
+const HEIGHT = 340;
+const M = { left: 58, right: 130, top: 14, bottom: 40 };
 const LABEL_GAP = 14; // minimum vertical distance between two end-of-line labels, in px
+const LABELS_FROM = 420; // chart width (px) from which the end labels are drawn (step X3)
+const NARROW_RIGHT = 16; // right margin of a chart too narrow for end labels, in px
 
 /** An end-of-line label: long names keep their end, where sweeps of one task differ. */
 const endLabel = (name: string) => (name.length > 16 ? `…${name.slice(-15)}` : name);
@@ -34,7 +38,7 @@ const seriesStyle = (slot: number) =>
  * band (Q1 to Q3 across its runs at every epoch), the median line and each run's own faint line.
  * Both axes are logarithmic. Everything comes from the server; a null median or quartile means
  * +infinity (diverged runs) and is drawn at the top edge. Hovering shows each group's median and
- * IQR at that epoch.
+ * IQR at that epoch. Drawn at its real size (step X1); its end labels stay inside the plot (X3).
  */
 export function CompareChart({
   data,
@@ -47,7 +51,9 @@ export function CompareChart({
 }) {
   const [hover, setHover] = useState<number | null>(null);
 
-  const geometry = useMemo(() => {
+  // The data's range and the y ticks depend only on the data; the scales also on the chart's
+  // measured size, and the left margin on the longest tick label.
+  const range = useMemo(() => {
     const finite: number[] = [];
     for (const g of data.groups)
       for (const series of [g.median, g.q1, g.q3])
@@ -57,29 +63,38 @@ export function CompareChart({
     // A loop, not Math.min(...finite): spreading ~100 000 values (20 runs of 5000 epochs, Study
     // S3) into one call overflows the call stack.
     const [lo, hi] = finite.length ? extent(finite) : [1e-3, 1];
-    let yTicks = logTicks(lo, hi);
-    const yTop = yTicks[yTicks.length - 1];
-    const y = logScale(yTicks[0], yTop, H - M.bottom, M.top);
-    if (yTicks.length > 7)
-      yTicks = yTicks.filter((_, i) => i % Math.ceil(yTicks.length / 6) === 0);
     const units = data.groups.flatMap((g) => g.unit);
     const [first, last] = units.length ? extent(units) : [0, 1];
-    const x = logScale(
-      shift(first),
-      shift(Math.max(last, first + 1)),
-      M.left,
-      W - M.right,
-    );
+    const allUnits = [...new Set(units)].sort((a, b) => a - b);
+    const all = logTicks(lo, hi);
+    const yTicks =
+      all.length > 7 ? all.filter((_, i) => i % Math.ceil(all.length / 6) === 0) : all;
+    return { domain: [all[0], all[all.length - 1]], yTicks, first, last, allUnits };
+  }, [data]);
+  const [ref, measured] = useBox(HEIGHT, {
+    ...M,
+    left: yAxisMargin(range.yTicks.map(formatPowerOfTen), M.left),
+  });
+  // A chart narrower than LABELS_FROM px has no room for end labels beside the plot: it leaves
+  // them out (the legend under the chart still names every group) and keeps a narrow margin.
+  const labelled = measured.width === 0 || measured.width >= LABELS_FROM;
+  const box = labelled
+    ? measured
+    : { ...measured, right: Math.max(measured.left + 1, measured.width - NARROW_RIGHT) };
+
+  const geometry = useMemo(() => {
+    const { domain, yTicks, first, last, allUnits } = range;
+    const y = logScale(domain[0], domain[1], box.bottom, box.top);
+    const x = logScale(shift(first), shift(Math.max(last, first + 1)), box.left, box.right);
     const xTicks = [
       first,
       ...logTicks(1, Math.max(last, 1)).filter((t) => t > first && t <= last),
     ];
     // +infinity (null) and anything off the top is drawn at the top edge.
     const py = (v: number | null) =>
-      v === null ? M.top : Math.max(M.top, y(Math.max(v, Number.MIN_VALUE)));
-    const allUnits = [...new Set(units)].sort((a, b) => a - b);
+      v === null ? box.top : Math.max(box.top, y(Math.max(v, Number.MIN_VALUE)));
     return { x, py, yTicks, xTicks, first, last, allUnits, y };
-  }, [data]);
+  }, [range, box.left, box.right, box.top, box.bottom]);
 
   const { x, py, yTicks, xTicks, first, last, allUnits, y } = geometry;
 
@@ -95,23 +110,23 @@ export function CompareChart({
     };
   });
 
-  // End-of-line labels (identity is never colour alone): nudged apart so they do not overlap.
-  const labels = [...groups]
-    .sort((a, b) => a.end.y - b.end.y)
-    .map((g) => ({ id: g.group.group_id, y: g.end.y }));
-  for (let i = 1; i < labels.length; i++)
-    labels[i].y = Math.max(labels[i].y, labels[i - 1].y + LABEL_GAP);
-  const labelY = Object.fromEntries(labels.map((l) => [l.id, l.y]));
+  // End-of-line labels (identity is never colour alone): at least LABEL_GAP apart, and pushed
+  // back up from the bottom so none leaves the plot (step X3, `spreadLabels`).
+  const spread = spreadLabels(
+    groups.map((g) => g.end.y),
+    LABEL_GAP,
+    box.top,
+    box.bottom,
+  );
+  const labelY = Object.fromEntries(groups.map((g, i) => [g.group.group_id, spread[i]]));
 
   function onMove(event: MouseEvent<SVGRectElement>) {
-    const box = event.currentTarget.ownerSVGElement!.getBoundingClientRect();
-    const sx = ((event.clientX - box.left) / box.width) * W;
     const t = linearScale(
-      M.left,
-      W - M.right,
+      box.left,
+      box.right,
       Math.log10(shift(first)),
       Math.log10(shift(Math.max(last, first + 1))),
-    )(sx);
+    )(pointerIn(event).x);
     setHover(
       allUnits.length ? allUnits[nearestIndex(allUnits, 10 ** t - 1)] : null,
     );
@@ -130,70 +145,56 @@ export function CompareChart({
             name: shortName(g.group.group_id),
             value: `${show(g.group.median[i])} [${show(g.group.q1[i])}, ${show(g.group.q3[i])}]`,
           }));
-  // The read-out is an HTML box over the chart (not SVG text), so it keeps its normal size and
-  // stays sharp however much the chart is scaled; it sits right of the crosshair, or left of it
-  // in the chart's right half.
+  // The read-out is an HTML box over the chart (not SVG text); it sits right of the crosshair,
+  // or left of it in the plot's right half.
   const hoverX = hover === null ? 0 : x(shift(hover));
-  const hoverLeft = hoverX > (M.left + W - M.right) / 2;
+  const hoverLeft = hoverX > (box.left + box.right) / 2;
 
   return (
-    <figure className="toy-figure" data-testid="compare-chart">
-      <figcaption className="toy-figure-title">
-        {metricLabel} after each epoch: median line, IQR band, one thin line per
-        run
-      </figcaption>
-      <div className="cmp-plot">
-      <svg
-        className="toy-svg"
-        viewBox={`0 0 ${W} ${H}`}
-        role="img"
-        aria-label={`${metricLabel} of ${data.runs.length} runs in ${data.groups.length} groups, epochs ${first} to ${last}`}
-      >
-        {yTicks.map((t) => (
-          <g key={`y${t}`}>
-            <line
-              className="toy-grid"
-              x1={M.left}
-              x2={W - M.right}
-              y1={y(t)}
-              y2={y(t)}
-            />
-            <text
-              className="toy-tick"
-              x={M.left - 6}
-              y={y(t) + 4}
-              textAnchor="end"
+    <Figure
+      testId="compare-chart"
+      objective="loss"
+      title={`${metricLabel} after each epoch: median line, IQR band, one thin line per run`}
+      footer={
+        <div className="toy-legend" data-testid="compare-legend">
+          {groups.map((g) => (
+            <span key={g.group.group_id} className="toy-legend-item" style={seriesStyle(g.slot)}>
+              <span className="cmp-swatch" />
+              {shortName(g.group.group_id)} ({g.group.run_ids.length} run
+              {g.group.run_ids.length === 1 ? "" : "s"})
+            </span>
+          ))}
+          <span className="toy-legend-item">
+            <span className="cmp-swatch-band" /> IQR band (Q1 to Q3)
+          </span>
+        </div>
+      }
+    >
+      <Plot
+        plotRef={ref}
+        box={box}
+        label={`${metricLabel} of ${data.runs.length} runs in ${data.groups.length} groups, epochs ${first} to ${last}`}
+        overlay={
+          hover !== null && (
+            <div
+              className={hoverLeft ? "cmp-hover cmp-hover-left" : "cmp-hover"}
+              data-testid="compare-hover"
+              style={{ left: hoverX, top: box.top }}
             >
-              {formatPowerOfTen(t)}
-            </text>
-          </g>
-        ))}
-        {xTicks.map((t) => (
-          <text
-            key={`x${t}`}
-            className="toy-tick"
-            x={x(shift(t))}
-            y={H - M.bottom + 16}
-            textAnchor="middle"
-          >
-            {t}
-          </text>
-        ))}
-        <text
-          className="toy-axis-title"
-          x={(M.left + W - M.right) / 2}
-          y={H - 4}
-          textAnchor="middle"
-        >
-          epoch (log scale)
-        </text>
-        <text
-          className="toy-axis-title"
-          transform={`translate(12 ${(M.top + H - M.bottom) / 2}) rotate(-90)`}
-          textAnchor="middle"
-        >
-          {metricLabel} (log scale)
-        </text>
+              <div className="cmp-hover-title">epoch {hover}: median [Q1, Q3]</div>
+              {hoverRows.map((row) => (
+                <div key={row.id} className="cmp-hover-row" style={seriesStyle(row.slot)}>
+                  <span className="cmp-swatch" />
+                  <span className="cmp-hover-name">{row.name}</span>
+                  <span className="cmp-hover-value">{row.value}</span>
+                </div>
+              ))}
+            </div>
+          )
+        }
+      >
+        <YAxis box={box} scale={y} ticks={yTicks} format={formatPowerOfTen} label={`${metricLabel} (log scale)`} />
+        <XAxis box={box} scale={(t) => x(shift(t))} ticks={xTicks} label="epoch (log scale)" />
 
         {groups.map((g) => (
           <path
@@ -234,7 +235,7 @@ export function CompareChart({
             data-group-id={g.group.group_id}
           />
         ))}
-        {groups.map((g) => (
+        {labelled && groups.map((g) => (
           <g key={`label-${g.group.group_id}`} style={seriesStyle(g.slot)}>
             <line
               className="cmp-label-mark"
@@ -243,11 +244,7 @@ export function CompareChart({
               y1={labelY[g.group.group_id]}
               y2={labelY[g.group.group_id]}
             />
-            <text
-              className="cmp-label"
-              x={g.end.x + 18}
-              y={labelY[g.group.group_id] + 4}
-            >
+            <text className="cmp-label" x={g.end.x + 18} y={labelY[g.group.group_id] + 4}>
               {endLabel(shortName(g.group.group_id))}
             </text>
           </g>
@@ -255,10 +252,10 @@ export function CompareChart({
 
         <rect
           className="toy-hit"
-          x={M.left}
-          y={M.top}
-          width={W - M.left - M.right}
-          height={H - M.top - M.bottom}
+          x={box.left}
+          y={box.top}
+          width={box.right - box.left}
+          height={box.bottom - box.top}
           onMouseMove={onMove}
           onMouseLeave={() => setHover(null)}
         />
@@ -269,44 +266,11 @@ export function CompareChart({
             data-testid="compare-crosshair"
             x1={hoverX}
             x2={hoverX}
-            y1={M.top}
-            y2={H - M.bottom}
+            y1={box.top}
+            y2={box.bottom}
           />
         )}
-      </svg>
-      {hover !== null && (
-        <div
-          className={hoverLeft ? "cmp-hover cmp-hover-left" : "cmp-hover"}
-          data-testid="compare-hover"
-          style={{ left: `${(hoverX / W) * 100}%`, top: `${(M.top / H) * 100}%` }}
-        >
-          <div className="cmp-hover-title">epoch {hover}: median [Q1, Q3]</div>
-          {hoverRows.map((row) => (
-            <div key={row.id} className="cmp-hover-row" style={seriesStyle(row.slot)}>
-              <span className="cmp-swatch" />
-              <span className="cmp-hover-name">{row.name}</span>
-              <span className="cmp-hover-value">{row.value}</span>
-            </div>
-          ))}
-        </div>
-      )}
-      </div>
-      <div className="toy-legend" data-testid="compare-legend">
-        {groups.map((g) => (
-          <span
-            key={g.group.group_id}
-            className="toy-legend-item"
-            style={seriesStyle(g.slot)}
-          >
-            <span className="cmp-swatch" />
-            {shortName(g.group.group_id)} ({g.group.run_ids.length} run
-            {g.group.run_ids.length === 1 ? "" : "s"})
-          </span>
-        ))}
-        <span className="toy-legend-item">
-          <span className="cmp-swatch-band" /> IQR band (Q1 to Q3)
-        </span>
-      </div>
-    </figure>
+      </Plot>
+    </Figure>
   );
 }

@@ -2,132 +2,195 @@
 
 /* ---- Experiment view: toy lab (task 3.8) ---- */
 
-.toylab-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  margin-bottom: 8px;
-}
-
-.toylab-controls .picker,
-.toylab-controls select {
-  max-width: 100%;
-  min-width: 0;
-}
-
-.toylab-controls button {
-  padding: 2px 10px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--text);
-  cursor: pointer;
-}
-
-.toylab-summary {
-  margin: 0 0 8px !important;
-  font-size: 0.9rem;
-}
-
 .toylab-error {
   color: var(--bad) !important;
 }
 
-.toylab-slider {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 12px;
-  margin: 4px 0 10px;
-  font-size: 0.9rem;
-  font-variant-numeric: tabular-nums;
+/* The Datasets dashboard (step X4): the summary lines of A and B under the pickers. */
+.ds-summary {
+  margin: 0 !important;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-2);
 }
 
-.toylab-slider input {
-  flex: 1 1 220px;
-  max-width: 420px;
+.ds-summary strong {
+  color: var(--text);
 }
 
-.toylab-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
-  gap: 16px;
-}
 
-.toy-figure {
+/* ── The chart kit (step X1, DESIGN_SPEC.md §8): every chart is drawn at its real size ───────── */
+
+.figure {
   margin: 0;
   min-width: 0;
 }
 
-.toy-figure-title {
-  font-size: 0.88rem;
-  font-weight: 600;
-  margin-bottom: 4px;
+.figure-head {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 4px var(--sp-2);
+  margin-bottom: 6px;
 }
 
-.toy-svg {
+.figure-titles {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.figure-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.figure-note {
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
+/* What kind of number the chart shows: outlined, the Driving Exam's alone filled. */
+.objective {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-1);
+  font-family: var(--font-label);
+  font-size: 10.5px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-2);
+  white-space: nowrap;
+  cursor: help;
+  flex-shrink: 0;
+}
+
+.objective b,
+.objective i {
+  font-style: normal;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.objective[data-kind="exam"] {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--surface);
+}
+
+.objective[data-kind="exam"] b,
+.objective[data-kind="exam"] i {
+  color: var(--surface);
+}
+
+/* The badge sits at a chart's right edge: its hint opens inwards and wraps. */
+.objective[data-tip]:hover::after {
+  left: auto;
+  right: 0;
+  transform: none;
+  width: max-content;
+  max-width: 280px;
+  white-space: normal;
+}
+
+.plot {
+  position: relative;
   width: 100%;
-  height: auto;
+}
+
+.plot svg {
   display: block;
 }
 
-.toy-grid {
-  stroke: var(--border);
+.plot .grid {
+  stroke: var(--grid);
   stroke-width: 1;
 }
 
-.toy-tick {
-  fill: var(--text-muted);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
+.plot .baseline {
+  stroke: var(--axis);
+  stroke-width: 1;
 }
 
-.toy-axis-title {
-  fill: var(--text-muted);
-  font-size: 13px;
+.plot .tick {
+  font-family: var(--font-num);
+  font-size: 10.5px;
+  fill: var(--text-3);
 }
 
+.plot .tick-strong {
+  fill: var(--text);
+  font-weight: 500;
+}
+
+.plot .axis-label {
+  font-family: var(--font-label);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  fill: var(--text-3);
+}
+
+/* Marks (DESIGN_SPEC.md §8.2) */
 .toy-line {
   fill: none;
-  stroke: var(--chart-pos);
+  stroke: var(--series-1);
   stroke-width: 2;
   stroke-linejoin: round;
   stroke-linecap: round;
 }
 
-.toy-cursor,
+/* The chosen checkpoint or generation: the selection colour. */
+.toy-cursor {
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  pointer-events: none;
+}
+
 .toy-crosshair {
-  stroke: var(--text-muted);
+  stroke: var(--text-3);
   stroke-width: 1;
-  stroke-dasharray: 3 3;
+  pointer-events: none;
 }
 
 .toy-hit {
   fill: transparent;
+  cursor: crosshair;
 }
 
+/* A checkpoint: a hollow ring on its line; the chosen one filled in the selection colour. */
 .toy-checkpoint {
   fill: var(--surface);
-  stroke: var(--chart-pos);
+  stroke: var(--series-1);
   stroke-width: 2;
   cursor: pointer;
 }
 
 .toy-checkpoint-selected {
-  fill: var(--chart-pos);
+  fill: var(--accent);
   stroke: var(--surface);
 }
 
+/* The hovered point: a marker with a ring in the surface colour. */
 .toy-hover-dot {
-  fill: var(--chart-pos);
+  fill: var(--series-1);
   stroke: var(--surface);
   stroke-width: 2;
+  pointer-events: none;
 }
 
+/* Data (targets): a ringed dot (DESIGN_SPEC §8.7). */
 .toy-dot {
-  fill: var(--text-muted);
-  opacity: 0.55;
+  fill: var(--text-2);
+  stroke: var(--surface);
+  stroke-width: 1.5;
 }
 
 .toy-point {
@@ -136,11 +199,11 @@
 }
 
 .toy-point-pos {
-  fill: var(--chart-pos);
+  fill: var(--pos);
 }
 
 .toy-point-neg {
-  fill: var(--chart-neg);
+  fill: var(--neg);
 }
 
 .toy-legend {
@@ -149,7 +212,7 @@
   gap: 4px 16px;
   margin-top: 4px;
   font-size: 0.8rem;
-  color: var(--text-muted);
+  color: var(--text-2);
 }
 
 .toy-legend-item {
@@ -166,11 +229,11 @@
 }
 
 .toy-swatch-pos {
-  background: var(--chart-pos);
+  background: var(--pos);
 }
 
 .toy-swatch-neg {
-  background: var(--chart-neg);
+  background: var(--neg);
 }
 
 .toy-swatch-dot {
@@ -178,15 +241,16 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--text-muted);
-  opacity: 0.55;
+  background: var(--text-2);
+  box-shadow: 0 0 0 1.5px var(--surface);
 }
 
 .toy-swatch-line {
   display: inline-block;
   width: 22px;
   height: 2px;
-  background: var(--chart-pos);
+  border-radius: 1px;
+  background: var(--series-1);
 }
 
 .toy-ramp {
@@ -194,35 +258,48 @@
   width: 70px;
   height: 10px;
   border-radius: 2px;
-  background: linear-gradient(90deg, var(--chart-neg), var(--chart-mid), var(--chart-pos));
+  background: linear-gradient(90deg, var(--neg), var(--mid), var(--pos));
 }
 
-.toy-caption {
-  fill: var(--text-muted);
-  font-size: 14px;
+/* The gradient glow in the Network view's look (DESIGN_SPEC §9, step X4): column headings in
+   condensed capitals, level-ended curves, nodes sized by the row spacing. */
+.toy-colhead {
+  font-family: var(--font-label);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  fill: var(--text);
+}
+
+.toy-colsub {
+  font-family: var(--font-label);
+  font-size: 11px;
+  fill: var(--text-3);
 }
 
 .toy-node {
   fill: var(--surface);
-  stroke: var(--text-muted);
+  stroke: var(--text-3);
   stroke-width: 1.5;
 }
 
 .toy-edge {
+  fill: none;
   stroke-linecap: round;
   pointer-events: none;
 }
 
 .toy-edge-pos {
-  stroke: var(--chart-pos);
+  stroke: var(--pos);
 }
 
 .toy-edge-neg {
-  stroke: var(--chart-neg);
+  stroke: var(--neg);
 }
 
 .toy-edge-mid {
-  stroke: var(--text-muted);
+  stroke: var(--text-3);
 }
 
 .toy-edge-hover {
@@ -230,6 +307,7 @@
 }
 
 .toy-edge-hit {
+  fill: none;
   stroke: transparent;
   stroke-width: 8;
   pointer-events: stroke;
@@ -248,73 +326,6 @@
 /* The tab switch shares the header with the title; on a narrow view it moves to the next line. */
 .toylab .view-header {
   flex-wrap: wrap;
-}
-
-.compare-layout {
-  display: grid;
-  grid-template-columns: minmax(200px, 280px) minmax(0, 1fr);
-  gap: 16px;
-  align-items: start;
-}
-
-@media (max-width: 760px) {
-  .compare-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.compare-main {
-  min-width: 0;
-}
-
-.runlist,
-.runlist-seeds {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.runlist {
-  max-height: 70vh;
-  overflow-y: auto;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 6px;
-}
-
-.runlist-group + .runlist-group {
-  border-top: 1px solid var(--border);
-  margin-top: 4px;
-  padding-top: 4px;
-}
-
-.runlist-seeds {
-  padding-left: 24px;
-}
-
-.runlist-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 0;
-  font-size: 0.85rem;
-  cursor: pointer;
-  min-width: 0;
-}
-
-.runlist-name {
-  flex: 1 1 auto;
-  min-width: 4ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.runlist-meta {
-  margin-left: auto;
-  color: var(--text-muted);
-  font-size: 0.78rem;
-  white-space: nowrap;
 }
 
 .cmp-swatch {
@@ -341,7 +352,7 @@
 
 .cmp-band {
   fill: var(--series);
-  fill-opacity: 0.16;
+  fill-opacity: 0.14;
   stroke: none;
 }
 
@@ -349,7 +360,7 @@
   fill: none;
   stroke: var(--series);
   stroke-width: 1;
-  stroke-opacity: 0.4;
+  stroke-opacity: 0.35;
 }
 
 .cmp-median {
@@ -367,7 +378,7 @@
 
 .cmp-label {
   fill: var(--text);
-  font-size: 12px;
+  font-size: 11.5px;
 }
 
 .compare-table {
@@ -390,34 +401,41 @@
   border-bottom: 1px solid var(--border);
 }
 
-/* The hover read-out of the compare chart: an HTML box, so its text keeps its size and stays sharp. */
+/* A chart's hover read-out (ChartHover): an HTML card over the chart, dark in both themes like
+   the Network diagram's card, so it reads as lying over the interface. */
 .cmp-plot {
   position: relative;
 }
 
 .cmp-hover {
   position: absolute;
-  transform: translateX(8px);
+  z-index: 5;
+  transform: translateX(10px);
   pointer-events: none;
-  padding: 6px 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--text);
-  font-size: 0.8rem;
+  padding: 8px 10px;
+  border: 1px solid #2a303b;
+  border-radius: var(--r-2);
+  background: var(--tip-bg);
+  color: #c3cad6;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
-  line-height: 1.4;
+  line-height: 1.45;
   white-space: nowrap;
-  box-shadow: var(--shadow-pop);
+  box-shadow: var(--shadow-2);
 }
 
 .cmp-hover-left {
-  transform: translateX(calc(-100% - 8px));
+  transform: translateX(calc(-100% - 10px));
 }
 
 .cmp-hover-title {
-  color: var(--text-muted);
-  margin-bottom: 2px;
+  margin-bottom: 3px;
+  font-family: var(--font-label);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #8e97a6;
 }
 
 .cmp-hover-row {
@@ -428,10 +446,12 @@
 
 .cmp-hover-value {
   margin-left: auto;
-  padding-left: 10px;
+  padding-left: 14px;
+  font-family: var(--font-num);
+  color: #ffffff;
 }
 
-/* The Training tab (task 5.8): launch form, the runs being trained, the live chart. */
+/* The Training tab (task 5.8): the live chart's dots and latest value (the rest: step X3, below). */
 /* Three Experiment tabs do not fit beside the drawer on a phone: let them wrap, never clip. */
 .toylab .view-header .segmented {
   flex-wrap: wrap;
@@ -442,73 +462,8 @@
   overflow-wrap: anywhere;
 }
 
-.training-form input {
-  width: 7em;
-  padding: 2px 6px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-}
-
-.training-form input:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.training-form button:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-
-.training-run {
-  padding: 4px 6px;
-  border-radius: 6px;
-}
-
-.training-run-watched {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-}
-
-.training-run-name {
-  flex: 1 1 auto;
-  min-width: 4ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--text);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.training-run-name:hover,
-.training-run-name:focus-visible {
-  text-decoration: underline;
-}
-
-.training-run-status {
-  margin-left: 0;
-  white-space: normal;
-}
-
-.training-stop {
-  margin-left: auto;
-  padding: 0 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--text);
-  font-size: 0.78rem;
-  cursor: pointer;
-}
-
 .live-dot {
-  fill: var(--chart-pos);
+  fill: var(--series-1);
 }
 
 .live-latest {
@@ -541,40 +496,7 @@
   stroke: none;
 }
 
-#timeline-slider {
-  flex: 1 1 200px;
-  min-width: 0;
-}
-
-.toylab-slider button {
-  padding: 2px 10px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--text);
-  cursor: pointer;
-}
-
-.toylab-slider button:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-
-[data-testid="timeline-card"] tbody tr {
-  cursor: pointer;
-}
-
-.timeline-row-selected td {
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  font-weight: 600;
-}
-
 /* Dataset inspector (task 6.2, ADR-045): label and observation histograms, and the track map. */
-.ds-heading {
-  font-size: 1rem;
-  margin: 18px 0 6px;
-}
-
 .ds-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
@@ -587,21 +509,27 @@
 
 .ds-covered {
   font-weight: 400;
-  color: var(--text-muted);
+  color: var(--text-2);
 }
 
 /* One dataset's bars and lines; while comparing (6.2 follow-up, ADR-046) A and B take the series
    pair of Compare runs. */
 .ds-side {
-  --ds: var(--chart-pos);
+  --ds: var(--series-1);
+  --rule: var(--text);
+  --reach: var(--text-3);
 }
 
 .ds-side-a {
   --ds: var(--series-1);
+  --rule: var(--series-1);
+  --reach: var(--series-1);
 }
 
 .ds-side-b {
   --ds: var(--series-2);
+  --rule: var(--series-2);
+  --reach: var(--series-2);
 }
 
 .ds-bar {
@@ -612,96 +540,318 @@
   fill: var(--text);
 }
 
-/* The reach (min to max) as a thin line, the dense stretches as a thick one on top of it. */
+/* The reach (min to max) as a hairline, the dense stretches as a 3 px rule on top of it
+   (DESIGN_SPEC §8.7): in --text for one dataset, in A's and B's series colours while comparing. */
 .ds-range {
-  stroke: var(--text-muted);
-  stroke-width: 1.5;
-  stroke-linecap: round;
-}
-
-.ds-side-a .ds-range,
-.ds-side-b .ds-range {
-  stroke: var(--ds);
-  opacity: 0.6;
+  stroke: var(--reach);
+  stroke-width: 1;
 }
 
 .ds-dense {
-  stroke: var(--ds);
-  stroke-width: 5;
+  stroke: var(--rule);
+  stroke-width: 3;
 }
 
 /* τ = 1 % of the frames: the bar height a bin needs to count as dense. */
 .ds-threshold {
-  stroke: var(--text-muted);
+  stroke: var(--text-3);
   stroke-width: 1;
   stroke-dasharray: 3 3;
   pointer-events: none;
 }
 
+/* The map: the Environment's track on one canvas, the frames' dots on a second one above it. */
+.ds-stage {
+  overflow: hidden;
+  border-radius: var(--r-2);
+}
+
 .ds-canvas {
+  position: absolute;
+  inset: 0;
   display: block;
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  width: 100%;
+  height: 100%;
+}
+
+.ds-world {
+  pointer-events: none;
+}
+
+.ds-dots {
   cursor: grab;
 }
 
-.ds-canvas:active {
+.ds-dots:active {
   cursor: grabbing;
 }
 
-.ds-reset {
-  margin-left: auto;
-  padding: 2px 10px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--text);
-  cursor: pointer;
+.ds-legend-note {
+  color: var(--text-2);
 }
 
+.ds-map .toy-legend .btn {
+  margin-left: auto;
+}
+
+/* The legend's colours as they are on the map: on-track colours, framed in asphalt. */
 .ds-ramp {
   display: inline-block;
   width: 90px;
   height: 10px;
   margin: 0 6px;
-  border-radius: 2px;
-  background: linear-gradient(90deg, var(--chart-neg), var(--text-muted), var(--chart-pos));
+  border: 2px solid var(--w-asphalt);
+  border-radius: 3px;
+  background: linear-gradient(90deg, var(--track-neg), var(--track-mid), var(--track-pos));
 }
 
-.ds-legend-note {
-  color: var(--text-muted);
+.ds-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px var(--w-asphalt);
 }
 
-/* The evolution charts of a GA run (task 7.7, ADR-058), in the Timeline tab. The heat map's shades
-   reuse the rank ramp (--rank-1 strongest), the fitness lines the categorical --series-1..4. */
-.evolution {
-  margin-top: 16px;
-  padding-top: 8px;
+.ds-dot-a {
+  background: var(--car-livery-1);
+}
+
+.ds-dot-b {
+  background: var(--car-livery-2);
+}
+
+/* Episodes beside the map: the panel scrolls inside, about as tall as the map. */
+.ds-episodes-scroll {
+  max-height: 520px;
+  overflow: auto;
+}
+
+.ds-episodes caption {
+  padding: 0 10px 4px;
+  text-align: left;
+  font-family: var(--font-label);
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.ds-episodes + .ds-episodes {
+  margin-top: var(--sp-3);
+}
+
+.ds-episodes .chip {
+  vertical-align: middle;
+}
+
+/* ── The Timeline dashboard (step X2, DESIGN_SPEC.md §5.4) ────────────────────────────────────
+   A 12-column grid of panels on the page colour: the run summary, the sticky bar with the chosen
+   generation or checkpoint, then the charts. The grid follows the view's own width (a container
+   query), so the page and the All layout both get a layout that fits. */
+
+.dash-view {
+  background: var(--bg);
+  container-type: inline-size;
+}
+
+.dash {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: var(--sp-3);
+  align-items: start;
+}
+
+.span-12 {
+  grid-column: span 12;
+}
+
+.span-7 {
+  grid-column: span 7;
+}
+
+.span-5 {
+  grid-column: span 5;
+}
+
+.span-4 {
+  grid-column: span 4;
+}
+
+.dash > .panel {
+  align-self: stretch;
+}
+
+.dash > .panel > .figure + .figure {
+  margin-top: var(--sp-4);
+  padding-top: var(--sp-3);
   border-top: 1px solid var(--border);
 }
 
-.evolution-title {
-  font-size: 1rem;
-  margin: 0 0 6px;
-}
-
-.evolution-actions {
+.dash-head {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 16px;
-  font-variant-numeric: tabular-nums;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-2);
 }
 
-.evolution-grid {
+.dash-run {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px var(--sp-3);
+  font-size: var(--fs-small);
+}
+
+.dash-run .picker,
+.dash-run select {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.dash-run input[type="number"] {
+  width: 5.5em;
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-1);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-family: var(--font-num);
+}
+
+.dash-run-controls {
+  color: var(--text-2);
+}
+
+.dash-settings {
+  order: 1;
+  flex: 1 1 100%;
+  min-width: 0;
+  font-family: var(--font-num);
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+
+.dash-stats {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
-  gap: 16px 24px;
-  margin-top: 8px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--sp-4);
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--border);
+}
+
+/* The generation bar stays in reach while the dashboard scrolls (the view is the scroller). */
+.dash-bar {
+  position: sticky;
+  top: calc(-1 * var(--sp-4));
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-4);
+  padding: 8px var(--sp-4);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-2);
+  box-shadow: var(--shadow-2);
+}
+
+.dash-gen {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px var(--sp-3);
+  flex: 1 1 420px;
+  min-width: 0;
+  font-size: var(--fs-small);
+  color: var(--text-2);
+}
+
+.dash-gen b {
+  font-weight: 500;
+  color: var(--text);
+}
+
+.dash-gen input[type="range"] {
+  flex: 1 1 160px;
+  max-width: 320px;
+  min-width: 120px;
+  accent-color: var(--accent);
+}
+
+.dash-gen-value {
+  min-width: 34px;
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1;
+  color: var(--accent);
+}
+
+.dash-gen-of {
+  font-family: var(--font-num);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.dash-gen-numbers {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.dash-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.dash-hint {
+  flex-basis: 100%;
+  font-size: 11.5px;
+  color: var(--text-3) !important;
+}
+
+.dash-tables > .evolution-table + .evolution-table {
+  margin-top: var(--sp-2);
+}
+
+.dash-foot {
+  text-align: right;
+}
+
+/* ── The marks of the generation charts ───────────────────────────────────────────────────── */
+
+/* The chosen generation: one accent column on every chart over generations. */
+.evolution-cursor {
+  fill: var(--accent);
+  opacity: 0.13;
+  pointer-events: none;
 }
 
 .evolution-dot {
   fill: var(--series, var(--chart-pos));
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+
+/* The middle half of each generation (Q1 to Q3): a faint band in the median's colour. */
+.evolution-band {
+  fill-opacity: 0.16;
+}
+
+.evolution-ring {
+  cursor: default;
+}
+
+.evolution-marker {
+  fill: var(--text);
   stroke: var(--surface);
   stroke-width: 2;
 }
@@ -714,10 +864,18 @@
   stroke: none;
 }
 
+/* The chosen generation's column over cells (heat map, starts map): an accent outline. */
 .evolution-column {
   fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  pointer-events: none;
+}
+
+.evolution-start-row {
+  fill: none;
   stroke: var(--text);
-  stroke-width: 1.5;
+  stroke-width: 1;
   pointer-events: none;
 }
 
@@ -728,31 +886,61 @@
   border-radius: 2px;
 }
 
+.evolution-swatch-band {
+  background: var(--series);
+  opacity: 0.3;
+}
+
+.evolution-swatch-ring {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--series-1);
+  border-radius: 50%;
+  background: var(--surface);
+}
+
+.evolution-swatch-raced {
+  border: 1.5px dashed var(--text);
+}
+
+.evolution-swatch-car {
+  border: 2px solid var(--accent);
+}
+
 .evolution-bar {
-  fill: var(--chart-pos);
+  fill: var(--series-1);
 }
 
 .evolution-bar-label {
-  fill: var(--text-muted);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
+  fill: var(--text);
+  font-family: var(--font-num);
+  font-size: 10.5px;
+}
+
+/* The diversity describes the population and is not an objective: no series colour. */
+.evolution-diversity-line {
+  stroke: var(--text-2);
+}
+
+.evolution-diversity-hover {
+  fill: var(--text-2);
 }
 
 .evolution-table {
-  margin-top: 8px;
   max-width: 100%;
   overflow-x: auto;
 }
 
 .evolution-table summary {
   cursor: pointer;
-  color: var(--text-muted);
-  font-size: 0.85rem;
+  color: var(--text-2);
+  font-size: var(--fs-small);
 }
 
 /* One start at a time (task 7.7 follow-up, ADR-059). The starts map shades the share that finished
-   a start with the same rank ramp; the outcome grid uses the reserved status colours, never alone:
-   a legend names them, the hover and the table say the outcome in words. */
+   a start with the rank ramp; the outcome grid uses the status fills, never alone: a legend names
+   them, the hover and the table say the outcome in words. */
 .evolution-map-bg {
   fill: var(--bg);
   stroke: var(--border);
@@ -774,36 +962,39 @@
   stroke-width: 1.5;
 }
 
+/* The start racing in the Environment view: dashed; the selected car's column: solid accent. */
 .evolution-raced {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+}
+
+.evolution-car {
   fill: none;
   stroke: var(--accent);
   stroke-width: 2;
-  stroke-dasharray: 4 3;
 }
 
-/* The line of descent in the Evolution panel (task 7.8) */
-.ancestry {
-  margin-top: 12px;
-}
-
+/* The line of descent (task 7.8; step X2: the accent colour over the dashed best of each generation) */
 .ancestry-best {
   fill: none;
-  stroke: var(--text-muted);
+  stroke: var(--text-3);
   stroke-width: 1.5;
-  stroke-dasharray: 4 3;
-  opacity: 0.7;
+  stroke-dasharray: 4 4;
 }
 
 .ancestry-path {
   fill: none;
-  stroke: var(--series-1);
+  stroke: var(--accent);
   stroke-width: 2;
+  stroke-linejoin: round;
 }
 
 .ancestry-mark {
-  stroke: var(--series-1);
+  stroke: var(--accent);
   stroke-width: 1.5;
-  fill: var(--series-1);
+  fill: var(--accent);
 }
 
 .ancestry-mark-elite {
@@ -811,12 +1002,674 @@
 }
 
 .ancestry-mark-random {
-  fill: var(--text-muted);
-  stroke: var(--text-muted);
+  fill: var(--text-2);
+  stroke: var(--text-2);
 }
 
 .ancestry-mark-unknown {
   fill: none;
   stroke: var(--bad);
   stroke-width: 2;
+}
+
+.ancestry-hover-ring {
+  fill: none;
+  stroke: var(--accent);
+}
+
+.ancestry-picker select {
+  max-width: 200px;
+}
+
+.ancestry-summary {
+  margin-top: var(--sp-2) !important;
+  font-size: 11.5px !important;
+}
+
+.ancestry > .evolution-table {
+  margin-top: var(--sp-2);
+}
+
+/* ── The Driving Exam card (step X2) ─────────────────────────────────────────────────────────── */
+
+.exam {
+  container-type: inline-size;
+}
+
+.exam-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2.4fr);
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-3);
+}
+
+.exam-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--r-2);
+  background: var(--surface-2);
+}
+
+.exam-block[data-heldout="true"] {
+  background: var(--accent-soft);
+}
+
+.exam-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-2);
+}
+
+.exam .stat-value {
+  font-size: 18px;
+}
+
+.exam-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-small);
+}
+
+.exam-table th {
+  padding: 5px 4px;
+  font-family: var(--font-label);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  text-align: left;
+  color: var(--text-3);
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.exam-table td {
+  padding: 5px 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.exam-table td:first-child,
+.exam-table th:first-child {
+  padding-left: 0;
+}
+
+.exam-table .r {
+  text-align: right;
+}
+
+/* The track the replay drives (the Track picker), marked as chosen. */
+.exam-row-chosen td {
+  background: var(--accent-soft);
+}
+
+.exam-row-chosen td:first-child {
+  box-shadow: inset 2px 0 0 var(--accent);
+  padding-left: 6px;
+}
+
+.exam-track {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.exam-track .chip {
+  height: 17px;
+  padding: 0 6px;
+  font-size: 9.5px;
+}
+
+.exam-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.exam-meter-track {
+  width: 34px;
+  height: 6px;
+  border-radius: 2px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.exam-meter-track span {
+  display: block;
+  height: 100%;
+  background: var(--ok-fill);
+}
+
+.figure-foot {
+  margin-top: var(--sp-2) !important;
+  font-size: 11.5px;
+  color: var(--text-3) !important;
+}
+
+.exam-cars {
+  margin-top: var(--sp-3);
+}
+
+.exam-cars .compare-table {
+  width: 100%;
+  margin-top: 6px;
+  font-size: var(--fs-small);
+}
+
+[data-testid="timeline-card"] tbody tr {
+  cursor: pointer;
+}
+
+.timeline-row-selected td {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  font-weight: 600;
+}
+
+@container (max-width: 470px) {
+  .exam-wide {
+    display: none;
+  }
+}
+
+/* ── Compare runs and Training (step X3, DESIGN_SPEC.md §5.4) ──────────────────────────────
+   Compare: a note across the top, the run list (3 columns) beside the chart and its table (9).
+   Training: the launch form and the run cards (4) beside the watched run (8). */
+
+.span-9 {
+  grid-column: span 9;
+}
+
+.span-8 {
+  grid-column: span 8;
+}
+
+.span-3 {
+  grid-column: span 3;
+}
+
+.compare-note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  padding: 8px var(--sp-3);
+  font-size: var(--fs-small);
+  color: var(--text-2);
+}
+
+.compare-note .icon {
+  flex: none;
+  margin-top: 1px;
+  color: var(--accent);
+}
+
+.compare-note b {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.compare-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.compare-list .panel-head {
+  margin-bottom: 0;
+}
+
+.input.search {
+  width: 100%;
+  font-family: var(--font-ui);
+}
+
+.compare-list .segmented {
+  align-self: flex-start;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.compare-list-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+/* The run list: method headings always open, a sweep's seeds folded until one is ticked. */
+.grouplist-scroll {
+  max-height: min(62vh, 640px);
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.grouplist-empty {
+  padding: var(--sp-3) 0;
+  font-size: var(--fs-small);
+  color: var(--text-2) !important;
+}
+
+.grouplist-method + .grouplist-method {
+  margin-top: var(--sp-3);
+}
+
+/* Another task than the ticked one: still clickable (it starts a new comparison), but quieter. */
+.grouplist-method[data-other="true"] {
+  opacity: 0.6;
+}
+
+.grouplist-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0 0 4px;
+}
+
+.grouplist-count {
+  font-family: var(--font-num);
+  font-size: 10.5px;
+  letter-spacing: 0;
+  color: var(--text-3);
+}
+
+.grouplist,
+.grouplist-seeds {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.grouplist {
+  border: 1px solid var(--border);
+  border-radius: var(--r-2);
+}
+
+.grouplist-group + .grouplist-group {
+  border-top: 1px solid var(--border);
+}
+
+.grouplist-group[data-ticked="true"] {
+  background: var(--accent-soft);
+}
+
+.grouplist-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 5px 8px;
+  font-size: 12.5px;
+}
+
+.grouplist-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.grouplist-pick input {
+  flex: none;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.grouplist-name {
+  flex: 1 1 auto;
+  min-width: 3ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.grouplist-meta {
+  flex: none;
+  font-size: 11px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.grouplist-open {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-1);
+  background: none;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.grouplist-open:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.grouplist-open:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.grouplist-seeds {
+  padding: 0 0 4px 22px;
+}
+
+.grouplist-seeds .grouplist-row {
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
+.compare-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.compare-status {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.compare-empty {
+  min-height: 340px;
+}
+
+.compare-empty b,
+.training-empty b {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.compare-final caption {
+  padding-bottom: 6px;
+  text-align: left;
+  font-size: var(--fs-small);
+  color: var(--text-2);
+}
+
+.compare-final-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* The Training tool: the launch form in two columns, the command it runs, the run cards. */
+.training-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.launch {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--sp-2) var(--sp-3);
+}
+
+.launch .field {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  min-width: 0;
+}
+
+.launch .select,
+.launch .select select,
+.launch .input {
+  width: 100%;
+  max-width: none;
+}
+
+.launch-start {
+  grid-column: span 2;
+  justify-content: center;
+  height: 34px;
+}
+
+.launch-command code {
+  overflow-wrap: anywhere;
+  font-family: var(--font-num);
+  font-size: 0.95em;
+}
+
+.runcards-head {
+  margin: var(--sp-2) 0 0;
+}
+
+.runcards {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: min(56vh, 560px);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.runcards-none {
+  padding: var(--sp-3);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r-2);
+  font-size: var(--fs-small);
+  color: var(--text-2);
+}
+
+.runcard {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-2);
+}
+
+.runcard[data-selected="true"] {
+  border-color: var(--accent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.runcard-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  min-width: 0;
+  min-height: 22px;
+}
+
+.runcard-name {
+  flex: 1 1 auto;
+  min-width: 4ch;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.runcard-name:hover,
+.runcard-name:focus-visible {
+  text-decoration: underline;
+}
+
+.runcard-status {
+  flex: none;
+  max-width: 60%;
+}
+
+.runcard-status .chip {
+  white-space: normal;
+}
+
+.runcard-meta {
+  min-width: 0;
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
+.runcard-main .btn {
+  height: 24px;
+}
+
+/* The watched run: its id, four numbers, the chart, the exam table. */
+.training-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.training-main .panel-head {
+  margin-bottom: 0;
+}
+
+.training-watched {
+  overflow-wrap: anywhere;
+}
+
+.training-watched strong {
+  font-weight: 600;
+}
+
+.training-watched-status {
+  font-weight: 400;
+  color: var(--text-2);
+}
+
+.training-stats {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.training-empty {
+  min-height: 340px;
+}
+
+.training-waiting {
+  min-width: 220px;
+  min-height: 40px;
+}
+
+.training-exams {
+  overflow-x: auto;
+}
+
+/* Seven columns in the watched run's panel: the headings wrap, the cells sit closer. */
+.training-exams .table th {
+  white-space: normal;
+  vertical-align: bottom;
+}
+
+.training-exams .table th,
+.training-exams .table td {
+  padding: 5px 8px;
+}
+
+/* The live chart's marks for a run in training: the axis not reached yet, the last point. */
+.live-pending {
+  fill: var(--surface-2);
+}
+
+.live-now {
+  fill: var(--series-1);
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+
+.live-now[data-live="true"] {
+  animation: live-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes live-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* ── Narrower views: panels take the full width, then the stats go two by two ─────────────── */
+
+@container (max-width: 860px) {
+  .span-9,
+  .span-8,
+  .span-7,
+  .span-5,
+  .span-4,
+  .span-3 {
+    grid-column: span 12;
+  }
+
+  .grouplist-scroll,
+  .runcards {
+    max-height: 360px;
+  }
+}
+
+@container (max-width: 700px) {
+  .dash-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .exam-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dash-bar {
+    position: static;
+  }
+
+  .dash-gen {
+    flex-basis: 100%;
+  }
+}
+
+/* A very narrow view (a phone with the drawer open): a run's name takes its own line. */
+@container (max-width: 420px) {
+  .grouplist-row {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+
+  .grouplist-pick {
+    flex-basis: 100%;
+  }
+
+  .grouplist-group > .grouplist-row > .grouplist-meta {
+    margin-left: 21px;
+  }
+
+  .launch {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .launch-start {
+    grid-column: auto;
+  }
+}
+
+@container (max-width: 360px) {
+  .dash-stats {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dash-run .btn,
+  .dash-actions .btn {
+    max-width: 100%;
+    height: auto;
+    min-height: 30px;
+    white-space: normal;
+    text-align: left;
+  }
 }

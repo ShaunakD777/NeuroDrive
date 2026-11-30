@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { EvolutionView } from "../../api/generated";
 import {
   bandLabel,
+  checkpointPoints,
   filledBands,
   finishLegend,
   finishShade,
@@ -16,7 +17,9 @@ import {
   spreadLabels,
   startLabel,
   topEdge,
+  withFirstTick,
 } from "./evolutionCharts";
+import { linearScale } from "./charts";
 
 const EDGES = Array.from({ length: 41 }, (_, k) => Number((k * 0.05).toFixed(12)));
 
@@ -140,7 +143,8 @@ describe("one start at a time (ADR-059)", () => {
 
   it("names every outcome and keeps an unknown one readable", () => {
     expect(OUTCOMES.map((o) => o.label)).toEqual(["finished", "crashed", "stalled", "out of time"]);
-    expect(outcomeOf("crashed").colour).toBe("var(--bad)");
+    expect(outcomeOf("crashed").colour).toBe("var(--bad-fill)");
+    expect(outcomeOf("running").colour).toBe("var(--idle-fill)");
     expect(outcomeOf("running").label).toBe("running");
   });
 
@@ -150,5 +154,30 @@ describe("one start at a time (ADR-059)", () => {
     expect(startLabel(4, undefined, undefined)).toBe("start 5");
     expect(fitnessName(null)).toBe("fitness F");
     expect(fitnessName(2)).toBe("fitness f on start 3");
+  });
+});
+
+describe("the Timeline dashboard (step X2)", () => {
+  it("adds generation 1 in front of the round ticks when there is room (the Brief's examples)", () => {
+    // 117 generations over a 400 px plot: 1 is 167.5 px left of 50
+    const wide = linearScale(0.5, 117.5, 0, 400);
+    expect(withFirstTick([50, 100], 1, wide)).toEqual([1, 50, 100]);
+    // 30 generations over 572 px: 5 is 76.3 px right of 1
+    const thirty = linearScale(0.5, 30.5, 58, 630);
+    expect(withFirstTick([5, 10, 15, 20, 25, 30], 1, thirty)).toEqual([1, 5, 10, 15, 20, 25, 30]);
+    // too close: 2 is one column (15 px) right of 1
+    expect(withFirstTick([2, 4], 1, linearScale(0.5, 4.5, 0, 60))).toEqual([2, 4]);
+    // already there, or nothing to add to
+    expect(withFirstTick([1, 2], 1, thirty)).toEqual([1, 2]);
+    expect(withFirstTick([], 1, thirty)).toEqual([1]);
+  });
+
+  it("rings every checkpoint of a generation at its best F, but not unit 0", () => {
+    const view = example();
+    expect(checkpointPoints(view, [0, 1, 2, 9])).toEqual([
+      { unit: 1, best: 1.27 },
+      { unit: 2, best: 1.27 },
+    ]);
+    expect(checkpointPoints(view, [])).toEqual([]);
   });
 });
