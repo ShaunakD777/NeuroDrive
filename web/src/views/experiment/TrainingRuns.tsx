@@ -9,6 +9,7 @@ import { formatNumber, progressShare, shortName } from "./charts";
 import { LiveChart } from "./LiveChart";
 import { Figure } from "./Plot";
 import { methodLabel, percent } from "./runSummary";
+import { ViewQuestion } from "../../components/ViewQuestion";
 
 /** A whole number typed into a field, or null when the field is empty (keep the file's value). */
 function wholeOrNull(text: string): number | null {
@@ -110,6 +111,7 @@ export function TrainingRuns({ headerExtra }: { headerExtra?: ReactNode }) {
     <section className="view toylab dash-view" data-testid="training">
       <div className="view-header">
         <h2>Training</h2>
+        <ViewQuestion view="experiment" />
         {headerExtra}
       </div>
 

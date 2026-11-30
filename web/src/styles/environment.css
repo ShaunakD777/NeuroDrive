@@ -26,12 +26,6 @@
   flex-shrink: 0;
 }
 
-.env-view .view-question {
-  margin-right: auto;
-  color: var(--text-3);
-  font-size: var(--fs-small);
-}
-
 .env-hint {
   margin-top: var(--sp-2) !important;
   font-size: var(--fs-small);
@@ -1309,6 +1303,27 @@
   .stage-top-right {
     align-items: flex-start;
   }
+}
+
+/* Between 600 and 700 px of stage the two top bars sit side by side with no slack (they need
+   652 px); the camera bar shows icons only, so neither bar wraps a button onto a line of its own
+   (M1, found in the Split layout at 1440 px: the stage is 674 px wide there). */
+@container stage (600px <= width < 700px) {
+  .stage-top-right .hudbar .btn:not(.btn-icon) {
+    gap: 0;
+    font-size: 0; /* the words go, the icon stays; the word is still the button's name */
+  }
+
+  .stage-top-right .hudbar .seg-text {
+    display: none;
+  }
+}
+
+/* Looking back, the step group's "now is step n" line wraps under the step instead of widening
+   the group, so the strip keeps its one row (M1, Page layout at 1440 px). */
+.tele-clock .tele-past {
+  max-width: 96px;
+  white-space: normal;
 }
 
 /* A narrow stage (a phone, or beside the open drawer): the bars show icons only, and the strip

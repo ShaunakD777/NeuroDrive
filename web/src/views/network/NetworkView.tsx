@@ -14,6 +14,7 @@ import { NeuronView } from "./NeuronView";
 import { originText } from "./diff";
 import { useCheckpointChange, useMutation } from "./hooks";
 import { lineModeShown, type LineMode } from "./networkLayout";
+import { ViewQuestion } from "../../components/ViewQuestion";
 
 /**
  * The Network page: which picture to show depends on the driver. The random-networks driver, a
@@ -214,6 +215,7 @@ function MultilayerView({ compact, headerExtra }: { compact: boolean; headerExtr
     >
       <div className="view-header">
         <h2>{compact ? "Network (compact)" : "Network"}</h2>
+        {!compact && <ViewQuestion view="network" />}
         {selected !== null && <CarStepper index={selected.index} count={count} compact={compact} />}
         {!summary && ready && (
           <div className="net-modes">

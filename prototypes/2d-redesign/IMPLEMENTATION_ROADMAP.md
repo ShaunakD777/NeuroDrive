@@ -1,7 +1,8 @@
 # Migration plan: from the prototype into the app
 
 How the redesign moves into `web/`, one view at a time, so each view can be tested and released on
-its own. **Nothing here has been started.** It is separate from `docs/ROADMAP.md`: it adds no
+its own. **Done (2026-11-30):** steps S0–R1 are built, each view group merged into `main` at its gate, and
+the closing checks of §5 are in `MIGRATION_CLOSING.md`; F1 and F2 remain future work. It is separate from `docs/ROADMAP.md`: it adds no
 learning algorithm, changes no contract of `ARCHITECTURE.md` §6 and does not reorder the phases.
 
 It rests on two documents: `MIGRATION_AUDIT.md` (what was measured: reuse, duplicates, test hooks,

@@ -1667,7 +1667,8 @@
   }
 }
 
-@container (max-width: 360px) {
+/* Two by two down to a phone's panel (about 340 px); one per row only below 280 px (M1). */
+@container (max-width: 280px) {
   .dash-stats {
     grid-template-columns: minmax(0, 1fr);
   }

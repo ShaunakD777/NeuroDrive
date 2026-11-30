@@ -819,11 +819,18 @@ them (`npm run gen:types`), so the two sides cannot drift apart.
   because the diagram's labels would be drawn under about 7.5 px there (12.5 of its 860 units). An
   Environment view under 600 px folds the scenario fields behind a "Scenario" button naming the
   track and driver. A stage under 600 px hides the minimap, stacks its top bars and folds its
-  legends behind a "Legend" chip (they stay in the page); under 1120 px the telemetry drops its
-  fitness group. In any drawer the stage has a 4 : 3 shape. Experiment panels go full width under
-  860 px of view, the generation bar stops being sticky and long buttons wrap under 700 px, and
+  legends behind a "Legend" chip (they stay in the page); between 600 and 700 px the camera bar
+  shows icons only, so the two top bars keep one row each (step M1); under 1120 px the telemetry
+  drops its fitness group, and otherwise wraps rather than hiding a group (the step group's
+  "Looking back: now is step n" wraps inside the group). In any drawer the stage has a 4 : 3 shape.
+  Experiment panels go full width under 860 px of view, the generation bar stops being sticky,
+  long buttons wrap and the stats go two by two under 700 px (one per row only under 280 px), and
   wide tables scroll sideways inside their panel. `e2e/small.spec.ts` checks every layout at 390,
   768 and 1440 px: no sideways scroll, no control outside its view, the track on screen.
+- **View headers:** the view's title, its question from `nav/views.ts` (`ViewQuestion`, step M1:
+  "What does the car do?", "Why did it do that?", "How did it come to do that?"; an Experiment
+  header names its tool, such as Timeline, then the question), then the view's controls on the
+  right. A view under 600 px drops the question.
 - **Top bar (task S1):** dark in both themes; the brand mark, the view tabs (links, each with its
   view's question as a tooltip), the **breadcrumb** and, on the right, the layout switch, the theme
   switch and the connection badge. The breadcrumb (`components/Breadcrumb.tsx`) shows the shared
@@ -897,9 +904,12 @@ changed and only for the car and step it was asked about; the trail and the netw
 when they are the selected car's. A derived store, subscribed once to the three stores, rebuilds the
 world only when one of these inputs is a different object; components read it with `useWorld()`,
 the canvas loop with `getWorld()`. It leaves out the network's origin (lineage, checkpoint change),
-which stays in `views/network/hooks.ts` because it comes from REST. Components switch to it as the
-redesign rebuilds them (`Hud.tsx`, `EnvironmentView.tsx`, `NetworkView.tsx`, `WhatIfPanel.tsx`
-in steps E1–E3, N1–N3); until then nothing imports it.
+which stays in `views/network/hooks.ts` because it comes from REST. The plan was that components
+switch to it as the redesign rebuilt them (`Hud.tsx`, now `Telemetry.tsx`, `EnvironmentView.tsx`,
+`NetworkView.tsx`, `WhatIfPanel.tsx`, in steps E1–E3 and N1–N3). *As built at the end of the
+redesign (step M1, 2026-11-30):* none did. `world.ts` and its tests exist, nothing in the app
+imports it, and the components still apply the three rules from the stores themselves. Whether a
+later step switches them over or the module is removed is an open decision.
 
 ### 8.2 Linking behaviour
 

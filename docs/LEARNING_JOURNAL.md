@@ -2179,3 +2179,27 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   to learn that difference.
 - Open question: one lineage run in 168 failed and never came back in 128 more; was it the same
   timing flake as the earlier GA-race specs, or something new in its larger window?
+
+### 2026-11-30 — Redesign step M1: the migration's closing checks
+- What was built: no feature; a proof that the redesign changed only the look, the six checks of
+  the migration plan's §5, written up in `prototypes/2d-redesign/MIGRATION_CLOSING.md`. Every test
+  name from before the migration still exists; every function of `UI_AUDIT.md` §4 was exercised;
+  the old and new apps, driven with the same clicks, sent and received identical messages; every
+  difference from the prototype's screenshots was traced to a step's choice, or fixed. The
+  prototype is kept and frozen as the design reference (ADR-067).
+- Concept: a regression check by recording (a golden master). Instead of writing down the right
+  answer, record what the old system does for a fixed input and demand the new one does exactly
+  the same. The fixed input matters most: stepping one step at a time took the clock out of it.
+- Key equation(s) in words: no test lost means every old name is in the new set (O ⊆ N), not just
+  more tests (|N| ≥ |O|); identical frames means f_old(k) = f_new(k) for every field and every step
+  k, with no tolerance, because the same code and seed give the same floating-point numbers.
+- What we observed: 207, 202, 202 and 202 commands and about 266,000 frame values matched exactly
+  in four scenarios; a planted default seed of 1 lit up every level of the comparison. The
+  screenshots found four faults the step gates had not: a 2 px shortfall that wrapped the camera
+  bar, a look-back line that pushed the telemetry onto two rows, a phone's stats one per row, and
+  the Network and Experiment headers without their question.
+- Surprise or difficulty: the world selector built in S2 is imported by nothing; each later step
+  quietly kept its own copy of the rules. A plan that says "components switch to it later" needs
+  a check that they did. And two planned details (ray and trail toggles, the random network's
+  origin line) were never built and never reported.
+- Open question: switch the four components to the world selector, or remove it with an ADR?

@@ -7,7 +7,6 @@ import { activeGhost, ghostGap, raySensitivity } from "../network/inspect";
 import { DRIVER_LABEL } from "../../components/Breadcrumb";
 import { Icon } from "../../components/ui/Icon";
 import { foldsScenario, useWidth } from "../../nav/narrow";
-import { viewInfo } from "../../nav/views";
 import { CameraBar } from "./CameraBar";
 import {
   type Camera,
@@ -36,6 +35,7 @@ import { Transport } from "./Transport";
 import { useDrivingKeys } from "./useDrivingKeys";
 import { TrailPanel } from "./Trail";
 import { nearestTrailStep, trailValues } from "./trailLayout";
+import { ViewQuestion } from "../../components/ViewQuestion";
 
 // "free": the user moved or zoomed the view with the mouse; it stays put until Follow car /
 // Whole track or a double-click (task 4.10).
@@ -403,7 +403,7 @@ export function EnvironmentView({
     >
       <div className="view-header">
         <h2>{compact ? "Environment (compact)" : "Environment"}</h2>
-        {!compact && <span className="view-question">{viewInfo("environment").question}</span>}
+        {!compact && <ViewQuestion view="environment" />}
         {headerExtra}
         {folded && (
           <button

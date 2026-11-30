@@ -363,6 +363,22 @@ textarea {
   border-bottom: 1px solid var(--border);
 }
 
+/* The view's question after its title (`ViewQuestion`); the header's controls go to the right. */
+.view-question {
+  margin-right: auto;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+
+/* A narrow Network or Experiment view drops the question, so its controls keep the room (M1). Each
+   view's root is its size container; the Environment's rule is in environment.css. */
+@container (max-width: 599px) {
+  .network-view > .view-header .view-question,
+  .dash-view > .view-header .view-question {
+    display: none;
+  }
+}
+
 .view h2 {
   margin: 0;
   font-size: var(--fs-title);
