@@ -803,10 +803,27 @@ them (`npm run gen:types`), so the two sides cannot drift apart.
   Whole track and the followed point in the area the panels leave free (`fitCamera` margins per
   side, `marginShift`; the bottom margin is the measured height of the bottom panels, and
   `clampMargins` lets the panels take at most half the stage's height and width, so a followed car
-  stays on a small stage). A narrow view (≤ 600 px, a column of All) makes its stage at least
+  stays on a small stage). A narrow view (under 600 px, a column of All) makes its stage at least
   420 px tall and scrolls instead (a container query on the view).
 - **Layout switch:** Page (default), Split (any two views side by side, resizable) and All (the
   three panels). The choice is remembered per browser.
+- **Small windows (step R1, ADR-066):** a view adapts to **its own** width (container queries:
+  `env-view`, the stage's `stage`, the Network and Experiment views), so the same rules hold in
+  Page, Split, All and the drawer; only the top bar and the drawer's place follow the window. The
+  rules that change what is rendered are in `nav/narrow.ts` (tested): a window under 860 px wraps
+  the top bar into two rows, puts the drawer under the view at full width and shows Split and All
+  as one scrolling column of full-width views (`StackLayout` in `App.tsx`; the workspace is a size
+  container, so the Environment takes one screen, `100cqh`); wider, Split and All panels have
+  minimum sizes of 320 and 280 px. A Network view under 560 px shows the compact summary (its rows
+  still select inputs and outputs everywhere) and a note instead of the diagram and "Lines show",
+  because the diagram's labels would be drawn under about 7.5 px there (12.5 of its 860 units). An
+  Environment view under 600 px folds the scenario fields behind a "Scenario" button naming the
+  track and driver. A stage under 600 px hides the minimap, stacks its top bars and folds its
+  legends behind a "Legend" chip (they stay in the page); under 1120 px the telemetry drops its
+  fitness group. In any drawer the stage has a 4 : 3 shape. Experiment panels go full width under
+  860 px of view, the generation bar stops being sticky and long buttons wrap under 700 px, and
+  wide tables scroll sideways inside their panel. `e2e/small.spec.ts` checks every layout at 390,
+  768 and 1440 px: no sideways scroll, no control outside its view, the track on screen.
 - **Top bar (task S1):** dark in both themes; the brand mark, the view tabs (links, each with its
   view's question as a tooltip), the **breadcrumb** and, on the right, the layout switch, the theme
   switch and the connection badge. The breadcrumb (`components/Breadcrumb.tsx`) shows the shared

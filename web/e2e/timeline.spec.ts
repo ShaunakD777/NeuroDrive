@@ -1,5 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 
+// Step R1 (ADR-066): these tests use the All layout, whose views are about 620 px wide in a 1920 px
+// window. In Playwright's default 1280 px window they would be about 412 px, where the Network view
+// shows its compact summary instead of the diagram and the Environment folds its scenario fields.
+test.use({ viewport: { width: 1920, height: 1080 } });
+
 // The run timeline (task 5.9, ADR-042): scrubbing a driving run's checkpoints changes all three
 // views together, and the replayed drive is the exam drive. global-setup.ts trains a small
 // random-search run (3 units, tag "e2e"); the newest completed one is used.

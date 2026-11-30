@@ -1,5 +1,10 @@
 import { expect, type Page, test } from "@playwright/test";
 
+// Step R1 (ADR-066): these tests use the All layout, whose views are about 620 px wide in a 1920 px
+// window. In Playwright's default 1280 px window they would be about 412 px, where the Network view
+// shows its compact summary instead of the diagram and the Environment folds its scenario fields.
+test.use({ viewport: { width: 1920, height: 1080 } });
+
 // The multilayer Network view (task 2.7). Every test starts a fresh page, which opens a fresh live
 // session on the server. The random-networks driver gives every car its own [7, 16, 16, 2] network.
 

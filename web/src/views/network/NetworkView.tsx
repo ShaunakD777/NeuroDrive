@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 
 import { Button, Segmented } from "../../components/ui/controls";
 import { Icon } from "../../components/ui/Icon";
+import { showsDiagram, useWidth } from "../../nav/narrow";
 import { useLive } from "../../state/live";
 import { useMoment, usePlayback } from "../../state/playback";
 import { useSelection } from "../../state/selection";
@@ -121,14 +122,27 @@ function MultilayerView({ compact, headerExtra }: { compact: boolean; headerExtr
     lineModeChoice = m;
     setChoice(m);
   };
+  // A view narrower than 560 px (ADR-066) shows the compact summary instead of the diagram, whose
+  // labels would be drawn under about 7.5 px there; the drawer always does.
+  const [viewRef, viewWidth] = useWidth<HTMLElement>();
+  const summary = compact || !showsDiagram(viewWidth);
 
   let body: ReactNode;
   if (frame === null) {
     body = <p className="hint">{connected ? "Loading the scenario…" : "Waiting for the server…"}</p>;
   } else if (!ready) {
     body = <p className="hint">Loading the network…</p>;
-  } else if (compact) {
-    body = <NetworkCompact network={network} trace={trace} />;
+  } else if (summary) {
+    body = (
+      <>
+        <NetworkCompact network={network} trace={trace} openLink={compact} />
+        {!compact && (
+          <p className="hint net-narrow-note" data-testid="network-narrow-note">
+            Widen this panel, or open the Network page on a wider window, for the full diagram.
+          </p>
+        )}
+      </>
+    );
   } else {
     body = (
       <NetworkDiagram
@@ -193,13 +207,15 @@ function MultilayerView({ compact, headerExtra }: { compact: boolean; headerExtr
 
   return (
     <section
+      ref={viewRef}
       className={compact ? "view view-compact network-view" : "view network-view"}
       data-testid={compact ? "network-view-compact" : "network-view"}
+      data-summary={!compact && summary ? "true" : undefined}
     >
       <div className="view-header">
         <h2>{compact ? "Network (compact)" : "Network"}</h2>
         {selected !== null && <CarStepper index={selected.index} count={count} compact={compact} />}
-        {!compact && ready && (
+        {!summary && ready && (
           <div className="net-modes">
             <span className="net-modes-label">Lines show</span>
             <Segmented<LineMode>

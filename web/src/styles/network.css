@@ -259,8 +259,16 @@
 
 .net-modes {
   display: inline-flex;
+  flex-wrap: wrap; /* on a narrow header the choices go under their label instead of out of view */
   align-items: center;
-  gap: 8px;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+/* Under 560 px of view (ADR-066) the compact summary stands in for the diagram; this line says so. */
+.net-narrow-note {
+  margin-top: var(--sp-2) !important;
+  font-size: var(--fs-small);
 }
 
 .net-modes-label {

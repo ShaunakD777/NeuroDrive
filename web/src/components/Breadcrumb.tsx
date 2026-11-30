@@ -36,7 +36,8 @@ export interface CrumbInput {
   viewStep: number | null;
 }
 
-const DRIVER_LABEL: Record<ScenarioMessage["policy"], string> = {
+/** A driver's short name, as the breadcrumb and the Environment's folded scenario button say it. */
+export const DRIVER_LABEL: Record<ScenarioMessage["policy"], string> = {
   keyboard: "Keyboard",
   constant: "Constant",
   neuron: "Neuron",

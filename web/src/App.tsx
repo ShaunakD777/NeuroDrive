@@ -5,6 +5,7 @@ import { useLiveConnection } from "./api/useLiveConnection";
 import { CompanionDrawer } from "./components/CompanionDrawer";
 import { TopBar } from "./components/TopBar";
 import { ViewPanel } from "./components/ViewPanel";
+import { ALL_PANEL_MIN_PX, SPLIT_PANEL_MIN_PX, useNarrowWindow } from "./nav/narrow";
 import { useRoute } from "./nav/route";
 import { VIEWS, viewInfo, type ViewId } from "./nav/views";
 import { applyTheme, effectivePartner, onSystemThemeChange, useLayout } from "./state/layout";
@@ -62,11 +63,40 @@ function PageLayout({ current }: { current: ViewId }) {
   );
 }
 
-/** The current view on the left, a chosen partner on the right. */
+/**
+ * A narrow window (under 860 px, ADR-066): the layout's views one under the other, each full
+ * width, in one scrolling column; the current one is outlined as in All.
+ */
+function StackLayout({
+  views,
+  current,
+  extra,
+}: {
+  views: ViewId[];
+  current: ViewId;
+  extra?: Partial<Record<ViewId, ReactNode>>;
+}) {
+  return (
+    <div className="stack" data-testid="layout-stack">
+      {views.map((id) => (
+        <div
+          key={id}
+          className={id === current && views.length > 2 ? "stack-item panel-current" : "stack-item"}
+          data-view={id}
+        >
+          <MainView id={id} headerExtra={extra?.[id]} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** The current view on the left, a chosen partner on the right (stacked in a narrow window). */
 function SplitLayout({ current }: { current: ViewId }) {
   const splitPartner = useLayout((s) => s.splitPartner);
   const setSplitPartner = useLayout((s) => s.setSplitPartner);
   const partner = effectivePartner(current, splitPartner);
+  const narrow = useNarrowWindow();
 
   const picker = (
     <label className="picker">
@@ -81,21 +111,24 @@ function SplitLayout({ current }: { current: ViewId }) {
     </label>
   );
 
+  if (narrow) return <StackLayout views={[current, partner]} current={current} extra={{ [partner]: picker }} />;
   return (
     <Group orientation="horizontal" className="panels">
-      <Panel id={`split-${current}`} defaultSize="50" minSize="20">
+      <Panel id={`split-${current}`} defaultSize="50" minSize={SPLIT_PANEL_MIN_PX}>
         <MainView id={current} />
       </Panel>
       <Separator className="separator" />
-      <Panel id={`split-${partner}`} defaultSize="50" minSize="20">
+      <Panel id={`split-${partner}`} defaultSize="50" minSize={SPLIT_PANEL_MIN_PX}>
         <MainView id={partner} headerExtra={picker} />
       </Panel>
     </Group>
   );
 }
 
-/** All three views side by side; the current one is outlined. */
+/** All three views side by side; the current one is outlined (stacked in a narrow window). */
 function AllLayout({ current }: { current: ViewId }) {
+  const narrow = useNarrowWindow();
+  if (narrow) return <StackLayout views={VIEWS.map((v) => v.id)} current={current} />;
   return (
     <Group orientation="horizontal" className="panels">
       {VIEWS.map((v, i) => (
@@ -120,7 +153,7 @@ function AllPanel({
       <Panel
         id={`panel-${id}`}
         defaultSize={id === "environment" ? "34" : "33"}
-        minSize="15"
+        minSize={ALL_PANEL_MIN_PX}
         className={isCurrent ? "panel-current" : undefined}
       >
         <MainView id={id} />

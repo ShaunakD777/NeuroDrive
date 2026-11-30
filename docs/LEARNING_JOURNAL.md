@@ -2150,3 +2150,32 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Open questions: the timer fix comes next, on its own branch, with a test that two sessions do
   not spin the loop. Does it also cure the old Timeline picker timeouts under parallel workers?
   R1 has to make every view work from 390 to 1920 px and in the All layout.
+
+### 2026-11-30 — Redesign step R1: small windows and the All layout
+- What was built: every view now works in the space it is given, from a 390 px phone to a
+  1920 px screen, in Page, Split and All. Under 860 px of window the top bar wraps, the drawer
+  goes under the view, and Split and All become one scrolling column. The Environment folds its
+  scenario fields behind a "Scenario" button under 600 px of view, and its legends behind a
+  "Legend" chip under 600 px of stage. The Network view shows the compact summary instead of the
+  diagram under 560 px. A new browser spec guards all of it: no sideways scroll, no control
+  outside its view, the track on screen.
+- Concept: a component should respond to the space it has, not to the size of the screen. A
+  media query asks how wide the window is; a container query asks how wide the box is. The same
+  Network view is about 1,000 px alone and 479 px in the All layout on the same 1440 px window,
+  so only the second question gives one rule for every layout.
+- Key equation(s) in words: an All column is about (W − gaps) / 3, measured 424, 479 and 642 px at
+  W = 1280, 1440 and 1920; the diagram's input labels are t = 12.5 · s px with s = (v − 34) / 860,
+  7.6 px at v = 560, which is where the summary takes over; three 280 px columns plus two 6 px
+  separators need 852 px, hence the 860 px window threshold.
+- What we observed: before R1 every layout scrolled 35 px sideways at 768 px and the All layout
+  cut the driver field and drew 6 px labels at 1440 px; after it the probe read 0 and 0 in every
+  width, layout, state and theme. The first full browser run failed 20 tests, all in specs that
+  click the diagram or the Environment's fields in the All layout at Playwright's 1280 × 720:
+  there a column is 424 px, so the summary and the folded scenario had replaced what they click.
+  A 1920 × 1080 window for those 9 files fixed all 20 without changing an assertion.
+- Surprise or difficulty: a `<details>` element did not give its wide table a way to scroll, so
+  the ancestry's race buttons stayed cut until the table itself became a scrolling box. And a
+  control measured as "cut" can be fine if it sits in a box meant to scroll sideways; the spec had
+  to learn that difference.
+- Open question: one lineage run in 168 failed and never came back in 128 more; was it the same
+  timing flake as the earlier GA-race specs, or something new in its larger window?

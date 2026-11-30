@@ -4,6 +4,9 @@ import { useLive } from "../../state/live";
 import { activeMoment, useMoment, usePlayback } from "../../state/playback";
 import { raysFor, useSelection } from "../../state/selection";
 import { activeGhost, ghostGap, raySensitivity } from "../network/inspect";
+import { DRIVER_LABEL } from "../../components/Breadcrumb";
+import { Icon } from "../../components/ui/Icon";
+import { foldsScenario, useWidth } from "../../nav/narrow";
 import { viewInfo } from "../../nav/views";
 import { CameraBar } from "./CameraBar";
 import {
@@ -381,17 +384,45 @@ export function EnvironmentView({
   };
 
   const keyboard = useLive((s) => s.scenario?.policy === "keyboard");
+  const scenarioTrack = useLive((s) => s.scenario?.track ?? null);
+  const scenarioPolicy = useLive((s) => s.scenario?.policy ?? null);
+  // A narrow view (under 600 px, ADR-066) folds its scenario fields behind one button, so the
+  // track comes first; a wider one always shows them.
+  const [viewRef, viewWidth] = useWidth<HTMLElement>();
+  const folded = !compact && foldsScenario(viewWidth);
+  const [scenarioOpen, setScenarioOpen] = useState(false);
+  // On a narrow stage the legends fold behind a chip (CSS hides them below 600 px of stage).
+  const [legendOpen, setLegendOpen] = useState(false);
 
   return (
     <section
+      ref={viewRef}
       className={compact ? "view view-compact env-view" : "view env-view"}
       data-testid={compact ? "environment-compact" : "environment-view"}
+      data-folded={folded ? "true" : undefined}
     >
       <div className="view-header">
         <h2>{compact ? "Environment (compact)" : "Environment"}</h2>
         {!compact && <span className="view-question">{viewInfo("environment").question}</span>}
         {headerExtra}
-        {!compact && <ScenarioBar />}
+        {folded && (
+          <button
+            type="button"
+            className="scenario-toggle"
+            data-testid="scenario-toggle"
+            aria-expanded={scenarioOpen}
+            title={scenarioOpen ? "Hide the scenario's fields" : "Track, driver, cars and start"}
+            onClick={() => setScenarioOpen(!scenarioOpen)}
+          >
+            <span className="scenario-toggle-label">Scenario</span>
+            <span className="scenario-toggle-value">
+              {scenarioTrack ?? "…"}
+              {scenarioPolicy !== null && ` · ${DRIVER_LABEL[scenarioPolicy]}`}
+            </span>
+            <Icon name="down" />
+          </button>
+        )}
+        {!compact && (!folded || scenarioOpen) && <ScenarioBar />}
       </div>
       <div className="env-stage" ref={boxRef}>
         <canvas
@@ -449,7 +480,16 @@ export function EnvironmentView({
             <div className="stage-bottom" ref={bottomRef}>
               <StageBanners compact={false} />
               {(ghost !== null || sensitivityRow !== null || race !== null) && (
-              <div className="stage-legends">
+              <div className="stage-legends" data-open={legendOpen ? "true" : "false"}>
+                <button
+                  type="button"
+                  className="legend-toggle"
+                  data-testid="legend-toggle"
+                  aria-expanded={legendOpen}
+                  onClick={() => setLegendOpen(!legendOpen)}
+                >
+                  <Icon name="info" /> {legendOpen ? "Hide the legend" : "Legend"}
+                </button>
                 {race !== null && (
                   <div className="stage-legend stage-legend-passthrough stage-legend-groups" data-testid="race-legend">
                     <span className="stage-legend-group">

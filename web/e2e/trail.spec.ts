@@ -1,5 +1,10 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
+// Step R1 (ADR-066): these tests use the All layout, whose views are about 620 px wide in a 1920 px
+// window. In Playwright's default 1280 px window they would be about 412 px, where the Network view
+// shows its compact summary instead of the diagram and the Environment folds its scenario fields.
+test.use({ viewport: { width: 1920, height: 1080 } });
+
 // Task 2.11: the decision trail behind the selected car, coloured by the selected output, and
 // looking back at an earlier step (click a trail point or drag "Look back"): the Network view then
 // shows the trace at that step, recomputed by the Python server from what it remembered.

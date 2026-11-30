@@ -25,7 +25,16 @@ const isSame = (a: { layer: number; index: number } | null, layer: number, index
  * (rays from the left, the signed heading error from the middle), and the selection as the
  * accent ring, read from `aria-pressed`.
  */
-export function NetworkCompact({ network, trace }: { network: NetworkMessage; trace: NetworkTrace }) {
+export function NetworkCompact({
+  network,
+  trace,
+  openLink = true,
+}: {
+  network: NetworkMessage;
+  trace: NetworkTrace;
+  /** The link to the Network page (in a drawer); left out where the summary is that page (step R1). */
+  openLink?: boolean;
+}) {
   const selected = useSelection((s) => s.neuron);
   const connection = useSelection((s) => s.connection);
   const toggleNeuron = useSelection((s) => s.toggleNeuron);
@@ -140,9 +149,11 @@ export function NetworkCompact({ network, trace }: { network: NetworkMessage; tr
       <p className="cnet-readout" data-testid="network-compact-readout">
         {readout}
       </p>
-      <a className="cnet-open" href="#/network" data-testid="cnet-open-full">
-        Open the full diagram and the inspector →
-      </a>
+      {openLink && (
+        <a className="cnet-open" href="#/network" data-testid="cnet-open-full">
+          Open the full diagram and the inspector →
+        </a>
+      )}
     </div>
   );
 }
