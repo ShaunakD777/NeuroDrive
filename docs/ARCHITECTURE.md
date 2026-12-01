@@ -483,7 +483,7 @@ data/demos/<dataset_id>/
   and provenance.
 - Shown by the dataset inspector (task 6.2, ADR-045; dense coverage and the comparator, ADR-046): `GET datasets` and `GET datasets/{id}` (§7).
 
-## 7. Server API (api v1.25, ADR-060, ADR-059, ADR-058, ADR-057, ADR-056, ADR-051, ADR-016, ADR-018, ADR-019, ADR-023, ADR-024, ADR-025, ADR-026, ADR-027, ADR-028, ADR-031, ADR-033, ADR-035, ADR-041, ADR-042, ADR-045, ADR-046, ADR-047, ADR-048, ADR-049)
+## 7. Server API (api v1.26, ADR-068, ADR-060, ADR-059, ADR-058, ADR-057, ADR-056, ADR-051, ADR-016, ADR-018, ADR-019, ADR-023, ADR-024, ADR-025, ADR-026, ADR-027, ADR-028, ADR-031, ADR-033, ADR-035, ADR-041, ADR-042, ADR-045, ADR-046, ADR-047, ADR-048, ADR-049)
 
 REST (`/api/...`):
 - `GET health` → `{status: "ok", version}` (`version` is the NeuroDrive package version)
@@ -606,7 +606,7 @@ REST (`/api/...`):
 
 WebSocket `/ws/live` (one independent session per connection):
 - `hello` is sent first, on connect: `{type: "hello", version, api}` (`api` is the message-contract
-  version, currently `"v1.25"`).
+  version, currently `"v1.26"`).
 - client → server (each has a `type` field):
   - `load_scenario {track, policy, n_cars, seed}`: `policy` is `"keyboard"`, `"constant"`,
     `"neuron"`, `"random_networks"` (every car is driven by its own random [7,16,16,2] network;
@@ -716,6 +716,11 @@ WebSocket `/ws/live` (one independent session per connection):
     value}` (output m's contributions from the last hidden layer, which add up with the bias to z)
     and `sensitivity[m][k]` = the slope of output m with respect to input k (backprop since task 3.6).
     Computed by `explain/` (task 2.9); rounded to 4 decimals.
+    *Since api v1.26 (step F1, ADR-068):* also `contributions[l][j][i]` = W_l[j, i] · a_l[i], what
+    connection i → j of weight layer l carries now, for every layer (`layer_contributions`; for
+    [7, 16, 16, 2] three matrices of 16 × 7, 16 × 16 and 2 × 16, 400 numbers); row j plus b_l[j] is
+    z_l[j], and the last layer's rows are the receipts' `contributions`. In every frame with an
+    explanation, and in `moment` and `explanation`, which use the same function.
   - `selected.trail {replace, steps, x, y, action}` (every driver, ADR-027): the selected car's
     decision trail. Entry i: at step `steps[i]` the car was at (`x[i]`, `y[i]`) and chose
     `action[i]` from there; only steps at which it was still running are listed. `replace` true
@@ -1004,6 +1009,18 @@ floating card (`net-tip`) with only numbers Python sent; the read-out line keeps
 With an output selected, its four strongest contributors (largest |w·a| in Python's receipt,
 `strongestInto`) stay lit (`data-path`). The lineage sentence names the parents' ranks
 (`originText`).
+
+*Since step F1 (ADR-068, api v1.26):* **Lines show: Weights / Flow / Mutation / Change**
+(`show-flow`). Flow draws each line by what it carries now, Python's c = w · a from
+`explain.contributions` (`data-carries`), against the largest |c| of its layer (`flowStroke`:
+s = |c| / max, width 0.3 + 4.4·s^1.3 px, opacity 0.04 + 0.92·s^1.5; legend `network-flow-legend`);
+it follows a look-back. With an output selected, the strongest *routes* back to the inputs stay
+lit in every mode (`strongestRoutes`: the 4 largest |c| into the output, then the 2 largest into
+each of those neurons, and so on; at most 28 lines for [7, 16, 16, 2]; only ranking happens in the
+browser). The hover card shows "carries w × a" for every layer. Flow and the routes follow the
+frames at most 15 times a second (`FLOW_INTERVAL_MS`, the newest value always shown); the
+visible lines and the transparent hit curves are separate layers (`Edges`, `EdgeHits`), so only
+the lines are redrawn, and in Flow the lines skip their opacity fade (`net-edges-live`).
 
 *Since redesign step X2, the Timeline as a dashboard:* `Timeline.tsx` lays the tool out on a
 12-column grid (`.dash`, container queries on the view: panels go full width under 860 px). On

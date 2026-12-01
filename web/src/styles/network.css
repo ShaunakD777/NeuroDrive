@@ -339,6 +339,11 @@
   pointer-events: none;
 }
 
+/* Flow follows every frame (F1): no fade, which would restart 400 transitions each frame */
+.net-edges-live .net-edge {
+  transition: none;
+}
+
 .net-edge-hit {
   fill: none;
   stroke: transparent;

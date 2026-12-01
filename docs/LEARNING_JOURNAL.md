@@ -2230,3 +2230,37 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   hidden that by never asking for the parent's height.
 - Open question: the user's second point, lighting the whole route back to the inputs, needs every
   layer's weight × value from Python (step F1, API v1.26).
+
+### 2026-12-01 — Redesign step F1: Flow and routes to the inputs
+- What was built: the user's second point after R1 and M1. Python now sends, with every frame's
+  explanation (and every look-back and what-if), what each connection of every layer carries:
+  c = w × a (`Explanation.contributions`, api v1.26, ADR-068). The Network view lights the
+  strongest routes from the chosen output back to the inputs (fan 4-2-2, at most 28 lines) instead
+  of the 4 lines into the output, and "Lines show" has a Flow mode that draws every line by what it
+  carries now, against the largest in its layer. The hover card says "carries w × a" in every layer.
+- Concept: weights versus flow. A weight is what the network learned and stays fixed while it
+  drives; the flow is what a connection carries this step. A thick weight from a ray reading 0
+  carries nothing, so it had no part in this decision. A route is the explanation followed
+  backwards: the biggest pushes into the output, then into each of those neurons, back to the
+  sensors.
+- Key equation(s) in words: c_l[j, i] = W_l[j, i] × a_l[i], and z_l[j] = the sum of row j plus the
+  bias b_l[j]. In the Brief's 2-2-1 example, inputs (1.0, 0.5) give hidden contributions
+  (0.8, −0.2) and (0.2, 0.5), Steer's contributions (0.9066, −0.3022), so the route is input 1 →
+  hidden 1 → Steer. Flow's width is 0.3 + 4.4·s^1.3 px with s = |c| / the layer's largest: 4.7,
+  2.69 and 1.03 px for c = 0.8, 0.5 and −0.2 when the largest is 0.8 (the unit test checks these).
+- What we observed: on car 5 of a random-network race the route to Steer ran mostly back to Ray 0°,
+  the largest reading (0.84); the route lit 4, 8 and 8 lines from the output back (the 8 lines into
+  the first hidden layer reached only 4 different neurons, each giving its 2 strongest inputs). A planted fault (routes stopping after one layer)
+  failed two unit tests and the new browser test. Flow at full frame rate cost a lot: in headless
+  Chromium during a 20-car GA race in the All layout, script time went from about 60–78 % to about
+  100 % and the drawing fell to 8 frames a second. Two fixes brought it to 70–73 % against 62–66 %
+  for Weights: the transparent hover curves became their own layer drawn once per network, the
+  lines stopped fading on every change (400 CSS transitions restarted each frame), and Flow and
+  the routes follow the frames at most 15 times a second.
+- Surprise or difficulty: the cost was not the numbers (3 KB a frame) but redrawing 800 SVG
+  elements 30 times a second, and a CSS fade meant for occasional changes became the most expensive
+  part when the values changed every frame.
+- Open question: the routes rank the largest pushes, but a push into a hidden neuron passes through
+  tanh before it reaches the next layer, so a large push into a saturated neuron may matter little.
+  Comparing the routes with the sensitivity table (exact slopes) on a trained network would show
+  how often the two agree.

@@ -172,3 +172,54 @@ test("the other drivers still get the Neuron view", async ({ page }) => {
   await expect(page.getByTestId("neuron-view")).toBeVisible();
   await expect(page.getByTestId("network-diagram")).toHaveCount(0);
 });
+
+test("Flow draws what every line carries now, and an output lights its routes back to the inputs", async ({
+  page,
+}) => {
+  // Step F1 (ADR-068): Python sends every layer's c = w × a; the browser only draws and ranks it.
+  await useRandomNetworks(page);
+  await page.getByTestId("select-car").selectOption("4");
+  for (let i = 0; i < 6; i++) await page.getByTestId("btn-step").click();
+  await expect(page.getByTestId("hud-step")).toHaveText("6");
+  await goToNetwork(page);
+  await expect(page.getByText("The network of car 5")).toBeVisible();
+
+  await page.getByTestId("show-flow").click();
+  await expect(page.getByTestId("network-diagram")).toHaveAttribute("data-mode", "flow");
+  await expect(page.getByTestId("network-flow-legend")).toContainText("thicker = more, within its layer");
+
+  const activations = await page.locator('[data-testid^="net-node-"]').evaluateAll((nodes) =>
+    Object.fromEntries(nodes.map((n) => [n.getAttribute("data-testid")!.slice(9), Number(n.getAttribute("data-activation"))])),
+  );
+  const edges = await page.locator('[data-testid^="net-edge-"]').evaluateAll((lines) =>
+    lines.map((line) => {
+      const [layer, from, to] = line.getAttribute("data-testid")!.slice(9).split("-").map(Number);
+      return {
+        layer: layer!,
+        from: from!,
+        to: to!,
+        weight: Number(line.getAttribute("data-weight")),
+        carries: Number(line.getAttribute("data-carries")),
+        width: Number(line.getAttribute("stroke-width")),
+      };
+    }),
+  );
+  expect(edges).toHaveLength(400);
+  for (const e of edges) {
+    // Python's w × a against the rounded weight and source value the page also received.
+    expect(Math.abs(e.carries - e.weight * activations[`${e.layer}-${e.from}`]!)).toBeLessThan(5e-4);
+  }
+  for (const layer of [0, 1, 2]) {
+    const widths = edges.filter((e) => e.layer === layer).map((e) => e.width);
+    expect(Math.max(...widths)).toBeCloseTo(4.7, 6); // each layer's largest flow is drawn full width
+  }
+
+  await page.getByTestId("inspect-steer").click();
+  await expect(page.getByTestId("network-flow-legend")).toContainText("strongest routes from the inputs to Steer");
+  const lit = await page.locator('[data-testid^="net-edge-"][data-path="true"]').evaluateAll((lines) =>
+    lines.map((line) => Number(line.getAttribute("data-testid")!.slice(9).split("-")[0])),
+  );
+  expect(lit.filter((l) => l === 2)).toHaveLength(4); // the 4 strongest into Steer
+  expect(lit.filter((l) => l === 1)).toHaveLength(8); // 2 into each of those
+  expect(lit.filter((l) => l === 0).length).toBeGreaterThan(0); // and on to the inputs
+});

@@ -550,9 +550,17 @@ export interface ExamHeadline {
  *
  * ``receipts[m]`` explains output m (steer, then throttle). ``sensitivity[m][k]`` is how much
  * output m moves per unit change of input k, computed exactly by backpropagation (task 3.6): +0.4
- * means "if input k rose by 0.1, output m would rise by about 0.04". Rounded to 4 decimals.
+ * means "if input k rose by 0.1, output m would rise by about 0.04".
+ *
+ * ``contributions[l][j][i]`` is what connection i -> j of weight layer ``l`` carries now: the
+ * weight W_l[j, i] times the value a_l[i] arriving at its start (``a_0`` is the observation).
+ * Row j plus the bias b_l[j] makes neuron j's weighted sum z_l[j], so every layer has a complete
+ * receipt, not only the outputs (api v1.26, step F1, ADR-068: the "Flow" lines and the routes
+ * back to the inputs). The last layer's rows equal the two receipts' ``contributions``. Rounded
+ * to 4 decimals.
  */
 export interface Explanation {
+  contributions: number[][][];
   receipts: OutputReceipt[];
   sensitivity: number[][];
 }
@@ -599,9 +607,17 @@ export interface ExplanationMessage {
  *
  * ``receipts[m]`` explains output m (steer, then throttle). ``sensitivity[m][k]`` is how much
  * output m moves per unit change of input k, computed exactly by backpropagation (task 3.6): +0.4
- * means "if input k rose by 0.1, output m would rise by about 0.04". Rounded to 4 decimals.
+ * means "if input k rose by 0.1, output m would rise by about 0.04".
+ *
+ * ``contributions[l][j][i]`` is what connection i -> j of weight layer ``l`` carries now: the
+ * weight W_l[j, i] times the value a_l[i] arriving at its start (``a_0`` is the observation).
+ * Row j plus the bias b_l[j] makes neuron j's weighted sum z_l[j], so every layer has a complete
+ * receipt, not only the outputs (api v1.26, step F1, ADR-068: the "Flow" lines and the routes
+ * back to the inputs). The last layer's rows equal the two receipts' ``contributions``. Rounded
+ * to 4 decimals.
  */
 export interface Explanation {
+  contributions: number[][][];
   receipts: OutputReceipt[];
   sensitivity: number[][];
 }
@@ -698,9 +714,17 @@ export interface SelectedCar {
  *
  * ``receipts[m]`` explains output m (steer, then throttle). ``sensitivity[m][k]`` is how much
  * output m moves per unit change of input k, computed exactly by backpropagation (task 3.6): +0.4
- * means "if input k rose by 0.1, output m would rise by about 0.04". Rounded to 4 decimals.
+ * means "if input k rose by 0.1, output m would rise by about 0.04".
+ *
+ * ``contributions[l][j][i]`` is what connection i -> j of weight layer ``l`` carries now: the
+ * weight W_l[j, i] times the value a_l[i] arriving at its start (``a_0`` is the observation).
+ * Row j plus the bias b_l[j] makes neuron j's weighted sum z_l[j], so every layer has a complete
+ * receipt, not only the outputs (api v1.26, step F1, ADR-068: the "Flow" lines and the routes
+ * back to the inputs). The last layer's rows equal the two receipts' ``contributions``. Rounded
+ * to 4 decimals.
  */
 export interface Explanation {
+  contributions: number[][][];
   receipts: OutputReceipt[];
   sensitivity: number[][];
 }
@@ -976,9 +1000,17 @@ export interface MomentMessage {
  *
  * ``receipts[m]`` explains output m (steer, then throttle). ``sensitivity[m][k]`` is how much
  * output m moves per unit change of input k, computed exactly by backpropagation (task 3.6): +0.4
- * means "if input k rose by 0.1, output m would rise by about 0.04". Rounded to 4 decimals.
+ * means "if input k rose by 0.1, output m would rise by about 0.04".
+ *
+ * ``contributions[l][j][i]`` is what connection i -> j of weight layer ``l`` carries now: the
+ * weight W_l[j, i] times the value a_l[i] arriving at its start (``a_0`` is the observation).
+ * Row j plus the bias b_l[j] makes neuron j's weighted sum z_l[j], so every layer has a complete
+ * receipt, not only the outputs (api v1.26, step F1, ADR-068: the "Flow" lines and the routes
+ * back to the inputs). The last layer's rows equal the two receipts' ``contributions``. Rounded
+ * to 4 decimals.
  */
 export interface Explanation {
+  contributions: number[][][];
   receipts: OutputReceipt[];
   sensitivity: number[][];
 }
@@ -1392,9 +1424,17 @@ export interface SelectedCar {
  *
  * ``receipts[m]`` explains output m (steer, then throttle). ``sensitivity[m][k]`` is how much
  * output m moves per unit change of input k, computed exactly by backpropagation (task 3.6): +0.4
- * means "if input k rose by 0.1, output m would rise by about 0.04". Rounded to 4 decimals.
+ * means "if input k rose by 0.1, output m would rise by about 0.04".
+ *
+ * ``contributions[l][j][i]`` is what connection i -> j of weight layer ``l`` carries now: the
+ * weight W_l[j, i] times the value a_l[i] arriving at its start (``a_0`` is the observation).
+ * Row j plus the bias b_l[j] makes neuron j's weighted sum z_l[j], so every layer has a complete
+ * receipt, not only the outputs (api v1.26, step F1, ADR-068: the "Flow" lines and the routes
+ * back to the inputs). The last layer's rows equal the two receipts' ``contributions``. Rounded
+ * to 4 decimals.
  */
 export interface Explanation {
+  contributions: number[][][];
   receipts: OutputReceipt[];
   sensitivity: number[][];
 }

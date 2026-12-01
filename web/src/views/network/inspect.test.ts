@@ -31,6 +31,7 @@ const explain: Explanation = {
     [0.36, -0.36, 0.05, 0, -0.01, 0.2, 0.9],
     [0.01, 0.02, 0.03, 0.04, 0.05, -0.6, 0],
   ],
+  contributions: [[receipt.contributions]], // every layer's w × a (api v1.26); only the shape matters here
 };
 
 describe("output words", () => {

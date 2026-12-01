@@ -359,7 +359,7 @@ def test_rest_track_endpoints():
 def test_websocket_session_end_to_end():
     client = TestClient(create_app())
     with client.websocket_connect("/ws/live") as ws:
-        assert json.loads(ws.receive_text())["api"] == API_VERSION == "v1.25"
+        assert json.loads(ws.receive_text())["api"] == API_VERSION == "v1.26"
         ws.send_text(json.dumps({"type": "load_scenario", "track": TRACK, "policy": "constant"}))
         assert json.loads(ws.receive_text())["type"] == "scenario"
         assert json.loads(ws.receive_text())["step"] == 0
@@ -832,6 +832,53 @@ def test_the_receipt_adds_up_to_z():
     (frame,) = send(explained_session(), type="pause")
     for receipt in frame.selected.explain.receipts:
         assert sum(receipt.contributions) + receipt.bias == pytest.approx(receipt.z, abs=2e-3)
+
+
+def test_every_frame_carries_every_layers_contributions():
+    """api v1.26, step F1, ADR-068: c_l[j][i] = W_l[j, i] * a_l[i] for every weight layer."""
+    from neurodrive.core.nn.forward import forward
+    from neurodrive.explain.contributions import layer_contributions
+
+    session = explained_session()
+    (frame,) = send(session, type="pause")
+    explain = frame.selected.explain
+    network = session._policy.network_of(4)
+    trace = forward(network, session._observe()[4])
+    assert [np.shape(c) for c in explain.contributions] == [(16, 7), (16, 16), (2, 16)]
+    for layer, c in enumerate(explain.contributions):
+        np.testing.assert_allclose(c, layer_contributions(network, trace, layer), atol=5e-5)
+    # The last layer is the two receipts, number for number.
+    assert explain.contributions[-1] == [r.contributions for r in explain.receipts]
+
+
+def test_every_layers_rows_add_up_to_z_on_the_wire():
+    """Row j plus its bias is z_j; each of the n + 2 rounded numbers is off by at most 5e-5."""
+    session = explained_session()
+    (frame,) = send(session, type="pause")
+    network = session._policy.network_of(4)
+    sums = frame.selected.trace.weighted_sums
+    for layer, c in enumerate(frame.selected.explain.contributions):
+        for j, row in enumerate(c):
+            bias = round(float(network.biases[layer][j]), 4)
+            assert sum(row) + bias == pytest.approx(sums[layer][j], abs=(len(row) + 2) * 5e-5)
+
+
+def test_what_if_explains_every_layer_of_the_tried_observation():
+    from neurodrive.core.nn.forward import forward
+    from neurodrive.explain.contributions import layer_contributions
+
+    session = explained_session()
+    send(session, type="pause")
+    tried = session._observe()[4].copy()
+    tried[2] = 0.75
+    (answer,) = send(session, type="what_if", overrides={2: 0.75})
+    network = session._policy.network_of(4)
+    trace = forward(network, tried)
+    for layer, c in enumerate(answer.explain.contributions):
+        np.testing.assert_allclose(c, layer_contributions(network, trace, layer), atol=5e-5)
+    assert answer.explain.contributions[0][0][2] == pytest.approx(
+        network.weights[0][0][2] * 0.75, abs=5e-5
+    )  # the tried ray carries weight x 0.75
 
 
 def test_other_drivers_get_no_explanation():

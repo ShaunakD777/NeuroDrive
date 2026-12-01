@@ -118,7 +118,9 @@ function MultilayerView({ compact, headerExtra }: { compact: boolean; headerExtr
   const origin = useMutation(compact ? null : population, selected?.index ?? null);
   const canMutate = origin.mutation !== null && origin.mutation.origin === "child";
   const canChange = checkpoint !== null && change.from !== null;
-  const mode = lineModeShown(choice, { weights: true, mutation: canMutate, change: canChange });
+  // Flow needs every layer's contributions (F1): every network driver's frame carries them.
+  const canFlow = (explain?.contributions.length ?? 0) > 0;
+  const mode = lineModeShown(choice, { weights: true, flow: canFlow, mutation: canMutate, change: canChange });
   const choose = (m: LineMode) => {
     lineModeChoice = m;
     setChoice(m);
@@ -230,6 +232,15 @@ function MultilayerView({ compact, headerExtra }: { compact: boolean; headerExtr
                   label: "Weights",
                   hint: "What the network has learned: each weight's sign and size",
                   testId: "show-weights",
+                },
+                {
+                  id: "flow",
+                  label: "Flow",
+                  disabled: !canFlow,
+                  hint: canFlow
+                    ? "What each connection carries at this moment: weight × value, computed by Python"
+                    : "Needs a network's explanation, which this driver does not have",
+                  testId: "show-flow",
                 },
                 {
                   id: "mutation",

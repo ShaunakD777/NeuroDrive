@@ -248,6 +248,8 @@ stores; "Keep" means production code that must survive unchanged in behaviour. N
 
 ### F1 · Flow and routes to the inputs (future, an API addition)
 
+*Done 2026-12-01 in `web/` (ADR-068, api v1.26).*
+
 Every layer's weight × value for the selected car, sent by Python (`PRODUCTION_MAPPING.md` §6.1):
 `Explanation` gains the contributions, API `v1.25` → `v1.26`, ADR, `npm run gen:types`, server
 tests (each row sums to z − b to 1e-12, the check of task 2.9). Then "Flow" and `strongPaths` over
