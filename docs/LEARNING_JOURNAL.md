@@ -2150,3 +2150,137 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Open questions: the timer fix comes next, on its own branch, with a test that two sessions do
   not spin the loop. Does it also cure the old Timeline picker timeouts under parallel workers?
   R1 has to make every view work from 390 to 1920 px and in the All layout.
+
+### 2026-11-30 — Redesign step R1: small windows and the All layout
+- What was built: every view now works in the space it is given, from a 390 px phone to a
+  1920 px screen, in Page, Split and All. Under 860 px of window the top bar wraps, the drawer
+  goes under the view, and Split and All become one scrolling column. The Environment folds its
+  scenario fields behind a "Scenario" button under 600 px of view, and its legends behind a
+  "Legend" chip under 600 px of stage. The Network view shows the compact summary instead of the
+  diagram under 560 px. A new browser spec guards all of it: no sideways scroll, no control
+  outside its view, the track on screen.
+- Concept: a component should respond to the space it has, not to the size of the screen. A
+  media query asks how wide the window is; a container query asks how wide the box is. The same
+  Network view is about 1,000 px alone and 479 px in the All layout on the same 1440 px window,
+  so only the second question gives one rule for every layout.
+- Key equation(s) in words: an All column is about (W − gaps) / 3, measured 424, 479 and 642 px at
+  W = 1280, 1440 and 1920; the diagram's input labels are t = 12.5 · s px with s = (v − 34) / 860,
+  7.6 px at v = 560, which is where the summary takes over; three 280 px columns plus two 6 px
+  separators need 852 px, hence the 860 px window threshold.
+- What we observed: before R1 every layout scrolled 35 px sideways at 768 px and the All layout
+  cut the driver field and drew 6 px labels at 1440 px; after it the probe read 0 and 0 in every
+  width, layout, state and theme. The first full browser run failed 20 tests, all in specs that
+  click the diagram or the Environment's fields in the All layout at Playwright's 1280 × 720:
+  there a column is 424 px, so the summary and the folded scenario had replaced what they click.
+  A 1920 × 1080 window for those 9 files fixed all 20 without changing an assertion.
+- Surprise or difficulty: a `<details>` element did not give its wide table a way to scroll, so
+  the ancestry's race buttons stayed cut until the table itself became a scrolling box. And a
+  control measured as "cut" can be fine if it sits in a box meant to scroll sideways; the spec had
+  to learn that difference.
+- Open question: one lineage run in 168 failed and never came back in 128 more; was it the same
+  timing flake as the earlier GA-race specs, or something new in its larger window?
+
+### 2026-11-30 — Redesign step M1: the migration's closing checks
+- What was built: no feature; a proof that the redesign changed only the look, the six checks of
+  the migration plan's §5, written up in `prototypes/2d-redesign/MIGRATION_CLOSING.md`. Every test
+  name from before the migration still exists; every function of `UI_AUDIT.md` §4 was exercised;
+  the old and new apps, driven with the same clicks, sent and received identical messages; every
+  difference from the prototype's screenshots was traced to a step's choice, or fixed. The
+  prototype is kept and frozen as the design reference (ADR-067).
+- Concept: a regression check by recording (a golden master). Instead of writing down the right
+  answer, record what the old system does for a fixed input and demand the new one does exactly
+  the same. The fixed input matters most: stepping one step at a time took the clock out of it.
+- Key equation(s) in words: no test lost means every old name is in the new set (O ⊆ N), not just
+  more tests (|N| ≥ |O|); identical frames means f_old(k) = f_new(k) for every field and every step
+  k, with no tolerance, because the same code and seed give the same floating-point numbers.
+- What we observed: 207, 202, 202 and 202 commands and about 266,000 frame values matched exactly
+  in four scenarios; a planted default seed of 1 lit up every level of the comparison. The
+  screenshots found four faults the step gates had not: a 2 px shortfall that wrapped the camera
+  bar, a look-back line that pushed the telemetry onto two rows, a phone's stats one per row, and
+  the Network and Experiment headers without their question.
+- Surprise or difficulty: the world selector built in S2 is imported by nothing; each later step
+  quietly kept its own copy of the rules. A plan that says "components switch to it later" needs
+  a check that they did. And two planned details (ray and trail toggles, the random network's
+  origin line) were never built and never reported.
+- Open question: switch the four components to the world selector, or remove it with an ADR?
+
+### 2026-12-01 — Redesign step R2: after the user's look, a clearer Environment and a fuller drawer
+- What was built: five of the six changes asked for after looking at the comparison images. The
+  help line, the look-back readout and the trail's colour key no longer stand under the strip: the
+  help is in the controls' tooltips and the keyboard driver's telemetry, the readout is in the
+  strip's right column, and the trail's key is on the track only while the trail is coloured. Step
+  and Reset are icons and the speed is a row of buttons (0.5× to 8×). The telemetry shows km/h
+  large with mph under it. Two camera-bar switches hide the selected car's rays and trail
+  (`toggle-rays`, `toggle-trail`, one of M1's planned-but-never-built details). The Environment
+  drawer's track fills the drawer's height, as in the prototype, reversing R1's 4 : 3 shape.
+- Concept: a screen budget. Each line of text costs space that the thing being studied could use,
+  so a line earns its place only if it says something you cannot already see; a one-time hint goes
+  in a tooltip, a colour key beside what it colours and only while it is coloured. And unit
+  conversion at the edge: Python keeps metres and seconds, the browser only writes the number
+  differently, and the tests keep reading the m/s value.
+- Key equation(s) in words: km/h = v × 3.6 and mph = v × 3,600 ÷ 1,609.344 ≈ v × 2.2369, with v
+  the speed in metres per second; 17.5 m/s is 63 km/h and 39 mph, and 26.8224 m/s is exactly
+  60 mph (the unit test checks both).
+- What we observed: the new switch test failed with a planted fault (the trail switch ignored) and
+  passed without it. The full browser suite (97, one new) passed once the drawer's "fill the
+  height" got a floor of 240 px: under a narrow window the drawer sits under the view and has no
+  height of its own, so the stage had collapsed to 1 px and the phone checks of R1 caught it.
+- Surprise or difficulty: "fill the available height" only means something when a parent has a
+  height. The same CSS rule is right in a side drawer and wrong in a stacked one; R1's 4 : 3 had
+  hidden that by never asking for the parent's height.
+- Open question: the user's second point, lighting the whole route back to the inputs, needs every
+  layer's weight × value from Python (step F1, API v1.26).
+
+### 2026-12-01 — Redesign step F1: Flow and routes to the inputs
+- What was built: the user's second point after R1 and M1. Python now sends, with every frame's
+  explanation (and every look-back and what-if), what each connection of every layer carries:
+  c = w × a (`Explanation.contributions`, api v1.26, ADR-068). The Network view lights the
+  strongest routes from the chosen output back to the inputs (fan 4-2-2, at most 28 lines) instead
+  of the 4 lines into the output, and "Lines show" has a Flow mode that draws every line by what it
+  carries now, against the largest in its layer. The hover card says "carries w × a" in every layer.
+- Concept: weights versus flow. A weight is what the network learned and stays fixed while it
+  drives; the flow is what a connection carries this step. A thick weight from a ray reading 0
+  carries nothing, so it had no part in this decision. A route is the explanation followed
+  backwards: the biggest pushes into the output, then into each of those neurons, back to the
+  sensors.
+- Key equation(s) in words: c_l[j, i] = W_l[j, i] × a_l[i], and z_l[j] = the sum of row j plus the
+  bias b_l[j]. In the Brief's 2-2-1 example, inputs (1.0, 0.5) give hidden contributions
+  (0.8, −0.2) and (0.2, 0.5), Steer's contributions (0.9066, −0.3022), so the route is input 1 →
+  hidden 1 → Steer. Flow's width is 0.3 + 4.4·s^1.3 px with s = |c| / the layer's largest: 4.7,
+  2.69 and 1.03 px for c = 0.8, 0.5 and −0.2 when the largest is 0.8 (the unit test checks these).
+- What we observed: on car 5 of a random-network race the route to Steer ran mostly back to Ray 0°,
+  the largest reading (0.84); the route lit 4, 8 and 8 lines from the output back (the 8 lines into
+  the first hidden layer reached only 4 different neurons, each giving its 2 strongest inputs). A planted fault (routes stopping after one layer)
+  failed two unit tests and the new browser test. Flow at full frame rate cost a lot: in headless
+  Chromium during a 20-car GA race in the All layout, script time went from about 60–78 % to about
+  100 % and the drawing fell to 8 frames a second. Two fixes brought it to 70–73 % against 62–66 %
+  for Weights: the transparent hover curves became their own layer drawn once per network, the
+  lines stopped fading on every change (400 CSS transitions restarted each frame), and Flow and
+  the routes follow the frames at most 15 times a second.
+- Surprise or difficulty: the cost was not the numbers (3 KB a frame) but redrawing 800 SVG
+  elements 30 times a second, and a CSS fade meant for occasional changes became the most expensive
+  part when the values changed every frame.
+- Open question: the routes rank the largest pushes, but a push into a hidden neuron passes through
+  tanh before it reaches the next layer, so a large push into a saturated neuron may matter little.
+  Comparing the routes with the sensitivity table (exact slopes) on a trained network would show
+  how often the two agree.
+
+### 2026-12-01 — Redesign small steps complete (tag `phase-visual-small`)
+- What was built: R1, every view working from 390 to 1920 px wide in Page, Split and All (a
+  stacked layout under 860 px, the compact network summary under 560 px of view, folded scenario
+  fields and legends); M1, the migration's six closing checks (no test lost, the same clicks give
+  identical `/ws/live` messages before and after the redesign, screenshots beside the prototype's,
+  the prototype kept frozen, ADR-067); R2, the user's look at R1 and M1 (less text under the
+  track, Step and Reset as icons, speed buttons, km/h with mph, switches for the rays and the
+  trail, the drawer's track filling the drawer); F1, every layer's weight × value from Python
+  (api v1.26, ADR-068), the "Flow" line mode and the strongest routes back to the inputs. Final
+  checks on F1's commit: 2,119 Python tests (one skipped without PyTorch), 330 web unit tests,
+  all 98 browser tests and every pre-commit hook passed.
+- What was learned: the redesign is finished when the app does what the prototype only showed,
+  with Python still computing every number: F1 was the one design that needed the server to send
+  more, and it was the one where drawing, not data, turned out to be the cost (800 SVG elements
+  and 400 CSS fades restarted every frame). Measuring before and after each fix was what told
+  them apart.
+- Open questions: the world selector (switch the views to it or remove it) and the random
+  network's origin line are still open from M1; does the lit route agree with the sensitivity
+  table on trained networks? Phase 8 starts with task 8.1, which includes the exam strip (F2).

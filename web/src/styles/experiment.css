@@ -932,6 +932,14 @@
   overflow-x: auto;
 }
 
+/* The tables themselves scroll sideways in a narrow panel (a <details> does not reliably scroll its
+   content in Chromium; step R1 found the ancestry table's Race buttons outside the panel). */
+.evolution-table > .compare-table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
 .evolution-table summary {
   cursor: pointer;
   color: var(--text-2);
@@ -1659,13 +1667,19 @@
   }
 }
 
-@container (max-width: 360px) {
+/* Two by two down to a phone's panel (about 340 px); one per row only below 280 px (M1). */
+@container (max-width: 280px) {
   .dash-stats {
     grid-template-columns: minmax(0, 1fr);
   }
+}
 
+/* A narrow view (step R1): long action buttons ("Race generation 30 from start 4") wrap their
+   words instead of running out of the panel. */
+@container (max-width: 700px) {
   .dash-run .btn,
-  .dash-actions .btn {
+  .dash-actions .btn,
+  .figure-head > .btn {
     max-width: 100%;
     height: auto;
     min-height: 30px;

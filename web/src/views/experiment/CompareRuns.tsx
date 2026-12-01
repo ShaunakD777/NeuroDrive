@@ -18,6 +18,7 @@ import {
 } from "./charts";
 import { RunList } from "./RunList";
 import { methodLabel } from "./runSummary";
+import { ViewQuestion } from "../../components/ViewQuestion";
 
 type Metric = "loss" | "val_loss";
 const METRICS: { id: Metric; label: string }[] = [
@@ -138,6 +139,7 @@ export function CompareRuns({ headerExtra }: { headerExtra?: ReactNode }) {
     <section className="view toylab dash-view" data-testid="compare">
       <div className="view-header">
         <h2>Compare runs</h2>
+        <ViewQuestion view="experiment" />
         {headerExtra}
       </div>
 

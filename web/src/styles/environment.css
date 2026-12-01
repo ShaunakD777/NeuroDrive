@@ -21,20 +21,8 @@
 /* The column's parts keep their own height; only the stage grows and shrinks. (The header has an
    explicit min-height in base.css, which would otherwise let it shrink below its contents.) */
 .env-view > .view-header,
-.env-view > .trailstrip,
-.env-view > .env-hint {
+.env-view > .trailstrip {
   flex-shrink: 0;
-}
-
-.env-view .view-question {
-  margin-right: auto;
-  color: var(--text-3);
-  font-size: var(--fs-small);
-}
-
-.env-hint {
-  margin-top: var(--sp-2) !important;
-  font-size: var(--fs-small);
 }
 
 .camera-note {
@@ -75,6 +63,66 @@
   max-width: 100%;
 }
 
+/* A narrow view's folded scenario (ADR-066): one button naming the track and the driver. */
+.scenario-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-basis: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: 0 var(--sp-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-2);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-small);
+  text-align: left;
+  cursor: pointer;
+}
+
+.scenario-toggle:hover {
+  background: var(--surface-3);
+}
+
+.scenario-toggle-label {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.scenario-toggle-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.scenario-toggle svg {
+  flex-shrink: 0;
+  transition: transform var(--dur-1) var(--ease);
+}
+
+.scenario-toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+/* Labels sit above their fields when the fields are unfolded in a narrow view, so each field can
+   take the full width instead of sticking out of the view. */
+.env-view[data-folded="true"] .scenario-bar .control:not(.control-check) {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+.env-view[data-folded="true"] .scenario-bar select {
+  width: 100%;
+}
+
 .scenario-bar select,
 .scenario-bar .control-number {
   height: 28px;
@@ -108,13 +156,21 @@
 /* ── The stage ────────────────────────────────────────────────── */
 
 .env-stage {
-  container-type: inline-size; /* the floating bars adapt to the stage's width */
+  container: stage / inline-size; /* the floating bars adapt to the stage's width (ADR-066) */
   position: relative;
   flex: 1;
   min-height: 260px;
   border-radius: var(--r-2);
   overflow: hidden;
   background: var(--w-grass);
+}
+
+/* In a drawer the stage fills the drawer's height, as in the prototype: the followed car shows
+   large in the whole panel (step R2, the user's look; R1 had given it a 4 : 3 shape). Under a
+   narrow window the drawer sits under the view and has no height of its own: then the stage keeps
+   at least 240 px. */
+.view-compact .env-stage {
+  min-height: 240px;
 }
 
 .env-canvas {
@@ -233,6 +289,16 @@
   height: 18px;
   margin: 0 4px;
   background: var(--hud-border);
+}
+
+/* The speed as a row of buttons, as in the prototype (step R2: it was a menu). */
+.speed-picker {
+  display: inline-flex;
+}
+
+.speed-picker .segmented button {
+  padding: 0 7px;
+  font-variant-numeric: tabular-nums;
 }
 
 .hudbar-note {
@@ -663,6 +729,21 @@
   white-space: nowrap;
 }
 
+/* The speed in km/h, large, as the prototype's figure; mph under it (step R2). */
+.tele-speed-big {
+  font-size: 24px;
+  font-weight: 500;
+  line-height: 1.05;
+  white-space: nowrap;
+}
+
+.tele-speed-big small {
+  margin-left: 3px;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--hud-muted);
+}
+
 .tele-past {
   color: var(--track-select);
   font-weight: 600;
@@ -841,7 +922,7 @@
 
 /* On a narrow stage a race's fitness group gives way, so the strip stays one row; the car's rank
    and role stay in its first group, and the drawer's Standings tab lists every F. */
-@container (max-width: 1100px) {
+@container stage (width < 1120px) {
   .tele-fit {
     display: none;
   }
@@ -900,7 +981,7 @@
 
 .trailstrip {
   display: grid;
-  grid-template-columns: 96px minmax(0, 1fr) auto;
+  grid-template-columns: 96px minmax(0, 1fr) minmax(170px, 250px);
   align-items: center;
   gap: var(--sp-1) var(--sp-3);
   margin-top: var(--sp-2);
@@ -919,6 +1000,7 @@
 
 .trailstrip-end {
   align-items: flex-end;
+  gap: 4px;
 }
 
 .trailstrip-now {
@@ -1028,11 +1110,13 @@
   pointer-events: none;
 }
 
-.trail-readout,
-.trail-legend {
-  grid-column: 1 / -1;
+/* What the strip shows, in its right column (step R2: it was a line under the strip). */
+.trail-readout {
   margin: 0 !important;
-  font-size: var(--fs-small);
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--text-2);
+  text-align: right;
 }
 
 /* ── Standings (Environment drawer) ───────────────────────────── */
@@ -1182,12 +1266,35 @@
   background: var(--warn-fill);
 }
 
-/* ── Narrow windows ───────────────────────────────────────────── */
+/* ── Narrow stages and views (ADR-066: by their own width, not the window's) ── */
+
+/* The legend chip shows only on a narrow stage, where the legends fold behind it. */
+.legend-toggle {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--hud-border);
+  border-radius: 999px;
+  background: var(--hud-bg);
+  color: var(--hud-text);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  pointer-events: auto;
+}
 
 /* The telemetry wraps instead of hiding groups: every number stays on screen. */
-@media (max-width: 860px) {
-  .stage-legend {
-    display: none; /* the track is small; the telemetry and the drawer still say it all */
+@container stage (width < 600px) {
+  .legend-toggle {
+    display: inline-flex;
+  }
+
+  /* Folded legends keep their text in the page (for screen readers and the tests); one press on
+     the chip shows them over the track. */
+  .stage-legends[data-open="false"] .stage-legend {
+    display: none;
   }
 
   .minimap {
@@ -1209,15 +1316,6 @@
     display: none;
   }
 
-  .trailstrip {
-    grid-template-columns: 72px minmax(0, 1fr);
-  }
-
-  .trailstrip-end {
-    grid-column: 1 / -1;
-    align-items: flex-start;
-  }
-
   .stage-top {
     flex-direction: column;
     align-items: flex-start;
@@ -1227,6 +1325,27 @@
   .stage-top-right {
     align-items: flex-start;
   }
+}
+
+/* Between 600 and 700 px of stage the two top bars sit side by side with no slack (they need
+   652 px); the camera bar shows icons only, so neither bar wraps a button onto a line of its own
+   (M1, found in the Split layout at 1440 px: the stage is 674 px wide there). */
+@container stage (600px <= width < 700px) {
+  .stage-top-right .hudbar .btn:not(.btn-icon) {
+    gap: 0;
+    font-size: 0; /* the words go, the icon stays; the word is still the button's name */
+  }
+
+  .stage-top-right .hudbar .seg-text {
+    display: none;
+  }
+}
+
+/* Looking back, the step group's "now is step n" line wraps under the step instead of widening
+   the group, so the strip keeps its one row (M1, Page layout at 1440 px). */
+.tele-clock .tele-past {
+  max-width: 96px;
+  white-space: normal;
 }
 
 /* A narrow stage (a phone, or beside the open drawer): the bars show icons only, and the strip
@@ -1241,6 +1360,11 @@
   .hudbar .seg-text,
   .hud-select-label {
     display: none;
+  }
+
+  /* The speed buttons are their numbers: they have no icon to fall back on (step R2). */
+  .hudbar .speed-picker .seg-text {
+    display: inline;
   }
 
   .tele-progress,
@@ -1287,17 +1411,28 @@
   }
 }
 
-@media (max-width: 860px) {
+/* A narrow view (a phone, a column of the All layout): the stage keeps room for the track and the
+   view scrolls instead (E3 verification); the question under the title goes (DESIGN_SPEC §12);
+   the look-back strip puts its end under its slider. After `.env-stage`, which it overrides. */
+@container env-view (width < 600px) {
   .env-stage {
     min-height: 420px;
   }
-}
 
-/* The same for a narrow view in a wide window (a column of the All layout): its panels then leave
-   room for the track, and the view scrolls instead (E3 verification). After `.env-stage`, which
-   it overrides. */
-@container env-view (max-width: 600px) {
-  .env-stage {
-    min-height: 420px;
+  .env-view .view-question {
+    display: none;
+  }
+
+  .trailstrip {
+    grid-template-columns: 72px minmax(0, 1fr);
+  }
+
+  .trailstrip-end {
+    grid-column: 1 / -1;
+    align-items: flex-start;
+  }
+
+  .trail-readout {
+    text-align: left;
   }
 }

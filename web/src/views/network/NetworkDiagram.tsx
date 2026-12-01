@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo, useState, type MouseEvent, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 
 import type { CheckpointDiff, Explanation, MutationView, NetworkMessage, NetworkTrace } from "../../api/generated";
 import { useSelection } from "../../state/selection";
@@ -13,6 +13,7 @@ import {
   edgeOpacity,
   edgePath,
   edgeWidth,
+  flowStroke,
   layoutDiagram,
   lineOpacity,
   type LineMode,
@@ -25,7 +26,38 @@ import {
   sharedGap,
   signOf,
   strongestInto,
+  strongestRoutes,
 } from "./networkLayout";
+
+/**
+ * How often Flow and the lit routes follow the frames: at most 15 times a second (66 ms), half the
+ * frame rate, so the 400 lines are not redrawn 30 times a second (the plan's risk 5).
+ */
+export const FLOW_INTERVAL_MS = 66;
+
+/**
+ * `value`, but changed at most once every `ms` milliseconds: a change sooner than that waits for
+ * the rest of the interval, and the newest value always arrives in the end (nothing is dropped
+ * for good). Only the display slows down; every number is still Python's.
+ */
+function useThrottled<T>(value: T, ms: number): T {
+  const [shown, setShown] = useState(value);
+  const last = useRef(0);
+  useEffect(() => {
+    const wait = last.current + ms - performance.now();
+    const show = () => {
+      last.current = performance.now();
+      setShown(() => value);
+    };
+    if (wait <= 0) {
+      show();
+      return;
+    }
+    const timer = setTimeout(show, wait);
+    return () => clearTimeout(timer);
+  }, [value, ms]);
+  return shown;
+}
 
 /** What the diagram is pointing at: the hovered thing, else the selected one (or nothing). */
 type Focus =
@@ -78,31 +110,45 @@ interface Stroke {
 /** An unchanged weight in Change or Mutation: drawn faint, so the network keeps its shape. */
 const FAINT: Stroke = { tone: "none", width: 0.6, opacity: 0.12 };
 
+/** Python's flow (step F1): every layer's c = w × a, and the largest |c| of each layer. */
+interface Flow {
+  contributions: number[][][];
+  layerMax: number[];
+}
+
 /**
  * The line for one weight in the chosen mode: production's own `edgeWidth` / `edgeOpacity` for a
- * weight, `changeStroke` for a checkpoint change, `mutationStroke` for a GA child's mutation.
+ * weight, `flowStroke` for what it carries now, `changeStroke` for a checkpoint change,
+ * `mutationStroke` for a GA child's mutation.
  */
 function strokeFor(
   mode: LineMode,
   e: EdgeData,
   change: CheckpointDiff | null,
   mutation: MutationView | null,
-): { stroke: Stroke; c: number | null; mutated: boolean; fromOther: boolean } {
+  flow: Flow | null,
+): { stroke: Stroke; c: number | null; carries: number | null; mutated: boolean; fromOther: boolean } {
+  if (mode === "flow" && flow !== null) {
+    const carries = flow.contributions[e.layer]?.[e.to]?.[e.from] ?? 0;
+    const f = flowStroke(carries, flow.layerMax[e.layer] ?? 0);
+    return { stroke: { tone: f.sign, width: f.width, opacity: f.opacity }, c: null, carries, mutated: false, fromOther: false };
+  }
   if (mode === "mutation" && mutation !== null) {
     const c = mutation.weight_change[e.layer]?.[e.to]?.[e.from] ?? 0;
     const mutated = mutation.weight_mutated[e.layer]?.[e.to]?.[e.from] ?? false;
     const fromOther = mutation.weight_from_other[e.layer]?.[e.to]?.[e.from] ?? false;
     const m = mutationStroke(c, mutated, fromOther);
-    return { stroke: m.kind === null ? FAINT : { tone: m.kind, width: m.width, opacity: m.opacity }, c, mutated, fromOther };
+    return { stroke: m.kind === null ? FAINT : { tone: m.kind, width: m.width, opacity: m.opacity }, c, carries: null, mutated, fromOther };
   }
   if (mode === "change" && change !== null) {
     const c = change.weight_change[e.layer]?.[e.to]?.[e.from] ?? 0;
     const s = changeStroke(c);
-    return { stroke: s.sign === null ? FAINT : { tone: s.sign, width: s.width, opacity: s.opacity }, c, mutated: false, fromOther: false };
+    return { stroke: s.sign === null ? FAINT : { tone: s.sign, width: s.width, opacity: s.opacity }, c, carries: null, mutated: false, fromOther: false };
   }
   return {
     stroke: { tone: signOf(e.weight), width: edgeWidth(e.weight), opacity: edgeOpacity(e.weight) },
     c: null,
+    carries: null,
     mutated: false,
     fromOther: false,
   };
@@ -115,63 +161,101 @@ interface EdgesProps {
   mode: LineMode;
   change: CheckpointDiff | null;
   mutation: MutationView | null;
+  /** What every line carries now, only in Flow (so the other modes do not redraw every frame). */
+  flow: Flow | null;
   /** What to emphasise: the hovered thing, else the selected one. */
   focus: Focus;
   /** The selected connection, drawn opaque and wider. */
   selected: Focus;
-  /** The strongest contributors into the selected output (N13), as connection keys. */
+  /** The strongest routes from the inputs to the selected output (F1), as connection keys. */
   paths: Set<string> | null;
-  onHover: (f: Focus, event?: MouseEvent) => void;
+}
+
+/** Every connection with its key and its curve, computed once per network and layout. */
+function useShapes(network: NetworkMessage, nodes: Point[][], gap: number) {
+  return useMemo(() => {
+    const layers = network.layer_sizes.length;
+    return collectEdges(network).flatMap((e) => {
+      const a = nodes[e.layer]?.[e.from];
+      const b = nodes[e.layer + 1]?.[e.to];
+      if (!a || !b) return [];
+      const d = edgePath(a, b, nodeRadius(e.layer, layers, gap), nodeRadius(e.layer + 1, layers, gap));
+      return [{ ...e, key: edgeKey(e.layer, e.from, e.to), d }];
+    });
+  }, [network, nodes, gap]);
 }
 
 /**
- * The connections, as curves. They only change when the network, the mode, the focus, the
- * selection or the lit paths do, not on every frame. Each weight has a visible curve and a wider
- * transparent "hit" curve on top, so a hair-thin weight can still be pointed at and clicked.
+ * The connections, as curves. In Weights, Change and Mutation they only change when the network,
+ * the mode, the focus, the selection or the lit paths do; in Flow they follow every frame (F1), so
+ * the curves' shapes are computed once per network and the lines skip the opacity transition.
  */
-const Edges = memo(function Edges({ network, nodes, gap, mode, change, mutation, focus, selected, paths, onHover }: EdgesProps) {
+const Edges = memo(function Edges({ network, nodes, gap, mode, change, mutation, flow, focus, selected, paths }: EdgesProps) {
+  const shapes = useShapes(network, nodes, gap);
+  return (
+    <g className={`net-edges${flow !== null ? " net-edges-live" : ""}`}>
+      {shapes.map((e) => {
+        const { stroke, c, carries, mutated, fromOther } = strokeFor(mode, e, change, mutation, flow);
+        const related = isRelated(focus, e);
+        const onPath = paths !== null && paths.has(e.key);
+        const isSelected = sameEdge(selected, e);
+        return (
+          <path
+            key={e.key}
+            d={e.d}
+            className={`net-edge net-edge-${stroke.tone}${related || onPath ? "" : " net-dim"}${isSelected ? " net-edge-selected" : ""}`}
+            strokeWidth={stroke.width + (isSelected ? 2 : 0)}
+            strokeOpacity={isSelected ? 1 : lineOpacity(stroke.opacity, focus !== null, related, onPath)}
+            data-testid={`net-edge-${e.key}`}
+            data-weight={e.weight}
+            data-change={c ?? undefined}
+            data-carries={carries ?? undefined}
+            data-mutated={mode === "mutation" && mutation ? mutated : undefined}
+            data-from-other={mode === "mutation" && mutation ? fromOther : undefined}
+            data-selected={isSelected}
+            data-path={onPath || undefined}
+          />
+        );
+      })}
+    </g>
+  );
+});
+
+/**
+ * A wider transparent "hit" curve over every weight, so a hair-thin weight can still be pointed at
+ * and clicked. Its own layer, drawn once per network: it never follows the frames. Weakest first,
+ * as the lines, so where two overlap the stronger one is pointed at.
+ */
+const EdgeHits = memo(function EdgeHits({
+  network,
+  nodes,
+  gap,
+  onHover,
+}: {
+  network: NetworkMessage;
+  nodes: Point[][];
+  gap: number;
+  onHover: (f: Focus, event?: MouseEvent) => void;
+}) {
   const toggleConnection = useSelection((s) => s.toggleConnection);
-  const edges = useMemo(() => collectEdges(network), [network]);
+  const shapes = useShapes(network, nodes, gap);
   const layers = network.layer_sizes.length;
   return (
-    <g className="net-edges">
-      {edges.map((e) => {
-        const a = nodes[e.layer]?.[e.from];
-        const b = nodes[e.layer + 1]?.[e.to];
-        if (!a || !b) return null;
-        const key = edgeKey(e.layer, e.from, e.to);
-        const { stroke, c, mutated, fromOther } = strokeFor(mode, e, change, mutation);
-        const related = isRelated(focus, e);
-        const onPath = paths !== null && paths.has(key);
-        const isSelected = sameEdge(selected, e);
+    <g className="net-edge-hits">
+      {shapes.map((e) => {
         const ref = { layer: e.layer, from: e.from, to: e.to };
-        const d = edgePath(a, b, nodeRadius(e.layer, layers, gap), nodeRadius(e.layer + 1, layers, gap));
         return (
-          <g key={key}>
-            <path
-              d={d}
-              className={`net-edge net-edge-${stroke.tone}${related || onPath ? "" : " net-dim"}${isSelected ? " net-edge-selected" : ""}`}
-              strokeWidth={stroke.width + (isSelected ? 2 : 0)}
-              strokeOpacity={isSelected ? 1 : lineOpacity(stroke.opacity, focus !== null, related, onPath)}
-              data-testid={`net-edge-${key}`}
-              data-weight={e.weight}
-              data-change={c ?? undefined}
-              data-mutated={mode === "mutation" && mutation ? mutated : undefined}
-              data-from-other={mode === "mutation" && mutation ? fromOther : undefined}
-              data-selected={isSelected}
-              data-path={onPath || undefined}
-            />
-            <path
-              d={d}
-              className="net-edge-hit"
-              data-testid={`net-hit-${key}`}
-              aria-label={edgeDescription(e.layer, e.from, e.to, layers, e.weight)}
-              onMouseEnter={(event) => onHover({ kind: "edge", ...ref }, event)}
-              onMouseMove={(event) => onHover({ kind: "edge", ...ref }, event)}
-              onMouseLeave={() => onHover(null)}
-              onClick={() => toggleConnection(ref)}
-            />
-          </g>
+          <path
+            key={e.key}
+            d={e.d}
+            className="net-edge-hit"
+            data-testid={`net-hit-${e.key}`}
+            aria-label={edgeDescription(e.layer, e.from, e.to, layers, e.weight)}
+            onMouseEnter={(event) => onHover({ kind: "edge", ...ref }, event)}
+            onMouseMove={(event) => onHover({ kind: "edge", ...ref }, event)}
+            onMouseLeave={() => onHover(null)}
+            onClick={() => toggleConnection(ref)}
+          />
         );
       })}
     </g>
@@ -198,7 +282,8 @@ function Item({ swatch, children }: { swatch: ReactNode; children: ReactNode }) 
 
 /**
  * One legend that follows "Lines show" (N11). Its test id names the mode, as the three legends
- * before it did: `network-legend` (weights), `network-change-legend`, `network-mutation-legend`.
+ * before it did: `network-legend` (weights), `network-change-legend`, `network-mutation-legend`;
+ * Flow's is `network-flow-legend` (F1).
  */
 function Legend({
   mode,
@@ -210,7 +295,7 @@ function Legend({
   mode: LineMode;
   change: CheckpointDiff | null;
   mutation: MutationView | null;
-  /** The selected output's name while its strongest contributors are lit, else null. */
+  /** The selected output's name while its strongest routes are lit, else null. */
   lit: string | null;
   /** The earlier step being looked at, or null for the present: the words "now" follow it. */
   atStep: number | null;
@@ -263,12 +348,26 @@ function Legend({
       </div>
     );
   }
+  const routes = lit !== null && (
+    <Item swatch={<Swatch tone="pos" width={2} />}>bright = the strongest routes from the inputs to {lit} {when}</Item>
+  );
+  if (mode === "flow") {
+    return (
+      <div className="net-legend" data-testid="network-flow-legend">
+        <Item swatch={<Swatch tone="pos" />}>carries a positive amount {when} (weight × value)</Item>
+        <Item swatch={<Swatch tone="neg" />}>a negative amount</Item>
+        <Item swatch={<Swatch tone="pos" width={0.8} />}>thicker = more, within its layer</Item>
+        {routes}
+        {circles}
+      </div>
+    );
+  }
   return (
     <div className="net-legend" data-testid="network-legend">
       <Item swatch={<Swatch tone="pos" />}>positive weight</Item>
       <Item swatch={<Swatch tone="neg" />}>negative weight</Item>
       <Item swatch={<Swatch tone="pos" width={0.8} />}>thin = small |weight|, thick = large</Item>
-      {lit !== null && <Item swatch={<Swatch tone="pos" width={2} />}>bright = the 4 strongest pulls on {lit} {when}</Item>}
+      {routes}
       {circles}
     </div>
   );
@@ -279,11 +378,12 @@ type Rows = [string, string][];
 
 /**
  * The network diagram: one column of circles per layer and one curve per weight. A curve's colour
- * and thickness follow "Lines show" (the weight, its change since the previous checkpoint, or a GA
- * child's mutation); a circle's fill is the neuron's current activation. Every number is computed
- * by Python (the weights arrive once, the trace and the receipts in every frame); this only draws
- * them. Hovering shows the exact values in a floating card and in the read-out line, and fades
- * everything unrelated; with an output selected, its four strongest contributors stay lit (N13).
+ * and thickness follow "Lines show" (the weight, what it carries now, its change since the previous
+ * checkpoint, or a GA child's mutation); a circle's fill is the neuron's current activation. Every
+ * number is computed by Python (the weights arrive once, the trace and every layer's contributions
+ * in every frame); this only draws them. Hovering shows the exact values in a floating card and in
+ * the read-out line, and fades everything unrelated; with an output selected, the strongest routes
+ * from the inputs to it stay lit (N13, F1).
  */
 export function NetworkDiagram({
   network,
@@ -306,7 +406,7 @@ export function NetworkDiagram({
   change?: CheckpointDiff | null;
   /** This GA network's mutation since its parent (task 7.8). */
   mutation?: MutationView | null;
-  /** The receipts of the shown step (task 2.10), for the lit contributors and the card. */
+  /** The explanation of the shown step (task 2.10, F1), for Flow, the lit routes and the card. */
   explain?: Explanation | null;
 }) {
   const [hover, setHover] = useState<Focus>(null);
@@ -341,16 +441,37 @@ export function NetworkDiagram({
     [network],
   );
 
-  // The strongest contributors into the selected output, one layer back, from Python's receipt
-  // (N13). Not while pointing at something else (hovering it here or peeking at it from the
-  // inspector): then that thing has the stage. (Hovering the
-  // selected output itself keeps them: right after the click the pointer is still on it.)
+  // The strongest routes from the inputs to the selected output, ranked from Python's
+  // contributions of every layer (F1; one layer back from the receipt if they are missing). Not
+  // while pointing at something else (hovering it here or peeking at it from the inspector): then
+  // that thing has the stage. (Hovering the selected output itself keeps them: right after the
+  // click the pointer is still on it.)
   const m = output === null ? null : output === "steer" ? 0 : 1;
   const receipt = m === null ? null : (explain?.receipts[m] ?? null);
+  const contributions = useThrottled(explain?.contributions ?? null, FLOW_INTERVAL_MS);
   const hoverElsewhere = pointed !== null && !sameThing(pointed, selected);
   const pathKeys =
-    m !== null && receipt !== null && !hoverElsewhere ? strongestInto(receipt.contributions, m, layers - 2).join(",") : "";
+    m === null || receipt === null || hoverElsewhere
+      ? ""
+      : (contributions !== null && contributions.length === layers - 1
+          ? strongestRoutes(contributions, m)
+          : strongestInto(receipt.contributions, m, layers - 2)
+        ).join(",");
   const paths = useMemo(() => (pathKeys === "" ? null : new Set(pathKeys.split(","))), [pathKeys]);
+  // Flow: each layer's lines against that layer's largest |c|. Only built in Flow, so the other
+  // modes keep drawing the lines once per network, not once per frame.
+  const flow = useMemo<Flow | null>(
+    () =>
+      mode !== "flow" || contributions === null
+        ? null
+        : {
+            contributions,
+            layerMax: contributions.map((matrix) =>
+              matrix.reduce((mx, row) => row.reduce((r, c) => Math.max(r, Math.abs(c)), mx), 0),
+            ),
+          },
+    [mode, contributions],
+  );
 
   const onHover = useCallback((f: Focus, event?: MouseEvent) => {
     setHover(f);
@@ -396,8 +517,10 @@ export function NetworkDiagram({
       ["weight w", num(network.weights[f.layer]?.[f.to]?.[f.from] ?? 0, 4)],
       ["source value a", num(trace.activations[f.layer]?.[f.from] ?? 0, 4)],
     ];
-    // What it carries now, w × a: Python sends it for the connections into the outputs.
-    const carries = f.layer === layers - 2 ? explain?.receipts[f.to]?.contributions[f.from] : undefined;
+    // What it carries now, w × a: Python sends it for every connection (F1).
+    const carries =
+      explain?.contributions?.[f.layer]?.[f.to]?.[f.from] ??
+      (f.layer === layers - 2 ? explain?.receipts[f.to]?.contributions[f.from] : undefined);
     if (carries !== undefined) rows.push(["carries w × a", num(carries, 4)]);
     if (mode === "change" && change !== null)
       rows.push([`change since unit ${change.from_unit}`, num(change.weight_delta[f.layer]?.[f.to]?.[f.from] ?? 0, 4)]);
@@ -475,11 +598,12 @@ export function NetworkDiagram({
           mode={mode}
           change={change}
           mutation={mutation}
+          flow={flow}
           focus={focus}
           selected={selected}
           paths={paths}
-          onHover={onHover}
         />
+        <EdgeHits network={network} nodes={nodes} gap={gap} onHover={onHover} />
 
         {nodes.map((column, layer) =>
           column.map((p, index) => {

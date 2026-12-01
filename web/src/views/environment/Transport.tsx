@@ -1,16 +1,18 @@
-import { Button } from "../../components/ui/controls";
+import { Button, Segmented } from "../../components/ui/controls";
 import { useLive } from "../../state/live";
 
 // Play, step, reset and the speed factor, floating at the top left of the stage (task E3,
-// recommendation E12). Moved from the pre-redesign Controls.tsx with the same rules and test ids;
-// the speed stays a menu (`select-speed`), styled for the dark bar.
+// recommendation E12). Moved from the pre-redesign Controls.tsx with the same rules and test ids.
+// Step R2 (the user's look): Step and Reset are icons (their names stay in the tooltip and for
+// screen readers), and the speed is a row of buttons, as in the prototype, instead of a menu
+// (`select-speed` names the group, `speed-<factor>` each button).
 
-const SPEEDS = [0.5, 1, 2, 4, 8];
+const SPEEDS = ["0.5", "1", "2", "4", "8"] as const;
+type Speed = (typeof SPEEDS)[number];
 
 export function Transport() {
   const send = useLive((s) => s.send);
   const ended = useLive((s) => s.episodeEnd !== null);
-  const connected = useLive((s) => s.status === "connected");
   const ready = useLive((s) => s.status === "connected" && s.scenario !== null && s.frame !== null);
   const playing = useLive((s) => s.frame?.playing ?? false);
   const speed = useLive((s) => s.frame?.speed ?? 1);
@@ -31,34 +33,27 @@ export function Transport() {
         variant="hud"
         icon="step"
         disabled={!ready || ended || playing}
-        title="One step forward"
+        title="Step: one step forward"
         onClick={() => send({ type: "step" })}
         testId="btn-step"
-      >
-        Step
-      </Button>
-      <Button variant="hud" icon="reset" disabled={!ready} title="Back to the start" onClick={() => send({ type: "reset" })} testId="btn-reset">
-        Reset
-      </Button>
+      />
+      <Button variant="hud" icon="reset" disabled={!ready} title="Reset: back to the start" onClick={() => send({ type: "reset" })} testId="btn-reset" />
       <span className="hudbar-sep" aria-hidden="true" />
-      <label className="hud-select" title="Simulation speed: how many times faster than real time">
-        <span className="hud-select-label">Speed</span>
-        <select
-          data-testid="select-speed"
-          value={speed}
-          disabled={!ready || !connected}
-          onChange={(e) => {
-            send({ type: "set_speed", speed: Number(e.target.value) });
-            e.target.blur();
-          }}
-        >
-          {SPEEDS.map((s) => (
-            <option key={s} value={s}>
-              {s}×
-            </option>
-          ))}
-        </select>
-      </label>
+      <span className="speed-picker" data-testid="select-speed" data-value={speed}>
+        <Segmented<Speed>
+          variant="hud"
+          label="Simulation speed"
+          value={String(speed) as Speed}
+          onChange={(s) => send({ type: "set_speed", speed: Number(s) })}
+          options={SPEEDS.map((s) => ({
+            id: s,
+            label: `${s}×`,
+            hint: `${s} times real time`,
+            disabled: !ready,
+            testId: `speed-${s}`,
+          }))}
+        />
+      </span>
     </div>
   );
 }

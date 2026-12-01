@@ -10,6 +10,7 @@ import { describeSteer, dialAngle, RANGE_TEXT } from "./curve";
 import { receiptScale } from "./inspect";
 import { INPUT_LABELS } from "./networkLayout";
 import { ParamSlider } from "./ParamSlider";
+import { ViewQuestion } from "../../components/ViewQuestion";
 
 const ACTIVATIONS = ["tanh", "sigmoid", "relu", "linear"] as const;
 const SIGN = (x: number) => (x < 0 ? "−" : "+");
@@ -320,6 +321,7 @@ export function NeuronView({
     >
       <div className="view-header">
         <h2>{title}</h2>
+        {!compact && <ViewQuestion view="network" />}
         {headerExtra}
       </div>
       {body}

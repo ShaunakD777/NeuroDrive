@@ -1,5 +1,10 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
+// Step R1 (ADR-066): these tests use the All layout, whose views are about 620 px wide in a 1920 px
+// window. In Playwright's default 1280 px window they would be about 412 px, where the Network view
+// shows its compact summary instead of the diagram and the Environment folds its scenario fields.
+test.use({ viewport: { width: 1920, height: 1080 } });
+
 // Selection linking (task 2.8): one shared selection drives every view. Clicking a car on the
 // track, stepping through cars on the Network page, and clicking neurons or weights all change
 // the same selection, and every view follows it.

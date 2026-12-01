@@ -130,7 +130,7 @@ test("weights are behaviour: all zeros crash, opposite-sign weights keep driving
   page,
 }) => {
   await useNeuronDriver(page);
-  await page.getByTestId("select-speed").selectOption("8");
+  await page.getByTestId("speed-8").click();
 
   // Zero weights: the neuron steers straight, so the car leaves the first bend.
   await page.getByTestId("btn-play").click();

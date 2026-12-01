@@ -363,6 +363,22 @@ textarea {
   border-bottom: 1px solid var(--border);
 }
 
+/* The view's question after its title (`ViewQuestion`); the header's controls go to the right. */
+.view-question {
+  margin-right: auto;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+
+/* A narrow Network or Experiment view drops the question, so its controls keep the room (M1). Each
+   view's root is its size container; the Environment's rule is in environment.css. */
+@container (max-width: 599px) {
+  .network-view > .view-header .view-question,
+  .dash-view > .view-header .view-question {
+    display: none;
+  }
+}
+
 .view h2 {
   margin: 0;
   font-size: var(--fs-title);
@@ -767,8 +783,11 @@ textarea {
   }
 }
 
-/* Phone width: the tabs take a row of their own, the drawer stays slim beside the view. */
-@media (max-width: 760px) {
+/* A narrow window (under 860 px, ADR-066; `nav/narrow.ts` NARROW_WINDOW_PX): the tabs take a row of
+   their own; the workspace scrolls up and down instead of squeezing views side by side: the page's
+   view is one screen tall with its drawer under it, and Split and All stack their views. The
+   workspace is a size container, so 100cqh is one screen of workspace. */
+@media (width < 860px) {
   .topbar {
     flex-wrap: wrap;
     height: auto;
@@ -792,8 +811,65 @@ textarea {
     padding: 0 6px;
   }
 
-  .drawer[data-open="true"] {
-    width: 45%;
+  .workspace {
+    display: block;
+    overflow-x: hidden;
+    overflow-y: auto;
+    container: workspace / size;
+  }
+
+  .page {
+    flex-direction: column;
+  }
+
+  .page-main {
+    flex: none;
+    height: calc(100cqh - 2 * var(--sp-2));
+    min-height: 420px;
+  }
+
+  /* The drawer under the view, full width; closed, a bar whose whole length opens it. */
+  .drawer,
+  .drawer[data-open="false"] {
+    width: auto;
+  }
+
+  .drawer[data-open="false"] {
+    height: 40px;
+  }
+
+  .drawer[data-open="false"] .drawer-toggle {
+    flex-direction: row;
+    justify-content: flex-start;
+    padding: 0 var(--sp-3);
+  }
+
+  .drawer[data-open="false"] .drawer-vertical {
+    writing-mode: horizontal-tb;
+  }
+
+  .stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-2);
+    padding: var(--sp-2);
+  }
+
+  .stack-item {
+    flex: none;
+    min-width: 0;
+  }
+
+  /* The Environment keeps a screen's height, so its stage keeps its shape; the other views take
+     their natural height and the workspace scrolls past them. */
+  .stack-item[data-view="environment"] {
+    height: calc(100cqh - 2 * var(--sp-2));
+    min-height: 420px;
+  }
+
+  .stack-item:not([data-view="environment"]) > .view {
+    height: auto;
+    overflow: visible;
   }
 }
 

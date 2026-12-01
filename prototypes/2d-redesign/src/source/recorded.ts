@@ -42,7 +42,11 @@ export function buildRecorded(s: Inputs): World | null {
     observation: detail?.observation ?? [],
     action: [pose.steer, pose.throttle],
     trace: detail?.trace ?? null,
-    explain: detail?.explain ?? null,
+    // api v1.26 (step F1) sends every layer's contributions; the stand-in computes them as for Flow.
+    explain:
+      record !== null && detail?.explain
+        ? { ...detail.explain, contributions: contributionsOf(record.network, detail.trace.activations) }
+        : null,
     neuron: null,
   };
 

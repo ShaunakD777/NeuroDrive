@@ -8,6 +8,7 @@ import {
   edgeOpacity,
   edgePath,
   edgeWidth,
+  flowStroke,
   INPUT_LABELS,
   layoutDiagram,
   layoutNodes,
@@ -22,6 +23,7 @@ import {
   sharedGap,
   signOf,
   strongestInto,
+  strongestRoutes,
 } from "./networkLayout";
 
 const frame = { width: 800, height: 400, marginX: 100, marginY: 20 };
@@ -206,13 +208,63 @@ describe("strongestInto (step N1, N13)", () => {
   });
 });
 
+describe("strongestRoutes and flowStroke (step F1)", () => {
+  // The Brief's 2-2-1 network: inputs (1.0, 0.5), hidden contributions, then Steer's.
+  const tiny = [
+    [
+      [0.8, -0.2],
+      [0.2, 0.5],
+    ],
+    [[0.9066, -0.3022]],
+  ];
+
+  it("follows the biggest push back to the inputs (the Brief's route)", () => {
+    expect(strongestRoutes(tiny, 0, [1])).toEqual(["1-0-0", "0-0-0"]); // input 1 → hidden 1 → Steer
+    // Fan 2: both hidden neurons, then each one's strongest input.
+    expect(strongestRoutes(tiny, 0, [2, 1])).toEqual(["1-0-0", "1-1-0", "0-0-0", "0-1-1"]);
+  });
+
+  it("starts as strongestInto and fans out 4-2-2 to at most 28 lines", () => {
+    // A 7-16-16-2 network whose contributions are all different (no ties).
+    const sizes = [7, 16, 16, 2];
+    const c = sizes.slice(1).map((n, l) =>
+      Array.from({ length: n }, (_, j) => Array.from({ length: sizes[l]! }, (_, i) => Math.sin(1 + 7 * l + 3 * j + 11 * i))),
+    );
+    const routes = strongestRoutes(c, 1);
+    expect(routes.slice(0, 4)).toEqual(strongestInto(c[2]![1]!, 1, 2));
+    const perLayer = [0, 1, 2].map((l) => routes.filter((k) => k.startsWith(`${l}-`)).length);
+    expect(perLayer[2]).toBe(4);
+    expect(perLayer[1]).toBe(8); // 2 into each of the 4
+    expect(perLayer[0]).toBeLessThanOrEqual(16); // 2 into each of at most 8 distinct neurons
+    expect(perLayer[0]).toBeGreaterThan(0); // the routes reach the inputs
+    expect(new Set(routes).size).toBe(routes.length);
+    expect(routes.length).toBeLessThanOrEqual(28);
+  });
+
+  it("keeps the lower index on a tie and survives an empty network", () => {
+    expect(strongestRoutes([[[0.5, -0.5, 0.1]]], 0, [1])).toEqual(["0-0-0"]);
+    expect(strongestRoutes([], 0)).toEqual([]);
+  });
+
+  it("draws the Brief's widths: 4.7, 2.69 and 1.03 px in a layer whose largest is 0.8", () => {
+    expect(flowStroke(0.8, 0.8).width).toBeCloseTo(4.7, 10);
+    expect(flowStroke(0.5, 0.8).width).toBeCloseTo(2.69, 2);
+    expect(flowStroke(-0.2, 0.8).width).toBeCloseTo(1.03, 2);
+    expect(flowStroke(-0.2, 0.8).sign).toBe("neg");
+    expect(flowStroke(0.8, 0.8).opacity).toBeCloseTo(0.96, 10);
+    expect(flowStroke(0, 0)).toEqual({ sign: "pos", width: 0.3, opacity: 0.04 }); // a silent layer
+  });
+});
+
 describe("line modes and brightness (step N1, N6, N11)", () => {
   it("shows the chosen mode only when it is available", () => {
-    const all = { weights: true, mutation: true, change: true };
+    const all = { weights: true, flow: true, mutation: true, change: true };
     expect(lineModeShown("change", all)).toBe("change");
     expect(lineModeShown("change", { ...all, change: false })).toBe("weights");
     expect(lineModeShown("mutation", { ...all, mutation: false })).toBe("weights");
-    expect(lineModeShown("weights", { weights: true, mutation: false, change: false })).toBe("weights");
+    expect(lineModeShown("weights", { weights: true, flow: false, mutation: false, change: false })).toBe("weights");
+    expect(lineModeShown("flow", all)).toBe("flow");
+    expect(lineModeShown("flow", { ...all, flow: false })).toBe("weights");
   });
 
   it("lights paths, keeps related lines readable and fades the rest", () => {

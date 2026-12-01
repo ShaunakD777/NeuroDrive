@@ -15,6 +15,7 @@ import { LossChart } from "./LossChart";
 import { PredictionPlot } from "./PredictionPlot";
 import { methodLabel, statusKind } from "./runSummary";
 import { ToyNetwork } from "./ToyNetwork";
+import { ViewQuestion } from "../../components/ViewQuestion";
 
 interface RunData {
   runId: string;
@@ -106,6 +107,7 @@ export function ToyLab({ headerExtra }: { headerExtra?: ReactNode }) {
     <section className="view toylab dash-view" data-testid="toylab">
       <div className="view-header">
         <h2>Toy lab</h2>
+        <ViewQuestion view="experiment" />
         {headerExtra}
       </div>
 

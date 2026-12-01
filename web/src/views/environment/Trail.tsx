@@ -14,14 +14,14 @@ const H = 56;
  * steer and throttle over the steps the server remembers, drawn as filled areas, so a hard brake
  * or a steering reversal can be seen before it is looked at. A native range input lies over the
  * chart (`trail-slider`, paused only): dragging it asks the server for that moment
- * (`inspect_step`); the Network view and the inspector then show the network as it was. Below it,
- * the readout of the step being looked at, "Back to now", and what the trail's colours mean.
+ * (`inspect_step`); the Network view and the inspector then show the network as it was. Beside it,
+ * the readout of the step being looked at and "Back to now" (step R2: the readout moved here from a
+ * line under the strip, and the trail's colour key onto the track, so the track keeps the space).
  */
 export function TrailPanel() {
   const frame = useLive((s) => s.frame);
   const trail = useLive((s) => s.trail);
   const dt = useLive((s) => s.scenario?.dt ?? 1 / 30);
-  const seconds = useLive((s) => s.scenario?.trail_seconds ?? 60);
   const output = useSelection((s) => s.output);
   const viewStep = usePlayback((s) => s.viewStep);
   const view = usePlayback((s) => s.view);
@@ -50,8 +50,8 @@ export function TrailPanel() {
   } else if (viewStep === null) {
     readout = (
       <>
-        Showing now (step {frame.step}). Drag back, or click a point on the trail, to look at an
-        earlier decision.
+        Showing now, step {frame.step}. Drag here, or click a point of the trail on the track, to look
+        back.
       </>
     );
   } else if (moment === null) {
@@ -63,8 +63,7 @@ export function TrailPanel() {
           Step {moment.step} ({agoText(frame.step - moment.step, dt)}):
         </strong>{" "}
         steer {num(moment.action[0])} ({describeOutput(0, moment.action[0])}), throttle{" "}
-        {num(moment.action[1])} ({describeOutput(1, moment.action[1])}). The Network view shows
-        the network at this step.
+        {num(moment.action[1])} ({describeOutput(1, moment.action[1])}).
       </>
     );
   }
@@ -116,28 +115,15 @@ export function TrailPanel() {
         />
       </div>
       <div className="trailstrip-side trailstrip-end">
-        <button type="button" className="btn" data-testid="trail-live" disabled={viewStep === null} onClick={() => backToLive()}>
-          Back to now
-        </button>
-      </div>
-      <p className="trail-readout" data-testid="trail-readout">
-        {readout}
-      </p>
-      <p className="trail-legend hint" data-testid="trail-legend">
-        {output === null ? (
-          <>
-            Trail: where car {car + 1} has been in the last {seconds} s. Click Steer or Throttle on the
-            Network page to colour it by that decision.
-          </>
-        ) : (
-          <>
-            Trail coloured by {output}: <span className="ray-legend-pos">blue</span> ={" "}
-            {output === "steer" ? "steering right" : "accelerating"},{" "}
-            <span className="ray-legend-neg">orange</span> ={" "}
-            {output === "steer" ? "steering left" : "braking"}; thicker = stronger.
-          </>
+        <p className="trail-readout" data-testid="trail-readout">
+          {readout}
+        </p>
+        {viewStep !== null && (
+          <button type="button" className="btn" data-testid="trail-live" onClick={() => backToLive()}>
+            Back to now
+          </button>
         )}
-      </p>
+      </div>
     </div>
   );
 }

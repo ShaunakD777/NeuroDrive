@@ -14,6 +14,7 @@ import { Evolution, Loading, Missing } from "./Evolution";
 import { LiveChart } from "./LiveChart";
 import { Figure } from "./Plot";
 import { atOrBefore, configText, configValue, methodLabel, percent, statusKind } from "./runSummary";
+import { ViewQuestion } from "../../components/ViewQuestion";
 
 /** Runs whose checkpoints drive: everything but toy runs, with at least one checkpoint. */
 function drivingRuns(runs: readonly RunSummary[]): RunSummary[] {
@@ -342,6 +343,7 @@ export function Timeline({ headerExtra }: { headerExtra?: ReactNode }) {
       <section className="view toylab dash-view" data-testid="timeline">
         <div className="view-header">
           <h2>Timeline</h2>
+          <ViewQuestion view="experiment" />
           {headerExtra}
         </div>
         <Evolution
@@ -414,6 +416,7 @@ export function Timeline({ headerExtra }: { headerExtra?: ReactNode }) {
     <section className="view toylab dash-view" data-testid="timeline">
       <div className="view-header">
         <h2>Timeline</h2>
+        <ViewQuestion view="experiment" />
         {headerExtra}
       </div>
       <div className="dash">

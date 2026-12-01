@@ -1,5 +1,10 @@
 import { expect, type Page, test } from "@playwright/test";
 
+// Step R1 (ADR-066): these tests use the All layout, whose views are about 620 px wide in a 1920 px
+// window. In Playwright's default 1280 px window they would be about 412 px, where the Network view
+// shows its compact summary instead of the diagram and the Environment folds its scenario fields.
+test.use({ viewport: { width: 1920, height: 1080 } });
+
 // The output inspector, what-if and ray colours (task 2.10). Random networks, 20 cars, all on the
 // start line (no seed: networks from seed 0). Car 5 is a seed-0 brain that drives off and reacts
 // to its rays, so its sensitivities are not all tiny.

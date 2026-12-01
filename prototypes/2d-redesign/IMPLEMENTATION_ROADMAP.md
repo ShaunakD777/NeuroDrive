@@ -1,7 +1,8 @@
 # Migration plan: from the prototype into the app
 
 How the redesign moves into `web/`, one view at a time, so each view can be tested and released on
-its own. **Nothing here has been started.** It is separate from `docs/ROADMAP.md`: it adds no
+its own. **Done (2026-11-30):** steps S0–R1 are built, each view group merged into `main` at its gate, and
+the closing checks of §5 are in `MIGRATION_CLOSING.md`; F1 and F2 remain future work. It is separate from `docs/ROADMAP.md`: it adds no
 learning algorithm, changes no contract of `ARCHITECTURE.md` §6 and does not reorder the phases.
 
 It rests on two documents: `MIGRATION_AUDIT.md` (what was measured: reuse, duplicates, test hooks,
@@ -246,6 +247,8 @@ stores; "Keep" means production code that must survive unchanged in behaviour. N
 | **Hand checks** | Every view at 390, 560, 768, 940, 1120, 1440 and 1920 px in Page, Split and All: no horizontal page scroll, no control cut off, the track always visible on the Environment page. |
 
 ### F1 · Flow and routes to the inputs (future, an API addition)
+
+*Done 2026-12-01 in `web/` (ADR-068, api v1.26).*
 
 Every layer's weight × value for the selected car, sent by Python (`PRODUCTION_MAPPING.md` §6.1):
 `Explanation` gains the contributions, API `v1.25` → `v1.26`, ADR, `npm run gen:types`, server

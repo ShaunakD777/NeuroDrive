@@ -189,7 +189,10 @@ test("driving straight off the road ends the episode with a reason; Reset starts
 }) => {
   await page.goto("/#/environment");
   await expect(page.getByTestId("hud-step")).toHaveText("0");
-  await page.getByTestId("select-speed").selectOption("8");
+  await page.getByTestId("speed-8").click();
+  // the pressed button is the speed the server reports back (step R2: buttons, not a menu)
+  await expect(page.getByTestId("speed-8")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("speed-1")).toHaveAttribute("aria-pressed", "false");
   await page.getByTestId("btn-play").click();
   await page.keyboard.down("ArrowUp");
 

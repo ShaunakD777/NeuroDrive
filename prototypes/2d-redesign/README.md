@@ -4,6 +4,11 @@ A design prototype: what NeuroDrive's three views could look like, built as a sm
 app that can be opened and clicked through. It is a working reference for the redesign, not a new
 version of the app.
 
+> **Frozen on 2026-11-30 (ADR-067).** The migration into `web/` is done (steps S0–R1, closing
+> checks in `MIGRATION_CLOSING.md`); the app is the product and this folder is no longer developed.
+> It stays as the design reference, in particular for the two designs that exist only here:
+> "Lines show: Flow" (step F1) and the exam strip (step F2, roadmap task 8.1).
+
 - It lives only in this folder. Nothing in `web/`, `src/`, `docs/`, `tests/` or the root configs
   was changed to make it.
 - It has **two sources of data**, chosen in the top bar:
@@ -25,6 +30,7 @@ version of the app.
 | `MIGRATION_AUDIT.md` | The prototype measured against the production code: what it reuses, duplicates and must not take, which test hooks it keeps, what the live source proved |
 | `PRODUCTION_MAPPING.md` | Where each part of the design goes in the real app: files, reuse, what must stay, a category (1, 2 or 3) per recommendation |
 | `IMPLEMENTATION_ROADMAP.md` | The migration plan: view by view, each step with its files, its tests and how it is undone |
+| `MIGRATION_CLOSING.md` | The plan's six closing checks (§5) and their results, after the last step |
 | `screenshots/` | Images of the running prototype; `live/` with the real server; `before/` the current app |
 
 ## Run it

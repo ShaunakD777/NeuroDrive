@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 
 import { Button, Segmented } from "../../components/ui/controls";
 import { Icon } from "../../components/ui/Icon";
+import { showsDiagram, useWidth } from "../../nav/narrow";
 import { useLive } from "../../state/live";
 import { useMoment, usePlayback } from "../../state/playback";
 import { useSelection } from "../../state/selection";
@@ -13,6 +14,7 @@ import { NeuronView } from "./NeuronView";
 import { originText } from "./diff";
 import { useCheckpointChange, useMutation } from "./hooks";
 import { lineModeShown, type LineMode } from "./networkLayout";
+import { ViewQuestion } from "../../components/ViewQuestion";
 
 /**
  * The Network page: which picture to show depends on the driver. The random-networks driver, a
@@ -116,19 +118,34 @@ function MultilayerView({ compact, headerExtra }: { compact: boolean; headerExtr
   const origin = useMutation(compact ? null : population, selected?.index ?? null);
   const canMutate = origin.mutation !== null && origin.mutation.origin === "child";
   const canChange = checkpoint !== null && change.from !== null;
-  const mode = lineModeShown(choice, { weights: true, mutation: canMutate, change: canChange });
+  // Flow needs every layer's contributions (F1): every network driver's frame carries them.
+  const canFlow = (explain?.contributions.length ?? 0) > 0;
+  const mode = lineModeShown(choice, { weights: true, flow: canFlow, mutation: canMutate, change: canChange });
   const choose = (m: LineMode) => {
     lineModeChoice = m;
     setChoice(m);
   };
+  // A view narrower than 560 px (ADR-066) shows the compact summary instead of the diagram, whose
+  // labels would be drawn under about 7.5 px there; the drawer always does.
+  const [viewRef, viewWidth] = useWidth<HTMLElement>();
+  const summary = compact || !showsDiagram(viewWidth);
 
   let body: ReactNode;
   if (frame === null) {
     body = <p className="hint">{connected ? "Loading the scenario…" : "Waiting for the server…"}</p>;
   } else if (!ready) {
     body = <p className="hint">Loading the network…</p>;
-  } else if (compact) {
-    body = <NetworkCompact network={network} trace={trace} />;
+  } else if (summary) {
+    body = (
+      <>
+        <NetworkCompact network={network} trace={trace} openLink={compact} />
+        {!compact && (
+          <p className="hint net-narrow-note" data-testid="network-narrow-note">
+            Widen this panel, or open the Network page on a wider window, for the full diagram.
+          </p>
+        )}
+      </>
+    );
   } else {
     body = (
       <NetworkDiagram
@@ -193,13 +210,16 @@ function MultilayerView({ compact, headerExtra }: { compact: boolean; headerExtr
 
   return (
     <section
+      ref={viewRef}
       className={compact ? "view view-compact network-view" : "view network-view"}
       data-testid={compact ? "network-view-compact" : "network-view"}
+      data-summary={!compact && summary ? "true" : undefined}
     >
       <div className="view-header">
         <h2>{compact ? "Network (compact)" : "Network"}</h2>
+        {!compact && <ViewQuestion view="network" />}
         {selected !== null && <CarStepper index={selected.index} count={count} compact={compact} />}
-        {!compact && ready && (
+        {!summary && ready && (
           <div className="net-modes">
             <span className="net-modes-label">Lines show</span>
             <Segmented<LineMode>
@@ -212,6 +232,15 @@ function MultilayerView({ compact, headerExtra }: { compact: boolean; headerExtr
                   label: "Weights",
                   hint: "What the network has learned: each weight's sign and size",
                   testId: "show-weights",
+                },
+                {
+                  id: "flow",
+                  label: "Flow",
+                  disabled: !canFlow,
+                  hint: canFlow
+                    ? "What each connection carries at this moment: weight × value, computed by Python"
+                    : "Needs a network's explanation, which this driver does not have",
+                  testId: "show-flow",
                 },
                 {
                   id: "mutation",

@@ -483,7 +483,7 @@ data/demos/<dataset_id>/
   and provenance.
 - Shown by the dataset inspector (task 6.2, ADR-045; dense coverage and the comparator, ADR-046): `GET datasets` and `GET datasets/{id}` (§7).
 
-## 7. Server API (api v1.25, ADR-060, ADR-059, ADR-058, ADR-057, ADR-056, ADR-051, ADR-016, ADR-018, ADR-019, ADR-023, ADR-024, ADR-025, ADR-026, ADR-027, ADR-028, ADR-031, ADR-033, ADR-035, ADR-041, ADR-042, ADR-045, ADR-046, ADR-047, ADR-048, ADR-049)
+## 7. Server API (api v1.26, ADR-068, ADR-060, ADR-059, ADR-058, ADR-057, ADR-056, ADR-051, ADR-016, ADR-018, ADR-019, ADR-023, ADR-024, ADR-025, ADR-026, ADR-027, ADR-028, ADR-031, ADR-033, ADR-035, ADR-041, ADR-042, ADR-045, ADR-046, ADR-047, ADR-048, ADR-049)
 
 REST (`/api/...`):
 - `GET health` → `{status: "ok", version}` (`version` is the NeuroDrive package version)
@@ -606,7 +606,7 @@ REST (`/api/...`):
 
 WebSocket `/ws/live` (one independent session per connection):
 - `hello` is sent first, on connect: `{type: "hello", version, api}` (`api` is the message-contract
-  version, currently `"v1.25"`).
+  version, currently `"v1.26"`).
 - client → server (each has a `type` field):
   - `load_scenario {track, policy, n_cars, seed}`: `policy` is `"keyboard"`, `"constant"`,
     `"neuron"`, `"random_networks"` (every car is driven by its own random [7,16,16,2] network;
@@ -716,6 +716,11 @@ WebSocket `/ws/live` (one independent session per connection):
     value}` (output m's contributions from the last hidden layer, which add up with the bias to z)
     and `sensitivity[m][k]` = the slope of output m with respect to input k (backprop since task 3.6).
     Computed by `explain/` (task 2.9); rounded to 4 decimals.
+    *Since api v1.26 (step F1, ADR-068):* also `contributions[l][j][i]` = W_l[j, i] · a_l[i], what
+    connection i → j of weight layer l carries now, for every layer (`layer_contributions`; for
+    [7, 16, 16, 2] three matrices of 16 × 7, 16 × 16 and 2 × 16, 400 numbers); row j plus b_l[j] is
+    z_l[j], and the last layer's rows are the receipts' `contributions`. In every frame with an
+    explanation, and in `moment` and `explanation`, which use the same function.
   - `selected.trail {replace, steps, x, y, action}` (every driver, ADR-027): the selected car's
     decision trail. Entry i: at step `steps[i]` the car was at (`x[i]`, `y[i]`) and chose
     `action[i]` from there; only steps at which it was still running are listed. `replace` true
@@ -793,20 +798,52 @@ them (`npm run gen:types`), so the two sides cannot drift apart.
   row click selects the car. The tab is `drawerTab` in the layout store, remembered per browser.
 - **Environment page (task E3):** the scenario (track, driver, cars, start, the selected car, a
   race's generation, start and ghost) in the view header; on the stage, floating dark bars for
-  play, step, reset and speed (top left, with the record bar under it for the keyboard driver) and
-  for the camera (top right, with a minimap of the circuit while not showing the whole track); along
-  the bottom, the status banner, the legends and the telemetry strip (`Telemetry.tsx`, the former
-  HUD with the same test ids and text formats); under the stage the look-back strip, the selected
-  car's steer and throttle over the remembered steps with the slider laid over them. The camera
+  play, step, reset and speed (top left, with the record bar under it for the keyboard driver;
+  since step R2 Step and Reset are icons and the speed is a row of buttons 0.5× to 8×,
+  `speed-<factor>` in the group `select-speed`) and for the camera (top right: switches for the
+  selected car's rays and trail, `toggle-rays` and `toggle-trail`, on at start and not saved; Follow
+  car, Whole track and zoom; a minimap of the circuit while not showing the whole track); along the
+  bottom, the status banner, the legends (the rays' and, while the trail is coloured by an output,
+  the trail's, `trail-legend`) and the telemetry strip (`Telemetry.tsx`, the former HUD with the
+  same test ids; the speed in km/h with mph under it, step R2, while `data-value` stays m/s); under
+  the stage the look-back strip, the selected car's steer and throttle over the remembered steps
+  with the slider laid over them and, in its right column, the readout of the step shown and "Back
+  to now" while looking back. Nothing is written under the strip (step R2: the help line went; a
+  control's tooltip says what it does, the keyboard driver's telemetry names its keys). The camera
   glides between targets (`geometry.ts` `easeCamera`, 450 ms, ease-out; none with reduced
   motion, which the browser tests set), looks ahead of a followed car (`lookAhead`), and keeps
   Whole track and the followed point in the area the panels leave free (`fitCamera` margins per
   side, `marginShift`; the bottom margin is the measured height of the bottom panels, and
   `clampMargins` lets the panels take at most half the stage's height and width, so a followed car
-  stays on a small stage). A narrow view (≤ 600 px, a column of All) makes its stage at least
+  stays on a small stage). A narrow view (under 600 px, a column of All) makes its stage at least
   420 px tall and scrolls instead (a container query on the view).
 - **Layout switch:** Page (default), Split (any two views side by side, resizable) and All (the
   three panels). The choice is remembered per browser.
+- **Small windows (step R1, ADR-066):** a view adapts to **its own** width (container queries:
+  `env-view`, the stage's `stage`, the Network and Experiment views), so the same rules hold in
+  Page, Split, All and the drawer; only the top bar and the drawer's place follow the window. The
+  rules that change what is rendered are in `nav/narrow.ts` (tested): a window under 860 px wraps
+  the top bar into two rows, puts the drawer under the view at full width and shows Split and All
+  as one scrolling column of full-width views (`StackLayout` in `App.tsx`; the workspace is a size
+  container, so the Environment takes one screen, `100cqh`); wider, Split and All panels have
+  minimum sizes of 320 and 280 px. A Network view under 560 px shows the compact summary (its rows
+  still select inputs and outputs everywhere) and a note instead of the diagram and "Lines show",
+  because the diagram's labels would be drawn under about 7.5 px there (12.5 of its 860 units). An
+  Environment view under 600 px folds the scenario fields behind a "Scenario" button naming the
+  track and driver. A stage under 600 px hides the minimap, stacks its top bars and folds its
+  legends behind a "Legend" chip (they stay in the page); between 600 and 700 px the camera bar
+  shows icons only, so the two top bars keep one row each (step M1); under 1120 px the telemetry
+  drops its fitness group, and otherwise wraps rather than hiding a group (the step group's
+  "Looking back: now is step n" wraps inside the group). In a drawer the stage fills the drawer's
+  height, as in the prototype (step R2; R1 had made it 4 : 3).
+  Experiment panels go full width under 860 px of view, the generation bar stops being sticky,
+  long buttons wrap and the stats go two by two under 700 px (one per row only under 280 px), and
+  wide tables scroll sideways inside their panel. `e2e/small.spec.ts` checks every layout at 390,
+  768 and 1440 px: no sideways scroll, no control outside its view, the track on screen.
+- **View headers:** the view's title, its question from `nav/views.ts` (`ViewQuestion`, step M1:
+  "What does the car do?", "Why did it do that?", "How did it come to do that?"; an Experiment
+  header names its tool, such as Timeline, then the question), then the view's controls on the
+  right. A view under 600 px drops the question.
 - **Top bar (task S1):** dark in both themes; the brand mark, the view tabs (links, each with its
   view's question as a tooltip), the **breadcrumb** and, on the right, the layout switch, the theme
   switch and the connection badge. The breadcrumb (`components/Breadcrumb.tsx`) shows the shared
@@ -880,9 +917,12 @@ changed and only for the car and step it was asked about; the trail and the netw
 when they are the selected car's. A derived store, subscribed once to the three stores, rebuilds the
 world only when one of these inputs is a different object; components read it with `useWorld()`,
 the canvas loop with `getWorld()`. It leaves out the network's origin (lineage, checkpoint change),
-which stays in `views/network/hooks.ts` because it comes from REST. Components switch to it as the
-redesign rebuilds them (`Hud.tsx`, `EnvironmentView.tsx`, `NetworkView.tsx`, `WhatIfPanel.tsx`
-in steps E1–E3, N1–N3); until then nothing imports it.
+which stays in `views/network/hooks.ts` because it comes from REST. The plan was that components
+switch to it as the redesign rebuilt them (`Hud.tsx`, now `Telemetry.tsx`, `EnvironmentView.tsx`,
+`NetworkView.tsx`, `WhatIfPanel.tsx`, in steps E1–E3 and N1–N3). *As built at the end of the
+redesign (step M1, 2026-11-30):* none did. `world.ts` and its tests exist, nothing in the app
+imports it, and the components still apply the three rules from the stores themselves. Whether a
+later step switches them over or the module is removed is an open decision.
 
 ### 8.2 Linking behaviour
 
@@ -969,6 +1009,18 @@ floating card (`net-tip`) with only numbers Python sent; the read-out line keeps
 With an output selected, its four strongest contributors (largest |w·a| in Python's receipt,
 `strongestInto`) stay lit (`data-path`). The lineage sentence names the parents' ranks
 (`originText`).
+
+*Since step F1 (ADR-068, api v1.26):* **Lines show: Weights / Flow / Mutation / Change**
+(`show-flow`). Flow draws each line by what it carries now, Python's c = w · a from
+`explain.contributions` (`data-carries`), against the largest |c| of its layer (`flowStroke`:
+s = |c| / max, width 0.3 + 4.4·s^1.3 px, opacity 0.04 + 0.92·s^1.5; legend `network-flow-legend`);
+it follows a look-back. With an output selected, the strongest *routes* back to the inputs stay
+lit in every mode (`strongestRoutes`: the 4 largest |c| into the output, then the 2 largest into
+each of those neurons, and so on; at most 28 lines for [7, 16, 16, 2]; only ranking happens in the
+browser). The hover card shows "carries w × a" for every layer. Flow and the routes follow the
+frames at most 15 times a second (`FLOW_INTERVAL_MS`, the newest value always shown); the
+visible lines and the transparent hit curves are separate layers (`Edges`, `EdgeHits`), so only
+the lines are redrawn, and in Flow the lines skip their opacity fade (`net-edges-live`).
 
 *Since redesign step X2, the Timeline as a dashboard:* `Timeline.tsx` lays the tool out on a
 12-column grid (`.dash`, container queries on the view: panels go full width under 860 px). On

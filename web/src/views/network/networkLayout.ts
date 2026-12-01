@@ -122,9 +122,52 @@ export function strongestInto(
     .map(({ from }) => edgeKey(lastLayer, from, output));
 }
 
-/** What the lines show (N11): the weights, a GA child's mutation, or a replay's change. */
-export type LineMode = "weights" | "mutation" | "change";
-export const LINE_MODES: readonly LineMode[] = ["weights", "mutation", "change"];
+/**
+ * The strongest routes from the inputs to output `output` (step F1), as connection keys.
+ * `contributions[l][j][i]` is Python's c = W_l[j, i] · a_l[i] for every weight layer. Walking back
+ * from the output: keep the `fan[0]` largest |c| into it (as `strongestInto`), then for each
+ * neuron those lines start from its `fan[1]` largest, and so on to the inputs (a layer past the
+ * end of `fan` keeps its last entry). Only ranking happens here.
+ * Example: c_0 = [[0.8, −0.2], [0.2, 0.5]], c_1 = [[0.9066, −0.3022]], fan [1] → 1-0-0, 0-0-0:
+ * input 1 → hidden 1 → Steer (hidden 2's own strongest line, from input 2, is not on the route).
+ */
+export function strongestRoutes(
+  contributions: readonly (readonly (readonly number[])[])[],
+  output: number,
+  fan: readonly number[] = [4, 2, 2],
+): string[] {
+  const keys: string[] = [];
+  let targets = [output];
+  for (let layer = contributions.length - 1, depth = 0; layer >= 0; layer--, depth++) {
+    const k = fan[Math.min(depth, fan.length - 1)] ?? 1;
+    const next = new Set<number>();
+    for (const to of targets) {
+      const row = contributions[layer]?.[to];
+      if (row === undefined) continue;
+      for (const key of strongestInto(row, to, layer, k)) {
+        if (!keys.includes(key)) keys.push(key);
+        next.add(Number(key.split("-")[1]));
+      }
+    }
+    targets = [...next].sort((a, b) => a - b);
+  }
+  return keys;
+}
+
+/**
+ * A line in Flow (step F1): what it carries now, c = w · a, against the largest |c| of its layer,
+ * s = |c| / max: width 0.3 + 4.4·s^1.3 px and opacity 0.04 + 0.92·s^1.5 (the prototype's design;
+ * the powers fade small flows). Example: c = 0.5 in a layer whose largest is 0.8 → s = 0.625,
+ * width 2.69 px.
+ */
+export function flowStroke(c: number, layerMax: number): { sign: Sign; width: number; opacity: number } {
+  const s = Math.min(1, Math.abs(c) / Math.max(layerMax, 1e-9));
+  return { sign: signOf(c), width: 0.3 + 4.4 * s ** 1.3, opacity: 0.04 + 0.92 * s ** 1.5 };
+}
+
+/** What the lines show (N11, F1): the weights, the flow now, a GA child's mutation, or a replay's change. */
+export type LineMode = "weights" | "flow" | "mutation" | "change";
+export const LINE_MODES: readonly LineMode[] = ["weights", "flow", "mutation", "change"];
 
 /** The mode actually drawn: the chosen one if it is available, else the weights. */
 export function lineModeShown(choice: LineMode, available: Record<LineMode, boolean>): LineMode {

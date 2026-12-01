@@ -1,5 +1,10 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
+// Step R1 (ADR-066): these tests use the All layout, whose views are about 620 px wide in a 1920 px
+// window. In Playwright's default 1280 px window they would be about 412 px, where the Network view
+// shows its compact summary instead of the diagram and the Environment folds its scenario fields.
+test.use({ viewport: { width: 1920, height: 1080 } });
+
 // Population mode (task 7.6, ADR-057): a whole GA generation races in the Environment view,
 // coloured by its fitness rank, with an earlier generation's champion as a ghost; clicking a car
 // shows its own network. global-setup.ts trains a 2-generation GA run (tag "e2e").
@@ -47,7 +52,7 @@ test("a GA generation races from the timeline, and any car can be inspected", as
 
   // Race for a while at full speed, then pause: the cars have spread out.
   await page.getByTestId("camera-fit").click();
-  await page.getByTestId("select-speed").selectOption("8");
+  await page.getByTestId("speed-8").click();
   await page.getByTestId("btn-play").click();
   await expect.poll(async () => Number(await page.getByTestId("hud-step").textContent()), { timeout: 20_000 }).toBeGreaterThan(300);
   if ((await page.getByTestId("btn-play").textContent()) === "Pause") await page.getByTestId("btn-play").click();

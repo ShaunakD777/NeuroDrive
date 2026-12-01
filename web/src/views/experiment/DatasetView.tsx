@@ -12,6 +12,7 @@ import { barRect, formatNumber, linearScale, niceTicks } from "./charts";
 import { barSpan, denseStretches, episodeKind, formatShare, type MapPalette, nearestPoint, parseHex, pointColour, sharedColourScale } from "./datasetMap";
 import { Missing } from "./Evolution";
 import { Figure, Plot, useBox, YAxis } from "./Plot";
+import { ViewQuestion } from "../../components/ViewQuestion";
 
 /** What each quantity means, in words, for the axis titles. */
 const MEANING: Record<string, string> = {
@@ -663,6 +664,7 @@ export function DatasetView({ headerExtra }: { headerExtra?: ReactNode }) {
     <section className="view toylab dash-view" data-testid="datasets">
       <div className="view-header">
         <h2>Datasets</h2>
+        <ViewQuestion view="experiment" />
         {headerExtra}
       </div>
 

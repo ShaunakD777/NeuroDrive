@@ -72,7 +72,7 @@ from neurodrive.env.track import Track
 from neurodrive.env.world import Status, World, WorldConfig
 from neurodrive.experiment.exam import EXAM_V1, shifted_starts
 from neurodrive.experiment.store import _git_info
-from neurodrive.explain.contributions import neuron_contributions
+from neurodrive.explain.contributions import layer_contributions, neuron_contributions
 from neurodrive.explain.sensitivity import sensitivity
 from neurodrive.learn.evolution.ga import ranking
 from neurodrive.learn.evolution.random_search import start_fitness
@@ -928,7 +928,8 @@ def _wire_trace(trace: ForwardTrace) -> NetworkTrace:
 
 
 def _explanation(network: Network, trace: ForwardTrace, observation: np.ndarray) -> Explanation:
-    """Receipts of both outputs and the output-by-input sensitivity table (explain/, task 2.9)."""
+    """Receipts of both outputs, the output-by-input sensitivity table (explain/, task 2.9) and
+    every layer's contributions W_l[j, i] * a_l[i] (step F1, ADR-068)."""
     last = network.spec.n_layers - 1
     receipts = []
     for m in range(network.spec.n_outputs):
@@ -946,4 +947,8 @@ def _explanation(network: Network, trace: ForwardTrace, observation: np.ndarray)
     return Explanation(
         receipts=receipts,
         sensitivity=np.round(sensitivity(network, observation), 4).tolist(),
+        contributions=[
+            np.round(layer_contributions(network, trace, layer), 4).tolist()
+            for layer in range(network.spec.n_layers)
+        ],
     )
