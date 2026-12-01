@@ -2264,3 +2264,23 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   tanh before it reaches the next layer, so a large push into a saturated neuron may matter little.
   Comparing the routes with the sensitivity table (exact slopes) on a trained network would show
   how often the two agree.
+
+### 2026-12-01 — Redesign small steps complete (tag `phase-visual-small`)
+- What was built: R1, every view working from 390 to 1920 px wide in Page, Split and All (a
+  stacked layout under 860 px, the compact network summary under 560 px of view, folded scenario
+  fields and legends); M1, the migration's six closing checks (no test lost, the same clicks give
+  identical `/ws/live` messages before and after the redesign, screenshots beside the prototype's,
+  the prototype kept frozen, ADR-067); R2, the user's look at R1 and M1 (less text under the
+  track, Step and Reset as icons, speed buttons, km/h with mph, switches for the rays and the
+  trail, the drawer's track filling the drawer); F1, every layer's weight × value from Python
+  (api v1.26, ADR-068), the "Flow" line mode and the strongest routes back to the inputs. Final
+  checks on F1's commit: 2,119 Python tests (one skipped without PyTorch), 330 web unit tests,
+  all 98 browser tests and every pre-commit hook passed.
+- What was learned: the redesign is finished when the app does what the prototype only showed,
+  with Python still computing every number: F1 was the one design that needed the server to send
+  more, and it was the one where drawing, not data, turned out to be the cost (800 SVG elements
+  and 400 CSS fades restarted every frame). Measuring before and after each fix was what told
+  them apart.
+- Open questions: the world selector (switch the views to it or remove it) and the random
+  network's origin line are still open from M1; does the lit route agree with the sensitivity
+  table on trained networks? Phase 8 starts with task 8.1, which includes the exam strip (F2).
