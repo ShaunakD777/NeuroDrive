@@ -52,7 +52,7 @@ test("a GA generation races from the timeline, and any car can be inspected", as
 
   // Race for a while at full speed, then pause: the cars have spread out.
   await page.getByTestId("camera-fit").click();
-  await page.getByTestId("select-speed").selectOption("8");
+  await page.getByTestId("speed-8").click();
   await page.getByTestId("btn-play").click();
   await expect.poll(async () => Number(await page.getByTestId("hud-step").textContent()), { timeout: 20_000 }).toBeGreaterThan(300);
   if ((await page.getByTestId("btn-play").textContent()) === "Pause") await page.getByTestId("btn-play").click();

@@ -98,6 +98,10 @@ export function EnvironmentView({
   const bottomRef = useRef<HTMLDivElement>(null);
   const bottomHeightRef = useRef(0);
   const [dragging, setDragging] = useState(false);
+  // The camera bar's switches for the selected car's rays and trail (step R2): on at start, not
+  // saved. The drawer has no camera bar, so it always shows both.
+  const [showRays, setShowRays] = useState(true);
+  const [showTrail, setShowTrail] = useState(true);
 
   const geometry = useLive((s) => s.geometry);
   const frame = useLive((s) => s.frame);
@@ -165,7 +169,7 @@ export function EnvironmentView({
     const highlight = raysFor(useSelection.getState(), frame?.selected);
     const sensitivityRays = raySensitivity(moment === null ? frame?.selected?.explain : moment.explain, output);
     const car = frame === null ? null : frame.cars;
-    const trail = live.trail !== null && live.trail.car === selected ? live.trail : null;
+    const trail = (compact || showTrail) && live.trail !== null && live.trail.car === selected ? live.trail : null;
     // Follow the selected car a little ahead of it (task E3), or the place it was at while an
     // earlier step is looked at; or show the whole track clear of the floating panels; or keep the
     // view the mouse left (free).
@@ -225,6 +229,7 @@ export function EnvironmentView({
       compact,
       highlight,
       raySensitivity: sensitivityRays,
+      showRays: compact || showRays,
       ghost: activeGhost(live, useSelection.getState().whatIf),
       trail:
         trail === null
@@ -253,6 +258,7 @@ export function EnvironmentView({
     canvas.dataset.camera = `${camera.cx.toFixed(3)}:${camera.cy.toFixed(3)}:${camera.scale.toFixed(4)}`;
     canvas.dataset.cameraMode = mode;
     canvas.dataset.trailValues = (trailValues(trail, output) ?? []).join(","); // what colours it
+    canvas.dataset.rays = compact || showRays ? "shown" : "hidden"; // the camera bar's switch (R2)
     // Where each car is on screen (CSS pixels), so browser tests can click a particular car.
     canvas.dataset.cars =
       car === null
@@ -262,7 +268,7 @@ export function EnvironmentView({
             .join(",");
     // While a glide runs, draw again next display frame even if nothing else changes.
     if (transitionRef.current !== null) scheduleRef.current();
-  }, [size, mode, zoom, compact, fitPoints]);
+  }, [size, mode, zoom, compact, fitPoints, showRays, showTrail]);
 
   // Redraw when anything the picture depends on changes, at most once per display frame.
   useEffect(() => {
@@ -393,6 +399,12 @@ export function EnvironmentView({
   const [scenarioOpen, setScenarioOpen] = useState(false);
   // On a narrow stage the legends fold behind a chip (CSS hides them below 600 px of stage).
   const [legendOpen, setLegendOpen] = useState(false);
+  // The trail's colour key shows on the track only while the trail is drawn and coloured by an
+  // output (step R2; it was a line under the strip); what the plain trail is, is the switch's tooltip.
+  const trailShown = useLive((s) => s.trail !== null && s.trail.steps.length > 0 && s.trail.car === s.frame?.selected?.index);
+  const trailKey = !compact && showTrail && trailShown && output !== null;
+  const trailSeconds = useLive((s) => s.scenario?.trail_seconds ?? 60);
+  const trailHint = `Trail: where the selected car has been in the last ${trailSeconds} s; while paused, click a point of it to look back. Click Steer or Throttle on the Network page to colour it by that decision.`;
 
   return (
     <section
@@ -473,13 +485,18 @@ export function EnvironmentView({
                   onModeChange={setMode}
                   onZoomIn={() => zoomBy(1.25)}
                   onZoomOut={() => zoomBy(0.8)}
+                  showRays={showRays}
+                  showTrail={showTrail}
+                  onToggleRays={() => setShowRays(!showRays)}
+                  onToggleTrail={() => setShowTrail(!showTrail)}
+                  trailHint={trailHint}
                 />
                 {mode !== "fit" && <Minimap />}
               </div>
             </div>
             <div className="stage-bottom" ref={bottomRef}>
               <StageBanners compact={false} />
-              {(ghost !== null || sensitivityRow !== null || race !== null) && (
+              {(ghost !== null || sensitivityRow !== null || race !== null || trailKey) && (
               <div className="stage-legends" data-open={legendOpen ? "true" : "false"}>
                 <button
                   type="button"
@@ -540,6 +557,16 @@ export function EnvironmentView({
                     thicker = stronger.
                   </div>
                 )}
+                {trailKey && (
+                  <div className="stage-legend" data-testid="trail-legend">
+                    Trail coloured by {output}:{" "}
+                    <i className="legend-line" style={{ background: "var(--track-pos)" }} aria-hidden="true" />{" "}
+                    <span className="ray-legend-pos">blue</span> = {output === "steer" ? "steering right" : "accelerating"},{" "}
+                    <i className="legend-line" style={{ background: "var(--track-neg)" }} aria-hidden="true" />{" "}
+                    <span className="ray-legend-neg">orange</span> = {output === "steer" ? "steering left" : "braking"};
+                    thicker = stronger.
+                  </div>
+                )}
               </div>
             )}
 
@@ -549,13 +576,6 @@ export function EnvironmentView({
         )}
       </div>
       {!compact && <TrailPanel />}
-      {!compact && (
-        <p className="env-hint">
-          Arrow keys or W A S D drive (press Play first) · scroll to zoom · drag to move the view ·
-          double-click to follow the car · click a car to select it · while paused, click its trail to
-          look back. Hover a control for what it does.
-        </p>
-      )}
     </section>
   );
 }

@@ -107,7 +107,7 @@ test("a replayed checkpoint drives exactly as its exam card says", async ({ page
   const rows = page.getByTestId("timeline-card-row");
   await expect(rows).toHaveCount(10);
 
-  await page.getByTestId("select-speed").first().selectOption("8");
+  await page.getByTestId("speed-8").first().click();
   await page.getByTestId("btn-play").first().click();
   await expect(page.getByTestId("btn-play").first()).toBeDisabled({ timeout: 90_000 }); // every car stopped
 

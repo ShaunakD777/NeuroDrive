@@ -793,11 +793,18 @@ them (`npm run gen:types`), so the two sides cannot drift apart.
   row click selects the car. The tab is `drawerTab` in the layout store, remembered per browser.
 - **Environment page (task E3):** the scenario (track, driver, cars, start, the selected car, a
   race's generation, start and ghost) in the view header; on the stage, floating dark bars for
-  play, step, reset and speed (top left, with the record bar under it for the keyboard driver) and
-  for the camera (top right, with a minimap of the circuit while not showing the whole track); along
-  the bottom, the status banner, the legends and the telemetry strip (`Telemetry.tsx`, the former
-  HUD with the same test ids and text formats); under the stage the look-back strip, the selected
-  car's steer and throttle over the remembered steps with the slider laid over them. The camera
+  play, step, reset and speed (top left, with the record bar under it for the keyboard driver;
+  since step R2 Step and Reset are icons and the speed is a row of buttons 0.5× to 8×,
+  `speed-<factor>` in the group `select-speed`) and for the camera (top right: switches for the
+  selected car's rays and trail, `toggle-rays` and `toggle-trail`, on at start and not saved; Follow
+  car, Whole track and zoom; a minimap of the circuit while not showing the whole track); along the
+  bottom, the status banner, the legends (the rays' and, while the trail is coloured by an output,
+  the trail's, `trail-legend`) and the telemetry strip (`Telemetry.tsx`, the former HUD with the
+  same test ids; the speed in km/h with mph under it, step R2, while `data-value` stays m/s); under
+  the stage the look-back strip, the selected car's steer and throttle over the remembered steps
+  with the slider laid over them and, in its right column, the readout of the step shown and "Back
+  to now" while looking back. Nothing is written under the strip (step R2: the help line went; a
+  control's tooltip says what it does, the keyboard driver's telemetry names its keys). The camera
   glides between targets (`geometry.ts` `easeCamera`, 450 ms, ease-out; none with reduced
   motion, which the browser tests set), looks ahead of a followed car (`lookAhead`), and keeps
   Whole track and the followed point in the area the panels leave free (`fitCamera` margins per
@@ -822,7 +829,8 @@ them (`npm run gen:types`), so the two sides cannot drift apart.
   legends behind a "Legend" chip (they stay in the page); between 600 and 700 px the camera bar
   shows icons only, so the two top bars keep one row each (step M1); under 1120 px the telemetry
   drops its fitness group, and otherwise wraps rather than hiding a group (the step group's
-  "Looking back: now is step n" wraps inside the group). In any drawer the stage has a 4 : 3 shape.
+  "Looking back: now is step n" wraps inside the group). In a drawer the stage fills the drawer's
+  height, as in the prototype (step R2; R1 had made it 4 : 3).
   Experiment panels go full width under 860 px of view, the generation bar stops being sticky,
   long buttons wrap and the stats go two by two under 700 px (one per row only under 280 px), and
   wide tables scroll sideways inside their panel. `e2e/small.spec.ts` checks every layout at 390,

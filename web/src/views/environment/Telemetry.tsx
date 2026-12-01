@@ -5,7 +5,7 @@ import { raysFor, useSelection } from "../../state/selection";
 import { describeOutput } from "../network/inspect";
 import { bodyCss, bodyOf } from "./cars";
 import { carRole, roleLabel } from "./population";
-import { describeStatus, formatRayAngle, formatSpeed, type StatusText } from "./status";
+import { describeStatus, formatRayAngle, formatSpeed, speedUnits, type StatusText } from "./status";
 
 // The read-outs over the track (task E3, recommendation E11): a telemetry strip docked along the
 // bottom of the stage instead of the tall HUD table that covered the top left of the track, a
@@ -111,6 +111,8 @@ export function Telemetry({ compact }: { compact: boolean }) {
     );
   }
   const { frame, scenario, geometry, moment, i, text, speed, steer, throttle, progress, step, time, rays } = shown;
+  // Speed in km/h, large, with mph under it (step R2); `data-value` stays in m/s, Python's unit.
+  const { kmh, mph } = speedUnits(speed);
   const chip = (
     <span className="hud-chip" data-testid="hud-status" data-kind={text.kind}>
       <Chip kind={CHIP[text.kind]}>{text.label}</Chip>
@@ -153,7 +155,7 @@ export function Telemetry({ compact }: { compact: boolean }) {
       : race !== null
         ? null
         : scenario.policy === "keyboard"
-        ? "arrow keys or W A S D"
+        ? "arrow keys or W A S D drive, after Play"
         : `${count} car${count === 1 ? "" : "s"} · ${scenario.track}`;
 
   return (
@@ -169,9 +171,11 @@ export function Telemetry({ compact }: { compact: boolean }) {
 
       <div className="tele-group tele-speed">
         <span className="eyebrow">Speed</span>
-        <span className="tele-mid num" data-testid="hud-speed" data-value={speed}>
-          {formatSpeed(speed)}
+        <span className="tele-speed-big num" data-testid="hud-speed" data-value={speed}>
+          {kmh}
+          <small>km/h</small>
         </span>
+        <span className="tele-sub num">{mph} mph</span>
       </div>
 
       <div className="tele-group tele-actions">

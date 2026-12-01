@@ -156,6 +156,8 @@ export interface Scene {
    * `--track-neg` = it falls) and drawn thicker the stronger it is, instead of the distance colours.
    */
   raySensitivity: number[] | null;
+  /** Whether the selected car's rays and their labels are drawn (the camera bar's switch, step R2). */
+  showRays: boolean;
   /**
    * The what-if ghost (ADR-026), or null: the selected car's next second if it held its real
    * action (dashed path) or the what-if action (solid path, ending in a see-through ghost car).
@@ -266,7 +268,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, theme: Theme, scene: Sc
     if (!scene.compact) drawBoards(ctx, theme, trackArt(scene.geometry), scene.camera, scene.size);
   }
   drawTrail(ctx, theme, scene);
-  drawRays(ctx, theme, scene);
+  if (scene.showRays) drawRays(ctx, theme, scene);
   drawGhostPaths(ctx, theme, scene);
   ctx.save();
   ctx.setTransform(base.multiply(new DOMMatrix(worldTransform(scene.camera, scene.size))));

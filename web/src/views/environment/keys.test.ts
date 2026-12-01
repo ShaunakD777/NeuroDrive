@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { DRIVING_KEYS, inputFromKeys } from "./keys";
-import { describeStarts, describeStatus, formatRayAngle, formatSpeed } from "./status";
+import { describeStarts, describeStatus, formatRayAngle, formatSpeed, speedUnits } from "./status";
 
 const held = (...codes: string[]) => new Set(codes);
 
@@ -48,9 +48,16 @@ describe("status words", () => {
     expect(describeStatus(9).label).toBe("Status 9");
   });
 
-  it("formats speed in m/s and km/h", () => {
-    expect(formatSpeed(10)).toBe("10.0 m/s (36 km/h)");
-    expect(formatSpeed(0)).toBe("0.0 m/s (0 km/h)");
+  it("formats speed in km/h, then mph (step R2)", () => {
+    expect(formatSpeed(10)).toBe("36 km/h (22 mph)"); // 10 × 3.6 = 36; 10 × 2.2369 = 22.4
+    expect(formatSpeed(17.5)).toBe("63 km/h (39 mph)"); // 63.0 and 39.1: the Brief's example
+    expect(formatSpeed(0)).toBe("0 km/h (0 mph)");
+  });
+
+  it("converts with the exact mile: 26.8224 m/s is 60 mph and 96.56 km/h", () => {
+    // 60 mph = 60 × 1,609.344 m ÷ 3,600 s = 26.8224 m/s exactly
+    expect(speedUnits(26.8224)).toEqual({ kmh: 97, mph: 60 });
+    expect(speedUnits(-5)).toEqual({ kmh: -18, mph: -11 }); // reversing keeps its sign
   });
 
   it("formats ray angles with a signed number of degrees", () => {

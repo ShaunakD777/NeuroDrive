@@ -15,7 +15,7 @@ test("the expert drives through both hairpins and the Network page explains it h
   await expect(page.getByTestId("hud-step")).toHaveText("0");
 
   // The hairpins are about 300 m and 500 m in; 600 m means the car went through both.
-  await page.getByTestId("select-speed").selectOption("8");
+  await page.getByTestId("speed-8").click();
   await page.getByTestId("btn-play").click();
   await expect
     .poll(async () => Number((await page.getByTestId("hud-progress").innerText()).split(" ")[0]), {

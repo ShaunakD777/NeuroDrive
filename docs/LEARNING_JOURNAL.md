@@ -2203,3 +2203,30 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   a check that they did. And two planned details (ray and trail toggles, the random network's
   origin line) were never built and never reported.
 - Open question: switch the four components to the world selector, or remove it with an ADR?
+
+### 2026-12-01 — Redesign step R2: after the user's look, a clearer Environment and a fuller drawer
+- What was built: five of the six changes asked for after looking at the comparison images. The
+  help line, the look-back readout and the trail's colour key no longer stand under the strip: the
+  help is in the controls' tooltips and the keyboard driver's telemetry, the readout is in the
+  strip's right column, and the trail's key is on the track only while the trail is coloured. Step
+  and Reset are icons and the speed is a row of buttons (0.5× to 8×). The telemetry shows km/h
+  large with mph under it. Two camera-bar switches hide the selected car's rays and trail
+  (`toggle-rays`, `toggle-trail`, one of M1's planned-but-never-built details). The Environment
+  drawer's track fills the drawer's height, as in the prototype, reversing R1's 4 : 3 shape.
+- Concept: a screen budget. Each line of text costs space that the thing being studied could use,
+  so a line earns its place only if it says something you cannot already see; a one-time hint goes
+  in a tooltip, a colour key beside what it colours and only while it is coloured. And unit
+  conversion at the edge: Python keeps metres and seconds, the browser only writes the number
+  differently, and the tests keep reading the m/s value.
+- Key equation(s) in words: km/h = v × 3.6 and mph = v × 3,600 ÷ 1,609.344 ≈ v × 2.2369, with v
+  the speed in metres per second; 17.5 m/s is 63 km/h and 39 mph, and 26.8224 m/s is exactly
+  60 mph (the unit test checks both).
+- What we observed: the new switch test failed with a planted fault (the trail switch ignored) and
+  passed without it. The full browser suite (97, one new) passed once the drawer's "fill the
+  height" got a floor of 240 px: under a narrow window the drawer sits under the view and has no
+  height of its own, so the stage had collapsed to 1 px and the phone checks of R1 caught it.
+- Surprise or difficulty: "fill the available height" only means something when a parent has a
+  height. The same CSS rule is right in a side drawer and wrong in a stacked one; R1's 4 : 3 had
+  hidden that by never asking for the parent's height.
+- Open question: the user's second point, lighting the whole route back to the inputs, needs every
+  layer's weight × value from Python (step F1, API v1.26).

@@ -41,9 +41,25 @@ export function describeStatus(code: StatusCode): StatusText {
   }
 }
 
-/** Speed in metres per second as "12.3 m/s (44 km/h)". */
+/** Metres in a mile (the international mile, exactly). */
+const METRES_PER_MILE = 1609.344;
+
+/**
+ * A speed v in metres per second (Python's unit) in the units the screen shows (step R2): km/h =
+ * v × 3,600 ÷ 1,000 = v × 3.6 and mph = v × 3,600 ÷ 1,609.344 ≈ v × 2.2369, each rounded to a whole
+ * number. For v = 17.5: 63 km/h and 39 mph.
+ */
+export function speedUnits(metresPerSecond: number): { kmh: number; mph: number } {
+  return {
+    kmh: Math.round(metresPerSecond * 3.6),
+    mph: Math.round((metresPerSecond * 3600) / METRES_PER_MILE),
+  };
+}
+
+/** Speed in metres per second written as "63 km/h (39 mph)". */
 export function formatSpeed(metresPerSecond: number): string {
-  return `${metresPerSecond.toFixed(1)} m/s (${Math.round(metresPerSecond * 3.6)} km/h)`;
+  const { kmh, mph } = speedUnits(metresPerSecond);
+  return `${kmh} km/h (${mph} mph)`;
 }
 
 /** A ray's angle (radians, relative to the heading, left positive) as "+60°", "0°", "−30°". */

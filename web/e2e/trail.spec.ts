@@ -67,7 +67,9 @@ test("the trail grows one point per step and is coloured by the selected output"
     await expect(page.getByTestId("hud-step")).toHaveText(String(t));
   }
   await expect.poll(async () => (await trailPoints(canvas)).map((p) => p.step)).toEqual([...Array(10).keys()]);
-  await expect(page.getByTestId("trail-legend")).toContainText("Click Steer or Throttle");
+  // plain trail: no colour key on the track; what the trail is, is its switch's tooltip (step R2)
+  await expect(page.getByTestId("trail-legend")).toHaveCount(0);
+  await expect(page.getByTestId("toggle-trail").first()).toHaveAttribute("data-tip", /Click Steer or Throttle/);
   await expect(canvas).toHaveAttribute("data-trail-values", "");
 
   await page.getByTestId("net-node-3-0").click(); // Steer
@@ -115,7 +117,7 @@ test("clicking a point on the trail jumps the views to that step", async ({ page
   // the whole width for the stage: in a column of All, its floating bars cover the trail behind a
   // followed car (task E3)
   await page.getByRole("group", { name: "Layout" }).getByRole("button", { name: "Page" }).click();
-  await page.getByTestId("select-speed").selectOption("4");
+  await page.getByTestId("speed-4").click();
   await page.getByTestId("btn-play").click();
   await page.waitForTimeout(1500); // about 180 steps
   await page.getByTestId("btn-play").click(); // Pause
@@ -205,4 +207,36 @@ test("while looking back the HUD shows that step: speed, status, action, progres
   await page.getByTestId("trail-live").click();
   await expect(page.getByTestId("hud-past")).toHaveCount(0);
   expect(await hud()).toEqual(seen[6]);
+});
+
+test("the camera bar's switches hide the selected car's rays and its trail, and bring them back", async ({ page }) => {
+  // Step R2: the prototype's `toggle-rays` and `toggle-trail`, on at start.
+  await page.goto("/#/environment");
+  await expect(page.getByTestId("hud-step")).toHaveText("0");
+  const canvas = page.getByTestId("environment-canvas");
+  for (let t = 1; t <= 5; t++) {
+    await page.getByTestId("btn-step").click();
+    await expect(page.getByTestId("hud-step")).toHaveText(String(t));
+  }
+  const rays = page.getByTestId("toggle-rays");
+  const trail = page.getByTestId("toggle-trail");
+  await expect(rays).toHaveAttribute("aria-pressed", "true");
+  await expect(trail).toHaveAttribute("aria-pressed", "true");
+  await expect(canvas).toHaveAttribute("data-rays", "shown");
+  await expect.poll(async () => ((await canvas.getAttribute("data-trail")) ?? "").split(",").length).toBe(5);
+
+  await rays.click();
+  await trail.click();
+  await expect(rays).toHaveAttribute("aria-pressed", "false");
+  await expect(trail).toHaveAttribute("aria-pressed", "false");
+  await expect(canvas).toHaveAttribute("data-rays", "hidden");
+  await expect(canvas).toHaveAttribute("data-trail", "");
+  // only the drawing: the telemetry still reads the rays, the strip still shows the steps
+  await expect(page.getByTestId("ray-0")).toBeVisible();
+  await expect(page.getByTestId("trail-slider")).toBeVisible();
+
+  await rays.click();
+  await trail.click();
+  await expect(canvas).toHaveAttribute("data-rays", "shown");
+  await expect.poll(async () => ((await canvas.getAttribute("data-trail")) ?? "").split(",").length).toBe(5);
 });
