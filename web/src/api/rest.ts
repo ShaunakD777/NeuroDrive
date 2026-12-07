@@ -12,6 +12,8 @@ import type {
   GenerationStarts,
   LaunchRequest,
   LaunchResponse,
+  MethodCompareRequest,
+  MethodCompareResponse,
   MutationView,
   RunDetail,
   RunListResponse,
@@ -165,6 +167,14 @@ export async function fetchConfigs(): Promise<ConfigListResponse> {
 /** Start `nd train` for a config with the CLI's overrides; resolves to the new run's id (`POST /api/runs`). */
 export async function launchRun(request: LaunchRequest): Promise<LaunchResponse> {
   return postJson<LaunchResponse>("/api/runs", request);
+}
+
+/**
+ * Runs of any driving method side by side on the Driving Exam (`POST /api/compare`, task 8.1): the
+ * table, the step-hold curves of one exam number on one budget currency and the native panels.
+ */
+export async function fetchMethodCompare(request: MethodCompareRequest): Promise<MethodCompareResponse> {
+  return postJson<MethodCompareResponse>("/api/compare", request);
 }
 
 /** Ask a running run to stop after its current unit (`POST /api/runs/{id}/stop`). */

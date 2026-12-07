@@ -161,7 +161,7 @@ neurodrive/
 │  ├─ src/state/                 selection store, layout store (Page/Split/All, drawers, theme), playback clock, runs watch + `/ws/runs` hook, world selector (task S2)
 │  ├─ src/views/environment/     canvas renderer, trails, HUD, population mode
 │  ├─ src/views/network/         SVG diagram, output inspector, what-if panel, diff
-│  ├─ src/views/experiment/      toy lab (ToyLab, LossChart, ...), Compare runs (CompareRuns, RunList, CompareChart), Training (TrainingRuns, LiveChart; task 5.8), Timeline (task 5.9), Datasets (DatasetView; task 6.2)
+│  ├─ src/views/experiment/      toy lab (ToyLab, LossChart, ...), Compare methods (Compare, ExamStrip, MethodChart; task 8.1), Compare runs (CompareRuns, RunList, CompareChart), Training (TrainingRuns, LiveChart; task 5.8), Timeline (task 5.9), Datasets (DatasetView; task 6.2)
 │  ├─ src/components/            shared UI pieces (top bar, breadcrumb, drawer, view panel); `ui/`: the redesign's shared controls (task S0)
 │  └─ src/styles/                stylesheets: tokens, base, one per view, imported in order by `index.css` (task S0)
 └─ docs/                         concept, architecture, roadmap, checklist, protocol, journal ...
@@ -483,7 +483,7 @@ data/demos/<dataset_id>/
   and provenance.
 - Shown by the dataset inspector (task 6.2, ADR-045; dense coverage and the comparator, ADR-046): `GET datasets` and `GET datasets/{id}` (§7).
 
-## 7. Server API (api v1.26, ADR-068, ADR-060, ADR-059, ADR-058, ADR-057, ADR-056, ADR-051, ADR-016, ADR-018, ADR-019, ADR-023, ADR-024, ADR-025, ADR-026, ADR-027, ADR-028, ADR-031, ADR-033, ADR-035, ADR-041, ADR-042, ADR-045, ADR-046, ADR-047, ADR-048, ADR-049)
+## 7. Server API (api v1.27, ADR-069, ADR-068, ADR-060, ADR-059, ADR-058, ADR-057, ADR-056, ADR-051, ADR-016, ADR-018, ADR-019, ADR-023, ADR-024, ADR-025, ADR-026, ADR-027, ADR-028, ADR-031, ADR-033, ADR-035, ADR-041, ADR-042, ADR-045, ADR-046, ADR-047, ADR-048, ADR-049)
 
 REST (`/api/...`):
 - `GET health` → `{status: "ok", version}` (`version` is the NeuroDrive package version)
@@ -603,6 +603,30 @@ REST (`/api/...`):
   `what_if` WebSocket command instead, ADR-025)
 - `POST explain/response` {run, units, output, input, range} → response curves
 - `POST compare` {run_ids} → aligned exam and budget tables
+  *As built (task 8.1, ADR-069, api v1.27):* body `{run_ids, metric, budget, selection}` (extra
+  fields refused): 1 to 100 run ids; `metric` one of `training_completion`, `training_progress`,
+  `heldout_completion`, `heldout_progress` (default), `heldout_crash`; `budget` one of `env_steps`
+  (default), `demo_frames`, `teacher_queries`, `wall_clock`, `unit`; `selection` `last` (default)
+  or `training`. → `{metric, budget, selection, exam_version, groups, panels, skipped}`
+  (`experiment/compare.py`, 6 significant digits): per group (a sweep, or a single run, in request
+  order) `{group_id, method, baseline, run_ids, seeds, units, seed_values, table, final_budget,
+  curve_x, curve_median, curve_q1, curve_q3, flat}`: `units[i]` the checkpoint run i contributes
+  (its last examined one, or the one chosen on the training track: highest training completion
+  rate, then training median progress, then the earliest), `seed_values[i]` that checkpoint's
+  `metric`, `table` the median, Q1 and Q3 of all five exam numbers across the seeds,
+  `final_budget[i]` run i's budget at its last examined checkpoint; the curve is the step-hold
+  curve (a seed's value at budget x = the score of its latest examined checkpoint with budget ≤ x;
+  points = every checkpoint budget of every seed from the largest first to the smallest final
+  budget), empty for a baseline and for seeds never examined at one common budget, `flat` when it
+  is the single point 0. A checkpoint's budget is its own unit's metrics line (`env_steps_total`,
+  `demo_frames_total`, `teacher_queries_total`, `wall_clock_s`, or the unit), 0 at unit 0.
+  `panels`: `{method, metric, objective, formula, groups}` per method, native metric and fitness
+  formula, each group `{group_id, run_ids, unit, median, q1, q3, n_present, n_finite,
+  n_diverged}` per unit (`stats.curve_bands`, null = +infinity): validation loss (training loss
+  without a validation set) for imitation and DAgger, `best_fitness` for the GA and random search.
+  `skipped`: runs without exam cards. Empty list or more than 100 ids → 422; unknown or malformed
+  id → 404; no run with exam cards, mixed exam versions, a card without its metrics line → 400.
+  Exam-card numbers are cached by path, modification time and size (`RunLibrary._card`).
 
 WebSocket `/ws/live` (one independent session per connection):
 - `hello` is sent first, on connect: `{type: "hello", version, api}` (`api` is the message-contract
@@ -1083,6 +1107,25 @@ on-track colours (`--track-neg` / `--track-mid` / `--track-pos` for steer and th
 two liveries for A and B) with a dark casing. Throttle stays on the diverging pair rather than a
 ramp: its zero (coasting) means something. The "Colour by" switch is the shared `Segmented` in
 the map's header.
+
+*Since task 8.1 (ADR-069), Compare methods:* a sixth Experiment tool, between Timeline and Compare
+runs. **Compare methods** (`Compare.tsx`): a note across the top (the exam is the only yardstick
+across methods), the run list (3 columns: `RunList` with every method that takes the exam, toy
+runs left out and counted; the newest baseline of each kind ticked on opening) beside the results
+(9): the controls (the table's checkpoint, "Last checkpoint" or "Chosen on the training track";
+the chart's exam number and budget currency), the **exam strip** (`ExamStrip.tsx`, DESIGN_SPEC
+§8.5: one row per group sorted by median, a dot per seed from `seed_values`, the median as a thick
+tick, Q1 to Q3 as a grey bar, the median training completion and the seed count at the right;
+baselines in the neutral colour), the exam table (all five numbers, median over IQR in each cell,
+the charted one shaded; learners first, then baselines), the exam chart (`MethodChart.tsx`:
+step-hold median lines in step-hold IQR bands, x at t = log₁₀(1 + x) so 0 stays on the axis,
+y the share from 0 to 1, each baseline a dashed line with its name, a marker at each curve's end,
+one point for a `flat` group, a note per group without a proper curve, a hover read-out of each
+group's held value) and the native panels (one `MethodChart` per panel, plain lines, log y for
+losses, x in the method's own unit; titled with the method, the metric and the fitness formula;
+never a shared axis). Every number comes from `POST /api/compare`; `compareMethods.ts` only maps
+budgets to pixels (`budgetPosition`, `budgetTicks`), draws step paths (`stepPath`,
+`stepBandPath`), finds the held point (`heldIndex`) and words the notes.
 
 ### 8.3 Output-neuron inspector (built up over phases)
 1. Readout: the value plus its physical meaning ("−0.93 = hard left").

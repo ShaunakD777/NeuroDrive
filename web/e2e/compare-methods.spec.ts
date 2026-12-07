@@ -1,0 +1,111 @@
+import { expect, test, type Page } from "@playwright/test";
+
+import { formatShare } from "../src/views/experiment/compareMethods";
+
+// "Compare methods" in the Experiment view (task 8.1, ADR-069). global-setup.ts trains a 3-unit
+// random search and a 2-generation GA run, both tagged "e2e" and examined at every checkpoint; the
+// newest of each is used here. The baselines in runs/ (`nd baseline`) are ticked on opening.
+
+interface RunSummary {
+  run_id: string;
+  method: string;
+}
+
+async function newest(page: Page, suffix: string): Promise<string> {
+  const { runs } = (await (await page.request.get("/api/runs")).json()) as { runs: RunSummary[] };
+  const run = runs.find((r) => r.run_id.endsWith(suffix)); // newest first
+  expect(run, `a run ending in ${suffix}`).toBeTruthy();
+  return run!.run_id;
+}
+
+async function openMethods(page: Page) {
+  await page.goto("/#/experiment");
+  await page.getByTestId("experiment-tab-methods").click();
+  await expect(page.getByTestId("compare-methods")).toBeVisible();
+  await expect(page.getByTestId("runlist-group").first()).toBeVisible({ timeout: 15_000 });
+}
+
+async function tick(page: Page, runId: string) {
+  await page.locator(`[data-testid="runlist-group"][data-group-id="${runId}"] input`).first().check();
+}
+
+test("compare methods: a GA run and a random search beside the baselines, on the exam", async ({ page }) => {
+  const ga = await newest(page, "-ga-e2e");
+  const rs = await newest(page, "-random_search-e2e");
+  await openMethods(page);
+
+  // The newest baselines are ticked for us: they show as rows and as dashed reference lines.
+  const baselineRows = page.locator('[data-testid="method-row"][data-baseline="true"]');
+  await expect(baselineRows.first()).toBeVisible({ timeout: 15_000 });
+  const nBaselines = await baselineRows.count();
+  await expect(page.getByTestId("method-reference")).toHaveCount(nBaselines);
+
+  await tick(page, ga);
+  await expect(page.locator(`[data-testid="method-row"][data-group-id="${ga}"]`)).toBeVisible();
+  await tick(page, rs);
+  const rsRow = page.locator(`[data-testid="method-row"][data-group-id="${rs}"]`);
+  await expect(rsRow).toBeVisible();
+  await expect(page.getByTestId("method-loading")).toHaveCount(0);
+
+  // One step line and band per learner; the baselines are lines, not series.
+  await expect(page.getByTestId("method-median")).toHaveCount(2 + 2); // exam chart + one per native panel
+  await expect(page.getByTestId("method-chart").getByTestId("method-band")).toHaveCount(2);
+  // Each method's own objective in its own panel: the GA's and random search's fitness apart.
+  await expect(page.getByTestId("method-native-panel")).toHaveCount(2);
+  await expect(page.getByTestId("method-native-panel").first().getByTestId("objective")).toHaveAttribute(
+    "data-kind",
+    "fitness",
+  );
+
+  // The table shows the server's numbers.
+  const ids = await page.locator('[data-testid="method-row"]').evaluateAll((rows) =>
+    rows.map((r) => r.getAttribute("data-group-id")!),
+  );
+  expect(ids).toContain(ga);
+  const answer = await (
+    await page.request.post("/api/compare", { data: { run_ids: [ga, rs], metric: "heldout_progress" } })
+  ).json();
+  const rsGroup = answer.groups.find((g: { group_id: string }) => g.group_id === rs);
+  await expect(rsRow.locator('[data-metric="heldout_progress"]')).toContainText(
+    formatShare(rsGroup.table.heldout_progress.median),
+  );
+  await expect(rsRow.getByTestId("method-units")).toHaveText(String(rsGroup.units[0]));
+
+  // The exam strip: one row per group of the table, one dot per seed (a single run: one dot).
+  await expect(page.getByTestId("exam-strip-row")).toHaveCount(ids.length);
+  const rsStrip = page.locator(`[data-testid="exam-strip-row"][data-group-id="${rs}"]`);
+  await expect(rsStrip.getByTestId("exam-strip-dot")).toHaveCount(1);
+});
+
+test("compare methods: another currency, another checkpoint rule", async ({ page }) => {
+  const ga = await newest(page, "-ga-e2e");
+  await openMethods(page);
+  await expect(page.locator('[data-testid="method-row"][data-baseline="true"]').first()).toBeVisible({
+    timeout: 15_000,
+  });
+  await tick(page, ga);
+  const row = page.locator(`[data-testid="method-row"][data-group-id="${ga}"]`);
+  await expect(row).toBeVisible();
+
+  // The GA spends no demonstration frames: one point at 0 and a note saying why.
+  await page.getByTestId("method-budget").selectOption("demo_frames");
+  await expect(page.getByTestId("method-curve-notes")).toContainText("spends no demonstration frames");
+  await expect(page.getByTestId("method-chart")).toContainText("against demonstration frames");
+
+  // The checkpoint chosen on the training track is the server's choice.
+  await page.getByTestId("method-selection-training").click();
+  await expect(page.getByTestId("method-table")).toContainText("chosen on the training track");
+  const answer = await (
+    await page.request.post("/api/compare", { data: { run_ids: [ga], selection: "training" } })
+  ).json();
+  await expect(row.getByTestId("method-units")).toHaveText(String(answer.groups[0].units[0]));
+
+  // Hovering the chart reads a group's median and IQR at the pointer.
+  await page.getByTestId("method-budget").selectOption("env_steps");
+  await expect(page.getByTestId("method-chart")).toContainText("against environment steps");
+  await expect(page.getByTestId("method-loading")).toHaveCount(0); // the layout has settled
+  const hit = page.getByTestId("method-chart").locator("rect.toy-hit");
+  const box = (await hit.boundingBox())!;
+  await hit.hover({ position: { x: box.width * 0.6, y: box.height / 2 } }); // scrolls it into view
+  await expect(page.getByTestId("method-chart-hover")).toContainText("median [Q1, Q3]");
+});

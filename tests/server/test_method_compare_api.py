@@ -1,0 +1,183 @@
+"""Tests for ``POST /api/compare``: methods side by side on the Driving Exam (api v1.27, task 8.1,
+ADR-069), on real trained run folders: a 2-seed GA sweep examined at every checkpoint, the random
+network for 2 seeds and the hand-wired neuron, and a toy run (no exam)."""
+
+import json
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from neurodrive.experiment.baselines import make_baselines
+from neurodrive.experiment.config import load_config, parse_config
+from neurodrive.experiment.runner import sweep_seeds, train_toy_run
+from neurodrive.experiment.stats import summarise
+from neurodrive.server.app import MAX_METHOD_COMPARE_RUNS, create_app
+from neurodrive.server.schemas import MethodCompareResponse
+
+pytestmark = pytest.mark.slow  # trains and examines runs (about 35 s)
+
+CONFIGS = Path(__file__).resolve().parents[2] / "configs"
+
+
+@pytest.fixture(scope="module")
+def runs(tmp_path_factory):
+    folder = tmp_path_factory.mktemp("runs")
+    config = parse_config(
+        {
+            "method": "ga",
+            "tag": "cmp",
+            "population": {"size": 5, "elite": 1},
+            "variation": {"mutation_rate": 0.1, "mutation_strength": 0.2},
+            "fitness": {"start_fractions": [0.0], "lateral_offsets": [0.0], "target_laps": 1},
+            "budget": {"units": 2},
+            "exams": True,
+        }
+    )
+    sweep, ga = sweep_seeds(config, [0, 1], folder)
+    baselines = make_baselines(folder, names=("random_network", "hand_neuron"), seeds=(0, 1))
+    toy = train_toy_run(load_config(CONFIGS / "toy_xor.yaml", tag="cmp", epochs=3), folder)
+    return {
+        "client": TestClient(create_app(runs_dir=folder, datasets_dir=folder / "none")),
+        "sweep": sweep,
+        "ga": [r.store for r in ga],
+        "random": [b.store for b in baselines if b.store.read_meta()["method"] == "random_network"],
+        "neuron": next(
+            b.store for b in baselines if b.store.read_meta()["method"] == "hand_neuron"
+        ),
+        "toy": toy.store,
+    }
+
+
+def ids(stores) -> list[str]:
+    return [s.path.name for s in stores]
+
+
+def post(runs, run_ids, **options):
+    answer = runs["client"].post("/api/compare", json={"run_ids": run_ids, **options})
+    assert answer.status_code == 200, answer.text
+    return MethodCompareResponse.model_validate(answer.json())
+
+
+def cards(store) -> dict[int, dict]:
+    return {
+        int(p.stem.removeprefix("unit_")): json.loads(p.read_text(encoding="utf-8"))
+        for p in (store.path / "exams").glob("unit_*.json")
+    }
+
+
+def test_the_answer_agrees_with_the_cards_and_metrics_lines(runs):
+    every = [
+        *ids(runs["ga"]),
+        *ids(runs["random"]),
+        runs["neuron"].path.name,
+        runs["toy"].path.name,
+    ]
+    result = post(runs, every)
+    assert result.metric == "heldout_progress" and result.budget == "env_steps"
+    assert result.selection == "last" and result.exam_version == 1
+    assert result.skipped == [runs["toy"].path.name]
+    ga, random, neuron = result.groups
+    assert ga.group_id == runs["sweep"] and ga.method == "ga" and ga.seeds == [0, 1]
+    assert random.baseline and neuron.baseline and not ga.baseline
+    # Table: each seed's last examined checkpoint, summarised across the seeds.
+    last = [cards(s)[2] for s in runs["ga"]]
+    assert ga.units == [2, 2]
+    expected = summarise([c["heldout"]["progress_frac_median"] for c in last])
+    assert ga.table.heldout_progress.median == pytest.approx(expected.median, rel=1e-5)
+    assert ga.seed_values == pytest.approx(
+        [c["heldout"]["progress_frac_median"] for c in last], rel=1e-5
+    )
+    crash = summarise([c["heldout"]["crash_rate"] for c in last])
+    assert ga.table.heldout_crash.q3 == pytest.approx(crash.q3, rel=1e-5)
+    # Budgets: the metrics line of the checkpoint's own unit.
+    finals = [s.read_metrics()[-1]["env_steps_total"] for s in runs["ga"]]
+    assert ga.final_budget == pytest.approx(finals, rel=1e-5)
+    # Curve: from 0 to the smaller final budget, every point a checkpoint budget of some seed.
+    steps = {0} | {r["env_steps_total"] for s in runs["ga"] for r in s.read_metrics()}
+    assert ga.curve_x[0] == 0 and ga.curve_x[-1] == pytest.approx(min(finals), rel=1e-5)
+    assert all(any(abs(x - b) <= 1e-5 * max(b, 1) for b in steps) for x in ga.curve_x)
+    assert len(ga.curve_x) == len(ga.curve_median) == len(ga.curve_q1) == len(ga.curve_q3)
+    # At the last point x = the smaller final budget, each seed holds its latest card spent by x.
+    x = min(finals)
+    held = []
+    for store in runs["ga"]:
+        spent = {0: 0} | {r["unit"]: r["env_steps_total"] for r in store.read_metrics()}
+        unit = max(u for u in cards(store) if spent[u] <= x)
+        held.append(cards(store)[unit]["heldout"]["progress_frac_median"])
+    assert ga.curve_median[-1] == pytest.approx(summarise(held).median, rel=1e-5)
+    # Baselines: their one card at unit 0, no curve.
+    neuron_card = cards(runs["neuron"])[0]
+    assert neuron.units == [0] and neuron.curve_x == []
+    assert neuron.table.heldout_progress.median == pytest.approx(
+        neuron_card["heldout"]["progress_frac_median"], rel=1e-5
+    )
+    assert random.run_ids == ids(runs["random"])
+    # The GA's own panel: best fitness so far per generation, its formula named.
+    (panel,) = result.panels
+    assert (panel.method, panel.metric, panel.objective, panel.formula) == (
+        "ga",
+        "best_fitness",
+        "fitness",
+        "time_bonus",
+    )
+    (bands,) = panel.groups
+    best = [[r["best_fitness"] for r in s.read_metrics()] for s in runs["ga"]]
+    assert bands.unit == [1, 2]
+    assert bands.median == pytest.approx(
+        [summarise(v).median for v in zip(*best, strict=True)], rel=1e-5
+    )
+
+
+def test_other_currencies_and_the_training_selection(runs):
+    by_unit = post(runs, ids(runs["ga"]), budget="unit", metric="training_progress")
+    assert by_unit.groups[0].curve_x == [0, 1, 2]
+    clock = post(runs, ids(runs["ga"]), budget="wall_clock")
+    assert clock.groups[0].final_budget == pytest.approx(
+        [s.read_metrics()[-1]["wall_clock_s"] for s in runs["ga"]], rel=1e-5
+    )
+    flat = post(runs, ids(runs["ga"]), budget="demo_frames")  # the GA records no demonstrations
+    assert flat.groups[0].curve_x == [0] and flat.groups[0].flat
+    chosen = post(runs, ids(runs["ga"]), selection="training")
+    for store, unit in zip(runs["ga"], chosen.groups[0].units, strict=True):
+        training = {
+            u: (c["training"]["completion_rate"], c["training"]["progress_frac_median"])
+            for u, c in cards(store).items()
+        }
+        best = max(training.values())
+        assert unit == min(u for u, v in training.items() if v == best)
+
+
+def test_refusals(runs):
+    client = runs["client"]
+    assert client.post("/api/compare", json={"run_ids": []}).status_code == 422
+    too_many = [runs["neuron"].path.name] * (MAX_METHOD_COMPARE_RUNS + 1)
+    assert client.post("/api/compare", json={"run_ids": too_many}).status_code == 422
+    one = ids(runs["ga"])[:1]
+    assert client.post("/api/compare", json={"run_ids": one, "metric": "loss"}).status_code == 422
+    assert client.post("/api/compare", json={"run_ids": one, "budget": "epochs"}).status_code == 422
+    assert client.post("/api/compare", json={"run_ids": one, "extra": 1}).status_code == 422
+    assert (
+        client.post("/api/compare", json={"run_ids": ["20260101-000000-ga-nope"]}).status_code
+        == 404
+    )
+    assert client.post("/api/compare", json={"run_ids": ["../etc"]}).status_code == 404
+    toy = client.post("/api/compare", json={"run_ids": [runs["toy"].path.name]})
+    assert toy.status_code == 400 and "exam card" in toy.json()["detail"]
+
+
+def test_a_card_changed_on_disk_is_read_again(runs, tmp_path):
+    import shutil
+
+    copy = tmp_path / "runs"
+    shutil.copytree(runs["neuron"].path, copy / runs["neuron"].path.name)
+    client = TestClient(create_app(runs_dir=copy, datasets_dir=copy / "none"))
+    run_id = runs["neuron"].path.name
+    first = client.post("/api/compare", json={"run_ids": [run_id]}).json()
+    path = copy / run_id / "exams" / "unit_0.json"
+    card = json.loads(path.read_text(encoding="utf-8"))
+    card["heldout"]["progress_frac_median"] = 0.5
+    path.write_text(json.dumps(card, indent=1), encoding="utf-8")  # another size: a new card
+    second = client.post("/api/compare", json={"run_ids": [run_id]}).json()
+    assert first["groups"][0]["table"]["heldout_progress"]["median"] != 0.5
+    assert second["groups"][0]["table"]["heldout_progress"]["median"] == 0.5

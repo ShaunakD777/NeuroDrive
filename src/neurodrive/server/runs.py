@@ -17,10 +17,11 @@ from typing import Any
 import numpy as np
 
 from neurodrive.core.nn.network import Network
+from neurodrive.experiment.compare import CardNumbers, compare_series, read_card, run_series
 from neurodrive.experiment.config import ConfigError, GARunConfig, parse_config, to_ga_settings
 from neurodrive.experiment.evolution_view import evolution_view, generation_starts
 from neurodrive.experiment.lineage_view import ancestry, as_layers, mutation_change
-from neurodrive.experiment.stats import curve_bands, summarise
+from neurodrive.experiment.stats import Summary, curve_bands, summarise
 from neurodrive.experiment.store import RunStore
 from neurodrive.experiment.toy_view import toy_checkpoint_view
 from neurodrive.learn.evolution.ga import GASettings, ranking
@@ -35,8 +36,14 @@ from neurodrive.server.schemas import (
     CompareRun,
     EvolutionView,
     ExamCardResponse,
+    ExamStat,
+    ExamTable,
     GenerationStarts,
+    MethodCompareGroup,
+    MethodCompareResponse,
     MutationView,
+    NativeGroup,
+    NativePanel,
     RunDetail,
     RunListResponse,
     RunMetrics,
@@ -55,6 +62,15 @@ def _sig(value: float | None, digits: int = 6) -> float | None:
 def _sig_finite(value: float) -> float | None:
     """Like :func:`_sig`, but +infinity (a diverged run in a statistic) becomes None."""
     return None if math.isinf(value) else _sig(value)
+
+
+def _stat(summary: Summary) -> ExamStat:
+    """Median, Q1 and Q3 of an exam number, rounded to 6 significant digits."""
+    return ExamStat(
+        median=float(f"{summary.median:.6g}"),
+        q1=float(f"{summary.q1:.6g}"),
+        q3=float(f"{summary.q3:.6g}"),
+    )
 
 
 def _sig_array(values: np.ndarray, digits: int = 6) -> list:
@@ -93,6 +109,18 @@ class RunLibrary:
 
     def __init__(self, runs_dir: Path) -> None:
         self.runs_dir = Path(runs_dir)
+        # Exam-card numbers for POST /api/compare, by path, kept while the file's modification
+        # time and size stay the same (a card changes only when a resumed run is cut back).
+        self._cards: dict[Path, tuple[int, int, CardNumbers]] = {}
+
+    def _card(self, path: Path) -> CardNumbers:
+        stat = path.stat()
+        known = self._cards.get(path)
+        if known is not None and known[:2] == (stat.st_mtime_ns, stat.st_size):
+            return known[2]
+        numbers = read_card(path)
+        self._cards[path] = (stat.st_mtime_ns, stat.st_size, numbers)
+        return numbers
 
     def store(self, run_id: str) -> RunStore:
         """The run folder called ``run_id``; ``KeyError`` if the name is malformed or unknown."""
@@ -506,3 +534,78 @@ class RunLibrary:
                 )
             )
         return CompareResponse(metric=metric, groups=groups, runs=curves, skipped=skipped)
+
+    def compare_methods(
+        self, run_ids: Sequence[str], metric: str, budget: str, selection: str
+    ) -> MethodCompareResponse:
+        """Runs of any method side by side on the Driving Exam (task 8.1, ADR-069): the table at
+        each run's ``selection`` checkpoint, the step-hold curves of ``metric`` on ``budget`` and
+        the native panels (``experiment/compare.py``). ``KeyError`` for a malformed or unknown run
+        id, ``ValueError`` in plain words otherwise (no run with exam cards, mixed exam versions).
+        Runs without exam cards are listed in ``skipped``."""
+        if not run_ids:
+            raise ValueError("no runs asked for")
+        series, skipped = [], []
+        for run_id in dict.fromkeys(run_ids):  # keep the order, drop repeats
+            s = run_series(self.store(run_id), read=self._card)
+            if s is None:
+                skipped.append(run_id)
+            else:
+                series.append(s)
+        if not series:
+            raise ValueError("none of these runs has an exam card (toy runs take no exam)")
+        result = compare_series(series, metric, budget, selection)
+
+        groups = []
+        for g in result.groups:
+            curve = g.curve
+            groups.append(
+                MethodCompareGroup(
+                    group_id=g.group_id,
+                    method=g.method,
+                    baseline=g.baseline,
+                    run_ids=g.run_ids,
+                    seeds=g.seeds,
+                    units=g.units,
+                    seed_values=[_sig(e[metric]) for e in g.seed_exam],  # type: ignore[misc]
+                    table=ExamTable(**{k: _stat(v) for k, v in g.table.items()}),
+                    final_budget=[_sig(v) for v in g.final_budget],  # type: ignore[misc]
+                    curve_x=[] if curve is None else [_sig(v) for v in curve.x],  # type: ignore[misc]
+                    curve_median=[] if curve is None else [_sig(v) for v in curve.median],  # type: ignore[misc]
+                    curve_q1=[] if curve is None else [_sig(v) for v in curve.q1],  # type: ignore[misc]
+                    curve_q3=[] if curve is None else [_sig(v) for v in curve.q3],  # type: ignore[misc]
+                    flat=False if curve is None else curve.flat,
+                )
+            )
+        panels = [
+            NativePanel(
+                method=p.method,
+                metric=p.metric,
+                objective=p.objective,  # type: ignore[arg-type]
+                formula=p.formula,
+                groups=[
+                    NativeGroup(
+                        group_id=b.group_id,
+                        run_ids=b.run_ids,
+                        unit=b.unit,
+                        median=[_sig_finite(v) for v in b.median],
+                        q1=[_sig_finite(v) for v in b.q1],
+                        q3=[_sig_finite(v) for v in b.q3],
+                        n_present=b.n_present,
+                        n_finite=b.n_finite,
+                        n_diverged=b.n_diverged,
+                    )
+                    for b in p.groups
+                ],
+            )
+            for p in result.panels
+        ]
+        return MethodCompareResponse(
+            metric=result.metric,  # type: ignore[arg-type]
+            budget=result.budget,  # type: ignore[arg-type]
+            selection=result.selection,  # type: ignore[arg-type]
+            exam_version=result.exam_version,
+            groups=groups,
+            panels=panels,
+            skipped=skipped,
+        )

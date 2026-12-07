@@ -38,6 +38,8 @@ from neurodrive.server.schemas import (
     HelloMessage,
     LaunchRequest,
     LaunchResponse,
+    MethodCompareRequest,
+    MethodCompareResponse,
     MutationView,
     RunDetail,
     RunListResponse,
@@ -53,6 +55,7 @@ DEFAULT_TRACKS_DIR = Path(__file__).resolve().parents[3] / "tracks"  # <reposito
 DEFAULT_RUNS_DIR = Path(__file__).resolve().parents[3] / "runs"  # <repository>/runs (git-ignored)
 DEFAULT_CONFIGS_DIR = Path(__file__).resolve().parents[3] / "configs"  # what the app may launch
 MAX_COMPARE_RUNS = 64  # runs per comparison request (8 groups of 8 seeds)
+MAX_METHOD_COMPARE_RUNS = 100  # runs per POST /api/compare (Study S7: 4 methods x 10 seeds + 12)
 # Timer period of every live session's ticker. It must not be shorter than the event loop's clock
 # step (15.6 ms on Windows): with 1/120 s, two sessions open at once (two tabs, or a tab and a
 # test) could make their timers wake each other ~90,000 times a second, a whole core busy and every
@@ -131,6 +134,25 @@ def create_app(
             return runs.compare(run_ids, metric)
         except KeyError as error:
             raise missing(f"run {error.args[0]!r}") from None
+
+    # Methods side by side on the Driving Exam (api v1.27, task 8.1, ADR-069). A plain function:
+    # reading a few thousand exam cards for the first time takes about a second, in a worker thread.
+    @app.post("/api/compare")
+    def compare_methods(request: MethodCompareRequest) -> MethodCompareResponse:
+        if not request.run_ids:
+            raise HTTPException(status_code=422, detail="run_ids must name at least one run")
+        if len(request.run_ids) > MAX_METHOD_COMPARE_RUNS:
+            raise HTTPException(
+                status_code=422, detail=f"compare at most {MAX_METHOD_COMPARE_RUNS} runs at once"
+            )
+        try:
+            return runs.compare_methods(
+                request.run_ids, request.metric, request.budget, request.selection
+            )
+        except KeyError as error:
+            raise missing(f"run {error.args[0]!r}") from None
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from None
 
     @app.get("/api/runs/{run_id}")
     def run_detail(run_id: str) -> RunDetail:

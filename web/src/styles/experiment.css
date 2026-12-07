@@ -1687,3 +1687,155 @@
     text-align: left;
   }
 }
+
+/* Compare methods (task 8.1): the controls over the table, the exam table, baseline lines and the
+   native panels. */
+.mc-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+
+.mc-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-3) var(--sp-4);
+  align-items: flex-end;
+}
+
+.mc-controls .segmented {
+  flex-wrap: wrap;
+}
+
+.mc-table-wrap {
+  overflow-x: auto;
+}
+
+.mc-table {
+  width: 100%;
+}
+
+.mc-table th[data-chosen],
+.mc-table td[data-chosen] {
+  background: var(--surface-2);
+}
+
+.mc-table th,
+.mc-table td {
+  padding: 6px 7px;
+}
+
+.mc-table th {
+  white-space: normal;
+  vertical-align: bottom;
+}
+
+.mc-table td {
+  vertical-align: top;
+}
+
+.mc-table td:first-child {
+  white-space: normal;
+  min-width: 96px;
+}
+
+.mc-method,
+.mc-name {
+  display: block;
+}
+
+.mc-method {
+  font-size: 0.86em;
+  color: var(--text-2);
+}
+
+.mc-iqr {
+  display: block;
+  color: var(--text-3);
+  font-size: 0.86em;
+  white-space: nowrap;
+}
+
+.mc-swatch-ref {
+  display: inline-block;
+  width: 14px;
+  height: 0;
+  border-top: 2px dashed var(--text-2);
+  vertical-align: middle;
+}
+
+.mc-ref line {
+  stroke: var(--text-2);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+}
+
+.mc-ref text {
+  fill: var(--text-2);
+  font-size: 10.5px;
+}
+
+.mc-end {
+  fill: var(--series);
+  stroke: var(--surface);
+  stroke-width: 1.5;
+}
+
+.mc-notes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: var(--fs-small);
+  color: var(--text-2);
+}
+
+.mc-notes li + li {
+  margin-top: 4px;
+}
+
+.mc-native-head {
+  margin: var(--sp-2) 0 var(--sp-2);
+  font-size: var(--fs-small);
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.mc-native-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+  gap: var(--sp-3);
+}
+
+/* The exam strip (task 8.1, DESIGN_SPEC §8.5): a row per group, a dot per seed, the median as a
+   thick tick, the middle half as a grey bar; baselines in the neutral text colour. */
+.strip-hit {
+  fill: transparent;
+}
+
+.strip-row:hover .strip-hit {
+  fill: var(--surface-2);
+}
+
+.strip-label {
+  fill: var(--text);
+  font-size: 12px;
+}
+
+.strip-iqr {
+  stroke: var(--text-3);
+  stroke-opacity: 0.45;
+  stroke-width: 6;
+  stroke-linecap: round;
+}
+
+.strip-dot {
+  fill: var(--series, var(--text-2));
+  fill-opacity: 0.85;
+}
+
+.strip-median {
+  stroke: var(--text);
+  stroke-width: 3;
+  stroke-linecap: round;
+}

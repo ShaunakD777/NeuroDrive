@@ -2284,3 +2284,29 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Open questions: the world selector (switch the views to it or remove it) and the random
   network's origin line are still open from M1; does the lit route agree with the sensitivity
   table on trained networks? Phase 8 starts with task 8.1, which includes the exam strip (F2).
+
+### 2026-12-07 — Task 8.1 Comparison page
+- Concept: comparing methods that learn from different feedback. Loss and fitness are each
+  method's own objective and never share an axis; the Driving Exam is the one measure every
+  network takes. Budgets come in several currencies (environment steps, demonstration frames,
+  teacher queries, training time), and a method can spend none of one. Which checkpoint of a run
+  is read is a choice that must look only at the training track.
+- Key equation(s) in words: a seed's score after spending x is the score of its latest checkpoint
+  examined by then (step-hold); a group's curve is the median and quartiles of those held scores at
+  every checkpoint budget of every seed, up to the smallest final budget, so every seed counts at
+  every point. The training-track rule picks the checkpoint with the highest training completion
+  rate, then the highest training median progress, then the earliest.
+- What we observed: on the real study runs the checkpoint rule changes the ranking. At each run's
+  last checkpoint the held-out median progress is GA 0.117, random search 0.138, imitation 0.104,
+  DAgger-wide 0.245; at the checkpoint chosen on the training track it is 0.175, 0.157, 0.711 and
+  0.732. Imitation's whole curve on environment steps is one point at 0, and on training time its
+  early peak and fall (Study S5a) show at once. The S6 ablation runs were examined only at their
+  chosen checkpoint, so they have table rows but no curve.
+- Surprise or difficulty: a planted "choose on held-out progress" bug passed every test, because
+  the plant changed only one side of the comparison. Rewriting the rule as one key function made a
+  real plant a one-line change, and that one failed. The Brief also missed that the redesign had
+  already chosen the exam strip as this page's visual brief (ADR-067); it was added before the
+  Report.
+- Open question: is a median over seeds of a held score the right summary when seeds end at
+  different budgets, or should the curve continue past the smallest final budget with fewer seeds?
+  And which checkpoint rule should Study S7 pre-register?

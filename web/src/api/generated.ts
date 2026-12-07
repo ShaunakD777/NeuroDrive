@@ -969,6 +969,101 @@ export interface StartShift {
 }
 
 /**
+ * Body of ``POST /api/compare``: the runs to compare, the exam number the curves show, the
+ * budget currency on their x-axis and which checkpoint of each run goes in the table (``last``,
+ * or the one chosen on the ``training`` track).
+ */
+export interface MethodCompareRequest {
+  budget: "env_steps" | "demo_frames" | "teacher_queries" | "wall_clock" | "unit";
+  metric: "training_completion" | "training_progress" | "heldout_completion" | "heldout_progress" | "heldout_crash";
+  run_ids: string[];
+  selection: "last" | "training";
+}
+
+/**
+ * Answer to ``POST /api/compare`` (api v1.27, task 8.1, ADR-069): groups in the order their
+ * first run was asked for, the native panels, and ``skipped``, the runs without exam cards.
+ */
+export interface MethodCompareResponse {
+  budget: "env_steps" | "demo_frames" | "teacher_queries" | "wall_clock" | "unit";
+  exam_version: number;
+  groups: MethodCompareGroup[];
+  metric: "training_completion" | "training_progress" | "heldout_completion" | "heldout_progress" | "heldout_crash";
+  panels: NativePanel[];
+  selection: "last" | "training";
+  skipped: string[];
+}
+/**
+ * One group (a sweep, or a single run) in ``POST /api/compare``.
+ *
+ * ``units[i]``: the checkpoint run ``run_ids[i]`` contributes to ``table``; ``seed_values[i]``:
+ * that checkpoint's value of the asked exam number (the exam strip's dots). ``final_budget[i]``:
+ * its budget, in the asked currency, at its last examined checkpoint. ``curve_*``: the step-hold
+ * curve (``experiment/compare.py``), empty for a baseline and for a group whose seeds were never
+ * all examined at one budget; ``flat`` when it is the single point 0 (a currency the method does
+ * not spend).
+ */
+export interface MethodCompareGroup {
+  baseline: boolean;
+  curve_median: number[];
+  curve_q1: number[];
+  curve_q3: number[];
+  curve_x: number[];
+  final_budget: number[];
+  flat: boolean;
+  group_id: string;
+  method: string;
+  run_ids: string[];
+  seed_values: number[];
+  seeds: (number | null)[];
+  table: ExamTable;
+  units: number[];
+}
+/**
+ * A group's exam numbers at the selected checkpoint of each seed (shares from 0 to 1).
+ */
+export interface ExamTable {
+  heldout_completion: ExamStat;
+  heldout_crash: ExamStat;
+  heldout_progress: ExamStat;
+  training_completion: ExamStat;
+  training_progress: ExamStat;
+}
+/**
+ * Median, Q1 and Q3 of one exam number across a group's seeds.
+ */
+export interface ExamStat {
+  median: number;
+  q1: number;
+  q3: number;
+}
+/**
+ * The groups that share a method, a native metric and (for fitness) a fitness formula.
+ */
+export interface NativePanel {
+  formula: string | null;
+  groups: NativeGroup[];
+  method: string;
+  metric: string;
+  objective: "loss" | "fitness";
+}
+/**
+ * One group's own training metric per unit (``stats.curve_bands``; null = +infinity, where a
+ * run diverged), like a ``CompareGroup``.
+ */
+export interface NativeGroup {
+  group_id: string;
+  median: (number | null)[];
+  n_diverged: number;
+  n_finite: number[];
+  n_present: number[];
+  q1: (number | null)[];
+  q3: (number | null)[];
+  run_ids: string[];
+  unit: number[];
+}
+
+/**
  * Answer to ``inspect_step``: the selected car at an earlier step, recomputed by Python.
  *
  * ``x``, ``y``, ``psi`` and ``v`` are its pose and speed then, ``progress`` its cumulative
