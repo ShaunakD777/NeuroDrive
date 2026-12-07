@@ -2359,3 +2359,29 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Open question: should the write-up (8.4) propose a rule that keeps looking after the first lap
   (lap time, shifted starts), and what in the network separates a seed that generalises from one
   that does not?
+
+### 2026-12-08 — Task 8.4 Study S7 write-up
+- Concept: reading a study honestly. A confirmatory finding is a pre-registered hypothesis tested
+  by its own rule; an exploratory (post hoc) finding is a pattern noticed afterwards, which can
+  explain but is not evidence until a fresh pre-registered study repeats it. S7 keeps the two in
+  separate files, so the pre-registered verdicts cannot drift. "Not shown" (an interval that
+  includes 0) is not "shown equal".
+- Key equation(s) in words: Spearman's rho is the correlation of ranks (ties share the mean of
+  their ranks); steering coverage is the share of labels with |steer| at least s; the cost of
+  finding the first lap is X_lap plus the training-track exam car-steps of every examined
+  checkpoint up to it.
+- What we observed: X1 holds by two orders of magnitude, even with the cost of finding the lap
+  (ratios 0.010-0.026). Post hoc, imitation's median held-out progress is 1.0 at every epoch from
+  3 to 21, just after the rule's epochs 1-5, so the "two groups" at the rule's checkpoint are
+  mostly timing; DAgger's round 1 is imitation's epoch 30 bit for bit; no network of any method
+  finished a hairpins_01 drive at any of 1,694 checkpoints. The best generaliser meets a 12.5 m
+  hairpin with a teacher that never steered beyond 0.29 of lock: it turns half as hard as needed
+  and accelerates, with no saturated neuron, because its two right-hand rays pull in opposite
+  directions. The GA seed that never lapped never got past "progress", so its time bonus never
+  switched on.
+- Surprise or difficulty: checking the report against the data caught four of my own slips
+  (a bend located twice over, a median shift overstated, a Monza claim true only at the rule's
+  checkpoints, a rounded rho). A number is only as good as the check that ties it to its file.
+- Open question: does "stop a fixed few epochs after the first lap" (or a rule reading unscored
+  drives, such as shifted starts) hold up when pre-registered on fresh seeds, and would a teacher
+  that shows hard steering and braking (demonstrations on monza_cw) open the hairpins?
