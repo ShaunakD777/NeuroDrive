@@ -2335,3 +2335,27 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   they were converted back before the commit.
 - Open question: should Study S7 pre-register the last checkpoint, or the training rule with a
   fixed, equal exam schedule for every method, so that the selection cost is the same?
+
+### 2026-12-08 — Task 8.3 Study S7 runs
+- Concept: a pre-registered, cross-method study. The hypotheses, the checkpoint rule and the
+  pass/fail rules were written before any run existed, and run on fresh seeds (10-19), so the
+  rule found after the fact on seeds 0-9 is now a real test. Methods that spend different
+  currencies are compared on the one thing they share, the Driving Exam, and on experience
+  X = E + D (car-steps seen by anyone).
+- Key equation(s) in words: X_lap is X at the first examined checkpoint that finishes all 10
+  training starts (infinity if none); two methods' seeds are unrelated, so their difference of
+  medians gets an unpaired bootstrap (each method's seeds resampled on their own); rule against
+  last is paired, seed by seed.
+- What we observed: teachers lap the loop with about 1/170 of the GA's experience (39,338 against
+  6.65 M car-steps); X1, G4, R1 and R2 held. But at the rule's checkpoint imitation 0.471, DAgger
+  0.305, GA 0.199 and random search 0.128 held-out progress, and none of the teacher-vs-evolution
+  differences has an interval clear of 0: the teacher methods' seeds split into a group that
+  generalises (0.7-1.0) and one that does not (0.1-0.3), and the median sits in the gap. The
+  evolution methods' "unseen" finishes are almost all on the training loop's mirror image.
+- Surprise or difficulty: the training rule saturates. Every lapping checkpoint scores 1 on the
+  training track, so the rule always picks the first one: for DAgger that is round 1, plain
+  cloning, in 7 of 10 seeds. And the priors from seeds 0-9 (0.711, 0.732) were not reproduced,
+  a lesson in why fresh seeds matter.
+- Open question: should the write-up (8.4) propose a rule that keeps looking after the first lap
+  (lap time, shifted starts), and what in the network separates a seed that generalises from one
+  that does not?
