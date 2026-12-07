@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { formatShare } from "../src/views/experiment/compareMethods";
+import { formatShare, formatSpent } from "../src/views/experiment/compareMethods";
 
 // "Compare methods" in the Experiment view (task 8.1, ADR-069). global-setup.ts trains a 3-unit
 // random search and a 2-generation GA run, both tagged "e2e" and examined at every checkpoint; the
@@ -108,4 +108,39 @@ test("compare methods: another currency, another checkpoint rule", async ({ page
   const box = (await hit.boundingBox())!;
   await hit.hover({ position: { x: box.width * 0.6, y: box.height / 2 } }); // scrolls it into view
   await expect(page.getByTestId("method-chart-hover")).toContainText("median [Q1, Q3]");
+});
+
+test("compare methods: the budget table and the selection steps (task 8.2)", async ({ page }) => {
+  const ga = await newest(page, "-ga-e2e");
+  await openMethods(page);
+  await expect(page.locator('[data-testid="budget-row"][data-baseline="true"]').first()).toBeVisible({
+    timeout: 15_000,
+  });
+  await tick(page, ga);
+  const row = page.locator(`[data-testid="budget-row"][data-group-id="${ga}"]`);
+  await expect(row).toBeVisible();
+  await expect(page.getByTestId("method-loading")).toHaveCount(0);
+  const table = page.getByTestId("budget-table");
+
+  // Last checkpoint: the whole run's spending, "none" for what the GA never spends, no selection.
+  const last = await (await page.request.post("/api/compare", { data: { run_ids: [ga] } })).json();
+  const spent = last.groups[0].budget.run;
+  await expect(row.locator('[data-currency="env_steps"]')).toContainText(formatSpent(spent.env_steps.median, "env_steps"));
+  await expect(row.locator('[data-currency="demo_frames"]')).toHaveText("none");
+  await expect(row.locator('[data-currency="teacher_queries"]')).toHaveText("none");
+  await expect(row.locator('[data-currency="unit"]')).toContainText(String(spent.unit.median));
+  await expect(table.locator('[data-currency="selection_steps"]')).toHaveCount(0);
+
+  // Chosen on the training track: the column of selection steps, the server's number; a baseline
+  // has nothing to choose from.
+  await page.getByTestId("method-selection-training").click();
+  await expect(table).toContainText("Selection steps");
+  const chosen = await (
+    await page.request.post("/api/compare", { data: { run_ids: [ga], selection: "training" } })
+  ).json();
+  const steps = chosen.groups[0].budget.selection_steps.median;
+  expect(steps).toBeGreaterThan(0);
+  await expect(row.locator('[data-currency="selection_steps"]')).toContainText(formatSpent(steps, "env_steps"));
+  const baseline = page.locator('[data-testid="budget-row"][data-baseline="true"]').first();
+  await expect(baseline.locator('[data-currency="selection_steps"]')).toHaveText("—");
 });

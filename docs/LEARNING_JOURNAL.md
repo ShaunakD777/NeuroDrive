@@ -2310,3 +2310,28 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Open question: is a median over seeds of a held score the right summary when seeds end at
   different budgets, or should the curve continue past the smallest final budget with fewer seeds?
   And which checkpoint rule should Study S7 pre-register?
+
+### 2026-12-07 — Task 8.2 Budget accounting review
+- Concept: budget accounting as a ledger. Each kind of experience is counted in exactly one
+  currency: steps the learner's own network drove (environment steps), steps the teacher drove
+  and labelled (demonstration frames, counted once), the teacher's labels on states the learner
+  reached (teacher queries) and training time without the exams. A fair "per unit of experience"
+  comparison needs all of them, and also the experience spent choosing which checkpoint to
+  report (the selection cost).
+- Key equation(s) in words: a group's cell is the median and quartiles over its seeds of what
+  each whole run spent (its last metrics line), with the median at the reported checkpoint under
+  it; the selection steps of a run chosen on the training track are the training-track exam
+  car-steps of every checkpoint it examined, because the rule compares them all (three
+  checkpoints of 300, 250 and 400 steps give 950); the last-checkpoint rule compares nothing.
+- What we observed: every learner already reported its currencies correctly; the independent
+  recount (each network driven alone) matched unit by unit. The hidden cost is selection: S5a
+  imitation, "0 environment steps", read 1.28 M training-track car-steps to choose its
+  checkpoints; DAgger-wide 186 k against its 164 k training steps; the S6 GA 0.55 M against
+  40.3 M, about 1.4 %. And DAgger-wide's checkpoints chosen on the training track are mostly
+  round 1, before any DAgger round: plain cloning.
+- Surprise or difficulty: the cost was invisible because it sits outside training by design
+  (exams are kept off the clock), and it matters most for the method that trains without driving.
+  On the tooling side, Python's text mode on Windows rewrote edited files with CRLF line endings;
+  they were converted back before the commit.
+- Open question: should Study S7 pre-register the last checkpoint, or the training rule with a
+  fixed, equal exam schedule for every method, so that the selection cost is the same?

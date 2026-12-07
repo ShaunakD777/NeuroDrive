@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-API_VERSION = "v1.27"
+API_VERSION = "v1.28"
 
 
 class WireModel(BaseModel):
@@ -980,6 +980,30 @@ class ExamTable(WireModel):
     heldout_crash: ExamStat
 
 
+class BudgetRow(WireModel):
+    """Median, Q1 and Q3 across a group's seeds of every budget currency (task 8.2, ADR-070):
+    environment steps, demonstration frames, teacher queries, training time (s) and units."""
+
+    env_steps: ExamStat
+    demo_frames: ExamStat
+    teacher_queries: ExamStat
+    wall_clock: ExamStat
+    unit: ExamStat
+
+
+class BudgetTable(WireModel):
+    """A group's budget table (api v1.28, task 8.2, ADR-070): ``run`` = each run's whole run (its
+    last metrics line), ``checkpoint`` = at the checkpoint it reports; ``selection_steps`` = the
+    car-steps of the training-track exam drives the ``training`` rule read (every examined
+    checkpoint), null under the ``last`` rule and for a baseline; ``unspent`` = the currencies no
+    seed spent at all in its whole run."""
+
+    run: BudgetRow
+    checkpoint: BudgetRow
+    selection_steps: ExamStat | None
+    unspent: list[BudgetCurrency]
+
+
 class MethodCompareGroup(WireModel):
     """One group (a sweep, or a single run) in ``POST /api/compare``.
 
@@ -1005,6 +1029,7 @@ class MethodCompareGroup(WireModel):
     curve_q1: list[float]
     curve_q3: list[float]
     flat: bool
+    budget: BudgetTable
 
 
 class NativeGroup(WireModel):

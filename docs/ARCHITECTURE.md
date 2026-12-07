@@ -353,6 +353,21 @@ Every learning method provides:
 The **Runner** (not the learner) owns the loop, checkpoint schedule, exam schedule, logging and the
 stop conditions (max env steps, max wall-clock, max units).
 
+*The budget ledger, as reviewed in task 8.2 (ADR-070; checked per learner by
+`tests/experiment/test_budget_audit.py`):* an **environment step** (E) is one step of one car the
+learner's *own* network drove while training, counted while the car still runs (a finished or
+crashed car standing still is not counted); a **demonstration frame** (D) is one step the *teacher*
+drove and labelled, read from a dataset and counted once, when the dataset is first read (unit 1,
+validation frames included), however many epochs reuse it; a **teacher query** (Q) is one label
+the teacher gave on a state the *learner's* network reached, so it always comes with an
+environment step; **training time** (T) is the seconds inside the units, exams and the database
+mirror left out. Random search and the GA report E = the car-steps of every network scored (the
+GA's re-scored elites included), D = Q = 0; imitation D = F in unit 1, E = Q = 0; DAgger D = F in
+round 1 and E = Q = M_i, the frames collected in round i ≥ 2. Baselines spend nothing. Outside
+the ledger: learner set-up (outside the clock), the time to record a dataset, the expert's
+discarded labels on finished cars during DAgger collection, and the exams. The comparison adds the
+**selection steps** S: the training-track exam car-steps a checkpoint rule read (§7 `POST compare`).
+
 ### 6.13 Run folder (run v1)
 *Version 0 (task 3.7, ADR-030): a strict subset (no `exams/`, `run_version: 0` in meta.json, `extra/dataset.npz` for toy runs), written by `experiment/store.py`.*
 
@@ -624,6 +639,13 @@ REST (`/api/...`):
   formula, each group `{group_id, run_ids, unit, median, q1, q3, n_present, n_finite,
   n_diverged}` per unit (`stats.curve_bands`, null = +infinity): validation loss (training loss
   without a validation set) for imitation and DAgger, `best_fitness` for the GA and random search.
+  *Task 8.2 (ADR-070, api v1.28):* each group also has `budget` = `{run, checkpoint,
+  selection_steps, unspent}`: `run` and `checkpoint` hold the median, Q1 and Q3 across the seeds of
+  every currency (`env_steps`, `demo_frames`, `teacher_queries`, `wall_clock`, `unit`) for the whole
+  run (its last metrics line) and at the checkpoint it reports; `selection_steps` summarises each
+  run's training-track exam car-steps summed over every examined checkpoint (the `steps` of the
+  cards' training-split episodes), null under `last` and for a baseline; `unspent` lists the
+  currencies no seed spent at all.
   `skipped`: runs without exam cards. Empty list or more than 100 ids → 422; unknown or malformed
   id → 404; no run with exam cards, mixed exam versions, a card without its metrics line → 400.
   Exam-card numbers are cached by path, modification time and size (`RunLibrary._card`).

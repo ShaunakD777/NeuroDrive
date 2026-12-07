@@ -8,17 +8,21 @@ import { Icon } from "../../components/ui/Icon";
 import { MAX_GROUPS, colorSlots, groupRuns, groupsByMethod, listName, matchesQuery, shortName } from "./charts";
 import {
   BUDGETS,
+  BUDGET_COLUMNS,
   EXAM_METRICS,
   SELECTIONS,
+  budgetCell,
   curveNote,
   defaultBaselines,
   formatBudget,
   formatShare,
   isBaseline,
   nativeTitle,
+  selectionCell,
   takesExam,
   unitName,
   type Budget,
+  type BudgetCell,
   type ExamMetric,
   type Selection,
 } from "./compareMethods";
@@ -362,6 +366,8 @@ export function Compare({ headerExtra }: { headerExtra?: ReactNode }) {
                 </p>
               )}
 
+              <BudgetTableView data={data} groups={[...learners, ...baselines]} slots={slots} />
+
               <MethodChart
                 testId="method-chart"
                 objective="exam"
@@ -436,6 +442,95 @@ export function Compare({ headerExtra }: { headerExtra?: ReactNode }) {
         </section>
       </div>
     </section>
+  );
+}
+
+/**
+ * The budget table (task 8.2, ADR-070): every currency each group spent, median [Q1, Q3] across
+ * its seeds for the whole run, with the median at the reported checkpoint under it where that
+ * differs. With the training rule, the selection steps: the car-steps of the training-track exam
+ * drives the rule read to choose (every examined checkpoint). All numbers come from the server.
+ */
+function BudgetTableView({
+  data,
+  groups,
+  slots,
+}: {
+  data: MethodCompareResponse;
+  groups: MethodCompareGroup[];
+  slots: Record<string, number>;
+}) {
+  const choosing = data.selection === "training";
+  return (
+    <div className="mc-table-wrap">
+      <table className="table compare-final mc-table mc-budget" data-testid="budget-table">
+        <caption>
+          Budget: what each method spent, median [Q1 to Q3] across the seeds for the whole run
+          {choosing ? "; selection steps are the training-track exam drives read to choose the checkpoint" : ""}
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">Group</th>
+            {BUDGET_COLUMNS.map((c) => (
+              <th key={c.id} scope="col" className="r" title={c.hint}>
+                {c.head}
+              </th>
+            ))}
+            {choosing && (
+              <th scope="col" className="r" title="Car-steps of the training-track exam drives of every examined checkpoint">
+                Selection steps
+              </th>
+            )}
+          </tr>
+        </thead>
+        <tbody>
+          {groups.map((g) => {
+            const seeds = g.run_ids.length;
+            const selection = selectionCell(g.budget, seeds);
+            return (
+              <tr
+                key={g.group_id}
+                data-testid="budget-row"
+                data-group-id={g.group_id}
+                data-baseline={g.baseline || undefined}
+                style={seriesStyle(g.baseline ? undefined : slots[g.group_id])}
+              >
+                <td>
+                  <span className="compare-final-name" title={g.group_id}>
+                    <span className={g.baseline ? "mc-swatch-ref" : "cmp-swatch"} />
+                    <span>
+                      <span className="mc-method">{methodLabel(g.method)}</span>
+                      <span className="mc-name">{groupName(g)}</span>
+                    </span>
+                  </span>
+                </td>
+                {BUDGET_COLUMNS.map((c) => (
+                  <BudgetTd key={c.id} cell={budgetCell(g.budget, c.id, seeds)} currency={c.id} />
+                ))}
+                {choosing &&
+                  (selection ? (
+                    <BudgetTd cell={selection} currency="selection_steps" />
+                  ) : (
+                    <td className="r num mc-none" data-currency="selection_steps">
+                      —
+                    </td>
+                  ))}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function BudgetTd({ cell, currency }: { cell: BudgetCell; currency: string }) {
+  return (
+    <td className={`r num${cell.main === "none" ? " mc-none" : ""}`} data-currency={currency}>
+      {cell.main}
+      {cell.iqr && <span className="mc-iqr">{cell.iqr}</span>}
+      {cell.at && <span className="mc-at">{cell.at}</span>}
+    </td>
   );
 }
 

@@ -148,6 +148,50 @@ def test_other_currencies_and_the_training_selection(runs):
         assert unit == min(u for u, v in training.items() if v == best)
 
 
+def training_drive_steps(card: dict) -> int:
+    """Car-steps of a card's training-track drives, counted here from the card itself."""
+    return sum(e["steps"] for t in card["tracks"] if t["split"] == "train" for e in t["episodes"])
+
+
+def test_the_budget_table_agrees_with_the_folders(runs):
+    every = [*ids(runs["ga"]), runs["neuron"].path.name]
+    last = post(runs, every)
+    ga, neuron = last.groups
+    lines = [s.read_metrics()[-1] for s in runs["ga"]]
+    for field, name in (
+        ("env_steps_total", "env_steps"),
+        ("demo_frames_total", "demo_frames"),
+        ("teacher_queries_total", "teacher_queries"),
+        ("wall_clock_s", "wall_clock"),
+        ("unit", "unit"),
+    ):
+        want = summarise([line[field] for line in lines])
+        got = getattr(ga.budget.run, name)
+        assert (got.median, got.q1, got.q3) == pytest.approx(
+            (want.median, want.q1, want.q3), rel=1e-5
+        )
+    assert ga.budget.run.env_steps.median > 0 and ga.budget.run.demo_frames.q3 == 0
+    assert ga.budget.unspent == ["demo_frames", "teacher_queries"]
+    every_currency = ["env_steps", "demo_frames", "teacher_queries", "wall_clock", "unit"]
+    assert neuron.budget.unspent == every_currency
+    # The last checkpoint is the last unit here, so both rows agree; nothing was chosen.
+    assert ga.budget.checkpoint == ga.budget.run and ga.budget.selection_steps is None
+    assert neuron.budget.run.env_steps.q3 == 0 and neuron.budget.selection_steps is None
+    chosen = post(runs, every, selection="training")
+    ga, neuron = chosen.groups
+    spent = [sum(training_drive_steps(c) for c in cards(store).values()) for store in runs["ga"]]
+    want = summarise(spent)
+    got = ga.budget.selection_steps
+    assert got is not None and min(spent) > 0
+    assert (got.median, got.q1, got.q3) == pytest.approx((want.median, want.q1, want.q3), rel=1e-5)
+    at = [
+        0 if u == 0 else s.read_metrics()[u - 1]["env_steps_total"]
+        for s, u in zip(runs["ga"], ga.units, strict=True)
+    ]
+    assert ga.budget.checkpoint.env_steps.median == pytest.approx(summarise(at).median, rel=1e-5)
+    assert neuron.budget.selection_steps is None  # a baseline has nothing to choose from
+
+
 def test_refusals(runs):
     client = runs["client"]
     assert client.post("/api/compare", json={"run_ids": []}).status_code == 422

@@ -23,7 +23,11 @@
 3. **The Driving Exam is the only cross-method yardstick.** Loss, fitness and reward are shown
    only within their own method, in separately labelled panels. Never on a shared axis.
 4. **Budgets in several currencies:** environment steps (main x-axis for learning curves),
-   wall-clock time, demonstration frames, teacher queries. Report all of them.
+   wall-clock time, demonstration frames, teacher queries. Report all of them. Since task 8.2
+   (ADR-070) the definitions are the ledger of `ARCHITECTURE.md` §6.12, and a study that picks
+   checkpoints on the training track also reports the **selection steps** (the training-track
+   exam drives the rule read) with its exam schedule; Compare methods shows both in its budget
+   table.
 5. **Seeds:** at least 5, and 10 for headline studies. Report the median and interquartile range
    (IQR). Never report a single best run as the result.
 6. **Baselines are always shown:** random network, random search, hand-wired neuron, scripted expert.

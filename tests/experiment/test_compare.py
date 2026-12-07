@@ -1,5 +1,6 @@
 """Tests for ``experiment/compare.py``: methods side by side on the Driving Exam (task 8.1,
-ADR-069). Run folders are written by hand here (metrics lines and exam cards with only the fields
+ADR-069) and the budget table (task 8.2, ADR-070).
+Run folders are written by hand here (metrics lines and exam cards with only the fields
 the comparison reads); ``tests/server/test_method_compare_api.py`` uses real trained runs."""
 
 import json
@@ -15,10 +16,13 @@ from neurodrive.experiment.compare import (
     EXAM_METRICS,
     Checkpoint,
     RunSeries,
+    budget_table,
+    card_numbers,
     compare_series,
     native_bands,
     run_series,
     select_checkpoint,
+    selection_steps,
     step_hold,
     step_hold_curve,
 )
@@ -158,11 +162,17 @@ def test_an_unknown_selection_is_refused():
 # ── reading run folders ─────────────────────────────────────────────────────────────────────
 
 
-def card(version: int = 1, **values: float) -> dict:
-    """An exam card holding only what the comparison reads."""
+def card(version: int = 1, train_steps: tuple[int, ...] = (), **values: float) -> dict:
+    """An exam card holding only what the comparison reads: the numbers, and the steps of its
+    training-track drives (``train_steps``) beside a held-out track's 999-step drives, which the
+    selection steps must never count."""
     e = exam(**values)
     return {
         "exam_version": version,
+        "tracks": [
+            {"split": "train", "episodes": [{"steps": n} for n in train_steps]},
+            {"split": "heldout", "episodes": [{"steps": 999}, {"steps": 999}]},
+        ],
         "training": {
             "completion_rate": e["training_completion"],
             "progress_frac_median": e["training_progress"],
@@ -314,9 +324,9 @@ def sweep_of(
                 line(2, 200 * (s + 1), best_fitness=0.2 * s),
             ],
             {
-                0: card(),
-                1: card(training_completion=1.0, heldout_progress=f / 2),
-                2: card(heldout_progress=f),
+                0: card(train_steps=(1,)),
+                1: card(train_steps=(2, s), training_completion=1.0, heldout_progress=f / 2),
+                2: card(train_steps=(4,), heldout_progress=f),
             },
             sweep=sweep,
             seed=s,
@@ -424,3 +434,96 @@ def test_a_group_mixing_methods_is_refused():
         compare_series(
             [A, series("E", [(0, 0.1)], method="dagger")], "heldout_progress", "env_steps", "last"
         )
+
+
+# ── the budget table (task 8.2, ADR-070) ────────────────────────────────────────────────────
+
+
+def budget_series(name: str, total: float, train_steps: list[int]) -> RunSeries:
+    """A run whose whole run spent ``total`` env steps and whose checkpoints u = 0, 1, ... had
+    training-track exam drives of ``train_steps[u]`` car-steps; checkpoint u spent 10 u."""
+    checkpoints = tuple(
+        Checkpoint(u, {**dict.fromkeys(BUDGETS, 0.0), "env_steps": 10.0 * u}, exam(), n)
+        for u, n in enumerate(train_steps)
+    )
+    totals = {**dict.fromkeys(BUDGETS, 0.0), "env_steps": total}
+    return RunSeries(name, "imitation", "g", 0, 1, checkpoints, None, totals)
+
+
+def test_the_budget_table_worked_example():
+    members = [
+        budget_series("A", 100, [300, 250, 400]),
+        budget_series("B", 200, [0, 0]),
+        budget_series("C", 400, [10]),
+    ]
+    assert selection_steps(members[0], "training") == 950  # 300 + 250 + 400
+    assert selection_steps(members[0], "last") == 0
+    chosen = [m.checkpoints[-1] for m in members]
+    table = budget_table(members, chosen, "training")
+    run = table.run["env_steps"]
+    assert (run.median, run.q1, run.q3) == (200, 150, 300)
+    assert table.checkpoint["env_steps"] == summarise([20, 10, 0])
+    assert table.selection_steps == summarise([950, 0, 10])
+    assert table.run["demo_frames"] == summarise([0, 0, 0])
+    assert table.unspent == ["demo_frames", "teacher_queries", "wall_clock", "unit"]
+    # One seed of five spending is not "none", though its Q3 is 0.
+    few = [budget_series(f"s{k}", 100 if k == 0 else 0, [0]) for k in range(5)]
+    few_table = budget_table(few, [m.checkpoints[-1] for m in few], "last")
+    assert few_table.run["env_steps"].q3 == 0 and "env_steps" not in few_table.unspent
+    # The last rule compares nothing, and a baseline has nothing to choose from.
+    assert budget_table(members, chosen, "last").selection_steps is None
+    assert budget_table(members, chosen, "training", baseline=True).selection_steps is None
+
+
+def test_selection_steps_count_only_the_training_track_drives():
+    # The held-out track's 999-step drives are left out.
+    assert card_numbers(card(train_steps=(10, 20, 30))).training_steps == 60
+
+
+def test_the_whole_run_row_reads_the_last_metrics_line(tmp_path):
+    # Unit 3 diverged after the last checkpoint (2): the run row includes its steps, the
+    # checkpoint row does not.
+    lines = [line(1, 100, 50, 0, 1.0), line(2, 250, 50, 0, 2.0), line(3, 400, 50, 0, 3.0)]
+    lines[-1]["diverged"] = True
+    store = make_run(
+        tmp_path,
+        "imitation",
+        "x",
+        lines,
+        {0: card(train_steps=(5, 6)), 2: card(train_steps=(7,))},
+        status="diverged",
+    )
+    s = run_series(store)
+    assert s is not None
+    assert s.run_total() == {
+        "env_steps": 400.0,
+        "demo_frames": 50.0,
+        "teacher_queries": 0.0,
+        "wall_clock": 3.0,
+        "unit": 3.0,
+    }
+    assert s.final_budget("env_steps") == 250.0
+    assert [c.training_steps for c in s.checkpoints] == [11, 7]
+    assert selection_steps(s, "training") == 18
+
+
+def test_a_run_without_metrics_lines_spent_nothing(tmp_path):
+    store = make_run(tmp_path, "hand_neuron", "baseline", [], {0: card(train_steps=(9,))})
+    s = run_series(store)
+    assert s is not None and s.run_total() == dict.fromkeys(BUDGETS, 0.0)
+
+
+def test_every_group_of_a_comparison_has_its_budget_table(folders):
+    names = ("rs", "neuron", "ga")
+    last = compare_series(all_series(folders, *names), "heldout_progress", "env_steps", "last")
+    rs, neuron, ga = last.groups
+    assert ga.budget is not None and ga.budget.selection_steps is None
+    assert ga.budget.run["env_steps"] == summarise([200, 400, 600])
+    assert ga.budget.run["unit"] == summarise([2, 2, 2])
+    trained = compare_series(
+        all_series(folders, *names), "heldout_progress", "env_steps", "training"
+    )
+    ga = trained.groups[2]
+    assert ga.budget is not None and ga.budget.checkpoint["env_steps"] == summarise([100, 200, 300])
+    assert ga.budget.selection_steps == summarise([7, 8, 9])  # 1 + (2 + s) + 4, all checkpoints
+    assert trained.groups[1].budget is not None and trained.groups[1].budget.selection_steps is None

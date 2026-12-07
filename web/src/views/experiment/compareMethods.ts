@@ -3,7 +3,7 @@
 // step-hold curves, medians, quartiles, the checkpoint selection) comes from the server
 // (`POST /api/compare`, `experiment/compare.py`); this file only maps numbers to pixels and words.
 
-import type { MethodCompareGroup, MethodCompareRequest, NativePanel } from "../../api/generated";
+import type { BudgetTable, ExamStat, MethodCompareGroup, MethodCompareRequest, NativePanel } from "../../api/generated";
 import type { RunGroup } from "./charts";
 import { formatNumber } from "./charts";
 import { methodLabel } from "./runSummary";
@@ -170,4 +170,65 @@ export function unitName(method: string): string {
   if (method === "dagger") return "round";
   if (method === "ga") return "generation";
   return "unit";
+}
+
+// ── the budget table (task 8.2, ADR-070) ──────────────────────────────────────────────────────
+
+/** The budget table's columns: every currency, in the order of the ledger (ARCHITECTURE §6.12). */
+export const BUDGET_COLUMNS: { id: Budget; head: string; hint: string }[] = [
+  { id: "env_steps", head: "Env. steps", hint: "Car-steps the method's own networks drove while training" },
+  { id: "demo_frames", head: "Demo frames", hint: "Frames the teacher drove and labelled, counted once when the dataset is read" },
+  { id: "teacher_queries", head: "Teacher queries", hint: "Labels the teacher gave on states the method's network reached" },
+  { id: "wall_clock", head: "Training time", hint: "Seconds spent training; exams and the database left out" },
+  { id: "unit", head: "Units", hint: "Epochs, rounds or generations" },
+];
+
+/** Seconds in few characters: 0 s, 8.4 s, 50 s, 4.3 min, 1.2 h. */
+export function formatDuration(s: number): string {
+  if (s === 0) return "0 s";
+  if (s < 10) return `${s.toFixed(1)} s`;
+  if (s < 120) return `${s.toFixed(0)} s`;
+  if (s < 7200) return `${trim(s / 60)} min`;
+  return `${trim(s / 3600)} h`;
+}
+
+/** One value of a currency: a duration for training time, a budget otherwise. */
+export function formatSpent(v: number, currency: Budget): string {
+  return currency === "wall_clock" ? formatDuration(v) : formatBudget(Math.round(v * 10) / 10);
+}
+
+/** What one cell of the budget table shows. */
+export interface BudgetCell {
+  main: string; // the median, or "none"
+  iqr: string | null; // "[Q1, Q3]" with more than one seed
+  at: string | null; // the median at the reported checkpoint, where it differs from the whole run's
+}
+
+function cellOf(stat: ExamStat, currency: Budget, seeds: number): Pick<BudgetCell, "main" | "iqr"> {
+  return {
+    main: formatSpent(stat.median, currency),
+    iqr: seeds > 1 ? `[${formatSpent(stat.q1, currency)}, ${formatSpent(stat.q3, currency)}]` : null,
+  };
+}
+
+/**
+ * A currency's cell: the whole run's median [Q1, Q3] and, under it, the median at the reported
+ * checkpoint when that differs; "none" when no seed spent the currency at all.
+ */
+export function budgetCell(table: BudgetTable, currency: Budget, seeds: number): BudgetCell {
+  if (table.unspent.includes(currency)) return { main: "none", iqr: null, at: null };
+  const run = table.run[currency];
+  const at = table.checkpoint[currency].median;
+  return {
+    ...cellOf(run, currency, seeds),
+    at: at === run.median ? null : `at checkpoint ${formatSpent(at, currency)}`,
+  };
+}
+
+/** The selection-steps cell, or null when nothing was chosen (the last rule, a baseline). */
+export function selectionCell(table: BudgetTable, seeds: number): BudgetCell | null {
+  const sel = table.selection_steps;
+  if (!sel) return null;
+  if (sel.q3 === 0 && sel.median === 0) return { main: "0", iqr: null, at: null };
+  return { ...cellOf(sel, "env_steps", seeds), at: null };
 }

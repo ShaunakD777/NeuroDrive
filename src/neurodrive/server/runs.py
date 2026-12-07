@@ -17,6 +17,7 @@ from typing import Any
 import numpy as np
 
 from neurodrive.core.nn.network import Network
+from neurodrive.experiment.compare import BudgetTable as CompareBudgetTable
 from neurodrive.experiment.compare import CardNumbers, compare_series, read_card, run_series
 from neurodrive.experiment.config import ConfigError, GARunConfig, parse_config, to_ga_settings
 from neurodrive.experiment.evolution_view import evolution_view, generation_starts
@@ -28,6 +29,8 @@ from neurodrive.learn.evolution.ga import GASettings, ranking
 from neurodrive.server.schemas import (
     Ancestry,
     AncestryStepView,
+    BudgetRow,
+    BudgetTable,
     CheckpointDiff,
     CheckpointList,
     CheckpointNetwork,
@@ -70,6 +73,18 @@ def _stat(summary: Summary) -> ExamStat:
         median=float(f"{summary.median:.6g}"),
         q1=float(f"{summary.q1:.6g}"),
         q3=float(f"{summary.q3:.6g}"),
+    )
+
+
+def _budget_table(table: CompareBudgetTable | None) -> BudgetTable:
+    """The wire form of a group's budget table (task 8.2), rounded like the rest."""
+    assert table is not None  # compare_series always fills it
+    sel = table.selection_steps
+    return BudgetTable(
+        run=BudgetRow(**{k: _stat(v) for k, v in table.run.items()}),
+        checkpoint=BudgetRow(**{k: _stat(v) for k, v in table.checkpoint.items()}),
+        selection_steps=None if sel is None else _stat(sel),
+        unspent=table.unspent,  # type: ignore[arg-type]
     )
 
 
@@ -575,6 +590,7 @@ class RunLibrary:
                     curve_q1=[] if curve is None else [_sig(v) for v in curve.q1],  # type: ignore[misc]
                     curve_q3=[] if curve is None else [_sig(v) for v in curve.q3],  # type: ignore[misc]
                     flat=False if curve is None else curve.flat,
+                    budget=_budget_table(g.budget),
                 )
             )
         panels = [

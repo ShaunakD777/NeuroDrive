@@ -1757,6 +1757,22 @@
   white-space: nowrap;
 }
 
+/* The budget table (task 8.2): the checkpoint's median under the whole run's, "none" quieter. */
+.mc-budget {
+  margin-top: 12px;
+}
+
+.mc-at {
+  display: block;
+  color: var(--text-2);
+  font-size: 0.8em;
+  white-space: nowrap;
+}
+
+.mc-none {
+  color: var(--text-3);
+}
+
 .mc-swatch-ref {
   display: inline-block;
   width: 14px;

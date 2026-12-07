@@ -1005,6 +1005,7 @@ export interface MethodCompareResponse {
  */
 export interface MethodCompareGroup {
   baseline: boolean;
+  budget: BudgetTable;
   curve_median: number[];
   curve_q1: number[];
   curve_q3: number[];
@@ -1020,14 +1021,28 @@ export interface MethodCompareGroup {
   units: number[];
 }
 /**
- * A group's exam numbers at the selected checkpoint of each seed (shares from 0 to 1).
+ * A group's budget table (api v1.28, task 8.2, ADR-070): ``run`` = each run's whole run (its
+ * last metrics line), ``checkpoint`` = at the checkpoint it reports; ``selection_steps`` = the
+ * car-steps of the training-track exam drives the ``training`` rule read (every examined
+ * checkpoint), null under the ``last`` rule and for a baseline; ``unspent`` = the currencies no
+ * seed spent at all in its whole run.
  */
-export interface ExamTable {
-  heldout_completion: ExamStat;
-  heldout_crash: ExamStat;
-  heldout_progress: ExamStat;
-  training_completion: ExamStat;
-  training_progress: ExamStat;
+export interface BudgetTable {
+  checkpoint: BudgetRow;
+  run: BudgetRow;
+  selection_steps: ExamStat | null;
+  unspent: ("env_steps" | "demo_frames" | "teacher_queries" | "wall_clock" | "unit")[];
+}
+/**
+ * Median, Q1 and Q3 across a group's seeds of every budget currency (task 8.2, ADR-070):
+ * environment steps, demonstration frames, teacher queries, training time (s) and units.
+ */
+export interface BudgetRow {
+  demo_frames: ExamStat;
+  env_steps: ExamStat;
+  teacher_queries: ExamStat;
+  unit: ExamStat;
+  wall_clock: ExamStat;
 }
 /**
  * Median, Q1 and Q3 of one exam number across a group's seeds.
@@ -1036,6 +1051,16 @@ export interface ExamStat {
   median: number;
   q1: number;
   q3: number;
+}
+/**
+ * A group's exam numbers at the selected checkpoint of each seed (shares from 0 to 1).
+ */
+export interface ExamTable {
+  heldout_completion: ExamStat;
+  heldout_crash: ExamStat;
+  heldout_progress: ExamStat;
+  training_completion: ExamStat;
+  training_progress: ExamStat;
 }
 /**
  * The groups that share a method, a native metric and (for fitness) a fitness formula.

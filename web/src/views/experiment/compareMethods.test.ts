@@ -1,17 +1,21 @@
 import { describe, expect, it } from "vitest";
 
-import type { MethodCompareGroup, NativePanel, RunSummary } from "../../api/generated";
+import type { BudgetTable, MethodCompareGroup, NativePanel, RunSummary } from "../../api/generated";
 import { groupRuns } from "./charts";
 import {
   budgetAt,
+  budgetCell,
   budgetPosition,
   budgetTicks,
   curveNote,
   defaultBaselines,
   formatBudget,
+  formatDuration,
+  formatSpent,
   heldIndex,
   isBaseline,
   nativeTitle,
+  selectionCell,
   stepBandPath,
   stepPath,
   takesExam,
@@ -49,6 +53,12 @@ function group(extra: Partial<MethodCompareGroup>): MethodCompareGroup {
       heldout_crash: stat,
     },
     final_budget: [1],
+    budget: {
+      run: { env_steps: stat, demo_frames: stat, teacher_queries: stat, wall_clock: stat, unit: stat },
+      checkpoint: { env_steps: stat, demo_frames: stat, teacher_queries: stat, wall_clock: stat, unit: stat },
+      selection_steps: null,
+      unspent: [],
+    },
     curve_x: [0, 1],
     curve_median: [0, 0],
     curve_q1: [0, 0],
@@ -145,5 +155,46 @@ describe("notes and titles", () => {
     expect(nativeTitle(panel("ga", "best_fitness", "finish_bonus"))).toBe(
       "genetic algorithm: best fitness so far (finish bonus formula)",
     );
+  });
+});
+
+describe("the budget table (task 8.2)", () => {
+  const stat = (median: number, q1 = median, q3 = median) => ({ median, q1, q3 });
+  const row = (env: number, clock: number) => ({
+    env_steps: stat(env, env / 2, env * 2),
+    demo_frames: stat(0),
+    teacher_queries: stat(0),
+    wall_clock: stat(clock),
+    unit: stat(30),
+  });
+  const table: BudgetTable = {
+    run: row(200, 50.1),
+    checkpoint: { ...row(200, 50.1), env_steps: stat(100) },
+    selection_steps: stat(950, 500, 1_280_000),
+    unspent: ["demo_frames", "teacher_queries"],
+  };
+
+  it("shows the whole run's median and IQR, and the checkpoint's median where it differs", () => {
+    expect(budgetCell(table, "env_steps", 3)).toEqual({ main: "200", iqr: "[100, 400]", at: "at checkpoint 100" });
+    expect(budgetCell(table, "unit", 3)).toEqual({ main: "30", iqr: "[30, 30]", at: null });
+    expect(budgetCell(table, "env_steps", 1).iqr).toBeNull();
+  });
+
+  it("says none for a currency no seed spent", () => {
+    expect(budgetCell(table, "demo_frames", 3)).toEqual({ main: "none", iqr: null, at: null });
+  });
+
+  it("formats durations and selection steps", () => {
+    expect([0, 8.42, 50.1, 821.8, 4354.8, 16_500].map(formatDuration)).toEqual([
+      "0 s",
+      "8.4 s",
+      "50 s",
+      "13.7 min",
+      "72.6 min",
+      "4.58 h",
+    ]);
+    expect(formatSpent(164255.5, "env_steps")).toBe("164 k");
+    expect(selectionCell(table, 3)).toEqual({ main: "950", iqr: "[500, 1.28 M]", at: null });
+    expect(selectionCell({ ...table, selection_steps: null }, 3)).toBeNull();
   });
 });

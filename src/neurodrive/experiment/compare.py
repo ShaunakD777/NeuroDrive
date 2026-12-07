@@ -24,6 +24,13 @@ then, and summarises the seeds of each group (a sweep, or a single run):
 * **Native panels.** Each method's own metric (validation loss for imitation and DAgger, best
   fitness so far for the GA and random search) per unit, median and IQR across seeds
   (``stats.curve_bands``), one panel per method, metric and fitness formula: never a shared axis.
+* **Budget table** (task 8.2, ADR-070). Every currency for every group at once, median [Q1, Q3]
+  over the seeds, twice: for the **whole run** (its last metrics line, so a unit that diverged
+  after the last checkpoint counts) and at the **reported checkpoint**. With the ``training``
+  rule it adds the **selection steps** S: the car-steps of the training-track exam drives of
+  *every* examined checkpoint, unit 0 included, since the rule compares them all; the ``last``
+  rule compares nothing and has none. Three seeds' whole-run steps 100, 200, 400 read
+  200 [150, 300]; checkpoints whose training drives took 300, 250, 400 steps give S = 950.
 """
 
 import json
@@ -61,12 +68,17 @@ class CardNumbers:
 
     exam_version: int
     exam: dict[str, float]
+    training_steps: int = 0  # car-steps of the card's training-track drives (task 8.2)
 
 
 def card_numbers(card: dict[str, Any]) -> CardNumbers:
-    """The exam version and the numbers of ``EXAM_METRICS`` from an exam card (exam v1 JSON)."""
+    """The exam version, the numbers of ``EXAM_METRICS`` and the training-track car-steps (the sum
+    of ``steps`` over the training tracks' episodes) from an exam card (exam v1 JSON)."""
     exam = {name: float(card[part][field]) for name, (part, field) in EXAM_METRICS.items()}
-    return CardNumbers(int(card["exam_version"]), exam)
+    steps = sum(
+        int(e["steps"]) for t in card["tracks"] if t["split"] == "train" for e in t["episodes"]
+    )
+    return CardNumbers(int(card["exam_version"]), exam, steps)
 
 
 def read_card(path: Path) -> CardNumbers:
@@ -81,6 +93,7 @@ class Checkpoint:
     unit: int
     budget: dict[str, float]
     exam: dict[str, float]
+    training_steps: int = 0  # car-steps of this checkpoint's training-track exam drives
 
 
 @dataclass(frozen=True)
@@ -106,9 +119,15 @@ class RunSeries:
     exam_version: int
     checkpoints: tuple[Checkpoint, ...]  # in unit order
     native: NativeSeries | None
+    total: dict[str, float] | None = None  # the whole run's budgets (last metrics line), task 8.2
 
     def final_budget(self, budget: str) -> float:
         return self.checkpoints[-1].budget[budget]
+
+    def run_total(self) -> dict[str, float]:
+        """What the whole run spent: its last metrics line (all zeros without one, a baseline);
+        without ``total`` the last checkpoint's budgets."""
+        return dict(self.total) if self.total is not None else dict(self.checkpoints[-1].budget)
 
 
 def budget_at(records: dict[int, dict[str, Any]], unit: int) -> dict[str, float]:
@@ -121,6 +140,13 @@ def budget_at(records: dict[int, dict[str, Any]], unit: int) -> dict[str, float]
     line = records[unit]
     spent = {name: float(line.get(field) or 0.0) for name, field in BUDGET_FIELDS.items()}
     return {**spent, "unit": float(unit)}
+
+
+def run_total(records: Sequence[dict[str, Any]]) -> dict[str, float]:
+    """The whole run's budgets: the last metrics line's totals and unit (0 without lines)."""
+    if not records:
+        return dict.fromkeys(BUDGETS, 0.0)
+    return budget_at({int(r["unit"]): r for r in records[-1:]}, int(records[-1]["unit"]))
 
 
 def native_series(
@@ -165,8 +191,12 @@ def run_series(
         group_id=meta.get("sweep") or store.path.name,
         seed=seed if isinstance(seed, int) else None,
         exam_version=versions.pop(),
-        checkpoints=tuple(Checkpoint(u, budget_at(by_unit, u), cards[u].exam) for u in units),
+        checkpoints=tuple(
+            Checkpoint(u, budget_at(by_unit, u), cards[u].exam, cards[u].training_steps)
+            for u in units
+        ),
         native=native_series(meta["method"], config, meta, records),
+        total=run_total(records),
     )
 
 
@@ -272,6 +302,44 @@ def native_bands(group_id: str, members: Sequence[RunSeries]) -> NativeBands:
 
 
 @dataclass(frozen=True)
+class BudgetTable:
+    """A group's budget table: every currency of ``BUDGETS`` across its seeds, for the whole run
+    and at the reported checkpoint, and the selection steps (None under the ``last`` rule and for
+    a baseline, which is not trained and has nothing to choose from)."""
+
+    run: dict[str, Summary]
+    checkpoint: dict[str, Summary]
+    selection_steps: Summary | None
+    unspent: list[str]  # currencies no seed spent at all in its whole run (shown as "none")
+
+
+def selection_steps(series: RunSeries, rule: str) -> int:
+    """S: the training-track exam car-steps that ``rule`` read to pick the checkpoint: those of
+    every examined checkpoint for ``training`` (it compares them all), 0 for ``last``."""
+    if rule == "last":
+        return 0
+    if rule != "training":
+        raise ValueError(f"unknown selection {rule!r}; valid: {', '.join(SELECTIONS)}")
+    return sum(c.training_steps for c in series.checkpoints)
+
+
+def budget_table(
+    members: Sequence[RunSeries], chosen: Sequence[Checkpoint], rule: str, baseline: bool = False
+) -> BudgetTable:
+    """The budget table of one group: ``chosen[i]`` is the checkpoint ``members[i]`` reports."""
+    totals = [m.run_total() for m in members]
+    sel = None
+    if rule == "training" and not baseline:
+        sel = summarise([selection_steps(m, rule) for m in members])
+    return BudgetTable(
+        run={b: summarise([t[b] for t in totals]) for b in BUDGETS},
+        checkpoint={b: summarise([c.budget[b] for c in chosen]) for b in BUDGETS},
+        selection_steps=sel,
+        unspent=[b for b in BUDGETS if all(t[b] == 0 for t in totals)],
+    )
+
+
+@dataclass(frozen=True)
 class GroupComparison:
     """One group's row of the comparison."""
 
@@ -285,6 +353,7 @@ class GroupComparison:
     table: dict[str, Summary]  # every exam number across the seeds
     final_budget: list[float]  # each run's budget at its last examined checkpoint
     curve: GroupCurve | None  # None for a baseline
+    budget: BudgetTable | None = None  # task 8.2
 
 
 @dataclass(frozen=True)
@@ -349,6 +418,7 @@ def compare_series(
                 table={k: summarise([c.exam[k] for c in chosen]) for k in EXAM_METRICS},
                 final_budget=[m.final_budget(budget) for m in members],
                 curve=None if baseline else step_hold_curve(members, budget, metric),
+                budget=budget_table(members, chosen, selection, baseline),
             )
         )
         natives = [m.native for m in members]
