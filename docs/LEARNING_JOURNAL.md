@@ -2494,3 +2494,28 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Open question: is ES's generality the "flat region" effect (a centre whose nudges still drive
   well), and would measuring fitness under small weight noise predict held-out progress? Would a
   GA → ES hybrid get the GA's fast first lap and ES's generality (Phase 11)?
+
+### 2026-12-08 — Task 9B.1 NEAT genome + innovation tracking
+- Concept: a genome that describes structure as well as weights: node genes (a bias and an
+  activation per computing neuron) and connection genes (source, target, weight, on/off and an
+  innovation number); the innovation number as a historical marker that lets two genomes be lined
+  up by history instead of by position, which side-steps the permutation symmetry of task 7.1;
+  matching, disjoint and excess genes; feed-forward networks as DAGs and Kahn's topological order.
+- Key equation(s) in words: innovation(s, t) is the number already stored for the pair (s, t),
+  otherwise the next free number; the 7 × 2 start's wire from input i to output j gets
+  i · n_out + j; parameters P = enabled wires + hidden nodes + outputs (16 for the start, against
+  434 for the fixed network); a gene only one genome has is excess when its number is larger than
+  every number of the other genome, otherwise disjoint.
+- What we observed: two genomes that split the same wire independently got the same hidden node
+  (3) and the same two innovation numbers (2 and 3), and a wire 1 → 3 added in either order got 4
+  both times; the NEAT paper's two example genomes line up as 5 matching, 3 disjoint (8 | 6, 7) and
+  2 excess (9, 10). For every wire a hand-built genome could get, "would it close a cycle" agreed
+  with the genome's own validity check, also when the path ran through a switched-off wire.
+- Surprise or difficulty: the planted bug "excess with ≥ instead of >" cannot be observed: a
+  number equal to the other genome's largest is in both genomes, so it is matching anyway. The
+  real trap is comparing with the genome's *own* largest number, which made every excess gene
+  disjoint. Also, a split must not hand a genome a node it already has (after a switched-off wire
+  is switched back on and split again), so the tracker keeps a list of nodes per split wire.
+- Open question: none of the NEAT tasks names a learner, config or checkpoint file, yet the
+  Network view (9B.5) and Study S8b (9B.6) need saved NEAT networks; where should that task go, and
+  should a NEAT network file be a network v2 or a genome file beside the exam?

@@ -81,6 +81,14 @@ Add a term the first time a task uses it. Keep definitions short and concrete.
 | Elitism | Copy the best few drivers unchanged into the next generation. |
 | Evolution Strategies (ES) | Estimate which direction improves fitness by trying many random nudges, then step that way. |
 | NEAT | Neuroevolution that evolves the network's structure as well as its weights. |
+| Node gene / connection gene (NEAT) | The two kinds of gene in a NEAT genome: a node gene describes one neuron that computes (its bias and activation), a connection gene one wire (from which node, to which node, its weight, whether it is switched on, and its innovation number). |
+| Innovation number | A historical marker on a NEAT connection gene: the first time any genome in the run gets a wire from node s to node t, the wire gets the next free number, and every later wire from s to t gets the same number. Equal numbers mean the same piece of structure. |
+| Innovation tracker | The one object per run that hands out innovation numbers and new hidden-node ids, so the same structural change always gets the same numbers. |
+| Complexification | NEAT's way of growing networks: start with the smallest network that can act (every input wired straight to every output) and add neurons and wires only when evolution keeps them. |
+| Node split (add node) | Replacing a wire s → t by a new hidden node h and two wires s → h and h → t; the old wire is switched off. |
+| Matching / disjoint / excess genes | Two NEAT genomes lined up by innovation number: a number both have is matching; a number only one has is excess if it is larger than every number of the other genome, otherwise disjoint. |
+| DAG (directed acyclic graph) | A network of one-way wires with no loop: following wires forward you can never come back to where you started. A feed-forward network is a DAG. |
+| Topological order | An order of a DAG's nodes in which every node comes after every node that feeds it; the order in which a forward pass can compute them. Kahn's algorithm finds one by repeatedly taking a node whose inputs are all done. |
 | Reward | A small score given after each step in reinforcement learning. |
 | Return | The (discounted) sum of future rewards from a moment onward. |
 | Discount factor (γ) | How much future rewards count compared with immediate ones. |

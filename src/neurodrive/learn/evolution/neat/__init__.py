@@ -1,0 +1,21 @@
+"""NEAT (NeuroEvolution of Augmenting Topologies): evolving a network's structure and weights.
+
+The GA (tasks 7.1-7.5) evolves the 434 weights of a network whose shape never changes. NEAT
+starts from the smallest network that can act at all (every input wired straight to every
+output, no hidden neurons) and lets evolution add neurons and wires, so networks grow only as
+far as driving needs (*complexification*). Its genome is two lists of genes, node genes and
+connection genes, and every connection gene carries an *innovation number*: the historical
+marker that says which piece of structure it is, so two genomes can be lined up gene by gene
+however differently they grew.
+
+Modules (Phase 9B):
+
+* ``innovation.py`` (task 9B.1): ``InnovationTracker``, which hands out innovation numbers and
+  hidden-node ids, the same ones for the same structure for the whole run.
+* ``genome.py`` (task 9B.1): node and connection genes, the ``Genome`` and its rules (a
+  feed-forward network without cycles), the starting genome, and the alignment of two genomes
+  by innovation number (matching, disjoint and excess genes).
+
+Planned: the forward pass of a genome's network with a ForwardTrace (9B.2), mutation and
+crossover (9B.3), speciation and fitness sharing (9B.4).
+"""
