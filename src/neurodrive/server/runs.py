@@ -16,6 +16,8 @@ from typing import Any
 
 import numpy as np
 
+from neurodrive.core.nn.dag import DagNetwork
+from neurodrive.core.nn.io import AnyNetwork
 from neurodrive.core.nn.network import Network
 from neurodrive.experiment.compare import BudgetTable as CompareBudgetTable
 from neurodrive.experiment.compare import CardNumbers, compare_series, read_card, run_series
@@ -90,6 +92,17 @@ def _budget_table(table: CompareBudgetTable | None) -> BudgetTable:
 
 def _sig_array(values: np.ndarray, digits: int = 6) -> list:
     return np.vectorize(lambda v: float(f"{v:.{digits}g}"), otypes=[float])(values).tolist()
+
+
+def _layered(net: AnyNetwork, unit: int) -> Network:
+    """``net`` if it is a layered network; ``ValueError`` in plain words for a NEAT checkpoint
+    (a DAG network has no layers, so it has no weight matrices to send; ADR-080)."""
+    if isinstance(net, DagNetwork):
+        raise ValueError(
+            f"checkpoint {unit} is an evolved NEAT network without layers; the Network view "
+            "cannot show its weights yet"
+        )
+    return net
 
 
 def _network(run_id: str, unit: int, net: Network) -> CheckpointNetwork:
@@ -417,7 +430,8 @@ class RunLibrary:
         return CheckpointList(run_id=run_id, units=self.store(run_id).checkpoint_units())
 
     def network(self, run_id: str, unit: int) -> CheckpointNetwork:
-        return _network(run_id, unit, self.store(run_id).load_checkpoint(unit))
+        """A layered checkpoint's weights; ``ValueError`` for a NEAT (DAG) checkpoint."""
+        return _network(run_id, unit, _layered(self.store(run_id).load_checkpoint(unit), unit))
 
     def diff(self, run_id: str, unit: int, from_unit: int) -> CheckpointDiff:
         """What changed from checkpoint ``from_unit`` to checkpoint ``unit``, weight by weight.
@@ -427,7 +441,8 @@ class RunLibrary:
         or checkpoint, ``ValueError`` when the two networks have different layer sizes.
         """
         store = self.store(run_id)
-        new, old = store.load_checkpoint(unit), store.load_checkpoint(from_unit)
+        new = _layered(store.load_checkpoint(unit), unit)
+        old = _layered(store.load_checkpoint(from_unit), from_unit)
         if new.spec.layer_sizes != old.spec.layer_sizes:
             raise ValueError(
                 f"checkpoints {from_unit} and {unit} have different layer sizes "

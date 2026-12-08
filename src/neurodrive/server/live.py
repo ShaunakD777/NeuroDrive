@@ -46,13 +46,15 @@ bit. The session notes the step at which each car stops (t = that step times dt)
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 from pydantic import ValidationError
 
+from neurodrive.core.nn.dag import DagNetwork
 from neurodrive.core.nn.forward import ForwardTrace, forward
 from neurodrive.core.nn.init import init_population
+from neurodrive.core.nn.io import AnyNetwork
 from neurodrive.core.nn.network import Network
 from neurodrive.core.nn.population import Population
 from neurodrive.core.nn.spec import NetworkSpec
@@ -61,6 +63,7 @@ from neurodrive.env.car import CarState, step_cars
 from neurodrive.env.experts import ScriptedExpert
 from neurodrive.env.policies import (
     ConstantPolicy,
+    DagPolicy,
     KeyboardPolicy,
     MLPPolicy,
     NeuronPolicy,
@@ -402,7 +405,7 @@ class LiveSession:
             track = self.tracks.get(command.track)
         except KeyError:
             return [ErrorMessage(message=f"unknown track {command.track!r}")]
-        replayed: Network | None = None
+        replayed: AnyNetwork | None = None
         laps = WorldConfig.for_track(track).target_laps
         if command.start_shift is not None and command.policy not in ("checkpoint", "expert"):
             return [
@@ -441,6 +444,11 @@ class LiveSession:
         elif race is not None:
             # One network per car, row i for car i (and the ghost last): as the GA drove them.
             self._policy = PopulationPolicy(race[1])
+        elif isinstance(replayed, DagNetwork):
+            # A NEAT checkpoint (task 9B.4a): one DAG network for every car, as the exam drove
+            # it. No network message, trace or explanation: the Network view cannot draw a DAG
+            # yet (9B.5), so the scenario says network_kind "dag".
+            self._policy = DagPolicy(replayed)
         elif replayed is not None:
             # One network for every car, as one batch: exactly how the exam drove it.
             self._policy = MLPPolicy(replayed)
@@ -462,6 +470,7 @@ class LiveSession:
             checkpoint=command.checkpoint if replayed is not None else None,
             start_shift=command.start_shift,
             population=None if self._race is None else self._race.info,
+            network_kind=self._network_kind(),
             dt=world.dt,
             time_limit=world.config.time_limit,
             target_laps=world.config.target_laps,
@@ -580,7 +589,15 @@ class LiveSession:
         )
         return race, Population.from_genomes(settings.spec, genomes), gen.track
 
-    def _checkpoint_network(self, command: LoadScenario) -> Network:
+    def _network_kind(self) -> Literal["layered", "dag"] | None:
+        """What kind of network drives now (``ScenarioMessage.network_kind``, api v1.30)."""
+        if isinstance(self._policy, DagPolicy):
+            return "dag"
+        if isinstance(self._policy, MLPPolicy | PopulationPolicy):
+            return "layered"
+        return None
+
+    def _checkpoint_network(self, command: LoadScenario) -> AnyNetwork:
         """The network ``command.checkpoint`` names; ``ValueError`` (in plain words) if there is
         none or it cannot drive."""
         ref = command.checkpoint
@@ -596,11 +613,14 @@ class LiveSession:
             raise ValueError(
                 f"run {ref.run!r} has no checkpoint {ref.unit}; saved: {store.checkpoint_units()}"
             )
-        network = store.load_checkpoint(ref.unit)
-        spec = network.spec
-        if (spec.n_inputs, spec.n_outputs) != (7, 2):
+        network = store.load_checkpoint(ref.unit)  # layered, or a DAG for a NEAT run (ADR-080)
+        if isinstance(network, DagNetwork):
+            n_in, n_out = network.n_inputs, network.n_outputs
+        else:
+            n_in, n_out = network.spec.n_inputs, network.spec.n_outputs
+        if (n_in, n_out) != (7, 2):
             raise ValueError(
-                f"checkpoint {ref.unit} of {ref.run!r} is a {spec.n_inputs} -> {spec.n_outputs} "
+                f"checkpoint {ref.unit} of {ref.run!r} is a {n_in} -> {n_out} "
                 "network, not a driver (7 inputs -> 2 outputs)"
             )
         return network

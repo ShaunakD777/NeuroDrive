@@ -7,6 +7,7 @@ import type { ChipKind } from "../../components/ui/controls";
 const METHOD_LABEL: Record<string, string> = {
   ga: "genetic algorithm",
   es: "evolution strategies",
+  neat: "NEAT",
   random_search: "random search",
   imitation: "imitation (cloning)",
   dagger: "DAgger",
@@ -52,6 +53,13 @@ export function configText(method: string, config: Record<string, unknown>): str
     if (v("es.population") !== undefined) parts.push(`${v("es.population")} nudges of σ ${v("es.sigma")}`);
     if (typeof v("es.shaping") === "string") parts.push(String(v("es.shaping")).replaceAll("_", " "));
     if (v("optimizer.name") !== undefined) parts.push(`${v("optimizer.name")} lr ${v("optimizer.learning_rate")}`);
+    if (typeof v("fitness.formula") === "string") parts.push(`fitness ${v("fitness.formula")}`);
+  } else if (method === "neat") {
+    if (v("population.size") !== undefined) parts.push(`${v("population.size")} genomes, growing from 7 → 2`);
+    if (v("speciation.target_species") !== undefined && v("speciation.target_species") !== null)
+      parts.push(`about ${v("speciation.target_species")} species`);
+    if (v("mutation.add_node_rate") !== undefined)
+      parts.push(`add node ${v("mutation.add_node_rate")}, add wire ${v("mutation.add_connection_rate")}`);
     if (typeof v("fitness.formula") === "string") parts.push(`fitness ${v("fitness.formula")}`);
   } else if (method === "imitation" || method === "dagger") {
     if (v("data.dataset") !== undefined) parts.push(`data ${v("data.dataset")}`);

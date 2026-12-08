@@ -326,6 +326,24 @@ def test_an_es_run_has_the_best_centres_fitness_as_its_native_series(tmp_path):
     )
 
 
+def test_a_neat_run_has_its_best_fitness_as_its_native_series(tmp_path):
+    # task 9B.4a (ADR-080): NEAT's best_fitness is its best champion's so far, like the GA's
+    neat = make_run(
+        tmp_path,
+        "neat",
+        "n",
+        [line(1, 50, best_fitness=0.2), line(2, 100, best_fitness=0.4)],
+        {0: card()},
+    )
+    n = run_series(neat).native
+    assert (n.metric, n.objective, n.unit, n.values) == (
+        "best_fitness",
+        "fitness",
+        [1, 2],
+        [0.2, 0.4],
+    )
+
+
 # ── whole comparisons ───────────────────────────────────────────────────────────────────────
 
 

@@ -250,15 +250,16 @@ export interface CompareRun {
  *
  * ``length_field`` names what the run's length counts (``epochs`` for toy and imitation
  * configs, ``units`` for random search, for DAgger, whose units are rounds, and for the GA and
- * ES, whose units are generations) and ``length`` is the file's value (null when a
- * random-search, GA or ES budget has no unit limit). ``task`` is the toy task (null for the
+ * ES and NEAT, whose units are generations) and ``length`` is the file's value (null when a
+ * random-search, GA, ES or NEAT budget has no unit limit). ``task`` is the toy task (null for the
  * others). ``imitation`` was added in api v1.17 (task 6.3), ``dagger`` in api v1.19 (task 6.6),
- * ``ga`` in api v1.21 (task 7.5), ``es`` in api v1.29 (task 9A.2).
+ * ``ga`` in api v1.21 (task 7.5), ``es`` in api v1.29 (task 9A.2), ``neat`` in api v1.30
+ * (task 9B.4a).
  */
 export interface ConfigInfo {
   length: number | null;
   length_field: "epochs" | "units";
-  method: "toy" | "random_search" | "imitation" | "dagger" | "ga" | "es";
+  method: "toy" | "random_search" | "imitation" | "dagger" | "ga" | "es" | "neat";
   name: string;
   seed: number;
   tag: string;
@@ -277,15 +278,16 @@ export interface ConfigListResponse {
  *
  * ``length_field`` names what the run's length counts (``epochs`` for toy and imitation
  * configs, ``units`` for random search, for DAgger, whose units are rounds, and for the GA and
- * ES, whose units are generations) and ``length`` is the file's value (null when a
- * random-search, GA or ES budget has no unit limit). ``task`` is the toy task (null for the
+ * ES and NEAT, whose units are generations) and ``length`` is the file's value (null when a
+ * random-search, GA, ES or NEAT budget has no unit limit). ``task`` is the toy task (null for the
  * others). ``imitation`` was added in api v1.17 (task 6.3), ``dagger`` in api v1.19 (task 6.6),
- * ``ga`` in api v1.21 (task 7.5), ``es`` in api v1.29 (task 9A.2).
+ * ``ga`` in api v1.21 (task 7.5), ``es`` in api v1.29 (task 9A.2), ``neat`` in api v1.30
+ * (task 9B.4a).
  */
 export interface ConfigInfo {
   length: number | null;
   length_field: "epochs" | "units";
-  method: "toy" | "random_search" | "imitation" | "dagger" | "ga" | "es";
+  method: "toy" | "random_search" | "imitation" | "dagger" | "ga" | "es" | "neat";
   name: string;
   seed: number;
   tag: string;
@@ -1449,12 +1451,17 @@ export interface RunSummary {
  * replayed network for the ``"checkpoint"`` driver (api v1.14), else null. ``start_shift`` is
  * the shift of the exam starts the cars began from (api v1.18), else null. ``population`` is the
  * raced GA generation for the ``"population"`` driver (api v1.22), else null.
+ * ``network_kind`` (api v1.30, task 9B.4a) says what kind of network drives: ``"layered"`` for
+ * the random networks, a layered checkpoint and a raced generation (their ``network`` messages
+ * follow), ``"dag"`` for a NEAT checkpoint (no ``network`` message: the Network view cannot draw
+ * a DAG yet), null for drivers without a network.
  */
 export interface ScenarioMessage {
   car_half_width: number;
   checkpoint: CheckpointRef | null;
   dt: number;
   n_cars: number;
+  network_kind: ("layered" | "dag") | null;
   policy: "keyboard" | "constant" | "neuron" | "random_networks" | "expert" | "checkpoint" | "population";
   population: PopulationInfo | null;
   ray_angles: number[];

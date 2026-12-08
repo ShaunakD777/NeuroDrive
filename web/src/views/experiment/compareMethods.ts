@@ -170,7 +170,7 @@ export function nativeTitle(panel: NativePanel): string {
 export function unitName(method: string): string {
   if (method === "imitation") return "epoch";
   if (method === "dagger") return "round";
-  if (method === "ga" || method === "es") return "generation";
+  if (method === "ga" || method === "es" || method === "neat") return "generation";
   return "unit";
 }
 

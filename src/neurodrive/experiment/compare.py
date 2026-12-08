@@ -58,7 +58,7 @@ EXAM_METRICS = {
 }
 SELECTIONS = ("last", "training")
 BASELINE_METHODS = frozenset({"random_network", "hand_neuron", "scripted_expert"})
-FITNESS_METHODS = frozenset({"ga", "random_search", "es"})
+FITNESS_METHODS = frozenset({"ga", "random_search", "es", "neat"})
 LOSS_METHODS = frozenset({"imitation", "dagger"})
 
 

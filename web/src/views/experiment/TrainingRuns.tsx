@@ -76,7 +76,7 @@ export function TrainingRuns({ headerExtra }: { headerExtra?: ReactNode }) {
   const lengthLabel =
     config?.length_field === "epochs"
       ? "Epochs"
-      : config?.method === "ga" || config?.method === "es"
+      : config?.method === "ga" || config?.method === "es" || config?.method === "neat"
         ? "Generations"
         : "Units";
 

@@ -167,13 +167,26 @@ def test_configs_lists_the_es_config(configs, runs):
     assert (es["length_field"], es["length"]) == ("units", 100)
 
 
+def test_configs_lists_the_neat_config(configs, runs):
+    # api v1.30 (task 9B.4a): a NEAT config is listed; its units are its generations.
+    shutil.copy(CONFIGS / "neat.yaml", configs / "neat.yaml")
+    with TestClient(create_app(runs_dir=runs, configs_dir=configs)) as client:
+        answer = client.get("/api/configs").json()["configs"]
+    (neat,) = [c for c in answer if c["name"] == "neat.yaml"]
+    assert (neat["method"], neat["task"], neat["seed"]) == ("neat", None, 0)
+    assert (neat["length_field"], neat["length"]) == ("units", 100)
+
+
 def test_bad_launches_are_refused_and_start_nothing(client, runs):
     cases = [
         ({"config": "missing.yaml"}, "unknown config"),
         ({"config": "broken.yaml"}, "unknown config"),
         ({"config": "../configs/toy_xor.yaml"}, "unknown config"),
         ({"config": "small_search.yaml", "epochs": 5}, "--epochs is for toy and imitation configs"),
-        ({"config": "toy_xor.yaml", "units": 5}, "--units is for random_search, ga, es and dagger"),
+        (
+            {"config": "toy_xor.yaml", "units": 5},
+            "--units is for random_search, ga, es, neat and dagger",
+        ),
         ({"config": "toy_xor.yaml", "seed": -1}, "seed"),
         ({"config": "toy_xor.yaml", "tag": "a b"}, "tag"),
     ]

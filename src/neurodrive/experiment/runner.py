@@ -38,7 +38,8 @@ wall-clock times. The mirror's rows of that run are then copied again from the c
 ``train_random_search_run`` a random-search run (task 5.7), ``train_imitation_run`` a
 behavioural-cloning run (task 6.3), ``train_dagger_run`` a DAgger run (task 6.6; it also saves
 the frames it collected as a dataset, :func:`save_dagger_dataset`), ``train_ga_run`` a
-genetic-algorithm run (task 7.5), ``train_es_run`` an Evolution Strategies run (task 9A.2);
+genetic-algorithm run (task 7.5), ``train_es_run`` an Evolution Strategies run (task 9A.2),
+``train_neat_run`` a NEAT run (task 9B.4a; its checkpoints are DAG network files, ADR-080);
 ``sweep_seeds`` runs one
 config once per seed (``nd sweep``, task 4.7a, ADR-033); ``learner_from_config`` rebuilds the
 learner a run folder's config describes, for ``nd resume`` (task 5.7).
@@ -57,10 +58,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from neurodrive.core.nn.network import Network
+from neurodrive.core.nn.dag import DagNetwork
+from neurodrive.core.nn.io import AnyNetwork
 from neurodrive.core.rng import make_rng
 from neurodrive.env.car import ACTION_SIZE
-from neurodrive.env.policies import MLPPolicy
+from neurodrive.env.policies import network_policy
 from neurodrive.env.sensors import OBSERVATION_SIZE
 from neurodrive.env.track import Track
 from neurodrive.experiment.config import (
@@ -68,6 +70,7 @@ from neurodrive.experiment.config import (
     ESRunConfig,
     GARunConfig,
     ImitationRunConfig,
+    NeatRunConfig,
     RandomSearchRunConfig,
     RunConfig,
     ToyRunConfig,
@@ -77,6 +80,7 @@ from neurodrive.experiment.config import (
     to_es_settings,
     to_ga_settings,
     to_imitation_settings,
+    to_neat_settings,
     to_random_search_settings,
     to_toy_config,
 )
@@ -86,6 +90,7 @@ from neurodrive.experiment.store import RunStore, _git_info
 from neurodrive.learn.base import Learner, Resumable
 from neurodrive.learn.evolution.es import ESLearner
 from neurodrive.learn.evolution.ga import GALearner
+from neurodrive.learn.evolution.neat.learner import NeatLearner
 from neurodrive.learn.evolution.random_search import RandomSearchLearner
 from neurodrive.learn.supervised.dagger import DaggerLearner, collected_dataset
 from neurodrive.learn.supervised.demos import (
@@ -160,9 +165,14 @@ class Budget:
         return None
 
 
-def drives(network: Network) -> bool:
-    """True when ``network`` can drive: 7 observation inputs and 2 action outputs."""
-    return network.spec.n_inputs == OBSERVATION_SIZE and network.spec.n_outputs == ACTION_SIZE
+def drives(network: AnyNetwork) -> bool:
+    """True when ``network`` (layered or DAG) can drive: 7 observation inputs and 2 action
+    outputs."""
+    if isinstance(network, DagNetwork):
+        n_in, n_out = network.n_inputs, network.n_outputs
+    else:
+        n_in, n_out = network.spec.n_inputs, network.spec.n_outputs
+    return n_in == OBSERVATION_SIZE and n_out == ACTION_SIZE
 
 
 def run(
@@ -313,7 +323,7 @@ def _loop(
         if exams and drives(network):
             t0 = time.perf_counter()
             ref = {"kind": "checkpoint", "run": store.path.name, "unit": at}
-            card = run_exam(lambda world: MLPPolicy(network), ref, tracks_dir)
+            card = run_exam(lambda world: network_policy(network), ref, tracks_dir)
             store.save_exam(at, card)
             cards.append((at, card))
             exam_here += time.perf_counter() - t0
@@ -424,8 +434,9 @@ def train_toy_run(
 
 @dataclass(frozen=True)
 class RandomSearchRunResult:
-    """What ``train_random_search_run``, ``train_ga_run`` and ``train_es_run`` report: the
-    folder, the status, units (generations for the GA and ES), the best fitness (ES: the best
+    """What ``train_random_search_run``, ``train_ga_run``, ``train_es_run`` and
+    ``train_neat_run`` report: the folder, the status, units (generations for the GA, ES and
+    NEAT), the best fitness (ES: the best
     centre's) and the unit that found it."""
 
     store: RunStore
@@ -492,6 +503,9 @@ def learner_from_config(
     if isinstance(config, ESRunConfig):
         track = Track.from_json(Path(tracks_dir) / f"{config.fitness.track}.json")
         return ESLearner(to_es_settings(config), track, make_rng(config.seed))
+    if isinstance(config, NeatRunConfig):
+        track = Track.from_json(Path(tracks_dir) / f"{config.fitness.track}.json")
+        return NeatLearner(to_neat_settings(config), track, make_rng(config.seed))
     if isinstance(config, ImitationRunConfig):
         _, dataset = pin_dataset(config, datasets_dir)
         return ImitationLearner(to_imitation_settings(config), dataset, make_rng(config.seed))
@@ -659,13 +673,13 @@ def train_random_search_run(
 
 
 def _train_search_run(
-    config: RandomSearchRunConfig | GARunConfig | ESRunConfig,
+    config: RandomSearchRunConfig | GARunConfig | ESRunConfig | NeatRunConfig,
     runs_dir: str | Path,
     extra_meta: dict | None,
     tracks_dir: str | Path,
     on_start: Callable[[RunStore], None] | None,
 ) -> RandomSearchRunResult:
-    """The steps of :func:`train_random_search_run`, for random search, the GA and ES."""
+    """The steps of :func:`train_random_search_run`, for random search, the GA, ES and NEAT."""
     data = resolved(config)
     learner = learner_from_config(data, tracks_dir)
     store = RunStore.create(runs_dir, learner.name, config.tag, data, extra_meta=extra_meta)
@@ -713,6 +727,23 @@ def train_es_run(
     return _train_search_run(config, runs_dir, extra_meta, tracks_dir, on_start)
 
 
+def train_neat_run(
+    config: NeatRunConfig,
+    runs_dir: str | Path,
+    extra_meta: dict | None = None,
+    tracks_dir: str | Path = DEFAULT_TRACKS_DIR,
+    on_start: Callable[[RunStore], None] | None = None,
+) -> RandomSearchRunResult:
+    """Train one NEAT run described by ``config`` under ``runs_dir`` (task 9B.4a, ADR-080).
+
+    The same steps as :func:`train_ga_run`: the learner from ``make_rng(seed)``, the run folder
+    with the resolved config, then :func:`run` with the budget and exams setting. One unit is one
+    generation; each adds a line to ``extra/population.jsonl`` and ``extra/species.jsonl``, and
+    every checkpoint is a DAG network file.
+    """
+    return _train_search_run(config, runs_dir, extra_meta, tracks_dir, on_start)
+
+
 _SEED_PART = re.compile(r"^(\d+)(?:-(\d+))?$")
 
 
@@ -748,8 +779,8 @@ def sweep_seeds(
     """Train ``config`` once per seed; returns the sweep id and one result per seed.
 
     The sweep id is ``<YYYYMMDD-HHMMSS>-<method>-<tag>`` (formed like a run id; the method is
-    ``toy_<task>``, ``random_search``, ``imitation``, ``dagger``, ``ga`` or ``es``). Run k gets
-    seed k, tag ``<tag>-s<k>`` (so its resolved config re-creates it on its own) and
+    ``toy_<task>``, ``random_search``, ``imitation``, ``dagger``, ``ga``, ``es`` or ``neat``).
+    Run k gets seed k, tag ``<tag>-s<k>`` (so its resolved config re-creates it on its own) and
     ``"sweep": <id>`` in its ``meta.json``, plus ``"study": <study>`` when ``study`` is given
     (ADR-043). Runs are trained one after another. An imitation or DAgger config's dataset is
     pinned once, before the first run, so every seed learns from the same frames even if a newer
@@ -780,6 +811,8 @@ def sweep_seeds(
             results.append(train_ga_run(one, runs_dir, extra_meta=meta))
         elif isinstance(one, ESRunConfig):
             results.append(train_es_run(one, runs_dir, extra_meta=meta))
+        elif isinstance(one, NeatRunConfig):
+            results.append(train_neat_run(one, runs_dir, extra_meta=meta))
         else:
             results.append(train_random_search_run(one, runs_dir, extra_meta=meta))
     return sweep_id, results

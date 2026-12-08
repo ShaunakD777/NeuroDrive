@@ -2590,3 +2590,31 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   champion's species without a child, so the champion's seat had to be a rule of its own.
 - Open question: what target number of species suits driving, and does speciation still help
   when the fitness landscape rewards small networks as much as XOR rewards a hidden neuron?
+
+### 2026-12-08 — Task 9B.4a NEAT learner, config and checkpoints
+- Concept: a learner whose networks change shape inside a framework built for one shape. The
+  checkpoint stores the phenotype (what drives: nodes, biases, activations, enabled wires) as a DAG
+  network file that `core` alone can read; the genotype's history (innovation numbers, switched-off
+  wires) lives in the run's `extra/` lines and the learner's state. Exact resume needs more than the
+  networks: the innovation tracker, every species with its representative and stagnation clock, the
+  threshold and three random generators.
+- Key equation(s) in words: the GA's fitness, f = progress + finish · (1 − time / time limit),
+  averaged over the exam's 10 starts; the generation's best is the checkpoint and is copied
+  unchanged, so it must score the same again (elite drift 0) and the best never falls; the budget
+  is every car-step of every genome, the copies included.
+- What we observed: the minimal 7 × 2 network (16 numbers, no hidden neuron) already finishes all
+  10 training starts at generation 2 (seed 0, 0.27 M environment steps) or 4 (seed 1, 0.79 M); the
+  GA's first lap in S8a took a median 4.26 M. After 30 generations (about 4.5 min of training each)
+  the champions had 1–2 hidden neurons and 16–23 parameters (the GA's network has 434), best
+  fitness 1.30 and 1.28, lap times 30.5 and 31.4 s, and the same poor held-out driving as the GA
+  (median progress 0.10–0.13). The threshold walked down to its floor before species formed, then
+  swung between 0.3 and 3.0 as the count passed 10. N = 150 at the same 14.1 M steps fitted only
+  15 generations and reached 1.28.
+- Surprise or difficulty: how little the network needs. The track is learnable by a linear map
+  from rays to steer and throttle; NEAT's added neurons only polish the lap time, so on this task
+  complexification has little to complexify. Also: every learner so far returned layered networks,
+  so a quiet assumption sat in the runner, the exam, the mirror, the replay and the Network view;
+  finding each place was most of the work.
+- Open question: does a network of 20 numbers generalise worse or better than the GA's 434 on the
+  held-out tracks, at equal budget and over 10 seeds (Study S8b)? And does a NEAT run need a
+  harder fitness (or tracks) before structure pays off?

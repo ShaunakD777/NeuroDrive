@@ -3,7 +3,8 @@
 A config file is YAML. Its ``method`` field says which kind of run it describes: ``toy`` (task
 4.6b), ``random_search`` (task 5.7, ``configs/random_search.yaml``), ``imitation`` (task 6.3,
 ``configs/imitation.yaml``), ``dagger`` (task 6.6, ``configs/dagger.yaml``), ``ga`` (task 7.5,
-``configs/ga.yaml``) or ``es`` (task 9A.2, ``configs/es.yaml``). A toy config
+``configs/ga.yaml``), ``es`` (task 9A.2, ``configs/es.yaml``) or ``neat`` (task 9B.4a,
+``configs/neat.yaml``). A toy config
 (config v1, docs/ARCHITECTURE.md §6.15) looks like::
 
     method: toy
@@ -59,6 +60,14 @@ An ES config (task 9A.2, ADR-074, ``configs/es.yaml``) has random search's ``net
 scale > 0; ``antithetic``; ``shaping`` centered_ranks or raw) and ``optimizer`` (as for toys and
 imitation; default Adam at the learner's learning rate).
 
+A NEAT config (task 9B.4a, ADR-080, ``configs/neat.yaml``) has random search's ``fitness``,
+``budget`` (``--units`` overrides ``budget.units``: one unit is one generation) and ``exams``, plus
+``network`` (only ``output_activation``: every NEAT network starts as the minimal 7 x 2 one and
+grows), ``population`` (``size`` N >= 2), ``speciation`` (the compatibility distance's c1, c2, c3
+and ``normalise_from``; the threshold, its target number of species, step and floor),
+``reproduction`` (elites, survivors, crossover rate, stagnation) and ``mutation`` (9B.3's rates,
+sigma and ``weight_limit``, which is also the range of the first generation's weights).
+
 The learners keep their own plain settings (``learn/`` does not use Pydantic); this module
 converts between the file and them. Every list of valid names comes from the module that owns it.
 """
@@ -90,6 +99,10 @@ from neurodrive.env.track import Track
 from neurodrive.experiment.exam import DEFAULT_TRACKS_DIR, EXAM_V1, TRAINING_TRACK
 from neurodrive.learn.evolution.es import SHAPINGS, ESSettings
 from neurodrive.learn.evolution.ga import SELECTIONS, BreedingSettings, GASettings
+from neurodrive.learn.evolution.neat.learner import NeatSettings
+from neurodrive.learn.evolution.neat.reproduction import ReproductionSettings
+from neurodrive.learn.evolution.neat.speciation import SpeciationSettings
+from neurodrive.learn.evolution.neat.variation import MutationSettings
 from neurodrive.learn.evolution.random_search import FITNESS_FORMULAS, RandomSearchSettings
 from neurodrive.learn.supervised.dagger import DaggerSettings
 from neurodrive.learn.supervised.demos import RANDOM_START_HEADING, RANDOM_START_LATERAL
@@ -423,6 +436,94 @@ class ESRunConfig(_Section):
     exams: bool = True
 
 
+_NEAT = NeatSettings()  # NEAT's defaults live in learn/evolution/neat/
+_SPECIATION = _NEAT.speciation
+_REPRODUCTION = _NEAT.reproduction
+_MUTATION = _REPRODUCTION.mutation
+Rate = Annotated[float, Field(ge=0.0, le=1.0)]
+
+
+class NeatNetworkSection(_Section):
+    """NEAT's starting network: every input wired to every output, no hidden node; only the
+    output nodes' activation is a choice (new hidden nodes are tanh, 9B.3)."""
+
+    output_activation: str = _NEAT.output_activation
+
+    @field_validator("output_activation")
+    @classmethod
+    def _activation(cls, v: str) -> str:
+        return _one_of(v, ACTIVATIONS, "activation")
+
+
+class NeatPopulationSection(_Section):
+    """NEAT's generation: N genomes (ADR-080: 50, the GA's)."""
+
+    size: Annotated[StrictInt, Field(ge=2)] = _NEAT.population
+
+
+class SpeciationSection(_Section):
+    """The compatibility distance delta = c1 E / N_g + c2 D / N_g + c3 W (N_g = 1 below
+    ``normalise_from`` genes) and the threshold that steers towards a target number of species."""
+
+    excess_coefficient: Annotated[float, Field(ge=0.0)] = _SPECIATION.excess_coefficient
+    disjoint_coefficient: Annotated[float, Field(ge=0.0)] = _SPECIATION.disjoint_coefficient
+    weight_coefficient: Annotated[float, Field(ge=0.0)] = _SPECIATION.weight_coefficient
+    normalise_from: Annotated[StrictInt, Field(ge=0)] = _SPECIATION.normalise_from
+    threshold: Annotated[float, Field(gt=0.0)] = _SPECIATION.threshold
+    target_species: Annotated[StrictInt, Field(ge=1)] | None = _SPECIATION.target_species
+    threshold_step: Annotated[float, Field(gt=0.0)] = _SPECIATION.threshold_step
+    threshold_min: Annotated[float, Field(gt=0.0)] = _SPECIATION.threshold_min
+
+
+class ReproductionSection(_Section):
+    """How each species makes its children (9B.4): elites, survivors, crossover, stagnation."""
+
+    elite: Annotated[StrictInt, Field(ge=0)] = _REPRODUCTION.elite
+    elite_min_size: Annotated[StrictInt, Field(ge=1)] = _REPRODUCTION.elite_min_size
+    survival_rate: Annotated[float, Field(gt=0.0, le=1.0)] = _REPRODUCTION.survival_rate
+    min_parents: Annotated[StrictInt, Field(ge=1)] = _REPRODUCTION.min_parents
+    crossover_rate: Rate = _REPRODUCTION.crossover_rate
+    disable_rate: Rate = _REPRODUCTION.disable_rate
+    stagnation_limit: Annotated[StrictInt, Field(ge=1)] = _REPRODUCTION.stagnation_limit
+    protected_species: Annotated[StrictInt, Field(ge=1)] = _REPRODUCTION.protected_species
+
+
+class MutationSection(_Section):
+    """NEAT's mutations (9B.3): per-gene perturb or replace, add node, add connection."""
+
+    perturb_rate: Rate = _MUTATION.perturb_rate
+    replace_rate: Rate = _MUTATION.replace_rate
+    strength: Annotated[float, Field(ge=0.0)] = _MUTATION.strength
+    weight_limit: Annotated[float, Field(ge=0.0)] | None = _MUTATION.weight_limit
+    add_node_rate: Rate = _MUTATION.add_node_rate
+    add_connection_rate: Rate = _MUTATION.add_connection_rate
+
+    @model_validator(mode="after")
+    def _rates(self) -> "MutationSection":
+        if self.perturb_rate + self.replace_rate > 1.0 + 1e-12:
+            raise ValueError(
+                f"perturb_rate + replace_rate must be at most 1, got "
+                f"{self.perturb_rate} + {self.replace_rate}"
+            )
+        return self
+
+
+class NeatRunConfig(_Section):
+    """A complete NEAT run (task 9B.4a, ADR-080): one unit is one generation."""
+
+    method: Literal["neat"]
+    seed: Annotated[StrictInt, Field(ge=0)] = 0
+    tag: str = Field("default", pattern=r"^[A-Za-z0-9_-]+$")
+    network: NeatNetworkSection = Field(default_factory=NeatNetworkSection)
+    population: NeatPopulationSection = Field(default_factory=NeatPopulationSection)
+    speciation: SpeciationSection = Field(default_factory=SpeciationSection)
+    reproduction: ReproductionSection = Field(default_factory=ReproductionSection)
+    mutation: MutationSection = Field(default_factory=MutationSection)
+    fitness: FitnessSection = Field(default_factory=FitnessSection)
+    budget: BudgetSection
+    exams: bool = True
+
+
 Name = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]+$")]
 
 
@@ -524,16 +625,18 @@ RunConfig = (
     | DaggerRunConfig
     | GARunConfig
     | ESRunConfig
+    | NeatRunConfig
 )
-METHODS = ("toy", "random_search", "imitation", "dagger", "ga", "es")
+METHODS = ("toy", "random_search", "imitation", "dagger", "ga", "es", "neat")
 _MODELS: dict[str, type[_Section]] = {
     "random_search": RandomSearchRunConfig,
     "imitation": ImitationRunConfig,
     "dagger": DaggerRunConfig,
     "ga": GARunConfig,
     "es": ESRunConfig,
+    "neat": NeatRunConfig,
 }
-_BY_UNITS = ("random_search", "ga", "es")  # methods whose --units overrides budget.units
+_BY_UNITS = ("random_search", "ga", "es", "neat")  # methods whose --units sets budget.units
 
 
 # --- reading ---
@@ -578,7 +681,8 @@ def parse_config(
     """Validate ``data`` (a parsed YAML mapping) and return the config.
 
     ``seed``, ``tag``, ``epochs`` (toy and imitation: training.epochs) and ``units`` (random
-    search, GA and ES: budget.units; DAgger: dagger.rounds) override the file's values when given.
+    search, GA, ES and NEAT: budget.units; DAgger: dagger.rounds) override the file's values when
+    given.
     A Phase 3 flat config is converted first. Raises ``ConfigError`` listing every problem.
     """
     if not isinstance(data, dict):
@@ -609,7 +713,8 @@ def parse_config(
     elif units is not None:
         if method not in _BY_UNITS:
             raise ConfigError(
-                ["--units is for random_search, ga, es and dagger configs; use --epochs"], source
+                ["--units is for random_search, ga, es, neat and dagger configs; use --epochs"],
+                source,
             )
         budget = data.get("budget")
         data["budget"] = (
@@ -749,6 +854,25 @@ def to_es_settings(config: ESRunConfig) -> ESSettings:
         lateral_offsets=tuple(config.fitness.lateral_offsets),
         target_laps=config.fitness.target_laps,
         fitness_formula=config.fitness.formula,
+    )
+
+
+def to_neat_settings(config: NeatRunConfig) -> NeatSettings:
+    """The learner's ``NeatSettings`` (with 9B.4's speciation and reproduction settings and 9B.3's
+    mutation settings) for this config."""
+    fit = config.fitness
+    return NeatSettings(
+        population=config.population.size,
+        start_fractions=tuple(fit.start_fractions),
+        lateral_offsets=tuple(fit.lateral_offsets),
+        target_laps=fit.target_laps,
+        fitness_formula=fit.formula,
+        output_activation=config.network.output_activation,
+        speciation=SpeciationSettings(**config.speciation.model_dump()),
+        reproduction=ReproductionSettings(
+            **config.reproduction.model_dump(),
+            mutation=MutationSettings(**config.mutation.model_dump()),
+        ),
     )
 
 

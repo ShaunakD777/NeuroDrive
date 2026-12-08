@@ -13,7 +13,9 @@ Version 0 is the subset needed by the toy tasks (task 3.7). A learner provides:
 * ``train_unit()``: advance by one natural unit (an epoch, a generation, a policy update) and
   return a :class:`UnitResult` with the unit's own metrics and its *budget increments* (how much
   driving, demonstration data and teacher help the unit used);
-* ``current_networks()``: the network(s) to checkpoint, best first.
+* ``current_networks()``: the network(s) to checkpoint, best first: layered ``Network``s, or
+  since task 9B.4a (ADR-080) ``DagNetwork``s for a learner whose networks have no layers (NEAT);
+  the runner saves either kind (network file v2) and examines any that drives.
 
 Version 1 (task 5.5, ADR-037) adds, optionally, saving and restoring the learner's whole state,
 so a killed run can be resumed exactly (:class:`Resumable`):
@@ -34,6 +36,7 @@ from typing import Any, Literal, Protocol, runtime_checkable
 import numpy as np
 from numpy.typing import NDArray
 
+from neurodrive.core.nn.dag import DagNetwork
 from neurodrive.core.nn.network import Network
 from neurodrive.core.rng import Rng
 
@@ -87,8 +90,8 @@ class Learner(Protocol):
         """Advance one natural unit of learning and report it."""
         ...
 
-    def current_networks(self) -> list[Network]:
-        """The network(s) to checkpoint, the best first."""
+    def current_networks(self) -> list[Network] | list[DagNetwork]:
+        """The network(s) to checkpoint, the best first (layered, or DAG for NEAT)."""
         ...
 
 

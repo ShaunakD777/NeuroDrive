@@ -110,7 +110,7 @@ neurodrive/
 │  │  │  ├─ dag.py               feed-forward networks of any shape (DAGs): DagNetwork, depth levels, dag_forward + DagTrace, DagPopulation (task 9B.2)
 │  │  │  ├─ backward.py          backpropagation (Phase 3)
 │  │  │  ├─ gradcheck.py         finite-difference gradient checking
-│  │  │  └─ io.py                save/load .npz network files
+│  │  │  └─ io.py                save/load .npz network files (network file v2: layered or DAG, task 9B.4a)
 │  │  ├─ losses.py               MSE, Huber (+ derivatives)
 │  │  └─ optim/                  sgd.py, momentum.py, rmsprop.py, adam.py, base.py
 │  ├─ env/                       the driving world (knows nothing about networks)
@@ -120,12 +120,12 @@ neurodrive/
 │  │  ├─ world.py                World: reset/step for N cars, termination
 │  │  ├─ feedback.py             (planned, not built: the teacher label is `experts.py`, the episode summary `experiment/metrics.py`; the step reward comes with Phase 10)
 │  │  ├─ experts.py              scripted expert driver (privileged state)
-│  │  ├─ policies.py             Policy protocol + Keyboard/Neuron/MLP/Expert/Stochastic policies
+│  │  ├─ policies.py             Policy protocol + Keyboard/Neuron/MLP/Population/Expert/Stochastic policies; DagPolicy, DagPopulationPolicy, network_policy (9B.4a)
 │  │  └─ episode.py              episode runner + EpisodeRecording
 │  ├─ learn/
 │  │  ├─ base.py                 Learner contract (v0 since task 3.7), budget counters
 │  │  ├─ supervised/             toy_tasks.py, train_toy.py, datasets.py, demos.py (dataset v1, §6.16), imitation.py, dagger.py
-│  │  ├─ evolution/              random_search.py, genome.py (gene map, genome matrices), ga.py (evaluation and ranking since 7.2; the generation loop and `GALearner` since 7.5), selection.py (tournament and rank selection, 7.3), variation.py (Gaussian mutation and uniform crossover, 7.4), es.py (Evolution Strategies: the gradient estimated from fitness, antithetic pairs, centered ranks and `ESLearner`, 9A.1), neat/ (innovation.py: the innovation tracker, genome.py: node and connection genes, the feed-forward rules, the starting genome and the alignment by innovation number, 9B.1; phenotype.py: `genome_to_network`, the genome's network as a `core/nn/dag.py` DagNetwork, 9B.2; variation.py: weight mutation (perturb or replace), add node, add connection and crossover by innovation number with the fitter parent's structure, 9B.3; speciation.py: the compatibility distance, species around representatives, the adaptive threshold and explicit fitness sharing, and reproduction.py: seats per species by largest remainder, stagnation, elites, parents inside a species and `next_generation`, 9B.4; the learner to come in 9B.4a)
+│  │  ├─ evolution/              random_search.py, genome.py (gene map, genome matrices), ga.py (evaluation and ranking since 7.2; the generation loop and `GALearner` since 7.5), selection.py (tournament and rank selection, 7.3), variation.py (Gaussian mutation and uniform crossover, 7.4), es.py (Evolution Strategies: the gradient estimated from fitness, antithetic pairs, centered ranks and `ESLearner`, 9A.1), neat/ (innovation.py: the innovation tracker, genome.py: node and connection genes, the feed-forward rules, the starting genome and the alignment by innovation number, 9B.1; phenotype.py: `genome_to_network`, the genome's network as a `core/nn/dag.py` DagNetwork, 9B.2; variation.py: weight mutation (perturb or replace), add node, add connection and crossover by innovation number with the fitter parent's structure, 9B.3; speciation.py: the compatibility distance, species around representatives, the adaptive threshold and explicit fitness sharing, and reproduction.py: seats per species by largest remainder, stagnation, elites, parents inside a species and `next_generation`, 9B.4; learner.py: `NeatSettings`, `evaluate_dag_networks` and `NeatLearner`, the generation loop under the learner contract, resumable, 9B.4a)
 │  │  ├─ rl/                     returns.py, gaussian_policy.py, reinforce.py, actor_critic.py, ppo.py
 │  │  └─ hybrid/                 distill.py, pretrain_finetune.py
 │  ├─ experiment/
@@ -300,6 +300,18 @@ ADR and a new version.
   `genomes_of(networks)`, `networks_of(spec, genomes)`, `random_genomes(spec, n, rng)` (equal to
   `init_population(...).genomes()`); `Population.from_genomes` drives it.
 - File: `.npz` with arrays `W0, b0, W1, b1, ...` plus a `spec` JSON string.
+- *Network file v2 (task 9B.4a, ADR-080, `core/nn/io.py`; `NETWORK_FILE_VERSION = 2`):* the
+  layered file above is unchanged (every v1 file is a v2 file). New: a **DAG file** for a network
+  of any feed-forward shape (§6.9, a NEAT checkpoint): a `dag` JSON header `{"format": 1,
+  "n_inputs", "n_outputs", "activations"}` (one activation name per computing node) and five 1-D
+  arrays: `nodes` (int64, the computing nodes' ids in evaluation order), `biases` (float64, one per
+  node), `sources`, `targets` (int64) and `weights` (float64), one entry per wire that carries a
+  signal, in the order each node adds them up. A reader tells the kinds apart by their entries
+  (`spec` or `dag`): `load_any_network` / `save_any_network` handle both, `load_network` refuses a
+  DAG file and `load_dag_network` a layered one, in plain words. A DAG file holds no genes (no
+  innovation numbers, no switched-off wires): what drives, readable by `core` alone. Example: 9B.2's
+  network is nodes (3, 2), biases (0, 0.5), sources (0, 1, 3, 0), targets (3, 3, 2, 2), weights
+  (0.5, −1.5, 2, 1) and outputs 0.91794 on (2, 1) before and after a round trip, bit for bit.
 - *NEAT genome (task 9B.1, ADR-076, `learn/evolution/neat/`; network v1 above is unchanged):* a NEAT network is not layered, so it is described by genes instead: a `NodeGene` (id, kind `hidden` or `output`, bias, activation name) for every node that computes, and a `ConnectionGene` (innovation number, source, target, weight, enabled) for every wire. Node ids: inputs 0 … n_in − 1 (no gene), outputs n_in … n_in + n_out − 1 (7 and 8 for driving), hidden nodes from n_in + n_out up in order of creation. A `Genome` is immutable, sorted by id and innovation, and valid only if it is feed-forward: inputs are pure sources, outputs pure sinks, one wire per (source, target) pair, unique innovation numbers, finite numbers, and no cycle among *all* wires (disabled ones included); `Genome.order` is its topological order (Kahn, smallest id first). Parameters P = enabled wires + hidden nodes + n_out (16 for the 7 × 2 start). `InnovationTracker` (one per run, `state()` / `from_state()`) gives the same innovation number to the same (source, target) pair for the whole run and reuses the hidden node an earlier split of the same wire made, unless the genome already holds it. `minimal_genome` wires every input to every output (innovation i · n_out + j with a fresh tracker; weights Xavier-uniform, biases 0); `align` lines two genomes up by innovation number (matching, disjoint, excess). `genome_to_dict` / `genome_from_dict` give a JSON-friendly form (genome v1); no file holds a NEAT genome yet — the checkpoint format for NEAT runs is a contract change for a later task, with its own ADR.
 
 ### 6.9 Forward pass and ForwardTrace
@@ -322,8 +334,9 @@ same numbers alone, in a batch or in a population. Its trace is a `DagTrace`: `n
 then computing nodes in evaluation order), `values` (a of every node, the inputs' being the
 observation) and `weighted_sums` (z of every computing node), 1-D for one observation or (N, ·),
 with `output`, `value(id)` and `weighted_sum(id)`. A `DagPopulation`'s trace gives `output`
-(N, n_out) and `car(i)`. `DagTrace` is in memory only; no driving policy, network file or API
-message uses it yet.
+(N, n_out) and `car(i)`. `DagTrace` is in memory only; since task 9B.4a a DAG network is saved as a DAG file (§6.8) and
+driven by `DagPolicy` / `DagPopulationPolicy` (§6.10); no API message carries a DAG or its trace yet
+(9B.5).
 
 ### 6.10 Policy protocol
 A policy maps observations of shape (N, 7) to actions of shape (N, 2). It may also provide a
@@ -337,6 +350,14 @@ for every car, and `trace_for(car)` cuts out one car's trace. A population needs
 observation row per network. `env/sensors.py: observe(world, segments)` is the one place that
 builds a world's observation; the action contract has `ACTION_VERSION`, `ACTION_NAMES` and
 `ACTION_SIZE` in `env/car.py`.
+
+*DAG policies (task 9B.4a, ADR-080):* `DagPolicy(network)` drives every car with one `DagNetwork`
+(`dag_forward`, `last_trace` / `trace_for` / `trace_of` give `DagTrace`s), `DagPopulationPolicy`
+gives car i network i of a `DagPopulation` (one pass for all cars, whatever each network's shape);
+both accept only 7 → 2 networks. A network drives bit for bit the same alone, in a batch or in a
+population (ADR-077), so a NEAT checkpoint drives in the exam and the replay exactly as it drove in
+training. `network_policy(network)` returns `MLPPolicy` for a layered network and `DagPolicy` for a
+DAG; the runner's exams, `nd exam` and the budget audit use it.
 
 *Expert (task 5.3):* `env/experts.py: ScriptedExpert` satisfies the protocol but is bound to one
 `World` at construction, because the 7 observations do not hold the privileged state it drives
@@ -368,7 +389,10 @@ Every learning method provides:
 - `train_unit()` — advance one natural unit (epoch / generation / policy update). Returns its
   native metrics and **budget increments**: env steps, demonstration frames, teacher queries,
   wall-clock seconds
-- `current_networks()` — the network(s) to checkpoint (the best one first)
+- `current_networks()` — the network(s) to checkpoint (the best one first). *Since task 9B.4a
+  (ADR-080), an addition within learner v1:* layered `Network`s or `DagNetwork`s (NEAT); the runner
+  saves either kind (network file v2, §6.8) and examines any that drives (`runner.drives`,
+  `network_policy`).
 - save/restore of its internal state, for resuming
 
 The **Runner** (not the learner) owns the loop, checkpoint schedule, exam schedule, logging and the
@@ -384,7 +408,8 @@ the teacher gave on a state the *learner's* network reached, so it always comes 
 environment step; **training time** (T) is the seconds inside the units, exams and the database
 mirror left out. Random search and the GA report E = the car-steps of every network scored (the
 GA's re-scored elites included), D = Q = 0; ES (task 9A.2) the same, its centre and its N nudged
-networks every generation; imitation D = F in unit 1, E = Q = 0; DAgger D = F in
+networks every generation; NEAT (task 9B.4a) the same, every genome of a generation, the unchanged
+copies (elites) included; imitation D = F in unit 1, E = Q = 0; DAgger D = F in
 round 1 and E = Q = M_i, the frames collected in round i ≥ 2. Baselines spend nothing. Outside
 the ledger: learner set-up (outside the clock), the time to record a dataset, the expert's
 discarded labels on finished cars during DAgger collection, and the exams. The comparison adds the
@@ -409,6 +434,8 @@ discarded labels on finished cars during DAgger collection, and the exams. The c
 *Task 7.8 (ADR-060), additions without a version change:* GA runs also write `extra/lineage.jsonl`, line g = how each row of generation g came about from generation g − 1 (`learn/evolution/ga.py: lineage_record`): `rows`, one record per row in row order, `{"origin": "random"}` in generation 1, `{"origin": "elite", "parents": [r]}` for an exact copy of row r, `{"origin": "child", "parents": [a, b], "crossed": bool, "from_b": [genes from b], "mutated": [mutated genes]}` for a child (gene indices in the 7.1 gene map; every gene not in `from_b` is a's; a child not crossed is a copy of a, so `from_b` is empty), or `"rows": null` when the origins are unknown (a run resumed from a state saved before 7.8). The *main parent* is the parent that gave more genes (a when P − |B| ≥ |B|). Every unmutated gene of a child equals its source parent's gene in `extra/generations/unit_<g−1>.npz` exactly (tested). About 28 KB per generation at the shipped settings. The GA learner's state `info` holds the pending record (`lineage`), so a resumed run writes the same lines.
 
 *Task 9A.1 (ADR-073), additions without a version change:* ES runs (method `es`, trainable since task 9A.2) write `extra/population.jsonl`: per generation `fitness` (every nudged network's F in row order, the order of the nudges: +e_1, −e_1, +e_2, …), `finished` and `crashed` (each row's number of such starts), `best` (the best row) and `centre_fitness`. Their metrics lines hold `best_fitness` (the best centre so far), `centre_fitness`, `centre_finished`, `improved`, `best_unit`, the nudged networks' `member_best_fitness`, `mean_fitness`, `median_fitness`, `worst_fitness`, `fitness_std`, `zero_fitness`, `finished_share` and `crashed_share`, and the step's `grad_norm` (|ĝ|), `step_norm` (|θ_new − θ|, null when the step was not taken) and `theta_norm`. No per-generation arrays.
+
+*Task 9B.4a (ADR-080), additions without a version change:* NEAT runs (method `neat`) save every checkpoint as a DAG network file (network file v2, §6.8); `RunStore.save_checkpoint` / `load_checkpoint` take and return either kind, and the database mirror's `checkpoints.layer_sizes` holds `{"dag": [inputs, hidden nodes, outputs], "wires": w}` for a DAG checkpoint (its `n_parameters` = wires + computing nodes; schema unchanged). They write `extra/population.jsonl`: per generation, in row order, `fitness` (F), `finished`, `crashed`, `species` (each genome's species id), `hidden`, `wires` (enabled) and `parameters` (P = wires + hidden + outputs); `elite` (the rows that are unchanged copies of the previous generation, empty in generation 1), `champion` (the best row, lower row on ties) and `champion_genome` (its genome v1 dict, so a checkpoint's genes, innovation numbers and switched-off wires can be looked up: checkpoint g is generation g's champion; checkpoint 0 is generation 1's row 0, the minimal genome with innovations 0–13). And `extra/species.jsonl`: per generation `threshold` (δ_t its speciation used), `next_threshold`, and `species`, one record per species in id order: `{id, created, size, representative, mean_fitness, best_member, best_fitness, best_ever, last_improved, stagnant, protected, quota, seats, elites}` (9B.4's `SpeciesReport`; members are the `species` entries of the population line). Metrics lines: `best_fitness` (the best champion so far), `generation_best_fitness`, `mean_fitness`, `median_fitness`, `worst_fitness`, `fitness_std`, `zero_fitness`, `finished_share`, `crashed_share`, `finishers`, `elite_drift` (the largest change of the unchanged copies' fitness, null in generation 1; must be 0), `improved`, `best_unit`, `species`, `threshold`, `champion_hidden`, `champion_wires`, `champion_parameters`, `mean_hidden`, `max_hidden`, `mean_parameters`, `innovations` (the tracker's count so far). No per-generation genome files (ADR-080, D2A). The state (`state/latest.npz`) holds no arrays: its JSON part has every genome of the next generation, the champion, the tracker's `state()`, the speciation state, the three generators and the elites' rows and fitness (`learn/evolution/neat/learner.py`, `STATE_VERSION` 1).
 
 ```
 runs/<YYYYMMDD-HHMMSS>-<method>-<tag>/
@@ -451,7 +478,7 @@ that is not a network (the policy is then rebuilt from the run's config). Each t
 batch in start order: a network's output differs by about 1e-16 between batch sizes, so a
 recording matches a card only when made the same way.
 
-### 6.15 Config file (toy, random_search, imitation, dagger, ga and es: config v1, ADR-032, ADR-040, ADR-047, ADR-049, ADR-056, ADR-062, ADR-074)
+### 6.15 Config file (toy, random_search, imitation, dagger, ga, es and neat: config v1, ADR-032, ADR-040, ADR-047, ADR-049, ADR-056, ADR-062, ADR-074, ADR-080)
 A YAML file; `method` picks the model in `experiment/config.py` (`toy`, and since task 5.7
 `random_search`; later methods add their own model). Unknown fields, wrong types, unknown names and out-of-range numbers are
 refused, every problem listed as `field.path: message`. A toy config:
@@ -492,6 +519,8 @@ and `training.epochs`; an invalid config exits with status 2 and creates no run 
 
 *ES (task 9A.2, ADR-074, `configs/es.yaml`):* `method: es`, `seed`, `tag`; `network`, `fitness`, `budget` and `exams` as for random search; `es` (`population` N ≥ 2, default 50, even when `antithetic`; `sigma` σ > 0, default 0.05; `antithetic`, default true; `shaping` `centered_ranks` (default) or `raw`); `optimizer` (as for toys and imitation: any of the four with their own settings; default Adam, η 0.05). The defaults are `ESSettings`'s, and the shipped file uses them; η 0.05 was chosen by the task 9A.2 pilot (five one-factor arms around σ 0.05, η 0.02, seeds 90–91, 10 M environment steps, training-track fitness only). `--units` overrides `budget.units` (generations), `--epochs` is refused. `runner.train_es_run` trains it; `nd sweep` summarises the best centre's fitness; `nd resume` continues it exactly.
 
+*NEAT (task 9B.4a, ADR-080, `configs/neat.yaml`):* `method: neat`, `seed`, `tag`; `fitness`, `budget` and `exams` as for random search; `network` (only `output_activation`, default tanh: every NEAT network starts as the minimal 7 × 2 one, 14 wires, P = 16, and new hidden nodes are tanh); `population` (`size` N ≥ 2, default 50, the GA's); `speciation` (9B.4: `excess_coefficient` c1, `disjoint_coefficient` c2, `weight_coefficient` c3 ≥ 0, defaults 1, 1, 0.4; `normalise_from` ≥ 0, default 20; `threshold` δ_t > 0, default 3; `target_species` ≥ 1 or null, default 10; `threshold_step` and `threshold_min` > 0, default 0.3 each); `reproduction` (9B.4: `elite` ≥ 0, default 1; `elite_min_size` ≥ 1, default 5; `survival_rate` in (0, 1], default 0.2; `min_parents` ≥ 1, default 2; `crossover_rate` and `disable_rate` in [0, 1], default 0.75 each; `stagnation_limit` ≥ 1, default 15; `protected_species` ≥ 1, default 2); `mutation` (9B.3: `perturb_rate` 0.8 and `replace_rate` 0.1 in [0, 1] with a sum of at most 1; `strength` σ ≥ 0, default 0.1; `weight_limit` ≥ 0 or null for Xavier's 0.8165, also the range of the first generation's weights; `add_node_rate` 0.03 and `add_connection_rate` 0.05 in [0, 1]). The defaults are `NeatSettings`'s (with 9B.4's `SpeciationSettings` and `ReproductionSettings` and 9B.3's `MutationSettings`), and the shipped file uses them. `--units` overrides `budget.units` (generations), `--epochs` is refused. `runner.train_neat_run` trains it; `nd sweep` summarises the best fitness; `nd resume` continues it exactly.
+
 *Genetic algorithm (task 7.5, ADR-056, `configs/ga.yaml`):* `method: ga`, `seed`, `tag`; `network`, `fitness`, `budget` and `exams` as for random search; `population` (`size` N ≥ 2, default 50; `elite` E, 0 ≤ E < N, default 2); `selection` (`method` tournament | rank, default tournament; `tournament_size` k ≥ 1, default 3; `rank_pressure` s in [1, 2], default 1.5); `variation` (`crossover_rate` c in [0, 1], default 0.5; `mutation_rate` p in [0, 1], default 0.02; `mutation_strength` σ ≥ 0, default 0.05). The defaults are those of `learn/evolution/ga.py: BreedingSettings` and `GASettings`. One unit is one generation; `--units` overrides `budget.units`, `--epochs` is refused. `nd train` prints the best fitness and the generation that found it; `nd sweep` and `nd resume` summarise it as for random search.
 ### 6.16 Demonstration dataset (dataset v1, task 6.1, ADR-044)
 A folder `data/demos/<YYYYMMDD-HHMMSS>-<teacher>-<tag>/` (git-ignored; `-2`, `-3`, … when the name
@@ -524,7 +553,7 @@ data/demos/<dataset_id>/
   and provenance.
 - Shown by the dataset inspector (task 6.2, ADR-045; dense coverage and the comparator, ADR-046): `GET datasets` and `GET datasets/{id}` (§7).
 
-## 7. Server API (api v1.29, ADR-074, ADR-070, ADR-069, ADR-068, ADR-060, ADR-059, ADR-058, ADR-057, ADR-056, ADR-051, ADR-016, ADR-018, ADR-019, ADR-023, ADR-024, ADR-025, ADR-026, ADR-027, ADR-028, ADR-031, ADR-033, ADR-035, ADR-041, ADR-042, ADR-045, ADR-046, ADR-047, ADR-048, ADR-049)
+## 7. Server API (api v1.30, ADR-080, ADR-074, ADR-070, ADR-069, ADR-068, ADR-060, ADR-059, ADR-058, ADR-057, ADR-056, ADR-051, ADR-016, ADR-018, ADR-019, ADR-023, ADR-024, ADR-025, ADR-026, ADR-027, ADR-028, ADR-031, ADR-033, ADR-035, ADR-041, ADR-042, ADR-045, ADR-046, ADR-047, ADR-048, ADR-049)
 
 REST (`/api/...`):
 - `GET health` → `{status: "ok", version}` (`version` is the NeuroDrive package version)
@@ -559,7 +588,10 @@ REST (`/api/...`):
   bias_delta, max_abs_delta, weight_change, bias_change}`: delta = w(unit) − w(from) (6 significant
   digits), M = `max_abs_delta` = the largest |delta| over every weight and bias, change = delta / M
   in [−1, 1] (4 decimals; all 0 when M = 0). 400 when the layer sizes differ, 404 for an unknown
-  run or checkpoint, 422 without `from`. `GET runs/{id}/exams/{unit}` → `{run_id, unit, card}`, the
+  run or checkpoint, 422 without `from`. *Since api v1.30 (task 9B.4a, ADR-080):* both
+  `GET runs/{id}/checkpoints/{unit}` and its `diff` answer 400 with a plain message for a NEAT
+  checkpoint (a DAG network has no layers to send; its view is task 9B.5); the Timeline treats a
+  failed diff as "no diff". `GET runs/{id}/exams/{unit}` → `{run_id, unit, card}`, the
   stored exam card (404 when there is none).
 - `POST runs` (launch from a config), `POST runs/{id}/stop`
   *As built (task 5.8, ADR-041, api v1.13):* `GET configs` → `{configs: [{name, method, task,
@@ -582,7 +614,9 @@ REST (`/api/...`):
   *Since api v1.29 (task 9A.2, ADR-074):* `method` may also be `es` (likewise: `units`, its
   generations). ES runs take part in `POST compare` like the GA's (native panel: the best
   centre's fitness so far); the GA-only endpoints (`generations`, `evolution`, `lineage`, the
-  population driver) refuse them.
+  population driver) refuse them. *Since api v1.30 (task 9B.4a, ADR-080):* `method` may also be
+  `neat` (likewise: `units`, its generations). NEAT runs take part in `POST compare` like the GA's
+  (native panel: the best fitness so far); the GA-only endpoints refuse them too.
 - `GET runs/{id}/evolution`: a GA run's evolution charts
   *As built (task 7.7, ADR-058, api v1.23):* → `{run_id, population, elite, unit, best_so_far,
   best, q3, median, mean, q1, worst, zero, diversity, finished_share, finishers, champion,
@@ -682,7 +716,7 @@ REST (`/api/...`):
 
 WebSocket `/ws/live` (one independent session per connection):
 - `hello` is sent first, on connect: `{type: "hello", version, api}` (`api` is the message-contract
-  version, currently `"v1.29"`).
+  version, currently `"v1.30"`).
 - client → server (each has a `type` field):
   - `load_scenario {track, policy, n_cars, seed}`: `policy` is `"keyboard"`, `"constant"`,
     `"neuron"`, `"random_networks"` (every car is driven by its own random [7,16,16,2] network;
@@ -700,6 +734,10 @@ WebSocket `/ws/live` (one independent session per connection):
     traces, explanations, `what_if`, trail and `inspect_step` like the random-networks driver. An
     unknown run or unit, a network that is not 7 → 2, or a run without checkpoints (the expert
     baseline) is refused with `error`, and the loaded scenario stays.
+    Since api v1.30 (task 9B.4a, ADR-080) a NEAT checkpoint (a DAG file) replays too, driven by
+    `DagPolicy` as the exam drove it (every car ends with the card's status and progress to the
+    last digit, tested), but sends no `network` message, no trace and no explanation (`what_if`
+    is refused like the expert's): the scenario's `network_kind` is `"dag"`.
     Since api v1.18 (task 6.5, ADR-048) also an optional `start_shift {lateral_m, heading_rad}`
     (±5 m, ±π/2; positive = left) for `"checkpoint"` and `"expert"`: every exam start is moved
     sideways by `lateral_m` and turned by `heading_rad`, at rest (`experiment/exam.py:
@@ -763,7 +801,10 @@ WebSocket `/ws/live` (one independent session per connection):
     per row its generation fitness F (6 significant digits), its place in the GA's ranking (0 =
     best, equal F keeps the lower row first: `learn/evolution/ga.py: ranking`), how many starts it
     finished and crashed on; the elite rows, the champion row; the ghost's generation, car index
-    (`size`) and F, or null.
+    (`size`) and F, or null. Since api v1.30 also `network_kind`: `"layered"` for the random
+    networks, a layered checkpoint and a raced generation (their `network` messages follow),
+    `"dag"` for a NEAT checkpoint (no `network` message; the Network view shows a note instead of
+    the diagram), null for drivers without a network.
   - `frame {step, time, playing, speed, cars, selected}`: `cars` holds one array per quantity, one
     entry per car: `x`, `y`, `psi`, `v`, `alive`, `progress`, `status` (0 running, 1 crashed,
     2 finished, 3 stalled, 4 timeout), `action` (a [steer, throttle] pair per car; the last action

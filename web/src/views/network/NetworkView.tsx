@@ -105,6 +105,9 @@ function MultilayerView({ compact, headerExtra }: { compact: boolean; headerExtr
   const network = useLive((s) => s.network);
   const connected = useLive((s) => s.status === "connected");
   const population = useLive((s) => s.scenario?.population ?? null);
+  // A NEAT checkpoint (task 9B.4a, api v1.30) is a network without layers: no layered `network`
+  // message comes, so the diagram would wait for ever. Its own drawing is task 9B.5.
+  const isDag = useLive((s) => s.scenario?.network_kind === "dag");
 
   // Looking at an earlier step (task 2.11): the network as it was then.
   const moment = useMoment();
@@ -133,6 +136,14 @@ function MultilayerView({ compact, headerExtra }: { compact: boolean; headerExtr
   let body: ReactNode;
   if (frame === null) {
     body = <p className="hint">{connected ? "Loading the scenario…" : "Waiting for the server…"}</p>;
+  } else if (isDag) {
+    body = (
+      <p className="hint" data-testid="dag-network-note">
+        This checkpoint is an evolved NEAT network: its neurons and wires grew during training, so it has no
+        layers to draw. It drives the cars on the track, and its exam card is in the Timeline; the diagram for
+        such networks is not built yet.
+      </p>
+    );
   } else if (!ready) {
     body = <p className="hint">Loading the network…</p>;
   } else if (summary) {

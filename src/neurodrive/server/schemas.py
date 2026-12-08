@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-API_VERSION = "v1.29"
+API_VERSION = "v1.30"
 
 
 class WireModel(BaseModel):
@@ -317,6 +317,10 @@ class ScenarioMessage(WireModel):
     replayed network for the ``"checkpoint"`` driver (api v1.14), else null. ``start_shift`` is
     the shift of the exam starts the cars began from (api v1.18), else null. ``population`` is the
     raced GA generation for the ``"population"`` driver (api v1.22), else null.
+    ``network_kind`` (api v1.30, task 9B.4a) says what kind of network drives: ``"layered"`` for
+    the random networks, a layered checkpoint and a raced generation (their ``network`` messages
+    follow), ``"dag"`` for a NEAT checkpoint (no ``network`` message: the Network view cannot draw
+    a DAG yet), null for drivers without a network.
     """
 
     type: Literal["scenario"] = "scenario"
@@ -329,6 +333,7 @@ class ScenarioMessage(WireModel):
     checkpoint: CheckpointRef | None = None
     start_shift: StartShift | None = None
     population: PopulationInfo | None = None
+    network_kind: Literal["layered", "dag"] | None = None
     dt: float
     time_limit: float
     target_laps: int
@@ -765,14 +770,15 @@ class ConfigInfo(WireModel):
 
     ``length_field`` names what the run's length counts (``epochs`` for toy and imitation
     configs, ``units`` for random search, for DAgger, whose units are rounds, and for the GA and
-    ES, whose units are generations) and ``length`` is the file's value (null when a
-    random-search, GA or ES budget has no unit limit). ``task`` is the toy task (null for the
+    ES and NEAT, whose units are generations) and ``length`` is the file's value (null when a
+    random-search, GA, ES or NEAT budget has no unit limit). ``task`` is the toy task (null for the
     others). ``imitation`` was added in api v1.17 (task 6.3), ``dagger`` in api v1.19 (task 6.6),
-    ``ga`` in api v1.21 (task 7.5), ``es`` in api v1.29 (task 9A.2).
+    ``ga`` in api v1.21 (task 7.5), ``es`` in api v1.29 (task 9A.2), ``neat`` in api v1.30
+    (task 9B.4a).
     """
 
     name: str
-    method: Literal["toy", "random_search", "imitation", "dagger", "ga", "es"]
+    method: Literal["toy", "random_search", "imitation", "dagger", "ga", "es", "neat"]
     task: str | None
     seed: int
     tag: str

@@ -41,6 +41,7 @@ const scenario: ScenarioMessage = {
   checkpoint: null,
   start_shift: null,
   population: null,
+  network_kind: null,
   dt: 1 / 30,
   time_limit: 90,
   target_laps: 2,

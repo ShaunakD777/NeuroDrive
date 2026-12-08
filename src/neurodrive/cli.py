@@ -62,8 +62,8 @@ def serve(
 _STUDY_HELP = "Study id written into each run's meta.json, e.g. S4 (ADR-043)."
 _EPOCHS_HELP = "Override training.epochs (toy and imitation configs)."
 _UNITS_HELP = (
-    "Override budget.units (random_search; ga and es: generations) or dagger.rounds (dagger "
-    "configs)."
+    "Override budget.units (random_search; ga, es and neat: generations) or dagger.rounds "
+    "(dagger configs)."
 )
 _DATASETS_HELP = (
     "Folder of demonstration datasets for imitation and DAgger (default: data/demos/); "
@@ -119,8 +119,8 @@ def train(
     study: str | None = typer.Option(None, help=_STUDY_HELP),
     datasets_dir: str | None = typer.Option(None, help=_DATASETS_HELP),
 ) -> None:
-    """Train from a config file (toy, random_search, imitation, dagger, ga, es); write a run
-    folder."""
+    """Train from a config file (toy, random_search, imitation, dagger, ga, es, neat); write a
+    run folder."""
     import sys
 
     from neurodrive.experiment.config import (
@@ -129,6 +129,7 @@ def train(
         ESRunConfig,
         GARunConfig,
         ImitationRunConfig,
+        NeatRunConfig,
         ToyRunConfig,
         load_config,
     )
@@ -138,6 +139,7 @@ def train(
         train_es_run,
         train_ga_run,
         train_imitation_run,
+        train_neat_run,
         train_random_search_run,
         train_toy_run,
     )
@@ -176,8 +178,13 @@ def train(
         for line in _dagger_lines(aggregated):
             typer.echo(line)
         return
-    if isinstance(run_config, GARunConfig | ESRunConfig):
-        train_evolution = train_ga_run if isinstance(run_config, GARunConfig) else train_es_run
+    if isinstance(run_config, GARunConfig | ESRunConfig | NeatRunConfig):
+        if isinstance(run_config, GARunConfig):
+            train_evolution = train_ga_run
+        elif isinstance(run_config, ESRunConfig):
+            train_evolution = train_es_run
+        else:
+            train_evolution = train_neat_run
         evolved = train_evolution(run_config, runs_dir, meta, on_start=announce)
         typer.echo(f"status: {evolved.status} after {evolved.units_done} generations")
         typer.echo(_best_line(evolved))
@@ -194,7 +201,7 @@ def train(
 
 
 def _best_line(found) -> str:
-    """One line on a random-search, GA or ES run's best network (ES: its best centre)."""
+    """One line on a random-search, GA, ES or NEAT run's best network (ES: its best centre)."""
     if found.best_fitness is None:
         return "best fitness: none (no unit finished)"
     return f"best fitness: {found.best_fitness:.4f} (found in unit {found.best_unit})"
@@ -348,7 +355,7 @@ def exam(
     unit: int = typer.Option(..., "--unit", help="Checkpoint unit to examine."),
 ) -> None:
     """Take the Driving Exam with a checkpoint: write exams/unit_<n>.json and print the card."""
-    from neurodrive.env.policies import MLPPolicy
+    from neurodrive.env.policies import network_policy
     from neurodrive.experiment.db import DB_NAME, Mirror
     from neurodrive.experiment.exam import format_card, run_exam
     from neurodrive.experiment.store import RunStore
@@ -359,13 +366,13 @@ def exam(
             raise ValueError(
                 f"no checkpoint for unit {unit}; saved units: {store.checkpoint_units()}"
             )
-        network = store.load_checkpoint(unit)
-        MLPPolicy(network)  # refuses a network that is not 7 inputs -> 2 outputs
+        network = store.load_checkpoint(unit)  # layered, or a DAG for a NEAT run (ADR-080)
+        network_policy(network)  # refuses a network that is not 7 inputs -> 2 outputs
     except (FileNotFoundError, ValueError) as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=2) from None
     ref = {"kind": "checkpoint", "run": store.path.name, "unit": unit}
-    result = run_exam(lambda world: MLPPolicy(network), ref)
+    result = run_exam(lambda world: network_policy(network), ref)
     path = result.save(store.path / "exams" / f"unit_{unit}.json")
     mirror = Mirror(store.path.parent / DB_NAME)  # copy the run again, new card included
     mirror.sync_run(store)

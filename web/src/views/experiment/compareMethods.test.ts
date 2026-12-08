@@ -159,10 +159,14 @@ describe("notes and titles", () => {
     expect(nativeTitle(panel("es", "best_fitness", "time_bonus"))).toBe(
       "evolution strategies: best centre's fitness so far (time bonus formula)",
     );
+    expect(nativeTitle(panel("neat", "best_fitness", "time_bonus"))).toBe(
+      "NEAT: best fitness so far (time bonus formula)",
+    );
   });
 
-  it("counts the GA's and ES's units in generations", () => {
-    expect([unitName("ga"), unitName("es"), unitName("dagger"), unitName("random_search")]).toEqual([
+  it("counts the GA's, ES's and NEAT's units in generations", () => {
+    expect([unitName("ga"), unitName("es"), unitName("neat"), unitName("dagger"), unitName("random_search")]).toEqual([
+      "generation",
       "generation",
       "generation",
       "round",

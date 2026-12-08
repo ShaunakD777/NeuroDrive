@@ -29,5 +29,7 @@ Modules (Phase 9B):
   remainder), stagnation, elites, parents inside a species, and ``next_generation``: the next
   generation's genomes from this generation's genomes and fitness.
 
-Planned: the NEAT learner, its config and its checkpoints (9B.4a).
+* ``learner.py`` (task 9B.4a): ``NeatLearner``, the generation loop on the track under the
+  learner contract (the GA's evaluation with DAG networks, the champion as the checkpoint, saved as
+  a DAG network file), resumable exactly; ``configs/neat.yaml`` trains it.
 """

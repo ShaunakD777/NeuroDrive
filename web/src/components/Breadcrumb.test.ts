@@ -11,6 +11,7 @@ const SCENARIO: ScenarioMessage = {
   seed: 0,
   checkpoint: null,
   population: null,
+  network_kind: "layered",
   start_shift: null,
   car_half_width: 0.9,
   wheelbase: 2.5,

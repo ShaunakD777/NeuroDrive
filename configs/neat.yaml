@@ -1,0 +1,53 @@
+# NEAT, NeuroEvolution of Augmenting Topologies (tasks 9B.1-9B.4a, ADR-076 to ADR-080): one unit
+# is one generation. Every network starts as the smallest one that can drive (each of the 7 inputs
+# wired straight to steer and throttle, no hidden neuron) and evolution adds neurons and wires.
+# Genomes of similar structure form species; each species gets children in proportion to its mean
+# fitness, so a new structure is protected while its weights are still being tuned.
+# Train:   uv run python -m neurodrive train --config configs/neat.yaml
+# Resume:  uv run python -m neurodrive resume --run runs/<run_id>
+# Per generation: one metrics line and one line each of extra/population.jsonl (every genome's
+# fitness, species and size; the champion's genome) and extra/species.jsonl (every species).
+# Format: docs/ARCHITECTURE.md section 6.15 (config v1).
+method: neat
+seed: 0
+tag: default
+network:                    # the start: 7 inputs -> 2 outputs, 14 wires, no hidden neuron (P = 16)
+  output_activation: tanh   # new hidden neurons are always tanh
+population:
+  size: 50                  # N genomes per generation (500 cars: 50 x 10 starts), the GA's N (ADR-080)
+speciation:                 # delta = c1 E / N_g + c2 D / N_g + c3 W (9B.4, the NEAT paper's values)
+  excess_coefficient: 1.0   # c1
+  disjoint_coefficient: 1.0 # c2
+  weight_coefficient: 0.4   # c3, times the mean weight difference of the matching genes
+  normalise_from: 20        # N_g = 1 while the larger genome has fewer genes than this (0: always divide)
+  threshold: 3.0            # delta_t at the start: a genome joins a species closer than this
+  target_species: 10        # delta_t moves by threshold_step towards this many species (null: fixed)
+  threshold_step: 0.3
+  threshold_min: 0.3
+reproduction:
+  elite: 1                  # the best of every species of at least elite_min_size passes unchanged
+  elite_min_size: 5         # (the champion of the whole generation always passes unchanged)
+  survival_rate: 0.2        # the top 20 % of a species may be parents ...
+  min_parents: 2            # ... and at least 2
+  crossover_rate: 0.75      # 75 % of the children cross two parents, then mutate; the rest only mutate
+  disable_rate: 0.75        # a wire switched off in either parent stays off in the child with this rate
+  stagnation_limit: 15      # a species whose best has not improved for 15 generations gets no children ...
+  protected_species: 2      # ... unless it is one of the 2 species with the best members
+mutation:
+  perturb_rate: 0.8         # each weight and bias is nudged with this probability ...
+  replace_rate: 0.1         # ... or replaced by a fresh value with this one
+  strength: 0.1             # sigma of a nudge
+  weight_limit: null        # fresh values from [-a, a]; null: Xavier's a = 0.8165 (also the start's range)
+  add_node_rate: 0.03       # a genome splits one of its wires with a new neuron
+  add_connection_rate: 0.05 # a genome gains one new wire (never closing a loop)
+fitness:                    # the GA's: f = progress (up to 1) + a time bonus; mean over starts
+  track: train_loop_01      # a training track; held-out tracks are refused
+  start_fractions: [0.0, 0.2, 0.4, 0.6, 0.8]   # the Driving Exam's starts on this track ...
+  lateral_offsets: [0.0, 1.5]                  # ... centred and 1.5 m to the left
+  target_laps: 2
+  formula: time_bonus        # time_bonus: p + c(1 - t/T) | finish_bonus: p + c | progress: p (ADR-062)
+budget:                     # any limit reached stops the run after that unit
+  units: 100                # 100 generations = 5,000 networks scored
+  env_steps: null
+  wall_clock_s: null
+exams: true                 # the Driving Exam at every checkpoint and every new best
