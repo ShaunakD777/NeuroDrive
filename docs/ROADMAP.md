@@ -521,8 +521,15 @@ Training track + held-out tracks.
 - Learn: genomes that describe structure, innovation numbers, speciation, complexification.
 - Tasks: 9B.1 genome and innovation tracking; 9B.2 a forward pass for arbitrary DAGs (with
   ForwardTrace); 9B.3 mutation (add node, add connection, weight) and crossover by innovation
-  number; 9B.4 speciation and fitness sharing; 9B.5 Network view layout for arbitrary DAGs;
-  9B.6 Study S8b: fixed vs evolving topology, including network size.
+  number; 9B.4 speciation and fitness sharing; 9B.4a NEAT learner, config and checkpoints;
+  9B.5 Network view layout for arbitrary DAGs; 9B.6 Study S8b: fixed vs evolving topology,
+  including network size.
+- **9B.4a NEAT learner, config and checkpoints** (added in task 9B.4: a gap found in 9B.1, see
+  its Report — 9B.5 and 9B.6 need saved NEAT runs, and no task built them): the generation loop
+  as a learner under the learner contract (`next_generation` of 9B.4 joined with the evaluation
+  of the GA), a config and `nd train` / `nd sweep` / `nd resume`, the run folder, a file format
+  for DAG networks (a contract change with its own ADR and version bump) and a driving policy for
+  DAG networks.
 - Each task is verified with unit tests on small hand-built genomes.
 - Risk: NEAT is the largest single algorithm. Split further if needed.
 

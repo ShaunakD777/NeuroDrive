@@ -22,6 +22,12 @@ Modules (Phase 9B):
   structural mutations add node (split a wire) and add connection (a new wire that closes no
   cycle), ``mutate`` (all three in that order), and crossover by innovation number (the child
   has the fitter parent's structure; matching genes by a coin).
+* ``speciation.py`` (task 9B.4): the compatibility distance between two genomes, grouping a
+  generation into species around representatives, the threshold that steers towards a target
+  number of species, and explicit fitness sharing.
+* ``reproduction.py`` (task 9B.4): seats per species (proportional to its mean fitness, largest
+  remainder), stagnation, elites, parents inside a species, and ``next_generation``: the next
+  generation's genomes from this generation's genomes and fitness.
 
-Planned: speciation and fitness sharing (9B.4).
+Planned: the NEAT learner, its config and its checkpoints (9B.4a).
 """

@@ -2567,3 +2567,26 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Open question: with p_node 0.03 and p_conn 0.05, how many generations does it take before
   hidden nodes appear in a driving population, and does speciation (9B.4) keep them alive long
   enough to be tuned?
+
+### 2026-12-08 — Task 9B.4 Speciation + fitness sharing
+- Concept: speciation as protection for new structure: genomes are grouped by a compatibility
+  distance and compete mainly inside their species; explicit fitness sharing (fitness divided by
+  the species' size) makes a species' share of the next generation follow its mean, not its
+  head count; stagnation ends species that stopped improving; largest-remainder rounding turns
+  fractional shares into whole children that add up exactly.
+- Key equation(s) in words: the distance is excess genes plus disjoint genes (each divided by the
+  larger genome's gene count, or by 1 below 20 genes) plus 0.4 times the mean weight difference of
+  the shared genes; a species' quota is N times its mean fitness divided by the sum of the means.
+- What we observed: the NEAT paper's two genomes are 5.24 apart; three equal-quality species of
+  5, 4 and 1 members with means 0.6, 0.5, 0.4 get 4, 3 and 3 children of 10 (5, 4 and 1 without
+  sharing). A new neuron in one network out of 20, scoring half as well as the rest, was carried
+  by 7 children with speciation and by none without. On XOR, which needs a hidden neuron, 20 of 20
+  runs solved it with speciation and 10 of 20 with one species, although the runs that did solve
+  without speciation were faster (median 21.5 against 32 generations): protection costs speed but
+  buys reliability.
+- Surprise or difficulty: the paper's "divide by 1 for small genomes" rule makes the distance jump
+  at 20 genes: a test genome with three splits of the 7 × 2 start (20 genes) was suddenly only 0.3
+  from the start instead of 6 and joined its species. Also, rounding alone could leave the
+  champion's species without a child, so the champion's seat had to be a rule of its own.
+- Open question: what target number of species suits driving, and does speciation still help
+  when the fitness landscape rewards small networks as much as XOR rewards a hidden neuron?
