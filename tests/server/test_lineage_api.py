@@ -117,4 +117,4 @@ def test_refusals(client, runs):
 
 
 def test_the_api_version():
-    assert API_VERSION == "v1.26"
+    assert API_VERSION == "v1.28"

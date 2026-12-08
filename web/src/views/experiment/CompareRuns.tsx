@@ -147,9 +147,8 @@ export function CompareRuns({ headerExtra }: { headerExtra?: ReactNode }) {
         <section className="panel span-12 compare-note" data-testid="compare-exam-note">
           <Icon name="flag" />
           <span>
-            <b>Every method on the Driving Exam</b> arrives with roadmap task 8.1: the server will gather every seed&apos;s
-            exam and summarise it. Until then this tool compares the runs of one task on their own loss, and the Timeline
-            shows each run&apos;s exam.
+            <b>Every method on the Driving Exam</b> is in the Compare methods tool (task 8.1): there the server gathers every
+            seed&apos;s exam and summarises it. This tool compares the runs of one task on their own loss.
           </span>
         </section>
 

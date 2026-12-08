@@ -1,0 +1,542 @@
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+
+import type { MethodCompareGroup, MethodCompareResponse, RunSummary } from "../../api/generated";
+import { fetchMethodCompare, fetchRuns } from "../../api/rest";
+import { ViewQuestion } from "../../components/ViewQuestion";
+import { Button, Field, Segmented, Select } from "../../components/ui/controls";
+import { Icon } from "../../components/ui/Icon";
+import { MAX_GROUPS, colorSlots, groupRuns, groupsByMethod, listName, matchesQuery, shortName } from "./charts";
+import {
+  BUDGETS,
+  BUDGET_COLUMNS,
+  EXAM_METRICS,
+  SELECTIONS,
+  budgetCell,
+  curveNote,
+  defaultBaselines,
+  formatBudget,
+  formatShare,
+  isBaseline,
+  nativeTitle,
+  selectionCell,
+  takesExam,
+  unitName,
+  type Budget,
+  type BudgetCell,
+  type ExamMetric,
+  type Selection,
+} from "./compareMethods";
+import { ExamStrip } from "./ExamStrip";
+import { MethodChart, type ChartSeries } from "./MethodChart";
+import { RunList } from "./RunList";
+import { methodLabel } from "./runSummary";
+
+// The run list, kept for the session like Compare runs' (step X3).
+let cachedRuns: RunSummary[] | null = null;
+
+const seriesStyle = (slot: number | undefined) =>
+  (slot === undefined ? {} : { "--series": `var(--series-${slot + 1})` }) as CSSProperties;
+
+/** A group's name under its method: the sweep or run id without its time stamp and method. */
+function groupName(g: MethodCompareGroup): string {
+  return listName(g.group_id, g.method);
+}
+
+/**
+ * "Compare methods" (task 8.1, ADR-069): runs of any driving method, and the baselines, side by
+ * side on the Driving Exam, the one yardstick they share. Tick sweeps in the list; the server
+ * (`POST /api/compare`) gathers every seed's exam cards and budgets and returns the table (each
+ * run's last checkpoint, or the one chosen on the training track), the step-hold curves of one
+ * exam number against one budget currency, and each method's own metric for its own panels. Loss
+ * and fitness never share an axis with each other or with the exam.
+ */
+export function Compare({ headerExtra }: { headerExtra?: ReactNode }) {
+  const [runs, setRuns] = useState<RunSummary[] | null>(cachedRuns);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [metric, setMetric] = useState<ExamMetric>("heldout_progress");
+  const [budget, setBudget] = useState<Budget>("env_steps");
+  const [selection, setSelection] = useState<Selection>("last");
+  const [query, setQuery] = useState("");
+  const [data, setData] = useState<MethodCompareResponse | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const slotMemory = useRef<Record<string, number>>({});
+  const baselinesTicked = useRef(false);
+
+  const examRuns = useMemo(() => (runs ?? []).filter((r) => takesExam(r.method)), [runs]);
+  const others = (runs ?? []).length - examRuns.length;
+  const groups = useMemo(() => groupRuns(examRuns), [examRuns]);
+  const shown = useMemo(() => groupsByMethod(groups.filter((g) => matchesQuery(g, query))), [groups, query]);
+  const groupOf = useMemo(() => {
+    const map = new Map<string, { id: string; method: string }>();
+    for (const g of groups) for (const r of g.runs) map.set(r.run_id, { id: g.groupId, method: r.method });
+    return map;
+  }, [groups]);
+
+  function loadRuns() {
+    setError(null);
+    fetchRuns()
+      .then((list) => {
+        cachedRuns = list.runs;
+        setRuns(list.runs);
+      })
+      .catch((e: Error) => setError(e.message));
+  }
+  useEffect(loadRuns, []);
+
+  // The protocol shows the baselines always: tick the newest of each kind once, when the list
+  // first arrives (they can be unticked).
+  useEffect(() => {
+    if (baselinesTicked.current || groups.length === 0) return;
+    baselinesTicked.current = true;
+    const ids = defaultBaselines(groups);
+    if (ids.length > 0) setSelected((now) => new Set([...now, ...ids]));
+  }, [groups]);
+
+  // Colour slots for the learning groups (baselines are dashed reference lines, not series).
+  const activeGroups = groups
+    .filter((g) => !isBaseline(g.runs[0]?.method ?? "") && g.runs.some((r) => selected.has(r.run_id)))
+    .map((g) => g.groupId);
+  const slots = colorSlots(activeGroups, slotMemory.current) ?? {};
+  useEffect(() => {
+    slotMemory.current = { ...slotMemory.current, ...slots };
+  });
+
+  function toggle(runIds: string[], on: boolean) {
+    setNotice(null);
+    const next = new Set(selected);
+    for (const id of runIds) {
+      if (on) next.add(id);
+      else next.delete(id);
+    }
+    const learning = new Set(
+      [...next].map((id) => groupOf.get(id)).filter((g) => g && !isBaseline(g.method)).map((g) => g!.id),
+    );
+    if (learning.size > MAX_GROUPS) {
+      setNotice(`At most ${MAX_GROUPS} groups of learners can be compared at once (one colour each). Untick one first.`);
+      return;
+    }
+    setSelected(next);
+  }
+
+  useEffect(() => {
+    const ids = [...selected];
+    if (ids.length === 0) {
+      setData(null);
+      setLoading(false);
+      return;
+    }
+    let live = true;
+    setLoading(true);
+    fetchMethodCompare({ run_ids: ids, metric, budget, selection })
+      .then((answer) => {
+        if (!live) return;
+        setData(answer);
+        setError(null);
+        setLoading(false);
+      })
+      .catch((e: Error) => {
+        if (!live) return;
+        setError(e.message);
+        setLoading(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [selected, metric, budget, selection]);
+
+  // Label what is drawn: the choices of the last answer, not of the controls (Study S3's lesson).
+  const shownMetric = EXAM_METRICS.find((m) => m.id === (data?.metric ?? metric))!;
+  const shownBudget = BUDGETS.find((b) => b.id === (data?.budget ?? budget))!;
+  const learners = data?.groups.filter((g) => !g.baseline) ?? [];
+  const baselines = data?.groups.filter((g) => g.baseline) ?? [];
+  const examSeries: ChartSeries[] = learners
+    .filter((g) => g.curve_x.length > 0)
+    .map((g) => ({
+      id: g.group_id,
+      slot: slots[g.group_id] ?? 0,
+      label: `${methodLabel(g.method)} · ${groupName(g)}`,
+      x: g.curve_x,
+      median: g.curve_median,
+      q1: g.curve_q1,
+      q3: g.curve_q3,
+    }));
+  const references = baselines.map((g) => ({
+    id: g.group_id,
+    label: `${methodLabel(g.method)}${g.run_ids.length > 1 ? ` (median of ${g.run_ids.length})` : ""}`,
+    value: g.table[data!.metric].median,
+  }));
+  const notes = learners.map((g) => ({ g, note: curveNote(g, data!.budget) })).filter((n) => n.note !== null);
+
+  return (
+    <section className="view toylab dash-view" data-testid="compare-methods">
+      <div className="view-header">
+        <h2>Compare methods</h2>
+        <ViewQuestion view="experiment" />
+        {headerExtra}
+      </div>
+
+      <div className="dash">
+        <section className="panel span-12 compare-note" data-testid="compare-methods-note">
+          <Icon name="flag" />
+          <span>
+            <b>The Driving Exam is the only yardstick across methods.</b> Every network drives the same 10 starts on the
+            training loop and 40 on held-out tracks. Loss and fitness are each method&apos;s own objective, so they stay in
+            their own panels below. Budgets differ too: switch the currency to see what each method spent.
+          </span>
+        </section>
+
+        <section className="panel span-3 compare-list">
+          <header className="panel-head">
+            <div className="panel-titles">
+              <h3 className="panel-title">Runs to compare</h3>
+              <span className="figure-note">Any driving method; the newest baselines are ticked.</span>
+            </div>
+          </header>
+          <input
+            className="input search"
+            type="search"
+            placeholder="Search runs, tags, sweeps"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            aria-label="Search runs"
+            data-testid="method-run-search"
+          />
+          <div className="compare-list-actions">
+            <Button testId="method-refresh" icon="reset" variant="ghost" onClick={loadRuns}>
+              Refresh list
+            </Button>
+            {selected.size > 0 && (
+              <Button variant="ghost" icon="cross" onClick={() => setSelected(new Set())}>
+                Clear
+              </Button>
+            )}
+          </div>
+          {runs === null ? (
+            <div className="skeleton-block">Loading the run folders…</div>
+          ) : (
+            <RunList
+              methods={shown}
+              selected={selected}
+              slots={slots}
+              task={null}
+              onToggle={toggle}
+              empty={examRuns.length === 0 ? "No driving run yet." : `No run, tag or sweep matches “${query.trim()}”.`}
+            />
+          )}
+          {others > 0 && (
+            <p className="figure-note" data-testid="method-others">
+              {others} toy run{others === 1 ? "" : "s"} not listed: toy tasks take no Driving Exam (see Compare runs).
+            </p>
+          )}
+        </section>
+
+        <section className="panel span-9 compare-main mc-main">
+          <div className="mc-controls">
+            <Field label="Table: checkpoint of each run">
+              <Segmented
+                label="Checkpoint of each run"
+                value={selection}
+                onChange={setSelection}
+                options={SELECTIONS.map((s) => ({ id: s.id, label: s.label, hint: s.hint, testId: `method-selection-${s.id}` }))}
+              />
+            </Field>
+            <Field label="Chart: exam number">
+              <Select
+                label="Exam number"
+                testId="method-metric"
+                value={metric}
+                onChange={setMetric}
+                options={EXAM_METRICS.map((m) => ({ value: m.id, label: m.label }))}
+              />
+            </Field>
+            <Field label="Chart: budget on the x-axis">
+              <Select
+                label="Budget currency"
+                testId="method-budget"
+                value={budget}
+                onChange={setBudget}
+                options={BUDGETS.map((b) => ({ value: b.id, label: b.label }))}
+              />
+            </Field>
+          </div>
+
+          {(loading || error || notice) && (
+            <div className="compare-status">
+              {loading && (
+                <span className="camera-note" data-testid="method-loading">
+                  Loading…
+                </span>
+              )}
+              {error && <p className="toylab-error">Could not compare: {error}</p>}
+              {notice && (
+                <p className="hint" data-testid="method-notice">
+                  {notice}
+                </p>
+              )}
+            </div>
+          )}
+
+          {data === null ? (
+            runs !== null && (
+              <div className="empty compare-empty">
+                <b>Nothing ticked</b>
+                <span>Tick sweeps of two or more methods in the list to set them side by side on the exam.</span>
+              </div>
+            )
+          ) : (
+            <>
+              <ExamStrip
+                groups={data.groups}
+                metric={data.metric}
+                metricLabel={shownMetric.label}
+                selectionLabel={data.selection === "last" ? "each run's last examined checkpoint" : "the checkpoint chosen on the training track"}
+                slots={slots}
+                nameOf={groupName}
+              />
+              <div className="mc-table-wrap">
+                <table className="table compare-final mc-table" data-testid="method-table">
+                  <caption>
+                    Driving Exam v{data.exam_version} at{" "}
+                    {data.selection === "last" ? "each run's last examined checkpoint" : "the checkpoint chosen on the training track"}
+                    : median [Q1 to Q3] across the seeds (shares of 1)
+                  </caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Group</th>
+                      <th scope="col" className="r">
+                        Seeds
+                      </th>
+                      <th scope="col" className="r">
+                        Checkpoint
+                      </th>
+                      {EXAM_METRICS.map((m) => (
+                        <th key={m.id} scope="col" className="r" data-chosen={m.id === data.metric || undefined}>
+                          {m.head}
+                          {m.lowerIsBetter ? " ↓" : ""}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[...learners, ...baselines].map((g) => (
+                      <tr
+                        key={g.group_id}
+                        data-testid="method-row"
+                        data-group-id={g.group_id}
+                        data-baseline={g.baseline || undefined}
+                        style={seriesStyle(g.baseline ? undefined : slots[g.group_id])}
+                      >
+                        <td>
+                          <span className="compare-final-name" title={g.group_id}>
+                            <span className={g.baseline ? "mc-swatch-ref" : "cmp-swatch"} />
+                            <span>
+                              <span className="mc-method">{methodLabel(g.method)}</span>
+                              <span className="mc-name">{groupName(g)}</span>
+                            </span>
+                          </span>
+                        </td>
+                        <td className="r num">{g.run_ids.length}</td>
+                        <td className="r num" data-testid="method-units" title={`units ${g.units.join(", ")}`}>
+                          {unitRange(g.units)}
+                        </td>
+                        {EXAM_METRICS.map((m) => {
+                          const s = g.table[m.id];
+                          return (
+                            <td key={m.id} className="r num" data-metric={m.id} data-chosen={m.id === data.metric || undefined}>
+                              {formatShare(s.median)}
+                              {g.run_ids.length > 1 && (
+                                <span className="mc-iqr">
+                                  [{formatShare(s.q1)}, {formatShare(s.q3)}]
+                                </span>
+                              )}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {data.skipped.length > 0 && (
+                <p className="hint" data-testid="method-skipped">
+                  {data.skipped.length} ticked run{data.skipped.length === 1 ? " has" : "s have"} no exam card:{" "}
+                  {data.skipped.map(shortName).join(", ")}.
+                </p>
+              )}
+
+              <BudgetTableView data={data} groups={[...learners, ...baselines]} slots={slots} />
+
+              <MethodChart
+                testId="method-chart"
+                objective="exam"
+                title={`${shownMetric.label} against ${shownBudget.label}: median step line, IQR band`}
+                note="A run's score holds from one examined checkpoint to the next; each curve ends at its group's smallest final budget, so every seed counts at every point."
+                xLabel={shownBudget.axis}
+                yLabel={shownMetric.label}
+                step
+                yMax={1}
+                formatY={formatShare}
+                series={examSeries}
+                references={references}
+                footer={
+                  <div className="toy-legend" data-testid="method-legend">
+                    {learners.map((g) => (
+                      <span key={g.group_id} className="toy-legend-item" style={seriesStyle(slots[g.group_id])}>
+                        <span className="cmp-swatch" />
+                        {methodLabel(g.method)} · {groupName(g)} ({g.run_ids.length} seed{g.run_ids.length === 1 ? "" : "s"}, final{" "}
+                        {formatBudget(Math.min(...g.final_budget))}
+                        {g.final_budget.length > 1 ? ` to ${formatBudget(Math.max(...g.final_budget))}` : ""})
+                      </span>
+                    ))}
+                    {baselines.length > 0 && (
+                      <span className="toy-legend-item">
+                        <span className="mc-swatch-ref" /> baseline (no training)
+                      </span>
+                    )}
+                  </div>
+                }
+              />
+              {notes.length > 0 && (
+                <ul className="mc-notes" data-testid="method-curve-notes">
+                  {notes.map(({ g, note }) => (
+                    <li key={g.group_id} style={seriesStyle(slots[g.group_id])} data-group-id={g.group_id}>
+                      <span className="cmp-swatch" /> {note}
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {data.panels.length > 0 && (
+                <div className="mc-native" data-testid="method-native">
+                  <h3 className="mc-native-head">Each method&apos;s own objective (never compared across panels)</h3>
+                  <div className="mc-native-grid">
+                    {data.panels.map((p) => (
+                      <MethodChart
+                        key={`${p.method}-${p.metric}-${p.formula ?? ""}`}
+                        testId="method-native-panel"
+                        objective={p.objective}
+                        title={nativeTitle(p)}
+                        note={`Median line and IQR band per ${unitName(p.method)} across each group's seeds; past a seed's last ${unitName(p.method)} only the seeds still training count.`}
+                        xLabel={`${unitName(p.method)}s`}
+                        yLabel={p.objective === "loss" ? p.metric.replaceAll("_", " ") : "fitness"}
+                        step={false}
+                        yLog={p.objective === "loss"}
+                        series={p.groups.map((b) => ({
+                          id: b.group_id,
+                          slot: slots[b.group_id] ?? 0,
+                          label: shortName(b.group_id),
+                          x: b.unit,
+                          median: b.median,
+                          q1: b.q1,
+                          q3: b.q3,
+                        }))}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </section>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * The budget table (task 8.2, ADR-070): every currency each group spent, median [Q1, Q3] across
+ * its seeds for the whole run, with the median at the reported checkpoint under it where that
+ * differs. With the training rule, the selection steps: the car-steps of the training-track exam
+ * drives the rule read to choose (every examined checkpoint). All numbers come from the server.
+ */
+function BudgetTableView({
+  data,
+  groups,
+  slots,
+}: {
+  data: MethodCompareResponse;
+  groups: MethodCompareGroup[];
+  slots: Record<string, number>;
+}) {
+  const choosing = data.selection === "training";
+  return (
+    <div className="mc-table-wrap">
+      <table className="table compare-final mc-table mc-budget" data-testid="budget-table">
+        <caption>
+          Budget: what each method spent, median [Q1 to Q3] across the seeds for the whole run
+          {choosing ? "; selection steps are the training-track exam drives read to choose the checkpoint" : ""}
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">Group</th>
+            {BUDGET_COLUMNS.map((c) => (
+              <th key={c.id} scope="col" className="r" title={c.hint}>
+                {c.head}
+              </th>
+            ))}
+            {choosing && (
+              <th scope="col" className="r" title="Car-steps of the training-track exam drives of every examined checkpoint">
+                Selection steps
+              </th>
+            )}
+          </tr>
+        </thead>
+        <tbody>
+          {groups.map((g) => {
+            const seeds = g.run_ids.length;
+            const selection = selectionCell(g.budget, seeds);
+            return (
+              <tr
+                key={g.group_id}
+                data-testid="budget-row"
+                data-group-id={g.group_id}
+                data-baseline={g.baseline || undefined}
+                style={seriesStyle(g.baseline ? undefined : slots[g.group_id])}
+              >
+                <td>
+                  <span className="compare-final-name" title={g.group_id}>
+                    <span className={g.baseline ? "mc-swatch-ref" : "cmp-swatch"} />
+                    <span>
+                      <span className="mc-method">{methodLabel(g.method)}</span>
+                      <span className="mc-name">{groupName(g)}</span>
+                    </span>
+                  </span>
+                </td>
+                {BUDGET_COLUMNS.map((c) => (
+                  <BudgetTd key={c.id} cell={budgetCell(g.budget, c.id, seeds)} currency={c.id} />
+                ))}
+                {choosing &&
+                  (selection ? (
+                    <BudgetTd cell={selection} currency="selection_steps" />
+                  ) : (
+                    <td className="r num mc-none" data-currency="selection_steps">
+                      —
+                    </td>
+                  ))}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function BudgetTd({ cell, currency }: { cell: BudgetCell; currency: string }) {
+  return (
+    <td className={`r num${cell.main === "none" ? " mc-none" : ""}`} data-currency={currency}>
+      {cell.main}
+      {cell.iqr && <span className="mc-iqr">{cell.iqr}</span>}
+      {cell.at && <span className="mc-at">{cell.at}</span>}
+    </td>
+  );
+}
+
+/** The checkpoints a group contributes, in few characters: "300", "9 to 18". */
+function unitRange(units: readonly number[]): string {
+  const lo = Math.min(...units);
+  const hi = Math.max(...units);
+  return lo === hi ? String(lo) : `${lo} to ${hi}`;
+}

@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-API_VERSION = "v1.26"
+API_VERSION = "v1.28"
 
 
 class WireModel(BaseModel):
@@ -936,6 +936,140 @@ class CompareResponse(WireModel):
     skipped: list[str]
 
 
+# ── comparing methods on the Driving Exam (api v1.27, task 8.1, ADR-069) ───────────────────────
+
+ExamMetric = Literal[
+    "training_completion",
+    "training_progress",
+    "heldout_completion",
+    "heldout_progress",
+    "heldout_crash",
+]
+BudgetCurrency = Literal["env_steps", "demo_frames", "teacher_queries", "wall_clock", "unit"]
+CheckpointSelection = Literal["last", "training"]
+
+
+class MethodCompareRequest(WireModel):
+    """Body of ``POST /api/compare``: the runs to compare, the exam number the curves show, the
+    budget currency on their x-axis and which checkpoint of each run goes in the table (``last``,
+    or the one chosen on the ``training`` track)."""
+
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True, extra="forbid")
+
+    run_ids: list[str]
+    metric: ExamMetric = "heldout_progress"
+    budget: BudgetCurrency = "env_steps"
+    selection: CheckpointSelection = "last"
+
+
+class ExamStat(WireModel):
+    """Median, Q1 and Q3 of one exam number across a group's seeds."""
+
+    median: float
+    q1: float
+    q3: float
+
+
+class ExamTable(WireModel):
+    """A group's exam numbers at the selected checkpoint of each seed (shares from 0 to 1)."""
+
+    training_completion: ExamStat
+    training_progress: ExamStat
+    heldout_completion: ExamStat
+    heldout_progress: ExamStat
+    heldout_crash: ExamStat
+
+
+class BudgetRow(WireModel):
+    """Median, Q1 and Q3 across a group's seeds of every budget currency (task 8.2, ADR-070):
+    environment steps, demonstration frames, teacher queries, training time (s) and units."""
+
+    env_steps: ExamStat
+    demo_frames: ExamStat
+    teacher_queries: ExamStat
+    wall_clock: ExamStat
+    unit: ExamStat
+
+
+class BudgetTable(WireModel):
+    """A group's budget table (api v1.28, task 8.2, ADR-070): ``run`` = each run's whole run (its
+    last metrics line), ``checkpoint`` = at the checkpoint it reports; ``selection_steps`` = the
+    car-steps of the training-track exam drives the ``training`` rule read (every examined
+    checkpoint), null under the ``last`` rule and for a baseline; ``unspent`` = the currencies no
+    seed spent at all in its whole run."""
+
+    run: BudgetRow
+    checkpoint: BudgetRow
+    selection_steps: ExamStat | None
+    unspent: list[BudgetCurrency]
+
+
+class MethodCompareGroup(WireModel):
+    """One group (a sweep, or a single run) in ``POST /api/compare``.
+
+    ``units[i]``: the checkpoint run ``run_ids[i]`` contributes to ``table``; ``seed_values[i]``:
+    that checkpoint's value of the asked exam number (the exam strip's dots). ``final_budget[i]``:
+    its budget, in the asked currency, at its last examined checkpoint. ``curve_*``: the step-hold
+    curve (``experiment/compare.py``), empty for a baseline and for a group whose seeds were never
+    all examined at one budget; ``flat`` when it is the single point 0 (a currency the method does
+    not spend).
+    """
+
+    group_id: str
+    method: str
+    baseline: bool
+    run_ids: list[str]
+    seeds: list[int | None]
+    units: list[int]
+    seed_values: list[float]
+    table: ExamTable
+    final_budget: list[float]
+    curve_x: list[float]
+    curve_median: list[float]
+    curve_q1: list[float]
+    curve_q3: list[float]
+    flat: bool
+    budget: BudgetTable
+
+
+class NativeGroup(WireModel):
+    """One group's own training metric per unit (``stats.curve_bands``; null = +infinity, where a
+    run diverged), like a ``CompareGroup``."""
+
+    group_id: str
+    run_ids: list[str]
+    unit: list[int]
+    median: list[float | None]
+    q1: list[float | None]
+    q3: list[float | None]
+    n_present: list[int]
+    n_finite: list[int]
+    n_diverged: int
+
+
+class NativePanel(WireModel):
+    """The groups that share a method, a native metric and (for fitness) a fitness formula."""
+
+    method: str
+    metric: str
+    objective: Literal["loss", "fitness"]
+    formula: str | None
+    groups: list[NativeGroup]
+
+
+class MethodCompareResponse(WireModel):
+    """Answer to ``POST /api/compare`` (api v1.27, task 8.1, ADR-069): groups in the order their
+    first run was asked for, the native panels, and ``skipped``, the runs without exam cards."""
+
+    metric: ExamMetric
+    budget: BudgetCurrency
+    selection: CheckpointSelection
+    exam_version: int
+    groups: list[MethodCompareGroup]
+    panels: list[NativePanel]
+    skipped: list[str]
+
+
 # ── demonstration datasets (api v1.15, task 6.2, ADR-045) ──────────────────────────────────────
 
 
@@ -1208,6 +1342,8 @@ WIRE_MODELS: tuple[type[WireModel], ...] = (
     CompareRun,
     CompareGroup,
     CompareResponse,
+    MethodCompareRequest,
+    MethodCompareResponse,
     CheckpointList,
     CheckpointNetwork,
     ToyCheckpointResponse,

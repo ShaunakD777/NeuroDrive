@@ -2284,3 +2284,143 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Open questions: the world selector (switch the views to it or remove it) and the random
   network's origin line are still open from M1; does the lit route agree with the sensitivity
   table on trained networks? Phase 8 starts with task 8.1, which includes the exam strip (F2).
+
+### 2026-12-07 — Task 8.1 Comparison page
+- Concept: comparing methods that learn from different feedback. Loss and fitness are each
+  method's own objective and never share an axis; the Driving Exam is the one measure every
+  network takes. Budgets come in several currencies (environment steps, demonstration frames,
+  teacher queries, training time), and a method can spend none of one. Which checkpoint of a run
+  is read is a choice that must look only at the training track.
+- Key equation(s) in words: a seed's score after spending x is the score of its latest checkpoint
+  examined by then (step-hold); a group's curve is the median and quartiles of those held scores at
+  every checkpoint budget of every seed, up to the smallest final budget, so every seed counts at
+  every point. The training-track rule picks the checkpoint with the highest training completion
+  rate, then the highest training median progress, then the earliest.
+- What we observed: on the real study runs the checkpoint rule changes the ranking. At each run's
+  last checkpoint the held-out median progress is GA 0.117, random search 0.138, imitation 0.104,
+  DAgger-wide 0.245; at the checkpoint chosen on the training track it is 0.175, 0.157, 0.711 and
+  0.732. Imitation's whole curve on environment steps is one point at 0, and on training time its
+  early peak and fall (Study S5a) show at once. The S6 ablation runs were examined only at their
+  chosen checkpoint, so they have table rows but no curve.
+- Surprise or difficulty: a planted "choose on held-out progress" bug passed every test, because
+  the plant changed only one side of the comparison. Rewriting the rule as one key function made a
+  real plant a one-line change, and that one failed. The Brief also missed that the redesign had
+  already chosen the exam strip as this page's visual brief (ADR-067); it was added before the
+  Report.
+- Open question: is a median over seeds of a held score the right summary when seeds end at
+  different budgets, or should the curve continue past the smallest final budget with fewer seeds?
+  And which checkpoint rule should Study S7 pre-register?
+
+### 2026-12-07 — Task 8.2 Budget accounting review
+- Concept: budget accounting as a ledger. Each kind of experience is counted in exactly one
+  currency: steps the learner's own network drove (environment steps), steps the teacher drove
+  and labelled (demonstration frames, counted once), the teacher's labels on states the learner
+  reached (teacher queries) and training time without the exams. A fair "per unit of experience"
+  comparison needs all of them, and also the experience spent choosing which checkpoint to
+  report (the selection cost).
+- Key equation(s) in words: a group's cell is the median and quartiles over its seeds of what
+  each whole run spent (its last metrics line), with the median at the reported checkpoint under
+  it; the selection steps of a run chosen on the training track are the training-track exam
+  car-steps of every checkpoint it examined, because the rule compares them all (three
+  checkpoints of 300, 250 and 400 steps give 950); the last-checkpoint rule compares nothing.
+- What we observed: every learner already reported its currencies correctly; the independent
+  recount (each network driven alone) matched unit by unit. The hidden cost is selection: S5a
+  imitation, "0 environment steps", read 1.28 M training-track car-steps to choose its
+  checkpoints; DAgger-wide 186 k against its 164 k training steps; the S6 GA 0.55 M against
+  40.3 M, about 1.4 %. And DAgger-wide's checkpoints chosen on the training track are mostly
+  round 1, before any DAgger round: plain cloning.
+- Surprise or difficulty: the cost was invisible because it sits outside training by design
+  (exams are kept off the clock), and it matters most for the method that trains without driving.
+  On the tooling side, Python's text mode on Windows rewrote edited files with CRLF line endings;
+  they were converted back before the commit.
+- Open question: should Study S7 pre-register the last checkpoint, or the training rule with a
+  fixed, equal exam schedule for every method, so that the selection cost is the same?
+
+### 2026-12-08 — Task 8.3 Study S7 runs
+- Concept: a pre-registered, cross-method study. The hypotheses, the checkpoint rule and the
+  pass/fail rules were written before any run existed, and run on fresh seeds (10-19), so the
+  rule found after the fact on seeds 0-9 is now a real test. Methods that spend different
+  currencies are compared on the one thing they share, the Driving Exam, and on experience
+  X = E + D (car-steps seen by anyone).
+- Key equation(s) in words: X_lap is X at the first examined checkpoint that finishes all 10
+  training starts (infinity if none); two methods' seeds are unrelated, so their difference of
+  medians gets an unpaired bootstrap (each method's seeds resampled on their own); rule against
+  last is paired, seed by seed.
+- What we observed: teachers lap the loop with about 1/170 of the GA's experience (39,338 against
+  6.65 M car-steps); X1, G4, R1 and R2 held. But at the rule's checkpoint imitation 0.471, DAgger
+  0.305, GA 0.199 and random search 0.128 held-out progress, and none of the teacher-vs-evolution
+  differences has an interval clear of 0: the teacher methods' seeds split into a group that
+  generalises (0.7-1.0) and one that does not (0.1-0.3), and the median sits in the gap. The
+  evolution methods' "unseen" finishes are almost all on the training loop's mirror image.
+- Surprise or difficulty: the training rule saturates. Every lapping checkpoint scores 1 on the
+  training track, so the rule always picks the first one: for DAgger that is round 1, plain
+  cloning, in 7 of 10 seeds. And the priors from seeds 0-9 (0.711, 0.732) were not reproduced,
+  a lesson in why fresh seeds matter.
+- Open question: should the write-up (8.4) propose a rule that keeps looking after the first lap
+  (lap time, shifted starts), and what in the network separates a seed that generalises from one
+  that does not?
+
+### 2026-12-08 — Task 8.4 Study S7 write-up
+- Concept: reading a study honestly. A confirmatory finding is a pre-registered hypothesis tested
+  by its own rule; an exploratory (post hoc) finding is a pattern noticed afterwards, which can
+  explain but is not evidence until a fresh pre-registered study repeats it. S7 keeps the two in
+  separate files, so the pre-registered verdicts cannot drift. "Not shown" (an interval that
+  includes 0) is not "shown equal".
+- Key equation(s) in words: Spearman's rho is the correlation of ranks (ties share the mean of
+  their ranks); steering coverage is the share of labels with |steer| at least s; the cost of
+  finding the first lap is X_lap plus the training-track exam car-steps of every examined
+  checkpoint up to it.
+- What we observed: X1 holds by two orders of magnitude, even with the cost of finding the lap
+  (ratios 0.010-0.026). Post hoc, imitation's median held-out progress is 1.0 at every epoch from
+  3 to 21, just after the rule's epochs 1-5, so the "two groups" at the rule's checkpoint are
+  mostly timing; DAgger's round 1 is imitation's epoch 30 bit for bit; no network of any method
+  finished a hairpins_01 drive at any of 1,694 checkpoints. The best generaliser meets a 12.5 m
+  hairpin with a teacher that never steered beyond 0.29 of lock: it turns half as hard as needed
+  and accelerates, with no saturated neuron, because its two right-hand rays pull in opposite
+  directions. The GA seed that never lapped never got past "progress", so its time bonus never
+  switched on.
+- Surprise or difficulty: checking the report against the data caught four of my own slips
+  (a bend located twice over, a median shift overstated, a Monza claim true only at the rule's
+  checkpoints, a rounded rho). A number is only as good as the check that ties it to its file.
+- Open question: does "stop a fixed few epochs after the first lap" (or a rule reading unscored
+  drives, such as shifted starts) hold up when pre-registered on fresh seeds, and would a teacher
+  that shows hard steering and braking (demonstrations on monza_cw) open the hairpins?
+
+### 2026-12-08 — Phase 8 complete (tag `phase-8`)
+- What was built: a Compare methods page that puts every driving method on the one measure they
+  all take, the Driving Exam: an exam strip and a table of the five exam numbers (median and IQR
+  over seeds) at the last checkpoint or at the one chosen on the training track, step-hold curves
+  against any budget currency, and each method's own loss or fitness in its own panel (8.1); a
+  review of budget accounting as a ledger of four currencies (environment steps, demonstration
+  frames, teacher queries, training time), an independent recount, the selection cost of choosing
+  a checkpoint, and a budget table on the page (8.2); Study S7, imitation, DAgger, the GA and
+  random search on fresh seeds 10-19 with hypotheses, a checkpoint rule and pass/fail rules written
+  before any run (8.3); and its write-up `docs/studies/S7.md`, with a post hoc follow-up kept in its
+  own file and two failures traced in the linked views (8.4). At the closing check 2,171 Python
+  tests (one skipped without PyTorch), 343 web unit tests and all 101 browser tests passed, and so
+  did every pre-commit hook.
+- What was learned: a teacher saves 60 to 170 times the experience. Imitation and DAgger lap the
+  training loop on 39,338 car-steps, the GA on 6.65 M and random search on 2.33 M, and the gap
+  survives counting the exam drives needed to find the first lap (ratios 0.010 to 0.026). Whether teachers
+  also generalise better was not shown: the medians favour them (0.471 and 0.305 held-out progress
+  against 0.199 and 0.128), but each teacher method's seeds split into two groups and every
+  interval includes 0. Stopping at the first lap beats training on, for imitation and for the GA,
+  now confirmed on fresh seeds. Which checkpoint is read changes the ranking, and choosing it has
+  a cost that is largest for the method that trains without driving. A training-track rule
+  saturates once every checkpoint laps. Post hoc: imitation's held-out progress peaks just after
+  the rule stops, DAgger's round 1 is plain cloning, and no network of any method drives the
+  13 m hairpins, because neither the teacher's data nor the fitness ever asked for hard steering
+  with full braking.
+- Decisions: ADR-069 to ADR-072 (the comparison page and its checkpoint rule; the budget ledger
+  and the selection cost; Study S7's pre-registration; the write-up with post hoc results kept
+  apart from the confirmatory ones).
+- Fixed along the way: a planted "choose on held-out progress" bug and a text-sorted unit list
+  passed their first tests, because the data could not show them; both tests were rebuilt until
+  the plant failed. Checking S7.md against its JSON caught four slips in the report before the
+  commit.
+- Open questions: does a rule that keeps looking after the first lap (a fixed few epochs more,
+  lap time or shifted starts) hold up when pre-registered on fresh seeds? Would demonstrations
+  with hard steering and braking (on `monza_cw` or a hairpin track) open the hairpins for the
+  teacher methods? Does a fitness measured along the car's own path remove the GA's inside-line
+  exploit and help it generalise? `save_dagger_dataset` still leaves the database row stale until
+  `nd db rebuild`.

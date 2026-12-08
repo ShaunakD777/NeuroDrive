@@ -23,7 +23,11 @@
 3. **The Driving Exam is the only cross-method yardstick.** Loss, fitness and reward are shown
    only within their own method, in separately labelled panels. Never on a shared axis.
 4. **Budgets in several currencies:** environment steps (main x-axis for learning curves),
-   wall-clock time, demonstration frames, teacher queries. Report all of them.
+   wall-clock time, demonstration frames, teacher queries. Report all of them. Since task 8.2
+   (ADR-070) the definitions are the ledger of `ARCHITECTURE.md` §6.12, and a study that picks
+   checkpoints on the training track also reports the **selection steps** (the training-track
+   exam drives the rule read) with its exam schedule; Compare methods shows both in its budget
+   table.
 5. **Seeds:** at least 5, and 10 for headline studies. Report the median and interquartile range
    (IQR). Never report a single best run as the result.
 6. **Baselines are always shown:** random network, random search, hand-wired neuron, scripted expert.
@@ -104,7 +108,7 @@
 | S4 | 5 | Does random search beat the baselines, and at what budget? |
 | S5a–c | 6 | Does low imitation loss mean good driving? Where does cloning fail, and does DAgger fix it? Human vs scripted teacher? (S5a done, task 6.4: `docs/studies/S5a.md`; S5b done, task 6.5: `docs/studies/S5b.md`; S5c done, task 6.7: `docs/studies/S5c.md`) |
 | S6 | 7 | How do population size, mutation and fitness design shape evolution? Does GA beat random search? Does evolution discover a racing line (cutting bends where the centreline expert does not)? (S6 done, task 7.9: `docs/studies/S6.md`; the expert turned out to cut every apex by about 0.6 m, so R1 was restated before any run) |
-| S7 | 8 | Imitation vs evolution: which learns more per unit of experience, and which generalises? |
+| S7 | 8 | Imitation vs evolution: which learns more per unit of experience, and which generalises? (S7 done: runs and pre-registered analysis task 8.3, write-up task 8.4: `docs/studies/S7.md`) |
 | S8a/b | 9 | ES vs GA; fixed vs evolving topology. |
 | S9 | 10 | RL vs GA vs imitation; how does reward design change behaviour? Does RL discover a racing line? |
 | S10 | 11 | Do hybrids beat their parts? |
