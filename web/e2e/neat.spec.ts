@@ -31,8 +31,10 @@ async function openAt(page: Page, runId: string, units: number[], unit: number) 
   await page.getByTestId("timeline-run").selectOption(runId);
   await expect(page.getByTestId("timeline-slider")).toBeVisible();
   await page.getByTestId("timeline-slider").fill(String(units.indexOf(unit)));
-  // the slider starts at the newest checkpoint, where moving it to the same place replays nothing
-  if (await page.getByTestId("timeline-replay").isEnabled()) await page.getByTestId("timeline-replay").click();
+  // Moving the slider replays that checkpoint by itself (and then disables Replay), so asking
+  // "is Replay enabled?" races the automatic replay. Only the newest checkpoint, where the slider
+  // already stands and moving it replays nothing, needs the button.
+  if (units.indexOf(unit) === units.length - 1) await page.getByTestId("timeline-replay").click();
   await expect(page.getByTestId("replay-banner")).toHaveAttribute("data-unit", String(unit));
 }
 
