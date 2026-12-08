@@ -25,15 +25,20 @@ Environment with speed buttons, km/h and switches for the rays and the trail; F1
 weight × value from Python, the Network view's "Flow" lines and the strongest routes from an
 output back to the inputs, api v1.26), tagged `phase-visual-small`; the migration is complete and
 the prototype is kept frozen as the design reference
-(`prototypes/2d-redesign/IMPLEMENTATION_ROADMAP.md`). Phase 7 ("Genetic algorithm") complete, tagged `phase-7`: a genome with a named address for every
+(`prototypes/2d-redesign/IMPLEMENTATION_ROADMAP.md`). Phase 8 ("Imitation vs evolution") complete,
+tagged `phase-8`: a Compare methods page with the Driving Exam strip, step-hold curves against
+every budget currency and a budget table, a review of budget accounting with the cost of choosing a
+checkpoint, and Study S7 (`docs/studies/S7.md`), whose pre-registered runs on fresh seeds show
+that a teacher laps the training loop with 1/170 to 1/60 of evolution's experience, while better
+generalisation by the teacher methods was not shown. Phase 7 ("Genetic algorithm") is tagged `phase-7`: a genome with a named address for every
 gene, tournament and rank selection, Gaussian mutation, uniform crossover, elitism, a population mode
 that races a whole generation, evolution charts, exact lineage with a mutation diff, and Study S6 on the
 GA against random search, its settings, fitness ablations and a documented fitness exploit. Phase 6
 ("Supervised imitation") is tagged `phase-6`, Phase 5 ("The Driving Exam, baselines and training
 infrastructure") `phase-5`, Phase 4 ("Optimisers and experiment basics") `phase-4`, Phase 3
 ("Backpropagation (toy lab)") `phase-3`, Phase 2 ("Multilayer network and Network view") `phase-2`,
-Phase 1 ("One neuron can drive") `phase-1` and Phase 0 (foundations) `phase-0`. Next: Phase 8, "Imitation vs
-evolution", whose first task (8.1) also builds the redesign's exam strip (see `docs/CHECKLIST.md`).
+Phase 1 ("One neuron can drive") `phase-1` and Phase 0 (foundations) `phase-0`. Next: Phase 9, "Advanced
+evolution", starting with task 9A.1, the Evolution Strategies learner (see `docs/CHECKLIST.md`).
 
 ## Prerequisites
 - [uv](https://docs.astral.sh/uv/) for Python. It downloads Python 3.12 by itself; your system

@@ -2385,3 +2385,42 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Open question: does "stop a fixed few epochs after the first lap" (or a rule reading unscored
   drives, such as shifted starts) hold up when pre-registered on fresh seeds, and would a teacher
   that shows hard steering and braking (demonstrations on monza_cw) open the hairpins?
+
+### 2026-12-08 — Phase 8 complete (tag `phase-8`)
+- What was built: a Compare methods page that puts every driving method on the one measure they
+  all take, the Driving Exam: an exam strip and a table of the five exam numbers (median and IQR
+  over seeds) at the last checkpoint or at the one chosen on the training track, step-hold curves
+  against any budget currency, and each method's own loss or fitness in its own panel (8.1); a
+  review of budget accounting as a ledger of four currencies (environment steps, demonstration
+  frames, teacher queries, training time), an independent recount, the selection cost of choosing
+  a checkpoint, and a budget table on the page (8.2); Study S7, imitation, DAgger, the GA and
+  random search on fresh seeds 10-19 with hypotheses, a checkpoint rule and pass/fail rules written
+  before any run (8.3); and its write-up `docs/studies/S7.md`, with a post hoc follow-up kept in its
+  own file and two failures traced in the linked views (8.4). At the closing check 2,171 Python
+  tests (one skipped without PyTorch), 343 web unit tests and all 101 browser tests passed, and so
+  did every pre-commit hook.
+- What was learned: a teacher saves 60 to 170 times the experience. Imitation and DAgger lap the
+  training loop on 39,338 car-steps, the GA on 6.65 M and random search on 2.33 M, and the gap
+  survives counting the exam drives needed to find the first lap (ratios 0.010 to 0.026). Whether teachers
+  also generalise better was not shown: the medians favour them (0.471 and 0.305 held-out progress
+  against 0.199 and 0.128), but each teacher method's seeds split into two groups and every
+  interval includes 0. Stopping at the first lap beats training on, for imitation and for the GA,
+  now confirmed on fresh seeds. Which checkpoint is read changes the ranking, and choosing it has
+  a cost that is largest for the method that trains without driving. A training-track rule
+  saturates once every checkpoint laps. Post hoc: imitation's held-out progress peaks just after
+  the rule stops, DAgger's round 1 is plain cloning, and no network of any method drives the
+  13 m hairpins, because neither the teacher's data nor the fitness ever asked for hard steering
+  with full braking.
+- Decisions: ADR-069 to ADR-072 (the comparison page and its checkpoint rule; the budget ledger
+  and the selection cost; Study S7's pre-registration; the write-up with post hoc results kept
+  apart from the confirmatory ones).
+- Fixed along the way: a planted "choose on held-out progress" bug and a text-sorted unit list
+  passed their first tests, because the data could not show them; both tests were rebuilt until
+  the plant failed. Checking S7.md against its JSON caught four slips in the report before the
+  commit.
+- Open questions: does a rule that keeps looking after the first lap (a fixed few epochs more,
+  lap time or shifted starts) hold up when pre-registered on fresh seeds? Would demonstrations
+  with hard steering and braking (on `monza_cw` or a hairpin track) open the hairpins for the
+  teacher methods? Does a fitness measured along the car's own path remove the GA's inside-line
+  exploit and help it generalise? `save_dagger_dataset` still leaves the database row stale until
+  `nd db rebuild`.
