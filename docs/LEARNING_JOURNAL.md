@@ -2424,3 +2424,29 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   teacher methods? Does a fitness measured along the car's own path remove the GA's inside-line
   exploit and help it generalise? `save_dagger_dataset` still leaves the database row stale until
   `nd db rebuild`.
+
+### 2026-12-08 — Task 9A.1 ES learner
+- Concept: Evolution Strategies estimate a gradient from fitness alone. One network, the centre
+  θ, is nudged in N random directions; each nudged network drives and is scored; the directions,
+  weighted by how well each did, are averaged into an estimate of which way fitness rises, and
+  Adam steps θ that way. Antithetic sampling tries every nudge in both directions; fitness
+  shaping (centered ranks) keeps only the order of the scores.
+- Key equation(s) in words: the estimated gradient is the sum of every nudge direction times its
+  weight, divided by N times the nudge size σ; the weight is the network's raw fitness, or its
+  place from the worst divided by N − 1, minus one half. On a quadratic F = −|x|² the smoothed
+  fitness has exactly the true gradient −2θ, which is what makes a quadratic a fair test.
+- What we observed: the worked example (θ = (1, 2), σ = 0.5, two mirrored pairs) gives the true
+  gradient (−2, −4) exactly with raw fitness and (−1/3, −2/3) with centered ranks, the same
+  direction at a sixth of the length; Adam's first step then moves each weight by η = 0.1. In
+  200 seeds of a 20-weight quadratic the estimate never pointed the wrong way (smallest cosine
+  0.52, median 0.75), and 2,000 raw estimates averaged to within 1.4 % of the true gradient.
+  Adding 1,000 to every score changed nothing with mirrored pairs and wrecked independent nudges.
+  On the training loop a 10-generation smoke run raised the centre's fitness from 0.007 to 0.231
+  while one nudged network already finished a start.
+- Surprise or difficulty: the first learner test recomputed the update with the same helper it
+  was checking, so a planted "descent instead of ascent" bug slipped past it (only the pure-maths
+  tests caught it); calling Adam directly with −ĝ made it independent. Adam's first step had
+  length exactly η·√P = 0.02·√434 = 0.417, whatever the estimate's size: the optimizer, not the
+  estimate, sets the early step length.
+- Open question: is σ = 0.05 the right nudge size for these networks, and does ES at an equal
+  budget of environment steps learn faster than the GA (9A.2, 9A.3)?
