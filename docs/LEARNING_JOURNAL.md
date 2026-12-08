@@ -2469,3 +2469,28 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   best. A pilot of two seeds can only rule out bad settings, not rank good ones.
 - Open question: why does seed 90 stall in every arm (a crash spot every nudge shares?), and over
   S8a's longer budget, does η 0.05 keep its lead or does its growing θ need weight decay?
+
+### 2026-12-08 — Task 9A.3 Study S8a: ES vs GA
+- Concept: two ways of using the same score at an equal budget of environment steps: selection
+  (the GA keeps its best networks and breeds from the winners) against an estimated direction
+  (ES weights 50 nudges of one centre by their ranks and steps uphill with Adam); common random
+  numbers (two ES arms with the same seed share θ₀ and every nudge, so they compare paired);
+  comparing steps-to-lap on a log scale.
+- Key equation(s) in words: the difference of median log10 E_lap is log10 of a ratio of steps
+  (+0.245 → 10^0.245 = 1.76 times as many); the drop is the best centre's fitness minus the median
+  of the last 10 centres'; the grip-limited speed in a bend is √(a_lat · R) (9 m/s², 27.4 m →
+  15.7 m/s).
+- What we observed: every one of 30 runs lapped the training loop, but the GA first (median
+  4.26 M steps against ES's 7.49 M; L1 reversed). At the first lap ES's networks were more general
+  (held-out P 0.254 against 0.147, G1 supported; ES finished the sweeper in 5 seeds, the GA in 1),
+  and its last centres drove the loop fastest (28.5 s against 31.6 s). Stopping at the first lap
+  helped the GA again (R2) but not clearly ES (R1). The pilot's late collapse did not recur: the
+  drops were 0.01–0.05 at both step sizes, and the small step lost slightly more (E1 reversed);
+  the centre's swings happen mid-run instead (post hoc).
+- Surprise or difficulty: the failure rule written before the runs picked a run whose "failure"
+  finished every training drive, so the real failure (the same run crashing on the sweeper at
+  21 m/s, where its earlier checkpoint finished) had to be added post hoc and labelled as such.
+  A rule for picking failures should say which track it looks on, not only which run.
+- Open question: is ES's generality the "flat region" effect (a centre whose nudges still drive
+  well), and would measuring fitness under small weight noise predict held-out progress? Would a
+  GA → ES hybrid get the GA's fast first lap and ES's generality (Phase 11)?
