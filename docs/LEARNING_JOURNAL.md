@@ -2424,3 +2424,291 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   teacher methods? Does a fitness measured along the car's own path remove the GA's inside-line
   exploit and help it generalise? `save_dagger_dataset` still leaves the database row stale until
   `nd db rebuild`.
+
+### 2026-12-08 — Task 9A.1 ES learner
+- Concept: Evolution Strategies estimate a gradient from fitness alone. One network, the centre
+  θ, is nudged in N random directions; each nudged network drives and is scored; the directions,
+  weighted by how well each did, are averaged into an estimate of which way fitness rises, and
+  Adam steps θ that way. Antithetic sampling tries every nudge in both directions; fitness
+  shaping (centered ranks) keeps only the order of the scores.
+- Key equation(s) in words: the estimated gradient is the sum of every nudge direction times its
+  weight, divided by N times the nudge size σ; the weight is the network's raw fitness, or its
+  place from the worst divided by N − 1, minus one half. On a quadratic F = −|x|² the smoothed
+  fitness has exactly the true gradient −2θ, which is what makes a quadratic a fair test.
+- What we observed: the worked example (θ = (1, 2), σ = 0.5, two mirrored pairs) gives the true
+  gradient (−2, −4) exactly with raw fitness and (−1/3, −2/3) with centered ranks, the same
+  direction at a sixth of the length; Adam's first step then moves each weight by η = 0.1. In
+  200 seeds of a 20-weight quadratic the estimate never pointed the wrong way (smallest cosine
+  0.52, median 0.75), and 2,000 raw estimates averaged to within 1.4 % of the true gradient.
+  Adding 1,000 to every score changed nothing with mirrored pairs and wrecked independent nudges.
+  On the training loop a 10-generation smoke run raised the centre's fitness from 0.007 to 0.231
+  while one nudged network already finished a start.
+- Surprise or difficulty: the first learner test recomputed the update with the same helper it
+  was checking, so a planted "descent instead of ascent" bug slipped past it (only the pure-maths
+  tests caught it); calling Adam directly with −ĝ made it independent. Adam's first step had
+  length exactly η·√P = 0.02·√434 = 0.417, whatever the estimate's size: the optimizer, not the
+  estimate, sets the early step length.
+- Open question: is σ = 0.05 the right nudge size for these networks, and does ES at an equal
+  budget of environment steps learn faster than the GA (9A.2, 9A.3)?
+
+### 2026-12-08 — Task 9A.2 ES configs and runs
+- Concept: hyperparameters (σ, the nudge size; η, the step size) and tuning them with a small pilot,
+  one factor at a time, judged on training-track fitness only and on seeds of its own, so the
+  study can test the choice on seeds that played no part in it.
+- Key equation(s) in words: a generation costs (N + 1) × S × k̄ environment steps (the centre
+  drives too); a nudge has length about σ√P (0.05 × √434 ≈ 1.04, about a fifth of |θ₀| ≈ 5.4) and
+  Adam's early steps move θ by about η√P (0.02 → 0.42, 0.05 → 1.04).
+- What we observed: ES now trains, sweeps and resumes like the GA (a real run killed after 4
+  generations and resumed equals an uninterrupted one). In the pilot, seed 91 found a centre that
+  finishes all 10 starts within 10 M steps in four of five arms (generation 11 at η 0.05, 18 at the
+  base point, 25–26 at η 0.01 or σ 0.1), but seed 90 stalled near fitness 0.3 in every arm. The
+  rule chose η 0.05; σ 0.02 was clearly the worst, its nudged networks too alike to rank.
+- Surprise or difficulty: the seed mattered more than any setting: the two seeds differed by
+  0.65–0.96 in every arm, the arms by about 0.16 at most. And the fastest arm was also the least steady:
+  its θ kept growing (5.4 → 9.8) and one centre fell from 1.24 to 0.33 three generations after its
+  best. A pilot of two seeds can only rule out bad settings, not rank good ones.
+- Open question: why does seed 90 stall in every arm (a crash spot every nudge shares?), and over
+  S8a's longer budget, does η 0.05 keep its lead or does its growing θ need weight decay?
+
+### 2026-12-08 — Task 9A.3 Study S8a: ES vs GA
+- Concept: two ways of using the same score at an equal budget of environment steps: selection
+  (the GA keeps its best networks and breeds from the winners) against an estimated direction
+  (ES weights 50 nudges of one centre by their ranks and steps uphill with Adam); common random
+  numbers (two ES arms with the same seed share θ₀ and every nudge, so they compare paired);
+  comparing steps-to-lap on a log scale.
+- Key equation(s) in words: the difference of median log10 E_lap is log10 of a ratio of steps
+  (+0.245 → 10^0.245 = 1.76 times as many); the drop is the best centre's fitness minus the median
+  of the last 10 centres'; the grip-limited speed in a bend is √(a_lat · R) (9 m/s², 27.4 m →
+  15.7 m/s).
+- What we observed: every one of 30 runs lapped the training loop, but the GA first (median
+  4.26 M steps against ES's 7.49 M; L1 reversed). At the first lap ES's networks were more general
+  (held-out P 0.254 against 0.147, G1 supported; ES finished the sweeper in 5 seeds, the GA in 1),
+  and its last centres drove the loop fastest (28.5 s against 31.6 s). Stopping at the first lap
+  helped the GA again (R2) but not clearly ES (R1). The pilot's late collapse did not recur: the
+  drops were 0.01–0.05 at both step sizes, and the small step lost slightly more (E1 reversed);
+  the centre's swings happen mid-run instead (post hoc).
+- Surprise or difficulty: the failure rule written before the runs picked a run whose "failure"
+  finished every training drive, so the real failure (the same run crashing on the sweeper at
+  21 m/s, where its earlier checkpoint finished) had to be added post hoc and labelled as such.
+  A rule for picking failures should say which track it looks on, not only which run.
+- Open question: is ES's generality the "flat region" effect (a centre whose nudges still drive
+  well), and would measuring fitness under small weight noise predict held-out progress? Would a
+  GA → ES hybrid get the GA's fast first lap and ES's generality (Phase 11)?
+
+### 2026-12-08 — Task 9B.1 NEAT genome + innovation tracking
+- Concept: a genome that describes structure as well as weights: node genes (a bias and an
+  activation per computing neuron) and connection genes (source, target, weight, on/off and an
+  innovation number); the innovation number as a historical marker that lets two genomes be lined
+  up by history instead of by position, which side-steps the permutation symmetry of task 7.1;
+  matching, disjoint and excess genes; feed-forward networks as DAGs and Kahn's topological order.
+- Key equation(s) in words: innovation(s, t) is the number already stored for the pair (s, t),
+  otherwise the next free number; the 7 × 2 start's wire from input i to output j gets
+  i · n_out + j; parameters P = enabled wires + hidden nodes + outputs (16 for the start, against
+  434 for the fixed network); a gene only one genome has is excess when its number is larger than
+  every number of the other genome, otherwise disjoint.
+- What we observed: two genomes that split the same wire independently got the same hidden node
+  (3) and the same two innovation numbers (2 and 3), and a wire 1 → 3 added in either order got 4
+  both times; the NEAT paper's two example genomes line up as 5 matching, 3 disjoint (8 | 6, 7) and
+  2 excess (9, 10). For every wire a hand-built genome could get, "would it close a cycle" agreed
+  with the genome's own validity check, also when the path ran through a switched-off wire.
+- Surprise or difficulty: the planted bug "excess with ≥ instead of >" cannot be observed: a
+  number equal to the other genome's largest is in both genomes, so it is matching anyway. The
+  real trap is comparing with the genome's *own* largest number, which made every excess gene
+  disjoint. Also, a split must not hand a genome a node it already has (after a switched-off wire
+  is switched back on and split again), so the tracker keeps a list of nodes per split wire.
+- Open question: none of the NEAT tasks names a learner, config or checkpoint file, yet the
+  Network view (9B.5) and Study S8b (9B.6) need saved NEAT networks; where should that task go, and
+  should a NEAT network file be a network v2 or a genome file beside the exam?
+
+### 2026-12-08 — Task 9B.2 DAG forward pass
+- Concept: a forward pass for a feed-forward network of any shape (a DAG), where a node may read
+  inputs and hidden nodes at once (skip connections); the depth of a node as "which round it can
+  be computed in", which turns a shapeless graph back into layer-like batches; the genome →
+  phenotype step as a real translation (disabled wires and innovation numbers stay behind);
+  gather and scatter-add to compute many different networks in one pass.
+- Key equation(s) in words: z_j = the sum over the enabled wires into j of weight × the source's
+  value, plus b_j; a_j = f_j(z_j); depth 0 for inputs and 1 + the largest depth of a node's
+  sources otherwise, so every wire goes from a shallower node to a deeper one.
+- What we observed: in the worked example node 2, fed by input 0 and hidden node 3, has depth 2
+  and output 0.91794 (z_2 = 1.57577); switching the disabled wire back on would add 4 to z_2. The
+  7 × 2 starting genome and a 434-weight [7, 16, 16, 2] network rewritten as a DAG agree with the
+  layered `forward` to within 1e-12, and any network gives bit-for-bit the same numbers alone, in a
+  batch or among 11 other networks of different shapes. 150 minimal networks take about 12 µs per
+  pass.
+- Surprise or difficulty: "same numbers" has two strengths. Alone and in a population the same
+  code adds each node's products in the same order, so the results are identical; against the
+  layered pass, a matrix product may add in another order, and floating-point addition is not
+  associative, so only "within 1e-12" holds. Also, depth must use the *largest* source depth: with
+  the smallest, a node is computed beside the node feeding it and reads a value that does not
+  exist yet (planted bug 2).
+- Open question: NEAT networks will often be deeper but much smaller than the fixed one; will the
+  number of depths (the number of rounds per pass) or the number of wires dominate the cost once
+  networks grow in 9B.6?
+
+### 2026-12-08 — Task 9B.3 NEAT mutation + crossover
+- Concept: two kinds of mutation, weight mutation (perturb most weights and biases a little,
+  replace a few with fresh values) and structural mutation (add node: split a wire; add
+  connection: a new wire that closes no cycle), so networks grow only when evolution keeps the
+  growth (complexification); crossover by innovation number, where the child takes the fitter
+  parent's shape and mixes only genes that describe the same structure.
+- Key equation(s) in words: perturbed w' = w + σ z if u < p_perturb, replaced w' = a (2 r − 1) if
+  u ≥ 1 − p_replace; a split of s → t (weight w) changes the target's weighted sum by
+  w (tanh(a_s) − a_s), at most |w| |a_s|³ / 3; a crossed matching gene takes A's weight if its coin
+  u < 0.5; a gene off in either parent stays off with probability 0.75.
+- What we observed: splitting wire 0 of the 2 × 1 example moves z_2 from 0.2 to 0.16969 (output
+  0.19738 → 0.16808) and P from 3 to 5; every split of the 7 × 2 start moves z by exactly
+  w (tanh(a_s) − a_s) on 200 observations. The paper's crossover figure gives the child genes
+  1–5 and 8 (the fitter A's), gene 5 switched back on in the 25 % case. 150 generations of random
+  crossover and mutation in a population of 20 never made an invalid genome.
+- Surprise or difficulty: putting perturbation at the bottom of u and replacement at the top lets
+  both masks nest across rates with one random number per gene. Crossover can never make a cycle
+  only because the child copies one parent's whole wiring; the paper's "union on equal fitness"
+  variant would need cycle repair.
+- Open question: with p_node 0.03 and p_conn 0.05, how many generations does it take before
+  hidden nodes appear in a driving population, and does speciation (9B.4) keep them alive long
+  enough to be tuned?
+
+### 2026-12-08 — Task 9B.4 Speciation + fitness sharing
+- Concept: speciation as protection for new structure: genomes are grouped by a compatibility
+  distance and compete mainly inside their species; explicit fitness sharing (fitness divided by
+  the species' size) makes a species' share of the next generation follow its mean, not its
+  head count; stagnation ends species that stopped improving; largest-remainder rounding turns
+  fractional shares into whole children that add up exactly.
+- Key equation(s) in words: the distance is excess genes plus disjoint genes (each divided by the
+  larger genome's gene count, or by 1 below 20 genes) plus 0.4 times the mean weight difference of
+  the shared genes; a species' quota is N times its mean fitness divided by the sum of the means.
+- What we observed: the NEAT paper's two genomes are 5.24 apart; three equal-quality species of
+  5, 4 and 1 members with means 0.6, 0.5, 0.4 get 4, 3 and 3 children of 10 (5, 4 and 1 without
+  sharing). A new neuron in one network out of 20, scoring half as well as the rest, was carried
+  by 7 children with speciation and by none without. On XOR, which needs a hidden neuron, 20 of 20
+  runs solved it with speciation and 10 of 20 with one species, although the runs that did solve
+  without speciation were faster (median 21.5 against 32 generations): protection costs speed but
+  buys reliability.
+- Surprise or difficulty: the paper's "divide by 1 for small genomes" rule makes the distance jump
+  at 20 genes: a test genome with three splits of the 7 × 2 start (20 genes) was suddenly only 0.3
+  from the start instead of 6 and joined its species. Also, rounding alone could leave the
+  champion's species without a child, so the champion's seat had to be a rule of its own.
+- Open question: what target number of species suits driving, and does speciation still help
+  when the fitness landscape rewards small networks as much as XOR rewards a hidden neuron?
+
+### 2026-12-08 — Task 9B.4a NEAT learner, config and checkpoints
+- Concept: a learner whose networks change shape inside a framework built for one shape. The
+  checkpoint stores the phenotype (what drives: nodes, biases, activations, enabled wires) as a DAG
+  network file that `core` alone can read; the genotype's history (innovation numbers, switched-off
+  wires) lives in the run's `extra/` lines and the learner's state. Exact resume needs more than the
+  networks: the innovation tracker, every species with its representative and stagnation clock, the
+  threshold and three random generators.
+- Key equation(s) in words: the GA's fitness, f = progress + finish · (1 − time / time limit),
+  averaged over the exam's 10 starts; the generation's best is the checkpoint and is copied
+  unchanged, so it must score the same again (elite drift 0) and the best never falls; the budget
+  is every car-step of every genome, the copies included.
+- What we observed: the minimal 7 × 2 network (16 numbers, no hidden neuron) already finishes all
+  10 training starts at generation 2 (seed 0, 0.27 M environment steps) or 4 (seed 1, 0.79 M); the
+  GA's first lap in S8a took a median 4.26 M. After 30 generations (about 4.5 min of training each)
+  the champions had 1–2 hidden neurons and 16–23 parameters (the GA's network has 434), best
+  fitness 1.30 and 1.28, lap times 30.5 and 31.4 s, and the same poor held-out driving as the GA
+  (median progress 0.10–0.13). The threshold walked down to its floor before species formed, then
+  swung between 0.3 and 3.0 as the count passed 10. N = 150 at the same 14.1 M steps fitted only
+  15 generations and reached 1.28.
+- Surprise or difficulty: how little the network needs. The track is learnable by a linear map
+  from rays to steer and throttle; NEAT's added neurons only polish the lap time, so on this task
+  complexification has little to complexify. Also: every learner so far returned layered networks,
+  so a quiet assumption sat in the runner, the exam, the mirror, the replay and the Network view;
+  finding each place was most of the work.
+- Open question: does a network of 20 numbers generalise worse or better than the GA's 434 on the
+  held-out tracks, at equal budget and over 10 seeds (Study S8b)? And does a NEAT run need a
+  harder fitness (or tracks) before structure pays off?
+
+### 2026-12-08 — Task 9B.5 Network view for arbitrary DAGs
+- Concept: drawing and explaining a network that has no layers. Each node goes in the column of
+  its depth (inputs left, every output in the last column), so every wire still runs left to
+  right and a skip wire simply crosses a column; a hidden column is ordered by the barycentre of
+  its sources so fewer wires cross. The explanations carry over from layers to wires: each wire
+  carries w × a, the wires into an output plus its bias make its z, and the sensitivity is
+  backprop through the DAG in reverse evaluation order, adding up every path from an input to the
+  output. Two NEAT checkpoints compare gene by gene (node by id, wire by its source-target pair).
+- Key equation(s) in words: c_e = w_e · a of its source; z_j = sum of c over the wires into j,
+  plus b_j; going backwards, g_source += w_e · g_j · f'(z_j). In the worked example input 0 reaches
+  the output straight (slope 1) and through neuron 3 (2 · 0.786 · 0.5), so its sensitivity is
+  0.157 · (1 + 0.786) = 0.281, and the finite difference agrees to 1e-8.
+- What we observed: on seed 1 of the first NEAT run, checkpoint 8 shows complexification as it
+  happens: neuron 16 split the wire Heading error → Steer (that wire switched off, two new wires
+  through 16 dashed). Checkpoint 9 is a different champion: neurons 13 and 17 are new, 16 and its
+  wires are gone (6 new wires, 3 switched off). By checkpoint 30 Steer leans mostly on Ray +30°
+  (sensitivity −2.9) while the single hidden neuron 12 adds only +0.13 to its sum.
+- Surprise or difficulty: a "new best" is not always a new network: the runner checkpoints the
+  last unit too, and checkpoint 30 is the very same champion as 28, so Change shows an empty
+  picture there, correctly. Also, two hidden neurons squeezed to the inputs' 30-unit spacing
+  collided with their id labels; a DAG's depth columns hold few neurons and can be spaced wider.
+- Open question: what-if questions and the GA's population race, evolution charts and lineage do
+  not cover NEAT yet; would a per-generation genome file (ADR-080 D2C) be worth it for S8b's
+  failure analysis?
+
+### 2026-12-08 — Task 9B.6 Study S8b: fixed vs evolving topology, including network size
+- Concept: a structural control (NEAT with its add-neuron and add-wire mutations off) separates
+  "the structure grows" from "the algorithm" and "the size"; a GA on the small [7, 2] network
+  separates size from algorithm; network size K = weights + biases, read from each checkpoint; a
+  reused arm (S8a's GA) is allowed when config, seeds, budget, tracks, fitness and exam match and
+  the code still gives the same numbers (checked: 3 generations re-trained at HEAD, identical).
+- Key equation(s) in words: K of a NEAT network = enabled wires + hidden neurons + outputs (a split
+  adds 2: two wires and a neuron, minus the wire it switches off); the small GA's mutation rate
+  keeps the moved genes per child: 0.02 × 434 / 16 = 0.5425; T1 compares the training lap paired
+  by seed, a checkpoint without a finished drive counting as the 92 s time limit.
+- What we observed: 40 runs at 40 M environment steps (30 new, 2 h 17 min with 11 processes).
+  NEAT lapped 5.8× sooner than the GA (0.74 M against 4.26 M steps, L1), and grew from 16 to 23
+  numbers (1.5 hidden neurons, C1), but the same algorithm with growth off ended with a 0.56 s
+  faster training lap (T1 reversed) and the same generality (G2). The small GA lapped 3.6× sooner
+  than the large one but generalised no differently (Z1). Every arm ended at held-out P ≈ 0.11,
+  whatever its size. NEAT lost generality late (R3), like the GA in S7 and S8a. The most grown
+  network (seed 25, three neurons) crashed on Monza after 4.5 s, accelerating to 19 m/s into a
+  23.6 m bend whose grip limit is 14.6 m/s while the expert braked fully.
+- Surprise or difficulty: a 16-number network is not cheaper per environment step than a
+  434-number one (63-68 s per million steps for every arm): sensors and physics dominate. And
+  common random numbers held long enough that in 4 of 10 seeds the two NEAT arms' first lapping
+  checkpoints were the very same network.
+- Open question: on a task a linear network cannot lap (several training tracks, or a fitness that
+  rewards braking before bends), would NEAT's growth start to pay, and would tuned speciation
+  (fewer protected newcomers) remove T1's cost?
+
+### 2026-12-08 — Phase 9 complete (tag `phase-9`)
+- What was built: Evolution Strategies, a learner that keeps one centre network, drives 50
+  mirrored nudges of it, turns their centered fitness ranks into an estimated gradient and lets
+  Adam step uphill (9A.1), with its config, CLI, budget audit and a pilot that chose σ 0.05 and
+  η 0.05 (9A.2), and Study S8a, ES against the GA at 40 M environment steps on fresh seeds 20-29
+  (9A.3). Then NEAT from first principles: a genome of node and connection genes with innovation
+  numbers (9B.1), a batched forward pass for feed-forward networks of any shape, evaluated by depth
+  with a per-node trace (9B.2), weight, add-node and add-connection mutation and crossover by
+  innovation number (9B.3), the compatibility distance, speciation, fitness sharing and the
+  generation step (9B.4), a NEAT learner with DAG network files (network file v2), DAG driving
+  policies and `configs/neat.yaml` (9B.4a, a task added when 9B.1 found the roadmap had none), a
+  Network view that draws an evolved network by depth with Weights, Flow, Change and an inspector
+  whose sensitivity counts every path (9B.5, api v1.31), and Study S8b, fixed against evolving
+  topology including network size (9B.6). At the closing check 2,475 Python tests (one skipped
+  without PyTorch), 359 web unit tests and all 104 browser tests passed, and so did every
+  pre-commit hook.
+- What was learned: an estimated gradient is a real gradient on average (the quadratic checks), but
+  on the track it starts slowly: while every nudge crashes alike, the ranks carry no direction, so
+  ES needed 1.76 times the GA's steps to its first lap. In return its networks generalised better
+  (+0.107 held-out progress at the checkpoint chosen on the training track), while the GA's elite
+  keeps whatever happens to fit the 10 scored starts. NEAT found the first lap 5.8 times sooner
+  than the GA with networks of about 23 parameters against 434, and the Network view makes what
+  grew readable as a few named neurons. But growth did not pay on this loop: with structural
+  mutations switched off NEAT laps 0.56 s faster, and at the end every arm, small or large, fixed
+  or growing, sits at held-out progress of about 0.11, below the hand-wired neuron. Network size
+  barely changes the cost of a step, which sensors and physics dominate. Pre-registered
+  hypotheses came out the other way more than once (L1 and E1 in S8a, T1 in S8b), which is what
+  writing them down first is for.
+- Decisions: ADR-073 to ADR-082, every one the Brief's recommendation on the user's standing
+  instruction (ES learner and its defaults, Study S8a, the NEAT genome, the DAG forward pass,
+  NEAT variation, speciation, the NEAT learner and network file v2, the DAG Network view, Study
+  S8b).
+- Fixed along the way: a test that recomputed ES's step with the helper it was checking let the
+  "descent instead of ascent" plant through, until it called Adam directly; at the closing check the
+  new NEAT browser test raced the Timeline's automatic replay (it asked whether Replay was enabled,
+  then clicked a button the replay had just disabled) and now clicks only where the slider cannot
+  replay by itself.
+- Open questions: on a task the 7 → 2 network cannot lap (several training tracks, or a fitness
+  that rewards braking before bends), does NEAT's growth start to pay? Do tuned NEAT settings (150
+  genomes, a species threshold that does not swing between its limits) change S8b? Can ES's centre
+  be protected (an elite or a step-size rule) without losing its generality? What-if, the
+  generation race, the evolution charts and lineage do not cover ES or NEAT yet.

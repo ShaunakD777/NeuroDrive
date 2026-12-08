@@ -307,6 +307,43 @@ def test_native_series_per_method(tmp_path):
     assert run_series(expert).native is None
 
 
+def test_an_es_run_has_the_best_centres_fitness_as_its_native_series(tmp_path):
+    # task 9A.2 (ADR-074): ES's best_fitness is the best centre's so far, a fitness like the GA's
+    es = make_run(
+        tmp_path,
+        "es",
+        "e",
+        [line(1, 51, best_fitness=0.1), line(2, 102, best_fitness=0.3)],
+        {0: card()},
+    )
+    n = run_series(es).native
+    assert (n.metric, n.objective, n.formula, n.unit, n.values) == (
+        "best_fitness",
+        "fitness",
+        "time_bonus",
+        [1, 2],
+        [0.1, 0.3],
+    )
+
+
+def test_a_neat_run_has_its_best_fitness_as_its_native_series(tmp_path):
+    # task 9B.4a (ADR-080): NEAT's best_fitness is its best champion's so far, like the GA's
+    neat = make_run(
+        tmp_path,
+        "neat",
+        "n",
+        [line(1, 50, best_fitness=0.2), line(2, 100, best_fitness=0.4)],
+        {0: card()},
+    )
+    n = run_series(neat).native
+    assert (n.metric, n.objective, n.unit, n.values) == (
+        "best_fitness",
+        "fitness",
+        [1, 2],
+        [0.2, 0.4],
+    )
+
+
 # ── whole comparisons ───────────────────────────────────────────────────────────────────────
 
 

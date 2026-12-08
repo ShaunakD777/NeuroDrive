@@ -158,7 +158,9 @@ export function nativeTitle(panel: NativePanel): string {
       : panel.metric === "loss"
         ? "training loss"
         : panel.metric === "best_fitness"
-          ? "best fitness so far"
+          ? panel.method === "es"
+            ? "best centre's fitness so far"
+            : "best fitness so far"
           : panel.metric.replaceAll("_", " ");
   const formula = panel.formula ? ` (${panel.formula.replaceAll("_", " ")} formula)` : "";
   return `${methodLabel(panel.method)}: ${metric}${formula}`;
@@ -168,7 +170,7 @@ export function nativeTitle(panel: NativePanel): string {
 export function unitName(method: string): string {
   if (method === "imitation") return "epoch";
   if (method === "dagger") return "round";
-  if (method === "ga") return "generation";
+  if (method === "ga" || method === "es" || method === "neat") return "generation";
   return "unit";
 }
 

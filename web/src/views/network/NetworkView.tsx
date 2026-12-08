@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 
 import { Button, Segmented } from "../../components/ui/controls";
 import { Icon } from "../../components/ui/Icon";
@@ -7,12 +7,16 @@ import { useLive } from "../../state/live";
 import { useMoment, usePlayback } from "../../state/playback";
 import { useSelection } from "../../state/selection";
 import { describeStarts } from "../environment/status";
+import { DagCompact } from "./DagCompact";
+import { DagDiagram } from "./DagDiagram";
+import { DagInspector } from "./DagInspector";
+import { layoutDag } from "./dagLayout";
 import { NetworkCompact } from "./NetworkCompact";
 import { NetworkDiagram } from "./NetworkDiagram";
 import { OutputInspector } from "./OutputInspector";
 import { NeuronView } from "./NeuronView";
 import { originText } from "./diff";
-import { useCheckpointChange, useMutation } from "./hooks";
+import { useCheckpointChange, useDagCheckpointChange, useMutation } from "./hooks";
 import { lineModeShown, type LineMode } from "./networkLayout";
 import { ViewQuestion } from "../../components/ViewQuestion";
 
@@ -20,8 +24,9 @@ import { ViewQuestion } from "../../components/ViewQuestion";
  * The Network page: which picture to show depends on the driver. The random-networks driver, a
  * replayed checkpoint (task 5.9) and a raced GA generation (task 7.6) get the selected car's
  * multilayer network (the full diagram, or
- * the compact summary in a drawer); every other driver keeps the Neuron view (which also explains
- * how to switch to it).
+ * the compact summary in a drawer); a replayed NEAT checkpoint (task 9B.5) gets its evolved DAG
+ * network drawn by depth; every other driver keeps the Neuron view (which also explains how to
+ * switch to it).
  */
 export function NetworkView({
   compact = false,
@@ -100,11 +105,17 @@ function MultilayerView({ compact, headerExtra }: { compact: boolean; headerExtr
   const frame = useLive((s) => s.frame);
   const checkpoint = useLive((s) => s.scenario?.checkpoint ?? null);
   const startShift = useLive((s) => s.scenario?.start_shift ?? null);
-  const change = useCheckpointChange(compact ? null : checkpoint);
+  // A NEAT checkpoint (task 9B.4a, api v1.30) is a network without layers: a `dag_network`
+  // message, DAG traces and DAG explanations come instead of the layered ones (task 9B.5, v1.31).
+  const isDag = useLive((s) => s.scenario?.network_kind === "dag");
+  const change = useCheckpointChange(compact || isDag ? null : checkpoint);
+  const dagChange = useDagCheckpointChange(compact || !isDag ? null : checkpoint);
   const [choice, setChoice] = useState<LineMode>(lineModeChoice);
   const network = useLive((s) => s.network);
+  const dagNetwork = useLive((s) => s.dagNetwork);
   const connected = useLive((s) => s.status === "connected");
   const population = useLive((s) => s.scenario?.population ?? null);
+  const layout = useMemo(() => (dagNetwork === null ? null : layoutDag(dagNetwork)), [dagNetwork]);
 
   // Looking at an earlier step (task 2.11): the network as it was then.
   const moment = useMoment();
@@ -115,11 +126,17 @@ function MultilayerView({ compact, headerExtra }: { compact: boolean; headerExtr
   const count = frame?.cars.x.length ?? 0;
   // The weights arrive once, right after a car is selected; wait until they are the right car's.
   const ready = selected !== null && trace !== null && network !== null && network.car === selected.index;
+  const dagTrace = moment?.dag_trace ?? selected?.dag_trace ?? null;
+  const dagExplain = moment === null ? (selected?.dag_explain ?? null) : moment.dag_explain;
+  const dagReady =
+    isDag && selected !== null && dagTrace !== null && dagNetwork !== null && layout !== null && dagNetwork.car === selected.index;
   const origin = useMutation(compact ? null : population, selected?.index ?? null);
   const canMutate = origin.mutation !== null && origin.mutation.origin === "child";
-  const canChange = checkpoint !== null && change.from !== null;
-  // Flow needs every layer's contributions (F1): every network driver's frame carries them.
-  const canFlow = (explain?.contributions.length ?? 0) > 0;
+  const changeFrom = isDag ? dagChange.from : change.from;
+  const canChange = checkpoint !== null && changeFrom !== null;
+  // Flow needs every layer's contributions (F1): every network driver's frame carries them; a DAG's
+  // explanation carries every wire's (task 9B.5).
+  const canFlow = isDag ? (dagExplain?.contributions.length ?? 0) > 0 : (explain?.contributions.length ?? 0) > 0;
   const mode = lineModeShown(choice, { weights: true, flow: canFlow, mutation: canMutate, change: canChange });
   const choose = (m: LineMode) => {
     lineModeChoice = m;
@@ -133,6 +150,32 @@ function MultilayerView({ compact, headerExtra }: { compact: boolean; headerExtr
   let body: ReactNode;
   if (frame === null) {
     body = <p className="hint">{connected ? "Loading the scenario…" : "Waiting for the server…"}</p>;
+  } else if (isDag) {
+    if (!dagReady) body = <p className="hint">Loading the network…</p>;
+    else if (summary)
+      body = (
+        <>
+          <DagCompact msg={dagNetwork} layout={layout} trace={dagTrace} openLink={compact} />
+          {!compact && (
+            <p className="hint net-narrow-note" data-testid="network-narrow-note">
+              Widen this panel, or open the Network page on a wider window, for the full diagram.
+            </p>
+          )}
+        </>
+      );
+    else
+      body = (
+        <DagDiagram
+          msg={dagNetwork}
+          layout={layout}
+          trace={dagTrace}
+          explain={dagExplain}
+          car={selected.index}
+          atStep={moment?.step ?? null}
+          mode={mode === "mutation" ? "weights" : mode}
+          change={mode === "change" ? dagChange.diff : null}
+        />
+      );
   } else if (!ready) {
     body = <p className="hint">Loading the network…</p>;
   } else if (summary) {
@@ -219,7 +262,7 @@ function MultilayerView({ compact, headerExtra }: { compact: boolean; headerExtr
         <h2>{compact ? "Network (compact)" : "Network"}</h2>
         {!compact && <ViewQuestion view="network" />}
         {selected !== null && <CarStepper index={selected.index} count={count} compact={compact} />}
-        {!summary && ready && (
+        {!summary && (ready || dagReady) && (
           <div className="net-modes">
             <span className="net-modes-label">Lines show</span>
             <Segmented<LineMode>
@@ -256,7 +299,9 @@ function MultilayerView({ compact, headerExtra }: { compact: boolean; headerExtr
                   label: "Change",
                   disabled: !canChange,
                   hint: canChange
-                    ? `What learning changed since unit ${change.from}`
+                    ? isDag
+                      ? `What evolution grew and changed since unit ${changeFrom}`
+                      : `What learning changed since unit ${changeFrom}`
                     : checkpoint !== null
                       ? "This is the first checkpoint: nothing to compare with"
                       : "In a checkpoint replay: what changed since the previous checkpoint",
@@ -282,6 +327,7 @@ function MultilayerView({ compact, headerExtra }: { compact: boolean; headerExtr
             {body}
           </div>
           {ready && <OutputInspector explain={explain} network={network} trace={trace} />}
+          {dagReady && <DagInspector msg={dagNetwork} layout={layout} trace={dagTrace} explain={dagExplain} />}
         </div>
       )}
     </section>

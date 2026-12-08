@@ -42,7 +42,7 @@ from neurodrive.core.nn.network import Network
 from neurodrive.core.nn.population import Population
 from neurodrive.core.nn.spec import NetworkSpec
 from neurodrive.core.rng import Rng
-from neurodrive.env.policies import PopulationPolicy
+from neurodrive.env.policies import Policy, PopulationPolicy
 from neurodrive.env.sensors import OBSERVATION_SIZE, build_observation, edge_grid
 from neurodrive.env.track import Track
 from neurodrive.env.world import Status, World, WorldConfig
@@ -81,6 +81,11 @@ class RandomSearchSettings:
             raise ValueError("need at least one start fraction and one lateral offset")
         if self.target_laps < 1:
             raise ValueError("target_laps must be at least 1")
+
+    @property
+    def starts_per_network(self) -> int:
+        """S, the number of evaluation starts each network drives."""
+        return len(self.start_fractions) * len(self.lateral_offsets)
 
     def starts(self, length: float) -> tuple[Array, Array]:
         """Arc lengths and sideways offsets of the evaluation starts on a track ``length`` long."""
@@ -130,16 +135,31 @@ class Evaluation:
 def evaluate(networks: list[Network], track: Track, settings: RandomSearchSettings) -> Evaluation:
     """Drive every network from every start of ``settings`` on ``track`` in one world, and score.
 
-    Steps: place N · S cars (car j belongs to network j // S); each step, compute the sensors of
-    the cars still running, run every network once, step the physics and note when a car
-    finishes; when no car runs any more, turn progress, finish and time into fitness.
+    Builds one layered population with every network repeated S times (car j is network j // S)
+    and hands it to :func:`drive_population`.
     """
-    n, (s0, lateral) = len(networks), settings.starts(track.length)
+    s = settings.starts_per_network
+    genomes = np.stack([net.flatten() for net in networks])
+    policy = PopulationPolicy(Population.from_genomes(settings.spec, np.repeat(genomes, s, 0)))
+    return drive_population(policy, len(networks), track, settings)
+
+
+def drive_population(
+    policy: Policy, n: int, track: Track, settings: RandomSearchSettings
+) -> Evaluation:
+    """Drive n networks from every start of ``settings`` on ``track`` in one world, and score.
+
+    ``policy`` gives the N · S cars their actions; car j must belong to network j // S (each
+    network's S starts side by side). The GA, ES and random search pass a layered population;
+    NEAT (task 9B.4a) passes one of DAG networks, so every method's fitness is measured by this
+    same code. Steps: place N · S cars; each step, compute the sensors of the cars still running,
+    let the policy act once for every car, step the physics and note when a car finishes; when no
+    car runs any more, turn progress, finish and time into fitness.
+    """
+    s0, lateral = settings.starts(track.length)
     s = len(s0)
     world = World(track, WorldConfig.for_track(track, settings.target_laps))
     world.reset(s0=np.tile(s0, n), lateral=np.tile(lateral, n))
-    genomes = np.stack([net.flatten() for net in networks])
-    policy = PopulationPolicy(Population.from_genomes(settings.spec, np.repeat(genomes, s, 0)))
     segments = edge_grid(track)
     obs = np.zeros((world.n, OBSERVATION_SIZE))
     finish_step = np.full(world.n, -1)

@@ -17,7 +17,9 @@ Tables (key columns first; each row is one fact):
   values besides ``unit`` becomes k rows; booleans are stored as 0 / 1, and a list such as
   the toy learner's per-layer ``grad_norm`` gives one row per element (``grad_norm[0]``, ...).
 - ``checkpoints``: one row per checkpoint, key (run_id, unit), with a copy of the ``.npz``
-  file's bytes (``weights``), so the network can be loaded from the database alone.
+  file's bytes (``weights``), so the network can be loaded from the database alone. For a NEAT
+  checkpoint (a DAG file, task 9B.4a) ``layer_sizes`` holds ``{"dag": [inputs, hidden nodes,
+  outputs], "wires": w}`` instead of a list of layer sizes.
 - ``exams``: one row per exam card, key (run_id, unit): the training and held-out completion
   rate, crash rate and median progress as columns, the full summaries as JSON.
 - ``exam_episodes``: one row per exam episode, key (run_id, unit, track, start_index), with
@@ -46,7 +48,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from neurodrive.core.nn.io import load_network
+from neurodrive.core.nn.dag import DagNetwork
+from neurodrive.core.nn.io import load_any_network
 from neurodrive.experiment.exam import ExamResult
 from neurodrive.experiment.store import RunStore
 
@@ -361,13 +364,23 @@ def _insert_metrics(conn: sqlite3.Connection, run_id: str, record: dict[str, Any
 
 def _insert_checkpoint(conn: sqlite3.Connection, store: RunStore, unit: int) -> None:
     path = store.path / "checkpoints" / f"unit_{unit}.npz"
-    spec = load_network(path).spec
-    sizes = _json(list(spec.layer_sizes))
+    network = load_any_network(path)
+    if isinstance(network, DagNetwork):
+        # A NEAT checkpoint has no layers (ADR-080): its shape as inputs, hidden nodes, outputs
+        # and wires, and P = wires + computing nodes.
+        hidden = len(network.nodes) - network.n_outputs
+        shape: Any = {
+            "dag": [network.n_inputs, hidden, network.n_outputs],
+            "wires": network.n_wires,
+        }
+        sizes, n_parameters = _json(shape), network.n_parameters
+    else:
+        sizes, n_parameters = _json(list(network.spec.layer_sizes)), network.spec.n_parameters
     # A checkpoint saved again (unit 0 after a kill in unit 1) replaces its file, so its row too.
     conn.execute("DELETE FROM checkpoints WHERE run_id = ? AND unit = ?", (store.path.name, unit))
     conn.execute(
         "INSERT INTO checkpoints VALUES (?, ?, ?, ?, ?)",
-        (store.path.name, unit, sizes, spec.n_parameters, path.read_bytes()),
+        (store.path.name, unit, sizes, n_parameters, path.read_bytes()),
     )
 
 

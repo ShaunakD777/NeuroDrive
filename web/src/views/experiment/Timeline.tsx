@@ -36,7 +36,8 @@ function sameShift(a: StartShift | null, b: StartShift | null): boolean {
  * then move along the run. For a GA run the page's cursor is a generation (the bar's slider, or a
  * click on any chart), and "Replay champion" or "Race generation g" load it into the live session;
  * for every other method the cursor is a checkpoint, and every move replays its exam drive (the
- * Environment view shows the 10 cars, the Network view the checkpoint's network and what changed).
+ * Environment view shows the 10 cars, the Network view the checkpoint's network and what changed;
+ * for a NEAT run the evolved network by depth and what grew, task 9B.5).
  * Beside the run's chart sits the Driving Exam card of that checkpoint (for a GA run the newest
  * one examined at or before the generation), with what each car did on the chosen track. The page
  * only sends commands and draws: the drives, the cards and the change come from the server. The
@@ -98,6 +99,7 @@ export function Timeline({ headerExtra }: { headerExtra?: ReactNode }) {
 
   const run = runs?.find((r) => r.run_id === runId) ?? null;
   const isGa = run?.method === "ga";
+  const isNeat = run?.method === "neat";
   const units = watch.checkpoints;
   const examUnits = watch.exams.map((e) => e.unit);
 
@@ -317,7 +319,7 @@ export function Timeline({ headerExtra }: { headerExtra?: ReactNode }) {
   );
 
   const replayHint = isReplayed
-    ? `The Environment view (page or drawer) drives ${isGa ? `generation ${replayUnit}'s champion` : "this checkpoint's network"} from the exam's 10 starts${shift === null ? "" : `, each moved ${shiftM} m sideways and turned ${shiftDeg}°`}; press Play there. The Network view shows the network and what changed since the previous checkpoint.`
+    ? `The Environment view (page or drawer) drives ${isGa ? `generation ${replayUnit}'s champion` : "this checkpoint's network"} from the exam's 10 starts${shift === null ? "" : `, each moved ${shiftM} m sideways and turned ${shiftDeg}°`}; press Play there. ${isNeat ? "The Network view shows the evolved network, its neurons in columns by depth, and what grew and changed since the previous checkpoint." : "The Network view shows the network and what changed since the previous checkpoint."}`
     : null;
 
   let body: ReactNode;

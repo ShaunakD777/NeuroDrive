@@ -148,13 +148,15 @@ const RAY_COUNT = 5;
  */
 export function raysFor(
   selection: Pick<SelectionState, "neuron" | "connection">,
-  selected: Pick<SelectedCar, "neuron" | "trace"> | null | undefined,
+  selected: (Pick<SelectedCar, "neuron" | "trace"> & { dag_trace?: SelectedCar["dag_trace"] }) | null | undefined,
 ): number[] {
   if (selected === null || selected === undefined) return [];
   if (selected.neuron !== null && selected.neuron !== undefined) {
     return selection.neuron === null ? [] : [...selected.neuron.input_rays];
   }
-  if (selected.trace === null || selected.trace === undefined) return [];
+  // a NEAT (DAG) network (task 9B.5) has inputs in column 0 too, so a selected input lights its ray
+  const network = selected.trace ?? selected.dag_trace ?? null;
+  if (network === null) return [];
   const { neuron, connection } = selection;
   if (neuron !== null && neuron.layer === 0 && neuron.index < RAY_COUNT) return [neuron.index];
   if (connection !== null && connection.layer === 0 && connection.from < RAY_COUNT) {

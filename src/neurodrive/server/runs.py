@@ -16,6 +16,8 @@ from typing import Any
 
 import numpy as np
 
+from neurodrive.core.nn.dag import DagNetwork
+from neurodrive.core.nn.io import AnyNetwork
 from neurodrive.core.nn.network import Network
 from neurodrive.experiment.compare import BudgetTable as CompareBudgetTable
 from neurodrive.experiment.compare import CardNumbers, compare_series, read_card, run_series
@@ -25,6 +27,7 @@ from neurodrive.experiment.lineage_view import ancestry, as_layers, mutation_cha
 from neurodrive.experiment.stats import Summary, curve_bands, summarise
 from neurodrive.experiment.store import RunStore
 from neurodrive.experiment.toy_view import toy_checkpoint_view
+from neurodrive.explain.dag import dag_change
 from neurodrive.learn.evolution.ga import GASettings, ranking
 from neurodrive.server.schemas import (
     Ancestry,
@@ -37,6 +40,7 @@ from neurodrive.server.schemas import (
     CompareGroup,
     CompareResponse,
     CompareRun,
+    DagCheckpointDiff,
     EvolutionView,
     ExamCardResponse,
     ExamStat,
@@ -90,6 +94,24 @@ def _budget_table(table: CompareBudgetTable | None) -> BudgetTable:
 
 def _sig_array(values: np.ndarray, digits: int = 6) -> list:
     return np.vectorize(lambda v: float(f"{v:.{digits}g}"), otypes=[float])(values).tolist()
+
+
+def _layered(net: AnyNetwork, unit: int) -> Network:
+    """``net`` if it is a layered network; ``ValueError`` in plain words for a NEAT checkpoint
+    (a DAG network has no layers, so it has no weight matrices to send; ADR-080)."""
+    if isinstance(net, DagNetwork):
+        raise ValueError(
+            f"checkpoint {unit} is an evolved NEAT network without layers; the live session "
+            "sends it as dag_network, and dag_diff compares two of them (api v1.31)"
+        )
+    return net
+
+
+def _dag(net: AnyNetwork, unit: int) -> DagNetwork:
+    """``net`` if it is a DAG network; ``ValueError`` in plain words for a layered checkpoint."""
+    if not isinstance(net, DagNetwork):
+        raise ValueError(f"checkpoint {unit} is a layered network, not a NEAT (DAG) network")
+    return net
 
 
 def _network(run_id: str, unit: int, net: Network) -> CheckpointNetwork:
@@ -417,7 +439,8 @@ class RunLibrary:
         return CheckpointList(run_id=run_id, units=self.store(run_id).checkpoint_units())
 
     def network(self, run_id: str, unit: int) -> CheckpointNetwork:
-        return _network(run_id, unit, self.store(run_id).load_checkpoint(unit))
+        """A layered checkpoint's weights; ``ValueError`` for a NEAT (DAG) checkpoint."""
+        return _network(run_id, unit, _layered(self.store(run_id).load_checkpoint(unit), unit))
 
     def diff(self, run_id: str, unit: int, from_unit: int) -> CheckpointDiff:
         """What changed from checkpoint ``from_unit`` to checkpoint ``unit``, weight by weight.
@@ -427,7 +450,8 @@ class RunLibrary:
         or checkpoint, ``ValueError`` when the two networks have different layer sizes.
         """
         store = self.store(run_id)
-        new, old = store.load_checkpoint(unit), store.load_checkpoint(from_unit)
+        new = _layered(store.load_checkpoint(unit), unit)
+        old = _layered(store.load_checkpoint(from_unit), from_unit)
         if new.spec.layer_sizes != old.spec.layer_sizes:
             raise ValueError(
                 f"checkpoints {from_unit} and {unit} have different layer sizes "
@@ -447,6 +471,29 @@ class RunLibrary:
             max_abs_delta=_sig(biggest),
             weight_change=[np.round(d / scale, 4).tolist() for d in dw],
             bias_change=[np.round(d / scale, 4).tolist() for d in db],
+        )
+
+    def dag_diff(self, run_id: str, unit: int, from_unit: int) -> DagCheckpointDiff:
+        """What changed from NEAT checkpoint ``from_unit`` to NEAT checkpoint ``unit`` (task 9B.5):
+        nodes matched by id and wires by (source, target) (``explain/dag.py: dag_change``).
+        ``KeyError`` for an unknown run or checkpoint, ``ValueError`` for a layered checkpoint."""
+        store = self.store(run_id)
+        new = _dag(store.load_checkpoint(unit), unit)
+        old = _dag(store.load_checkpoint(from_unit), from_unit)
+        change = dag_change(old, new)
+        return DagCheckpointDiff(
+            run_id=run_id,
+            unit=unit,
+            from_unit=from_unit,
+            new_nodes=list(change.new_nodes),
+            wire_new=list(change.wire_new),
+            weight_delta=_sig_array(change.weight_delta),
+            weight_change=np.round(change.weight_change, 4).tolist(),
+            bias_new=list(change.bias_new),
+            bias_delta=_sig_array(change.bias_delta),
+            bias_change=np.round(change.bias_change, 4).tolist(),
+            removed_wires=[list(pair) for pair in change.removed_wires],
+            max_abs_delta=_sig(change.max_abs_delta),
         )
 
     def exam_card(self, run_id: str, unit: int) -> ExamCardResponse:

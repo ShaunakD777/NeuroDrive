@@ -74,7 +74,11 @@ export function TrainingRuns({ headerExtra }: { headerExtra?: ReactNode }) {
 
   const config = configs?.find((c) => c.name === configName) ?? null;
   const lengthLabel =
-    config?.length_field === "epochs" ? "Epochs" : config?.method === "ga" ? "Generations" : "Units";
+    config?.length_field === "epochs"
+      ? "Epochs"
+      : config?.method === "ga" || config?.method === "es" || config?.method === "neat"
+        ? "Generations"
+        : "Units";
 
   function onLaunch(event: FormEvent) {
     event.preventDefault();

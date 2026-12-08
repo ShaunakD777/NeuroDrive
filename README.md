@@ -25,8 +25,15 @@ Environment with speed buttons, km/h and switches for the rays and the trail; F1
 weight × value from Python, the Network view's "Flow" lines and the strongest routes from an
 output back to the inputs, api v1.26), tagged `phase-visual-small`; the migration is complete and
 the prototype is kept frozen as the design reference
-(`prototypes/2d-redesign/IMPLEMENTATION_ROADMAP.md`). Phase 8 ("Imitation vs evolution") complete,
-tagged `phase-8`: a Compare methods page with the Driving Exam strip, step-hold curves against
+(`prototypes/2d-redesign/IMPLEMENTATION_ROADMAP.md`). Phase 9 ("Advanced evolution") complete,
+tagged `phase-9`: an Evolution Strategies learner (a gradient estimated from fitness alone, mirrored
+nudges, centered ranks, Adam) and Study S8a (`docs/studies/S8a.md`: the GA laps sooner, ES
+generalises better); NEAT from first principles (genome and innovation numbers, a forward pass for
+networks of any shape, structural mutation and crossover, speciation with fitness sharing, a
+learner with DAG network files, and a Network view that draws evolved networks by depth) and Study
+S8b (`docs/studies/S8b.md`: NEAT laps 5.8 times sooner than the GA with networks of about 23
+parameters, but growing structure bought neither lap time nor generality on this loop). Phase 8
+("Imitation vs evolution") is tagged `phase-8`: a Compare methods page with the Driving Exam strip, step-hold curves against
 every budget currency and a budget table, a review of budget accounting with the cost of choosing a
 checkpoint, and Study S7 (`docs/studies/S7.md`), whose pre-registered runs on fresh seeds show
 that a teacher laps the training loop with 1/170 to 1/60 of evolution's experience, while better
@@ -37,8 +44,8 @@ GA against random search, its settings, fitness ablations and a documented fitne
 ("Supervised imitation") is tagged `phase-6`, Phase 5 ("The Driving Exam, baselines and training
 infrastructure") `phase-5`, Phase 4 ("Optimisers and experiment basics") `phase-4`, Phase 3
 ("Backpropagation (toy lab)") `phase-3`, Phase 2 ("Multilayer network and Network view") `phase-2`,
-Phase 1 ("One neuron can drive") `phase-1` and Phase 0 (foundations) `phase-0`. Next: Phase 9, "Advanced
-evolution", starting with task 9A.1, the Evolution Strategies learner (see `docs/CHECKLIST.md`).
+Phase 1 ("One neuron can drive") `phase-1` and Phase 0 (foundations) `phase-0`. Next: Phase 10,
+"Reinforcement learning", starting with task 10.1 (see `docs/CHECKLIST.md`).
 
 ## Prerequisites
 - [uv](https://docs.astral.sh/uv/) for Python. It downloads Python 3.12 by itself; your system

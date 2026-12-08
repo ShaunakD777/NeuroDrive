@@ -19,6 +19,7 @@ import {
   stepBandPath,
   stepPath,
   takesExam,
+  unitName,
 } from "./compareMethods";
 
 function run(run_id: string, method: string, sweep: string | null = null, tag = "t"): RunSummary {
@@ -155,6 +156,22 @@ describe("notes and titles", () => {
     expect(nativeTitle(panel("ga", "best_fitness", "finish_bonus"))).toBe(
       "genetic algorithm: best fitness so far (finish bonus formula)",
     );
+    expect(nativeTitle(panel("es", "best_fitness", "time_bonus"))).toBe(
+      "evolution strategies: best centre's fitness so far (time bonus formula)",
+    );
+    expect(nativeTitle(panel("neat", "best_fitness", "time_bonus"))).toBe(
+      "NEAT: best fitness so far (time bonus formula)",
+    );
+  });
+
+  it("counts the GA's, ES's and NEAT's units in generations", () => {
+    expect([unitName("ga"), unitName("es"), unitName("neat"), unitName("dagger"), unitName("random_search")]).toEqual([
+      "generation",
+      "generation",
+      "generation",
+      "round",
+      "unit",
+    ]);
   });
 });
 

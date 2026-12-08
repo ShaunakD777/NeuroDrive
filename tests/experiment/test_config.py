@@ -228,5 +228,5 @@ def test_the_fitness_formula_is_an_added_field_with_the_old_default():
 def test_epochs_and_units_belong_to_their_own_method():
     with pytest.raises(ConfigError, match="--epochs is for toy and imitation configs"):
         load_config(CONFIGS / "random_search.yaml", epochs=5)
-    with pytest.raises(ConfigError, match="--units is for random_search, ga and dagger configs"):
+    with pytest.raises(ConfigError, match="--units is for random_search, ga, es, neat and dagger"):
         load_config(CONFIGS / "toy_xor.yaml", units=5)

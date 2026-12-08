@@ -2,6 +2,7 @@ import type {
   ActivationCurves,
   Ancestry,
   CheckpointDiff,
+  DagCheckpointDiff,
   CheckpointList,
   CompareResponse,
   ConfigListResponse,
@@ -98,6 +99,14 @@ export async function fetchCheckpoints(runId: string): Promise<CheckpointList> {
  */
 export async function fetchCheckpointDiff(runId: string, unit: number, from: number): Promise<CheckpointDiff> {
   return getJson<CheckpointDiff>(`${runPath(runId)}/checkpoints/${unit}/diff?from=${from}`);
+}
+
+/**
+ * What changed between two NEAT (DAG) checkpoints (`GET /api/runs/{id}/checkpoints/{unit}/dag_diff`,
+ * api v1.31, task 9B.5): nodes matched by id and wires by (source, target).
+ */
+export async function fetchDagDiff(runId: string, unit: number, from: number): Promise<DagCheckpointDiff> {
+  return getJson<DagCheckpointDiff>(`${runPath(runId)}/checkpoints/${unit}/dag_diff?from=${from}`);
 }
 
 /** A checkpoint's Driving Exam card as stored (`GET /api/runs/{id}/exams/{unit}`, task 5.9). */

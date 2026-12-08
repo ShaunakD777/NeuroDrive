@@ -112,8 +112,9 @@ export function EnvironmentView({
   const output = useSelection((s) => s.output);
   // Looking at an earlier step (task 2.11): its explanation replaces the present one.
   const moment = useMoment();
-  const liveExplain = useLive((s) => s.frame?.selected?.explain ?? null); // a stable object per frame
-  const explain = moment === null ? liveExplain : moment.explain;
+  const liveExplain = useLive((s) => s.frame?.selected?.explain ?? s.frame?.selected?.dag_explain ?? null); // a stable object per frame
+  // a NEAT (DAG) network's explanation carries the same sensitivity table (task 9B.5)
+  const explain = moment === null ? liveExplain : (moment.explain ?? moment.dag_explain);
   const sensitivityRow = raySensitivity(explain, outputIndex(output));
   const sensitivityAttribute = sensitivityRow === null ? "" : sensitivityRow.join(",");
   // The what-if ghost, while a what-if question about this car at this step is open (ADR-026).
@@ -167,7 +168,10 @@ export function EnvironmentView({
     const moment = activeMoment(live, usePlayback.getState().viewStep);
     // Emphasise the rays behind whatever is selected in the Network view (§8.2).
     const highlight = raysFor(useSelection.getState(), frame?.selected);
-    const sensitivityRays = raySensitivity(moment === null ? frame?.selected?.explain : moment.explain, output);
+    const sensitivityRays = raySensitivity(
+      moment === null ? (frame?.selected?.explain ?? frame?.selected?.dag_explain) : (moment.explain ?? moment.dag_explain),
+      output,
+    );
     const car = frame === null ? null : frame.cars;
     const trail = (compact || showTrail) && live.trail !== null && live.trail.car === selected ? live.trail : null;
     // Follow the selected car a little ahead of it (task E3), or the place it was at while an

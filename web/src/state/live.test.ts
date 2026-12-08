@@ -27,6 +27,8 @@ function frame(step: number, playing = false): FrameMessage {
       neuron: null,
       trace: null,
       explain: null,
+      dag_trace: null,
+      dag_explain: null,
       trail: null,
     },
   };
@@ -41,6 +43,7 @@ const scenario: ScenarioMessage = {
   checkpoint: null,
   start_shift: null,
   population: null,
+  network_kind: null,
   dt: 1 / 30,
   time_limit: 90,
   target_laps: 2,

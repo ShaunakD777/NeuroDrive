@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-API_VERSION = "v1.28"
+API_VERSION = "v1.31"
 
 
 class WireModel(BaseModel):
@@ -317,6 +317,10 @@ class ScenarioMessage(WireModel):
     replayed network for the ``"checkpoint"`` driver (api v1.14), else null. ``start_shift`` is
     the shift of the exam starts the cars began from (api v1.18), else null. ``population`` is the
     raced GA generation for the ``"population"`` driver (api v1.22), else null.
+    ``network_kind`` (api v1.30, task 9B.4a) says what kind of network drives: ``"layered"`` for
+    the random networks, a layered checkpoint and a raced generation (their ``network`` messages
+    follow), ``"dag"`` for a NEAT checkpoint (a ``dag_network`` message follows instead, and frames
+    carry ``dag_trace`` and ``dag_explain``, api v1.31), null for drivers without a network.
     """
 
     type: Literal["scenario"] = "scenario"
@@ -329,6 +333,7 @@ class ScenarioMessage(WireModel):
     checkpoint: CheckpointRef | None = None
     start_shift: StartShift | None = None
     population: PopulationInfo | None = None
+    network_kind: Literal["layered", "dag"] | None = None
     dt: float
     time_limit: float
     target_laps: int
@@ -443,6 +448,78 @@ class Explanation(WireModel):
     contributions: list[list[list[float]]]
 
 
+class DagNetworkMessage(WireModel):
+    """The selected car's network when it is a DAG (a NEAT checkpoint; api v1.31, task 9B.5).
+
+    Sent where ``network`` is sent for a layered network (after ``scenario`` and every
+    ``select_car``). Node ids follow the genome's convention: inputs 0 ... n_inputs - 1, outputs
+    n_inputs ... n_inputs + n_outputs - 1, any other id a hidden node. ``node_ids`` lists every
+    node, the inputs first, then the computing nodes in evaluation order (each after every node
+    that feeds it); ``depths[k]`` is the depth of ``node_ids[k]`` (0 for an input, 1 + the largest
+    depth among its sources). ``biases[k]`` and ``activations[k]`` belong to computing node
+    ``node_ids[n_inputs + k]``. Wire e runs from ``sources[e]`` to ``targets[e]`` with weight
+    ``weights[e]``; only wires that carry a signal are listed. Rounded to 4 decimals.
+    """
+
+    type: Literal["dag_network"] = "dag_network"
+    car: int
+    n_inputs: int
+    n_outputs: int
+    node_ids: list[int]
+    depths: list[int]
+    biases: list[float]
+    activations: list[Literal["tanh", "sigmoid", "relu", "linear"]]
+    sources: list[int]
+    targets: list[int]
+    weights: list[float]
+
+
+class DagNetworkTrace(WireModel):
+    """Every value of one forward pass of the selected car's DAG network (api v1.31).
+
+    ``values[k]`` is a, the output of node ``node_ids[k]`` (for an input, the observation);
+    ``weighted_sums[k]`` is z of computing node ``node_ids[n_inputs + k]``. Same node order as
+    ``dag_network``. Rounded to 4 decimals; computed by Python (``core/nn/dag.py``).
+    """
+
+    node_ids: list[int]
+    values: list[float]
+    weighted_sums: list[float]
+
+
+class DagOutputReceipt(WireModel):
+    """Why one output of a DAG network has its value (api v1.31, ``explain/dag.py``).
+
+    ``output`` is 0 for steer and 1 for throttle, ``node`` its node id. ``sources`` are the nodes
+    its wires come from (an input, a hidden node), ``inputs`` their values a, ``contributions`` the
+    products w * a; with ``bias`` they add up to ``z``, and ``value`` = f(z). Rounded to 4
+    decimals.
+    """
+
+    output: int
+    node: int
+    sources: list[int]
+    inputs: list[float]
+    contributions: list[float]
+    bias: float
+    z: float
+    value: float
+
+
+class DagExplanation(WireModel):
+    """The explanation of a DAG network's two outputs for one observation (api v1.31).
+
+    ``receipts[m]`` explains output m. ``sensitivity[m][k]`` = d output m / d input k, exact, by a
+    backward pass through the DAG (every path from the input to the output counts).
+    ``contributions[e]`` = w_e * a of its source: what wire e of ``dag_network`` carries now.
+    Rounded to 4 decimals.
+    """
+
+    receipts: list[DagOutputReceipt]
+    sensitivity: list[list[float]]
+    contributions: list[float]
+
+
 class GhostPaths(WireModel):
     """Where the selected car would go in the next ``seconds`` if it held one action (ADR-026).
 
@@ -510,7 +587,8 @@ class MomentMessage(WireModel):
     ray lengths in metres, ``observation`` what its network read, ``action`` what it chose there
     (api v1.9, ADR-028: progress and status let the HUD show that moment too). ``trace`` and
     ``explain`` are its network's forward pass and explanation for that observation, exactly as a
-    frame at that step showed them (null for drivers without a network). Rounded like a frame.
+    frame at that step showed them (null for drivers without a network); for a DAG network
+    ``dag_trace`` and ``dag_explain`` instead (api v1.31). Rounded like a frame.
     """
 
     type: Literal["moment"] = "moment"
@@ -528,11 +606,15 @@ class MomentMessage(WireModel):
     action: list[float]
     trace: NetworkTrace | None
     explain: Explanation | None
+    dag_trace: DagNetworkTrace | None = None
+    dag_explain: DagExplanation | None = None
 
 
 class SelectedCar(WireModel):
     """Extra detail for the selected car: rays in metres, the observation, the neuron readout
-    (neuron driver) or the network trace (random networks); the other is null."""
+    (neuron driver) or the network trace (random networks); the other is null. For a DAG network
+    (a NEAT checkpoint, api v1.31) ``dag_trace`` and ``dag_explain`` are filled instead of
+    ``trace`` and ``explain``."""
 
     index: int
     rays: list[float]
@@ -541,6 +623,8 @@ class SelectedCar(WireModel):
     trace: NetworkTrace | None = None
     explain: Explanation | None = None
     trail: TrailPoints | None = None
+    dag_trace: DagNetworkTrace | None = None
+    dag_explain: DagExplanation | None = None
 
 
 class ActivationCurves(WireModel):
@@ -764,15 +848,16 @@ class ConfigInfo(WireModel):
     accepts.
 
     ``length_field`` names what the run's length counts (``epochs`` for toy and imitation
-    configs, ``units`` for random search, for DAgger, whose units are rounds, and for the GA,
-    whose units are generations) and ``length`` is the file's value (null when a random-search
-    or GA budget has no unit limit). ``task`` is the toy task (null for the others).
-    ``imitation`` was added in api v1.17 (task 6.3), ``dagger`` in api v1.19 (task 6.6), ``ga``
-    in api v1.21 (task 7.5).
+    configs, ``units`` for random search, for DAgger, whose units are rounds, and for the GA and
+    ES and NEAT, whose units are generations) and ``length`` is the file's value (null when a
+    random-search, GA, ES or NEAT budget has no unit limit). ``task`` is the toy task (null for the
+    others). ``imitation`` was added in api v1.17 (task 6.3), ``dagger`` in api v1.19 (task 6.6),
+    ``ga`` in api v1.21 (task 7.5), ``es`` in api v1.29 (task 9A.2), ``neat`` in api v1.30
+    (task 9B.4a).
     """
 
     name: str
-    method: Literal["toy", "random_search", "imitation", "dagger", "ga"]
+    method: Literal["toy", "random_search", "imitation", "dagger", "ga", "es", "neat"]
     task: str | None
     seed: int
     tag: str
@@ -913,6 +998,34 @@ class CheckpointDiff(WireModel):
     max_abs_delta: float
     weight_change: list[list[list[float]]]
     bias_change: list[list[float]]
+
+
+class DagCheckpointDiff(WireModel):
+    """Answer to ``GET /api/runs/{id}/checkpoints/{unit}/dag_diff?from={from_unit}`` (api v1.31,
+    task 9B.5): what changed between two NEAT (DAG) checkpoints, matched by identity.
+
+    A node is matched by its id and a wire by its (source, target) pair (in a NEAT run, the same
+    gene). Per wire of checkpoint ``unit``, in ``dag_network`` order: ``wire_new`` (the earlier
+    checkpoint had no such wire), ``weight_delta`` = w(unit) - w(from_unit) (0 for a new wire),
+    ``weight_change`` = delta / M. Per computing node (``dag_network``'s order): ``bias_new``,
+    ``bias_delta``, ``bias_change``. ``new_nodes``: node ids the earlier checkpoint did not have;
+    ``removed_wires``: [source, target] pairs it had and this one does not (switched off).
+    M = ``max_abs_delta``, the largest |delta| over every matching weight and bias. Deltas to 6
+    significant digits, changes to 4 decimals.
+    """
+
+    run_id: str
+    unit: int
+    from_unit: int
+    new_nodes: list[int]
+    wire_new: list[bool]
+    weight_delta: list[float]
+    weight_change: list[float]
+    bias_new: list[bool]
+    bias_delta: list[float]
+    bias_change: list[float]
+    removed_wires: list[list[int]]
+    max_abs_delta: float
 
 
 class ExamCardResponse(WireModel):
@@ -1322,6 +1435,10 @@ WIRE_MODELS: tuple[type[WireModel], ...] = (
     NetworkTrace,
     OutputReceipt,
     Explanation,
+    DagNetworkMessage,
+    DagNetworkTrace,
+    DagOutputReceipt,
+    DagExplanation,
     GhostPaths,
     ExplanationMessage,
     WhatIf,
@@ -1360,6 +1477,7 @@ WIRE_MODELS: tuple[type[WireModel], ...] = (
     ExamDoneMessage,
     CheckpointRef,
     CheckpointDiff,
+    DagCheckpointDiff,
     ExamCardResponse,
     DatasetSummary,
     DatasetListResponse,

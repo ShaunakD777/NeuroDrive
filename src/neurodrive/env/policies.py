@@ -5,8 +5,10 @@ column 0 is ``steer`` and column 1 is ``throttle``, both in [-1, 1] (positive st
 positive throttle accelerates). The world clips anything outside that range.
 
 Here live the simple hand-made policies of Phase 1 and the network-driven ones (a neuron, an MLP
-shared by all cars, a population with one network per car); this is the one place in ``env`` allowed
-to adapt ``core`` networks into policies.
+shared by all cars, a population with one network per car, and since task 9B.4a the same two for
+feed-forward networks of any shape, ``DagPolicy`` and ``DagPopulationPolicy``, which drive NEAT's
+networks); this is the one place in ``env`` allowed to adapt ``core`` networks into policies.
+``network_policy`` picks the right one for a checkpoint of either kind.
 """
 
 from dataclasses import dataclass
@@ -17,6 +19,7 @@ from numpy.typing import NDArray
 
 from neurodrive.core.activations import ACTIVATIONS
 from neurodrive.core.neuron import Neuron
+from neurodrive.core.nn.dag import DagNetwork, DagPopulation, DagTrace, dag_forward
 from neurodrive.core.nn.forward import ForwardTrace, forward
 from neurodrive.core.nn.network import Network
 from neurodrive.core.nn.population import Population
@@ -296,3 +299,110 @@ class PopulationPolicy:
         obs = _check_observations(observations)
         _check_car(car, len(obs))
         return forward(self.population.network(car), obs[car])
+
+
+# ------------------------------------------------------------- DAG networks (task 9B.4a)
+
+
+def _check_dag(n_inputs: int, n_outputs: int) -> None:
+    """A driving DAG network reads the 7-number observation and writes the 2-number action."""
+    if n_inputs != OBSERVATION_SIZE or n_outputs != ACTION_SIZE:
+        raise ValueError(
+            f"a driving network needs {OBSERVATION_SIZE} inputs and {ACTION_SIZE} outputs, "
+            f"got {n_inputs} inputs and {n_outputs} outputs"
+        )
+
+
+def _dag_car_trace(trace: DagTrace, index: int) -> DagTrace:
+    """One car's slice (row ``index``) of a DAG trace that holds every car."""
+    _check_car(index, trace.values.shape[0])
+    return DagTrace(
+        trace.node_ids,
+        trace.n_inputs,
+        trace.n_outputs,
+        trace.values[index].copy(),
+        trace.weighted_sums[index].copy(),
+    )
+
+
+class DagPolicy:
+    """One feed-forward network of any shape (``core.nn.dag.DagNetwork``, e.g. a NEAT checkpoint)
+    that drives every car, like :class:`MLPPolicy` for a layered network.
+
+    The actions are the network's output for each car's observation (``dag_forward``): column 0
+    steer, column 1 throttle. A network gives the same numbers for a car whether it drives alone
+    or among others (ADR-077), so a checkpoint drives in the exam exactly as it did in training.
+    ``last_trace`` is the :class:`DagTrace` of the latest :meth:`act` call (every car).
+    """
+
+    def __init__(self, network: DagNetwork) -> None:
+        if not isinstance(network, DagNetwork):
+            raise TypeError("a DagPolicy needs a DagNetwork")
+        _check_dag(network.n_inputs, network.n_outputs)
+        self.network = network
+        self.last_trace: DagTrace | None = None
+
+    def act(self, observations: Array) -> Array:
+        obs = _check_observations(observations)
+        self.last_trace = dag_forward(self.network, obs)
+        return self.last_trace.output
+
+    def trace_for(self, car: int) -> DagTrace:
+        """The latest trace of car ``car`` (1-D arrays)."""
+        if self.last_trace is None:
+            raise RuntimeError("no trace yet: call act() first")
+        return _dag_car_trace(self.last_trace, car)
+
+    def network_of(self, car: int) -> DagNetwork:
+        """The network that drives car ``car`` (the one shared network)."""
+        _check_car(car, None)
+        return self.network
+
+    def trace_of(self, observations: Array, car: int) -> DagTrace:
+        """The trace of car ``car`` on its row of ``observations`` (N, 7), computed now."""
+        obs = _check_observations(observations)
+        _check_car(car, len(obs))
+        return dag_forward(self.network, obs[car])
+
+
+class DagPopulationPolicy:
+    """A different DAG network for every car: car i is driven by network i of ``population``
+    (``core.nn.dag.DagPopulation``), like :class:`PopulationPolicy` for layered networks. A NEAT
+    generation drives this way: one pass per step for every car, whatever each network's shape."""
+
+    def __init__(self, population: DagPopulation) -> None:
+        if not isinstance(population, DagPopulation):
+            raise TypeError("a DagPopulationPolicy needs a DagPopulation")
+        _check_dag(population.n_inputs, population.n_outputs)
+        self.population = population
+
+    def act(self, observations: Array) -> Array:
+        obs = _check_observations(observations)
+        if len(obs) != self.population.size:
+            raise ValueError(
+                f"the population has {self.population.size} networks but got {len(obs)} cars"
+            )
+        return self.population.predict(obs)
+
+    def network_of(self, car: int) -> DagNetwork:
+        """Network ``car`` of the population."""
+        _check_car(car, self.population.size)
+        return self.population.networks[car]
+
+    def trace_of(self, observations: Array, car: int) -> DagTrace:
+        """The trace of car ``car``'s own network on its row of ``observations`` (N, 7)."""
+        obs = _check_observations(observations)
+        _check_car(car, len(obs))
+        return dag_forward(self.network_of(car), obs[car])
+
+
+def network_policy(network: Network | DagNetwork) -> "MLPPolicy | DagPolicy":
+    """The policy that drives every car with ``network``: :class:`MLPPolicy` for a layered
+    network, :class:`DagPolicy` for a DAG network (a NEAT checkpoint). Raises ``ValueError`` for
+    a network that does not drive (not 7 inputs and 2 outputs), ``TypeError`` for anything else.
+    """
+    if isinstance(network, DagNetwork):
+        return DagPolicy(network)
+    if isinstance(network, Network):
+        return MLPPolicy(network)
+    raise TypeError(f"no driving policy for a {type(network).__name__}")

@@ -36,7 +36,7 @@ function frame(step: number, car = 0, trail: TrailPoints | null = points([step -
         [0, 0],
       ],
     },
-    selected: { index: car, rays: [1, 2, 3, 4, 5], observation: [0, 0, 0, 0, 0, 0, 0], neuron: null, trace: null, explain: null, trail },
+    selected: { index: car, rays: [1, 2, 3, 4, 5], observation: [0, 0, 0, 0, 0, 0, 0], neuron: null, trace: null, explain: null, trail, dag_trace: null, dag_explain: null },
   };
 }
 
@@ -57,6 +57,8 @@ function moment(step: number, car = 0): MomentMessage {
     action: [0.1, 0.5],
     trace: null,
     explain: null,
+    dag_trace: null,
+    dag_explain: null,
   };
 }
 
@@ -69,6 +71,7 @@ const scenario: ScenarioMessage = {
   checkpoint: null,
   start_shift: null,
   population: null,
+  network_kind: "layered",
   dt: 1 / 30,
   time_limit: 92,
   target_laps: 2,

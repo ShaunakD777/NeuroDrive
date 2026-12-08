@@ -42,8 +42,7 @@ import numpy as np
 import yaml
 
 import neurodrive
-from neurodrive.core.nn.io import load_network, save_network
-from neurodrive.core.nn.network import Network
+from neurodrive.core.nn.io import AnyNetwork, load_any_network, save_any_network
 from neurodrive.experiment.exam import ExamResult
 from neurodrive.learn.base import LearnerState
 
@@ -217,9 +216,10 @@ class RunStore:
         with open(self.path / "metrics.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(record, allow_nan=False) + "\n")
 
-    def save_checkpoint(self, unit: int, network: Network) -> None:
-        """Save ``network`` as checkpoints/unit_<unit>.npz and list it in index.json."""
-        save_network(network, self.path / "checkpoints" / f"unit_{unit}.npz")
+    def save_checkpoint(self, unit: int, network: AnyNetwork) -> None:
+        """Save ``network`` as checkpoints/unit_<unit>.npz and list it in index.json: a layered
+        network file, or a DAG file for a NEAT network (network file v2, ADR-080)."""
+        save_any_network(network, self.path / "checkpoints" / f"unit_{unit}.npz")
         units = sorted(set(self.checkpoint_units()) | {unit})
         self._write_json("checkpoints/index.json", {"units": units})
 
@@ -328,10 +328,12 @@ class RunStore:
         index = _read_json(self.path / "checkpoints/index.json")
         return list(index["units"])
 
-    def load_checkpoint(self, unit: int) -> Network:
+    def load_checkpoint(self, unit: int) -> AnyNetwork:
+        """The network of checkpoint ``unit``: a layered ``Network``, or a ``DagNetwork`` for a
+        NEAT run (``KeyError`` when there is no such checkpoint)."""
         if unit not in self.checkpoint_units():
             raise KeyError(f"no checkpoint for unit {unit}")
-        return load_network(self.path / "checkpoints" / f"unit_{unit}.npz")
+        return load_any_network(self.path / "checkpoints" / f"unit_{unit}.npz")
 
     def exam_units(self) -> list[int]:
         """Units that have an exam card, in order."""

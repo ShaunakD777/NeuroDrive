@@ -8,7 +8,8 @@ is first read; a **teacher query** is one label the teacher gave on a state the 
 **training time** leaves exams and the database mirror out.
 
 Each test trains a small run through the real runner and counts again by another route:
-random search and the GA by re-driving every network they scored *alone* through
+random search, the GA, ES (task 9A.2) and NEAT (task 9B.4a) by re-driving every network they
+scored *alone* through
 ``run_episode`` (not their batched evaluation loop) and adding up each car's driven steps;
 imitation by the rows of the dataset file; DAgger by the frames per round of the dataset it saved.
 """
@@ -23,19 +24,23 @@ import numpy as np
 import pytest
 
 from neurodrive.env.episode import run_episode
-from neurodrive.env.policies import MLPPolicy
+from neurodrive.env.policies import network_policy
 from neurodrive.env.track import Track
 from neurodrive.env.world import World, WorldConfig
 from neurodrive.experiment.config import parse_config
 from neurodrive.experiment.runner import (
     train_dagger_run,
+    train_es_run,
     train_ga_run,
     train_imitation_run,
+    train_neat_run,
     train_random_search_run,
 )
 from neurodrive.experiment.store import RunStore
+from neurodrive.learn.evolution import es as es_module
 from neurodrive.learn.evolution import ga as ga_module
 from neurodrive.learn.evolution import random_search as rs_module
+from neurodrive.learn.evolution.neat import learner as neat_module
 from neurodrive.learn.supervised.demos import driven_steps, record_expert, save_dataset
 
 pytestmark = pytest.mark.slow
@@ -66,12 +71,12 @@ def drive_alone(network, track: Track, settings: rs_module.RandomSearchSettings)
     s0, lateral = settings.starts(track.length)
     world = World(track, WorldConfig.for_track(track, settings.target_laps))
     world.reset(s0=s0, lateral=lateral)
-    return int(driven_steps(run_episode(world, MLPPolicy(network))).sum())
+    return int(driven_steps(run_episode(world, network_policy(network))).sum())
 
 
 @pytest.fixture
 def recount(monkeypatch) -> list[int]:
-    """Wrap the batched evaluation that random search and the GA use: for every call (one per
+    """Wrap the batched evaluation that random search, the GA and ES use: for every call (one per
     unit), re-drive each of its networks alone and keep the total car-steps."""
     counted: list[int] = []
     real = rs_module.evaluate
@@ -82,6 +87,7 @@ def recount(monkeypatch) -> list[int]:
 
     monkeypatch.setattr(rs_module, "evaluate", counting)
     monkeypatch.setattr(ga_module, "evaluate", counting)
+    monkeypatch.setattr(es_module, "evaluate", counting)
     return counted
 
 
@@ -126,6 +132,68 @@ def test_the_ga_reports_the_car_steps_of_every_network_elites_included(recount, 
     check_lines(store)
     assert len(recount) == 3 and all(n > 0 for n in recount)
     assert increments(store, "env_steps_total") == recount
+    assert increments(store, "demo_frames_total") == [0, 0, 0]
+    assert increments(store, "teacher_queries_total") == [0, 0, 0]
+
+
+def test_es_reports_the_car_steps_of_the_centre_and_every_nudge(recount, tmp_path, monkeypatch):
+    """ES scores N + 1 networks per generation: the centre (row 0) and its N nudges."""
+    config = parse_config(
+        {
+            "method": "es",
+            "tag": "audit",
+            "es": {"population": 4, "sigma": 0.2},
+            "fitness": {"start_fractions": [0.0, 0.5], "lateral_offsets": [0.0]},
+            "budget": {"units": 3},
+            "exams": False,
+        }
+    )
+    networks: list[int] = []
+    counting = es_module.evaluate  # the recount wrapper; also note how many networks it scored
+
+    def noting(nets, track, settings):
+        networks.append(len(nets))
+        return counting(nets, track, settings)
+
+    monkeypatch.setattr(es_module, "evaluate", noting)
+    store = train_es_run(config, tmp_path).store
+    check_lines(store)
+    assert networks == [5, 5, 5]  # the centre and 4 nudges, every generation
+    assert len(recount) == 3 and all(n > 0 for n in recount)
+    assert increments(store, "env_steps_total") == recount
+    assert increments(store, "demo_frames_total") == [0, 0, 0]
+    assert increments(store, "teacher_queries_total") == [0, 0, 0]
+
+
+def test_neat_reports_the_car_steps_of_every_genome_the_kept_ones_included(tmp_path, monkeypatch):
+    """NEAT scores all N genomes of a generation, the unchanged copies (elites) included; its
+    networks are DAGs, re-driven alone through ``DagPolicy``."""
+    config = parse_config(
+        {
+            "method": "neat",
+            "tag": "audit",
+            "population": {"size": 5},
+            "mutation": {"add_node_rate": 0.5, "add_connection_rate": 0.5},
+            "fitness": {"start_fractions": [0.0, 0.5], "lateral_offsets": [0.0]},
+            "budget": {"units": 3},
+            "exams": False,
+        }
+    )
+    counted: list[int] = []
+    networks: list[int] = []
+    real = neat_module.evaluate_dag_networks
+
+    def counting(nets, track, settings):
+        networks.append(len(nets))
+        counted.append(sum(drive_alone(n, track, settings) for n in nets))
+        return real(nets, track, settings)
+
+    monkeypatch.setattr(neat_module, "evaluate_dag_networks", counting)
+    store = train_neat_run(config, tmp_path).store
+    check_lines(store)
+    assert networks == [5, 5, 5]
+    assert len(counted) == 3 and all(n > 0 for n in counted)
+    assert increments(store, "env_steps_total") == counted
     assert increments(store, "demo_frames_total") == [0, 0, 0]
     assert increments(store, "teacher_queries_total") == [0, 0, 0]
 

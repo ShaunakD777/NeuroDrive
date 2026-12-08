@@ -37,6 +37,8 @@ function frame(selectedIndex: number, step = 1): FrameMessage {
       neuron: null,
       trace: null,
       explain: null,
+      dag_trace: null,
+      dag_explain: null,
       trail: null,
     },
   };
@@ -51,6 +53,7 @@ const scenario: ScenarioMessage = {
   checkpoint: null,
   start_shift: null,
   population: null,
+  network_kind: "layered",
   dt: 1 / 30,
   time_limit: 92,
   target_laps: 2,

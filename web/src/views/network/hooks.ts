@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
-import type { CheckpointDiff, CheckpointRef, MutationView, PopulationInfo } from "../../api/generated";
-import { fetchCheckpointDiff, fetchCheckpoints, fetchMutation } from "../../api/rest";
+import type { CheckpointDiff, CheckpointRef, DagCheckpointDiff, MutationView, PopulationInfo } from "../../api/generated";
+import { fetchCheckpointDiff, fetchCheckpoints, fetchDagDiff, fetchMutation } from "../../api/rest";
 import { previousCheckpoint } from "./diff";
 
 // The Network view's two server lookups, moved out of NetworkView.tsx unchanged (task S0) so the
@@ -26,6 +26,36 @@ export function useCheckpointChange(checkpoint: CheckpointRef | null): {
       .then(async (list) => {
         const from = previousCheckpoint(list.units, unit);
         const diff = from === null ? null : await fetchCheckpointDiff(run, unit, from);
+        if (live) setFound({ key, from, diff });
+      })
+      .catch(() => live && setFound({ key, from: null, diff: null }));
+    return () => {
+      live = false;
+    };
+  }, [run, unit]);
+  if (found === null || found.key !== `${run}/${unit}`) return { from: null, diff: null };
+  return { from: found.from, diff: found.diff };
+}
+
+/**
+ * The same question for a NEAT checkpoint (task 9B.5): the checkpoint before it and what grew and
+ * changed since (`GET checkpoints/{unit}/dag_diff`). `from` is null for a run's first checkpoint.
+ */
+export function useDagCheckpointChange(checkpoint: CheckpointRef | null): {
+  from: number | null;
+  diff: DagCheckpointDiff | null;
+} {
+  const [found, setFound] = useState<{ key: string; from: number | null; diff: DagCheckpointDiff | null } | null>(null);
+  const run = checkpoint?.run ?? null;
+  const unit = checkpoint?.unit ?? null;
+  useEffect(() => {
+    if (run === null || unit === null) return;
+    let live = true;
+    const key = `${run}/${unit}`;
+    fetchCheckpoints(run)
+      .then(async (list) => {
+        const from = previousCheckpoint(list.units, unit);
+        const diff = from === null ? null : await fetchDagDiff(run, unit, from);
         if (live) setFound({ key, from, diff });
       })
       .catch(() => live && setFound({ key, from: null, diff: null }));
