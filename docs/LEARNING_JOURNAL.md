@@ -2669,3 +2669,46 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Open question: on a task a linear network cannot lap (several training tracks, or a fitness that
   rewards braking before bends), would NEAT's growth start to pay, and would tuned speciation
   (fewer protected newcomers) remove T1's cost?
+
+### 2026-12-08 — Phase 9 complete (tag `phase-9`)
+- What was built: Evolution Strategies, a learner that keeps one centre network, drives 50
+  mirrored nudges of it, turns their centered fitness ranks into an estimated gradient and lets
+  Adam step uphill (9A.1), with its config, CLI, budget audit and a pilot that chose σ 0.05 and
+  η 0.05 (9A.2), and Study S8a, ES against the GA at 40 M environment steps on fresh seeds 20-29
+  (9A.3). Then NEAT from first principles: a genome of node and connection genes with innovation
+  numbers (9B.1), a batched forward pass for feed-forward networks of any shape, evaluated by depth
+  with a per-node trace (9B.2), weight, add-node and add-connection mutation and crossover by
+  innovation number (9B.3), the compatibility distance, speciation, fitness sharing and the
+  generation step (9B.4), a NEAT learner with DAG network files (network file v2), DAG driving
+  policies and `configs/neat.yaml` (9B.4a, a task added when 9B.1 found the roadmap had none), a
+  Network view that draws an evolved network by depth with Weights, Flow, Change and an inspector
+  whose sensitivity counts every path (9B.5, api v1.31), and Study S8b, fixed against evolving
+  topology including network size (9B.6). At the closing check 2,475 Python tests (one skipped
+  without PyTorch), 359 web unit tests and all 104 browser tests passed, and so did every
+  pre-commit hook.
+- What was learned: an estimated gradient is a real gradient on average (the quadratic checks), but
+  on the track it starts slowly: while every nudge crashes alike, the ranks carry no direction, so
+  ES needed 1.76 times the GA's steps to its first lap. In return its networks generalised better
+  (+0.107 held-out progress at the checkpoint chosen on the training track), while the GA's elite
+  keeps whatever happens to fit the 10 scored starts. NEAT found the first lap 5.8 times sooner
+  than the GA with networks of about 23 parameters against 434, and the Network view makes what
+  grew readable as a few named neurons. But growth did not pay on this loop: with structural
+  mutations switched off NEAT laps 0.56 s faster, and at the end every arm, small or large, fixed
+  or growing, sits at held-out progress of about 0.11, below the hand-wired neuron. Network size
+  barely changes the cost of a step, which sensors and physics dominate. Pre-registered
+  hypotheses came out the other way more than once (L1 and E1 in S8a, T1 in S8b), which is what
+  writing them down first is for.
+- Decisions: ADR-073 to ADR-082, every one the Brief's recommendation on the user's standing
+  instruction (ES learner and its defaults, Study S8a, the NEAT genome, the DAG forward pass,
+  NEAT variation, speciation, the NEAT learner and network file v2, the DAG Network view, Study
+  S8b).
+- Fixed along the way: a test that recomputed ES's step with the helper it was checking let the
+  "descent instead of ascent" plant through, until it called Adam directly; at the closing check the
+  new NEAT browser test raced the Timeline's automatic replay (it asked whether Replay was enabled,
+  then clicked a button the replay had just disabled) and now clicks only where the slider cannot
+  replay by itself.
+- Open questions: on a task the 7 → 2 network cannot lap (several training tracks, or a fitness
+  that rewards braking before bends), does NEAT's growth start to pay? Do tuned NEAT settings (150
+  genomes, a species threshold that does not swing between its limits) change S8b? Can ES's centre
+  be protected (an elite or a step-size rule) without losing its generality? What-if, the
+  generation race, the evolution charts and lineage do not cover ES or NEAT yet.
