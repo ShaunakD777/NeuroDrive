@@ -2544,3 +2544,26 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Open question: NEAT networks will often be deeper but much smaller than the fixed one; will the
   number of depths (the number of rounds per pass) or the number of wires dominate the cost once
   networks grow in 9B.6?
+
+### 2026-12-08 — Task 9B.3 NEAT mutation + crossover
+- Concept: two kinds of mutation, weight mutation (perturb most weights and biases a little,
+  replace a few with fresh values) and structural mutation (add node: split a wire; add
+  connection: a new wire that closes no cycle), so networks grow only when evolution keeps the
+  growth (complexification); crossover by innovation number, where the child takes the fitter
+  parent's shape and mixes only genes that describe the same structure.
+- Key equation(s) in words: perturbed w' = w + σ z if u < p_perturb, replaced w' = a (2 r − 1) if
+  u ≥ 1 − p_replace; a split of s → t (weight w) changes the target's weighted sum by
+  w (tanh(a_s) − a_s), at most |w| |a_s|³ / 3; a crossed matching gene takes A's weight if its coin
+  u < 0.5; a gene off in either parent stays off with probability 0.75.
+- What we observed: splitting wire 0 of the 2 × 1 example moves z_2 from 0.2 to 0.16969 (output
+  0.19738 → 0.16808) and P from 3 to 5; every split of the 7 × 2 start moves z by exactly
+  w (tanh(a_s) − a_s) on 200 observations. The paper's crossover figure gives the child genes
+  1–5 and 8 (the fitter A's), gene 5 switched back on in the 25 % case. 150 generations of random
+  crossover and mutation in a population of 20 never made an invalid genome.
+- Surprise or difficulty: putting perturbation at the bottom of u and replacement at the top lets
+  both masks nest across rates with one random number per gene. Crossover can never make a cycle
+  only because the child copies one parent's whole wiring; the paper's "union on equal fitness"
+  variant would need cycle repair.
+- Open question: with p_node 0.03 and p_conn 0.05, how many generations does it take before
+  hidden nodes appear in a driving population, and does speciation (9B.4) keep them alive long
+  enough to be tuned?

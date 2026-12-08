@@ -18,6 +18,10 @@ Modules (Phase 9B):
 * ``phenotype.py`` (task 9B.2): ``genome_to_network``, the genome's network (its phenotype) as
   a ``core.nn.dag.DagNetwork``, whose forward pass (``dag_forward``, ``DagPopulation``) records
   every node in a ``DagTrace``.
+* ``variation.py`` (task 9B.3): weight mutation (perturb or replace every weight and bias), the
+  structural mutations add node (split a wire) and add connection (a new wire that closes no
+  cycle), ``mutate`` (all three in that order), and crossover by innovation number (the child
+  has the fitter parent's structure; matching genes by a coin).
 
-Planned: mutation and crossover (9B.3), speciation and fitness sharing (9B.4).
+Planned: speciation and fitness sharing (9B.4).
 """
