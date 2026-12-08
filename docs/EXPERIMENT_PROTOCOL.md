@@ -109,7 +109,7 @@
 | S5a–c | 6 | Does low imitation loss mean good driving? Where does cloning fail, and does DAgger fix it? Human vs scripted teacher? (S5a done, task 6.4: `docs/studies/S5a.md`; S5b done, task 6.5: `docs/studies/S5b.md`; S5c done, task 6.7: `docs/studies/S5c.md`) |
 | S6 | 7 | How do population size, mutation and fitness design shape evolution? Does GA beat random search? Does evolution discover a racing line (cutting bends where the centreline expert does not)? (S6 done, task 7.9: `docs/studies/S6.md`; the expert turned out to cut every apex by about 0.6 m, so R1 was restated before any run) |
 | S7 | 8 | Imitation vs evolution: which learns more per unit of experience, and which generalises? (S7 done: runs and pre-registered analysis task 8.3, write-up task 8.4: `docs/studies/S7.md`) |
-| S8a/b | 9 | ES vs GA; fixed vs evolving topology. (S8a done, task 9A.3: `docs/studies/S8a.md`; at 40 M environment steps the GA laps first, ES's networks generalise better at the first lap) |
+| S8a/b | 9 | ES vs GA; fixed vs evolving topology. (S8a done, task 9A.3: `docs/studies/S8a.md`; at 40 M environment steps the GA laps first, ES's networks generalise better at the first lap. S8b done, task 9B.6: `docs/studies/S8b.md`; NEAT laps 5.8× sooner than the GA and grows to about 23 numbers, but growth buys neither lap time nor generality on this task, and every arm ends at held-out P ≈ 0.11 whatever its size) |
 | S9 | 10 | RL vs GA vs imitation; how does reward design change behaviour? Does RL discover a racing line? |
 | S10 | 11 | Do hybrids beat their parts? |
 | S11 | 12 | Which methods generalise and stay robust, and what does that teach about AI? |

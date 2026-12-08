@@ -2643,3 +2643,29 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Open question: what-if questions and the GA's population race, evolution charts and lineage do
   not cover NEAT yet; would a per-generation genome file (ADR-080 D2C) be worth it for S8b's
   failure analysis?
+
+### 2026-12-08 — Task 9B.6 Study S8b: fixed vs evolving topology, including network size
+- Concept: a structural control (NEAT with its add-neuron and add-wire mutations off) separates
+  "the structure grows" from "the algorithm" and "the size"; a GA on the small [7, 2] network
+  separates size from algorithm; network size K = weights + biases, read from each checkpoint; a
+  reused arm (S8a's GA) is allowed when config, seeds, budget, tracks, fitness and exam match and
+  the code still gives the same numbers (checked: 3 generations re-trained at HEAD, identical).
+- Key equation(s) in words: K of a NEAT network = enabled wires + hidden neurons + outputs (a split
+  adds 2: two wires and a neuron, minus the wire it switches off); the small GA's mutation rate
+  keeps the moved genes per child: 0.02 × 434 / 16 = 0.5425; T1 compares the training lap paired
+  by seed, a checkpoint without a finished drive counting as the 92 s time limit.
+- What we observed: 40 runs at 40 M environment steps (30 new, 2 h 17 min with 11 processes).
+  NEAT lapped 5.8× sooner than the GA (0.74 M against 4.26 M steps, L1), and grew from 16 to 23
+  numbers (1.5 hidden neurons, C1), but the same algorithm with growth off ended with a 0.56 s
+  faster training lap (T1 reversed) and the same generality (G2). The small GA lapped 3.6× sooner
+  than the large one but generalised no differently (Z1). Every arm ended at held-out P ≈ 0.11,
+  whatever its size. NEAT lost generality late (R3), like the GA in S7 and S8a. The most grown
+  network (seed 25, three neurons) crashed on Monza after 4.5 s, accelerating to 19 m/s into a
+  23.6 m bend whose grip limit is 14.6 m/s while the expert braked fully.
+- Surprise or difficulty: a 16-number network is not cheaper per environment step than a
+  434-number one (63-68 s per million steps for every arm): sensors and physics dominate. And
+  common random numbers held long enough that in 4 of 10 seeds the two NEAT arms' first lapping
+  checkpoints were the very same network.
+- Open question: on a task a linear network cannot lap (several training tracks, or a fitness that
+  rewards braking before bends), would NEAT's growth start to pay, and would tuned speciation
+  (fewer protected newcomers) remove T1's cost?
