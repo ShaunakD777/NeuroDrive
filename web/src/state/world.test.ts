@@ -76,6 +76,8 @@ function frame(step: number, car = 0, playing = false): FrameMessage {
       neuron: null,
       trace: null,
       explain: null,
+      dag_trace: null,
+      dag_explain: null,
       trail: { replace: false, steps: [], x: [], y: [], action: [] },
     },
   };
@@ -98,6 +100,8 @@ function moment(step: number, car = 0): MomentMessage {
     action: [0.3, 0.6],
     trace: null,
     explain: null,
+    dag_trace: null,
+    dag_explain: null,
   };
 }
 

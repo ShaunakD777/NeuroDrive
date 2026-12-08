@@ -1083,3 +1083,16 @@
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+
+/* ── NEAT (DAG) networks, task 9B.5 ──────────────────────────── */
+
+/* a wire grown since the previous checkpoint, in Change: dashed, in its weight's colour */
+.net-edge-new {
+  stroke-dasharray: 5 3;
+}
+
+/* a hidden neuron's NEAT id above its circle */
+.dag-node-id {
+  font-size: 11px;
+  pointer-events: none;
+}

@@ -142,6 +142,7 @@ neurodrive/
 │  ├─ explain/
 │  │  ├─ contributions.py        weight × activation breakdowns, top paths
 │  │  ├─ sensitivity.py          d(output)/d(input): backprop (finite differences as test oracle)
+│  │  ├─ dag.py                  the same for DAG networks: per-wire w × a, receipts, sensitivity, change (9B.5)
 │  │  └─ response.py             response curves across checkpoints
 │  ├─ server/
 │  │  ├─ app.py                  FastAPI app, routes
@@ -553,7 +554,7 @@ data/demos/<dataset_id>/
   and provenance.
 - Shown by the dataset inspector (task 6.2, ADR-045; dense coverage and the comparator, ADR-046): `GET datasets` and `GET datasets/{id}` (§7).
 
-## 7. Server API (api v1.30, ADR-080, ADR-074, ADR-070, ADR-069, ADR-068, ADR-060, ADR-059, ADR-058, ADR-057, ADR-056, ADR-051, ADR-016, ADR-018, ADR-019, ADR-023, ADR-024, ADR-025, ADR-026, ADR-027, ADR-028, ADR-031, ADR-033, ADR-035, ADR-041, ADR-042, ADR-045, ADR-046, ADR-047, ADR-048, ADR-049)
+## 7. Server API (api v1.31, ADR-081, ADR-080, ADR-074, ADR-070, ADR-069, ADR-068, ADR-060, ADR-059, ADR-058, ADR-057, ADR-056, ADR-051, ADR-016, ADR-018, ADR-019, ADR-023, ADR-024, ADR-025, ADR-026, ADR-027, ADR-028, ADR-031, ADR-033, ADR-035, ADR-041, ADR-042, ADR-045, ADR-046, ADR-047, ADR-048, ADR-049)
 
 REST (`/api/...`):
 - `GET health` → `{status: "ok", version}` (`version` is the NeuroDrive package version)
@@ -590,8 +591,17 @@ REST (`/api/...`):
   in [−1, 1] (4 decimals; all 0 when M = 0). 400 when the layer sizes differ, 404 for an unknown
   run or checkpoint, 422 without `from`. *Since api v1.30 (task 9B.4a, ADR-080):* both
   `GET runs/{id}/checkpoints/{unit}` and its `diff` answer 400 with a plain message for a NEAT
-  checkpoint (a DAG network has no layers to send; its view is task 9B.5); the Timeline treats a
-  failed diff as "no diff". `GET runs/{id}/exams/{unit}` → `{run_id, unit, card}`, the
+  checkpoint (a DAG network has no layers to send); the Timeline treats a failed diff as "no diff".
+  *Since api v1.31 (task 9B.5, ADR-081):* `GET runs/{id}/checkpoints/{unit}/dag_diff?from={unit}`
+  → `{run_id, unit, from_unit, new_nodes, wire_new, weight_delta, weight_change, bias_new,
+  bias_delta, bias_change, removed_wires, max_abs_delta}` for two NEAT (DAG) checkpoints
+  (`explain/dag.py: dag_change`): a node is matched by its id and a wire by its (source, target)
+  pair (in a NEAT run, the same gene); per wire of `unit` in `dag_network` order whether it is new
+  and Δw = w(unit) − w(from) (0 when new), per computing node the same for its bias;
+  `new_nodes` the ids `from` lacked, `removed_wires` the [source, target] pairs `from` had and
+  `unit` does not; M = the largest |Δ| over matching weights and biases, change = Δ / M (deltas
+  6 significant digits, changes 4 decimals). 400 for a layered checkpoint (and the layered `diff`
+  names `dag_diff` in its 400 for a DAG), 404 for an unknown run or checkpoint, 422 without `from`. `GET runs/{id}/exams/{unit}` → `{run_id, unit, card}`, the
   stored exam card (404 when there is none).
 - `POST runs` (launch from a config), `POST runs/{id}/stop`
   *As built (task 5.8, ADR-041, api v1.13):* `GET configs` → `{configs: [{name, method, task,
@@ -716,7 +726,7 @@ REST (`/api/...`):
 
 WebSocket `/ws/live` (one independent session per connection):
 - `hello` is sent first, on connect: `{type: "hello", version, api}` (`api` is the message-contract
-  version, currently `"v1.30"`).
+  version, currently `"v1.31"`).
 - client → server (each has a `type` field):
   - `load_scenario {track, policy, n_cars, seed}`: `policy` is `"keyboard"`, `"constant"`,
     `"neuron"`, `"random_networks"` (every car is driven by its own random [7,16,16,2] network;
@@ -737,7 +747,10 @@ WebSocket `/ws/live` (one independent session per connection):
     Since api v1.30 (task 9B.4a, ADR-080) a NEAT checkpoint (a DAG file) replays too, driven by
     `DagPolicy` as the exam drove it (every car ends with the card's status and progress to the
     last digit, tested), but sends no `network` message, no trace and no explanation (`what_if`
-    is refused like the expert's): the scenario's `network_kind` is `"dag"`.
+    is refused like the expert's): the scenario's `network_kind` is `"dag"`. *Since api v1.31
+    (task 9B.5, ADR-081)* it sends `dag_network` instead, and its frames and `moment` answers
+    carry `selected.dag_trace` and `selected.dag_explain` (see below); `what_if` is still
+    refused, with a message that names NEAT.
     Since api v1.18 (task 6.5, ADR-048) also an optional `start_shift {lateral_m, heading_rad}`
     (±5 m, ±π/2; positive = left) for `"checkpoint"` and `"expert"`: every exam start is moved
     sideways by `lateral_m` and turned by `heading_rad`, at rest (`experiment/exam.py:
@@ -803,8 +816,9 @@ WebSocket `/ws/live` (one independent session per connection):
     finished and crashed on; the elite rows, the champion row; the ghost's generation, car index
     (`size`) and F, or null. Since api v1.30 also `network_kind`: `"layered"` for the random
     networks, a layered checkpoint and a raced generation (their `network` messages follow),
-    `"dag"` for a NEAT checkpoint (no `network` message; the Network view shows a note instead of
-    the diagram), null for drivers without a network.
+    `"dag"` for a NEAT checkpoint (no `network` message; since api v1.31 a `dag_network` message
+    and the DAG fields of `selected` instead, and the Network view draws the DAG), null for
+    drivers without a network.
   - `frame {step, time, playing, speed, cars, selected}`: `cars` holds one array per quantity, one
     entry per car: `x`, `y`, `psi`, `v`, `alive`, `progress`, `status` (0 running, 1 crashed,
     2 finished, 3 stalled, 4 timeout), `action` (a [steer, throttle] pair per car; the last action
@@ -838,6 +852,22 @@ WebSocket `/ws/live` (one independent session per connection):
     [7, 16, 16, 2] three matrices of 16 × 7, 16 × 16 and 2 × 16, 400 numbers); row j plus b_l[j] is
     z_l[j], and the last layer's rows are the receipts' `contributions`. In every frame with an
     explanation, and in `moment` and `explanation`, which use the same function.
+  - `dag_network {car, n_inputs, n_outputs, node_ids, depths, biases, activations, sources,
+    targets, weights}` (api v1.31, task 9B.5, ADR-081; a NEAT checkpoint only, sent where `network`
+    is sent for a layered one: after `scenario` and every `select_car`): the selected car's DAG
+    network. `node_ids` lists the inputs 0 … n_in − 1, then the computing nodes in evaluation
+    order; `depths[k]` is the depth of `node_ids[k]` (`DagNetwork.depths`); `biases[k]` and
+    `activations[k]` belong to computing node `node_ids[n_in + k]`; wire e runs from `sources[e]`
+    to `targets[e]` with weight `weights[e]`. Rounded to 4 decimals.
+  - `selected.dag_trace {node_ids, values, weighted_sums}` and `selected.dag_explain {receipts,
+    sensitivity, contributions}` (api v1.31; null for every other driver, whose layered `trace`
+    and `explain` are null for a DAG): every node's value a and every computing node's z for the
+    selected car's observation now (`dag_forward`); per output `{output, node, sources, inputs,
+    contributions, bias, z, value}` (the wires into it: w × a, adding up with the bias to z); the
+    exact sensitivity table (`dag_sensitivity`: a backward pass in reverse evaluation order, every
+    path from an input to the output counted); `contributions[e]` = w_e · a of wire e's source,
+    in `dag_network`'s wire order. Computed by `explain/dag.py`; rounded to 4 decimals. The same
+    two fields are in `moment` answers (`dag_trace`, `dag_explain`), computed by the same functions.
   - `selected.trail {replace, steps, x, y, action}` (every driver, ADR-027): the selected car's
     decision trail. Entry i: at step `steps[i]` the car was at (`x[i]`, `y[i]`) and chose
     `action[i]` from there; only steps at which it was still running are listed. `replace` true
@@ -1230,7 +1260,14 @@ budgets to pixels (`budgetPosition`, `budgetTicks`), draws step paths (`stepPath
 Network page then shows `OutputInspector` (value in words, the receipt's six largest rows plus
 "the rest" and the bias, the sensitivity of the output to all seven inputs with a sentence for the
 strongest) and, while paused, `WhatIfPanel` (a slider per input; each move sends `what_if`; a
-table shows now / what-if / predicted). The Environment view colours the selected car's rays by
+table shows now / what-if / predicted).
+*Since task 9B.5 (ADR-081):* a NEAT (DAG) checkpoint gets `DagDiagram` (one column per depth,
+outputs in the last column, hidden columns ordered by the barycentre of their sources, skip wires
+crossing columns; Lines show Weights, Flow or Change, where Change marks the neurons and wires
+grown since the previous checkpoint dashed), `DagInspector` (the receipt rows name the source
+node, an input or "Neuron 13"; the sensitivity counts every path; no what-if) and, under 560 px or
+in the drawer, `DagCompact`. The layout is presentation only (`dagLayout.ts`), from the depths
+Python sends; the selection store's neuron is {layer: column, index: row} for a DAG. The Environment view colours the selected car's rays by
 that output's sensitivity (blue positive, orange negative, thicker = stronger) with a legend.
 What-if overrides and answers belong to one car at one step and are dropped when either changes.
 

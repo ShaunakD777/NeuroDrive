@@ -1,9 +1,12 @@
+import { useMemo } from "react";
+
 import type { ScenarioMessage } from "../api/generated";
 import { hashFor } from "../nav/route";
 import type { ViewId } from "../nav/views";
 import { useLive } from "../state/live";
 import { usePlayback } from "../state/playback";
 import { type ConnectionRef, type NeuronRef, useSelection } from "../state/selection";
+import { dagNodeAt, dagNodeLabel, layoutDag } from "../views/network/dagLayout";
 import { nodeLabel } from "../views/network/networkLayout";
 import { Icon } from "./ui/Icon";
 
@@ -34,6 +37,8 @@ export interface CrumbInput {
   connection: ConnectionRef | null;
   /** The look-back step, or null for "now". */
   viewStep: number | null;
+  /** For a NEAT (DAG) network (task 9B.5): the selected node's name ("Steer", "Neuron 13"), else null. */
+  dagName?: string | null;
 }
 
 /** A driver's short name, as the breadcrumb and the Environment's folded scenario button say it. */
@@ -84,7 +89,8 @@ function carValue(scenario: ScenarioMessage, selected: number | null): string {
   return `Car ${selected + 1}`;
 }
 
-function neuronValue({ layers, neuron, connection }: CrumbInput): string {
+function neuronValue({ layers, neuron, connection, dagName }: CrumbInput): string {
+  if (neuron !== null && dagName !== undefined && dagName !== null) return dagName;
   if (neuron !== null) {
     if (layers === 0) return `Layer ${neuron.layer} · ${neuron.index + 1}`;
     // "Hidden 1, neuron 6" reads "Hidden 1 · 6" in the narrow crumb.
@@ -130,7 +136,11 @@ export function Breadcrumb() {
   const neuron = useSelection((s) => s.neuron);
   const connection = useSelection((s) => s.connection);
   const viewStep = usePlayback((s) => s.viewStep);
-  const items = crumbsFor({ scenario, selected, layers, neuron, connection, viewStep });
+  const dag = useLive((s) => s.dagNetwork);
+  const dagLayout = useMemo(() => (dag === null ? null : layoutDag(dag)), [dag]);
+  const dagNode = dagLayout === null ? null : dagNodeAt(dagLayout, neuron);
+  const dagName = dag === null || dagNode === null ? null : dagNodeLabel(dagNode.id, dag.n_inputs, dag.n_outputs);
+  const items = crumbsFor({ scenario, selected, layers, neuron, connection, viewStep, dagName });
   if (items.length === 0) return null;
   return (
     <nav className="crumbs" aria-label="What is selected" data-testid="breadcrumb">

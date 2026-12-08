@@ -29,6 +29,7 @@ from neurodrive.server.schemas import (
     CheckpointNetwork,
     CompareResponse,
     ConfigListResponse,
+    DagCheckpointDiff,
     DatasetDetail,
     DatasetListResponse,
     EvolutionView,
@@ -194,6 +195,21 @@ def create_app(
     ) -> CheckpointDiff:
         try:
             return runs.diff(run_id, unit, from_unit)
+        except KeyError:
+            raise missing(f"checkpoint {unit} or {from_unit} of run {run_id!r}") from None
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from None
+
+    # A NEAT run's Network view (api v1.31, task 9B.5): what changed between two DAG checkpoints,
+    # matched by node id and by (source, target).
+    @app.get("/api/runs/{run_id}/checkpoints/{unit}/dag_diff")
+    def checkpoint_dag_diff(
+        run_id: str,
+        unit: int,
+        from_unit: int = Query(..., alias="from", description="The checkpoint to compare with."),
+    ) -> DagCheckpointDiff:
+        try:
+            return runs.dag_diff(run_id, unit, from_unit)
         except KeyError:
             raise missing(f"checkpoint {unit} or {from_unit} of run {run_id!r}") from None
         except ValueError as error:

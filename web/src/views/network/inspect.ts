@@ -106,8 +106,12 @@ export function nudgeSentence(m: number, k: number, s: number): string {
   return `If ${INPUT_LABELS[k] ?? `input ${k + 1}`} rose by 0.1, ${output} would change by about ${num(change, 3)} (${direction}).`;
 }
 
-/** The sensitivities of output `m` to the five rays, for colouring them (null when unavailable). */
-export function raySensitivity(explain: Explanation | null | undefined, m: number | null): number[] | null {
+/**
+ * The sensitivities of output `m` to the five rays, for colouring them (null when unavailable).
+ * A layered network's `Explanation` or a DAG network's `DagExplanation` (task 9B.5): both carry
+ * Python's sensitivity table in the same shape.
+ */
+export function raySensitivity(explain: Pick<Explanation, "sensitivity"> | null | undefined, m: number | null): number[] | null {
   if (explain === null || explain === undefined || m === null) return null;
   const row = explain.sensitivity[m];
   return row === undefined ? null : row.slice(0, 5);

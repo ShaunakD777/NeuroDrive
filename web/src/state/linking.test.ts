@@ -37,6 +37,8 @@ function frame(selectedIndex: number, step = 1): FrameMessage {
       neuron: null,
       trace: null,
       explain: null,
+      dag_trace: null,
+      dag_explain: null,
       trail: null,
     },
   };

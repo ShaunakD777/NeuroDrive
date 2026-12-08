@@ -97,6 +97,13 @@ describe("crumbsFor", () => {
     expect(read(input({ scenario, selected: 50 }))[3]).toBe("Car Ghost · gen 5 champion");
   });
 
+  it("names a NEAT network's selected node by the DAG view's name (task 9B.5)", () => {
+    // the DAG view stores {column, row}; the breadcrumb gets the node's own name
+    expect(read(input({ layers: 0, neuron: { layer: 1, index: 0 }, dagName: "Neuron 13" }))[3]).toBe("Neuron Neuron 13");
+    expect(read(input({ layers: 0, neuron: { layer: 2, index: 0 }, dagName: "Steer" }))[3]).toBe("Neuron Steer");
+    expect(read(input({ layers: 0, neuron: { layer: 2, index: 0 }, dagName: null }))[3]).toBe("Neuron Layer 2 · 1");
+  });
+
   it("names a selected input, hidden neuron, output or weight", () => {
     expect(read(input({ neuron: { layer: 0, index: 6 } }))[3]).toBe("Neuron Heading error");
     expect(read(input({ neuron: { layer: 1, index: 5 } }))[3]).toBe("Neuron Hidden 1 · 6");

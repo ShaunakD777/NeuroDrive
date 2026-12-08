@@ -27,6 +27,8 @@ function frame(step: number, playing = false): FrameMessage {
       neuron: null,
       trace: null,
       explain: null,
+      dag_trace: null,
+      dag_explain: null,
       trail: null,
     },
   };

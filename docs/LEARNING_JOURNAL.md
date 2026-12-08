@@ -2618,3 +2618,28 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Open question: does a network of 20 numbers generalise worse or better than the GA's 434 on the
   held-out tracks, at equal budget and over 10 seeds (Study S8b)? And does a NEAT run need a
   harder fitness (or tracks) before structure pays off?
+
+### 2026-12-08 — Task 9B.5 Network view for arbitrary DAGs
+- Concept: drawing and explaining a network that has no layers. Each node goes in the column of
+  its depth (inputs left, every output in the last column), so every wire still runs left to
+  right and a skip wire simply crosses a column; a hidden column is ordered by the barycentre of
+  its sources so fewer wires cross. The explanations carry over from layers to wires: each wire
+  carries w × a, the wires into an output plus its bias make its z, and the sensitivity is
+  backprop through the DAG in reverse evaluation order, adding up every path from an input to the
+  output. Two NEAT checkpoints compare gene by gene (node by id, wire by its source-target pair).
+- Key equation(s) in words: c_e = w_e · a of its source; z_j = sum of c over the wires into j,
+  plus b_j; going backwards, g_source += w_e · g_j · f'(z_j). In the worked example input 0 reaches
+  the output straight (slope 1) and through neuron 3 (2 · 0.786 · 0.5), so its sensitivity is
+  0.157 · (1 + 0.786) = 0.281, and the finite difference agrees to 1e-8.
+- What we observed: on seed 1 of the first NEAT run, checkpoint 8 shows complexification as it
+  happens: neuron 16 split the wire Heading error → Steer (that wire switched off, two new wires
+  through 16 dashed). Checkpoint 9 is a different champion: neurons 13 and 17 are new, 16 and its
+  wires are gone (6 new wires, 3 switched off). By checkpoint 30 Steer leans mostly on Ray +30°
+  (sensitivity −2.9) while the single hidden neuron 12 adds only +0.13 to its sum.
+- Surprise or difficulty: a "new best" is not always a new network: the runner checkpoints the
+  last unit too, and checkpoint 30 is the very same champion as 28, so Change shows an empty
+  picture there, correctly. Also, two hidden neurons squeezed to the inputs' 30-unit spacing
+  collided with their id labels; a DAG's depth columns hold few neurons and can be spaced wider.
+- Open question: what-if questions and the GA's population race, evolution charts and lineage do
+  not cover NEAT yet; would a per-generation genome file (ADR-080 D2C) be worth it for S8b's
+  failure analysis?

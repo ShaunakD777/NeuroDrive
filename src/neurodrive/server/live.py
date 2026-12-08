@@ -51,7 +51,7 @@ from typing import Any, Literal
 import numpy as np
 from pydantic import ValidationError
 
-from neurodrive.core.nn.dag import DagNetwork
+from neurodrive.core.nn.dag import DagNetwork, DagTrace
 from neurodrive.core.nn.forward import ForwardTrace, forward
 from neurodrive.core.nn.init import init_population
 from neurodrive.core.nn.io import AnyNetwork
@@ -76,6 +76,7 @@ from neurodrive.env.world import Status, World, WorldConfig
 from neurodrive.experiment.exam import EXAM_V1, shifted_starts
 from neurodrive.experiment.store import _git_info
 from neurodrive.explain.contributions import layer_contributions, neuron_contributions
+from neurodrive.explain.dag import dag_contributions, dag_receipt, dag_sensitivity
 from neurodrive.explain.sensitivity import sensitivity
 from neurodrive.learn.evolution.ga import ranking
 from neurodrive.learn.evolution.random_search import start_fitness
@@ -84,6 +85,10 @@ from neurodrive.server.runs import RunLibrary
 from neurodrive.server.schemas import (
     COMMAND_ADAPTER,
     CarColumns,
+    DagExplanation,
+    DagNetworkMessage,
+    DagNetworkTrace,
+    DagOutputReceipt,
     DatasetSavedMessage,
     EpisodeEndMessage,
     ErrorMessage,
@@ -446,8 +451,8 @@ class LiveSession:
             self._policy = PopulationPolicy(race[1])
         elif isinstance(replayed, DagNetwork):
             # A NEAT checkpoint (task 9B.4a): one DAG network for every car, as the exam drove
-            # it. No network message, trace or explanation: the Network view cannot draw a DAG
-            # yet (9B.5), so the scenario says network_kind "dag".
+            # it. The scenario says network_kind "dag"; a dag_network message, DAG traces and DAG
+            # explanations take the place of the layered ones (api v1.31, task 9B.5).
             self._policy = DagPolicy(replayed)
         elif replayed is not None:
             # One network for every car, as one batch: exactly how the exam drove it.
@@ -684,6 +689,8 @@ class LiveSession:
                 trace=self._network_trace(obs, i),
                 explain=self._explain(obs, i),
                 trail=self._trail_update(),
+                dag_trace=self._dag_trace(obs, i),
+                dag_explain=self._dag_explain(obs, i),
             ),
         )
 
@@ -725,12 +732,17 @@ class LiveSession:
                 # the same functions a live frame uses, on the same numbers: the same trace
                 trace=self._network_trace(observations, car),
                 explain=self._explain(observations, car),
+                dag_trace=self._dag_trace(observations, car),
+                dag_explain=self._dag_explain(observations, car),
             )
         ]
 
     def _network_messages(self) -> list[WireModel]:
-        """The selected car's network as a ``network`` message (none for non-network drivers)."""
+        """The selected car's network as a ``network`` message, or a ``dag_network`` message for a
+        DAG network (api v1.31); none for drivers without a network."""
         policy = self._policy
+        if isinstance(policy, DagPolicy):
+            return [_dag_message(self.selected, policy.network_of(self.selected))]
         if not isinstance(policy, MLPPolicy | PopulationPolicy):
             return []
         net = policy.network_of(self.selected)
@@ -760,10 +772,28 @@ class LiveSession:
         network = policy.network_of(car)
         return _explanation(network, policy.trace_of(observations, car), observations[car])
 
+    def _dag_trace(self, observations: np.ndarray, car: int) -> DagNetworkTrace | None:
+        """Every node's value of the selected car's DAG network (None unless a DAG drives)."""
+        policy = self._policy
+        if not isinstance(policy, DagPolicy):
+            return None
+        return _wire_dag_trace(policy.trace_of(observations, car))
+
+    def _dag_explain(self, observations: np.ndarray, car: int) -> DagExplanation | None:
+        """Receipts, sensitivity and every wire's contribution of the selected car's DAG network
+        (``explain/dag.py``; None unless a DAG drives)."""
+        policy = self._policy
+        if not isinstance(policy, DagPolicy):
+            return None
+        network = policy.network_of(car)
+        return _dag_explanation(network, policy.trace_of(observations, car), observations[car])
+
     def _what_if(self, command: WhatIf) -> list[WireModel]:
         """The selected car's network on a changed observation; the simulation is untouched."""
         policy, world = self._policy, self._world
         assert world is not None
+        if isinstance(policy, DagPolicy):
+            return [ErrorMessage(message="what_if is not available for a NEAT (DAG) network yet")]
         if not isinstance(policy, MLPPolicy | PopulationPolicy):
             return [
                 ErrorMessage(
@@ -944,6 +974,58 @@ def _wire_trace(trace: ForwardTrace) -> NetworkTrace:
     return NetworkTrace(
         activations=[np.round(a, 4).tolist() for a in trace.activations],
         weighted_sums=[np.round(z, 4).tolist() for z in trace.weighted_sums],
+    )
+
+
+def _dag_message(car: int, network: DagNetwork) -> DagNetworkMessage:
+    """A DAG network for the wire (api v1.31), rounded to 4 decimals."""
+    return DagNetworkMessage(
+        car=car,
+        n_inputs=network.n_inputs,
+        n_outputs=network.n_outputs,
+        node_ids=list(network.node_ids),
+        depths=list(network.depths),
+        biases=np.round(network.biases, 4).tolist(),
+        activations=list(network.activations),  # type: ignore[arg-type]
+        sources=list(network.sources),
+        targets=list(network.targets),
+        weights=np.round(network.weights, 4).tolist(),
+    )
+
+
+def _wire_dag_trace(trace: DagTrace) -> DagNetworkTrace:
+    """A single-observation DAG trace, rounded for the wire."""
+    return DagNetworkTrace(
+        node_ids=list(trace.node_ids),
+        values=np.round(trace.values, 4).tolist(),
+        weighted_sums=np.round(trace.weighted_sums, 4).tolist(),
+    )
+
+
+def _dag_explanation(
+    network: DagNetwork, trace: DagTrace, observation: np.ndarray
+) -> DagExplanation:
+    """Both outputs' receipts, the exact sensitivity table and every wire's contribution of a DAG
+    network (``explain/dag.py``, task 9B.5)."""
+    receipts = []
+    for m, node in enumerate(network.output_ids):
+        r = dag_receipt(network, trace, node)
+        receipts.append(
+            DagOutputReceipt(
+                output=m,
+                node=node,
+                sources=list(r.sources),
+                inputs=np.round(r.inputs, 4).tolist(),
+                contributions=np.round(r.contributions, 4).tolist(),
+                bias=round(r.bias, 4),
+                z=round(r.z, 4),
+                value=round(r.output, 4),
+            )
+        )
+    return DagExplanation(
+        receipts=receipts,
+        sensitivity=np.round(dag_sensitivity(network, observation), 4).tolist(),
+        contributions=np.round(dag_contributions(network, trace), 4).tolist(),
     )
 
 

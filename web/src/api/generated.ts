@@ -295,6 +295,124 @@ export interface ConfigInfo {
 }
 
 /**
+ * Answer to ``GET /api/runs/{id}/checkpoints/{unit}/dag_diff?from={from_unit}`` (api v1.31,
+ * task 9B.5): what changed between two NEAT (DAG) checkpoints, matched by identity.
+ *
+ * A node is matched by its id and a wire by its (source, target) pair (in a NEAT run, the same
+ * gene). Per wire of checkpoint ``unit``, in ``dag_network`` order: ``wire_new`` (the earlier
+ * checkpoint had no such wire), ``weight_delta`` = w(unit) - w(from_unit) (0 for a new wire),
+ * ``weight_change`` = delta / M. Per computing node (``dag_network``'s order): ``bias_new``,
+ * ``bias_delta``, ``bias_change``. ``new_nodes``: node ids the earlier checkpoint did not have;
+ * ``removed_wires``: [source, target] pairs it had and this one does not (switched off).
+ * M = ``max_abs_delta``, the largest |delta| over every matching weight and bias. Deltas to 6
+ * significant digits, changes to 4 decimals.
+ */
+export interface DagCheckpointDiff {
+  bias_change: number[];
+  bias_delta: number[];
+  bias_new: boolean[];
+  from_unit: number;
+  max_abs_delta: number;
+  new_nodes: number[];
+  removed_wires: number[][];
+  run_id: string;
+  unit: number;
+  weight_change: number[];
+  weight_delta: number[];
+  wire_new: boolean[];
+}
+
+/**
+ * The explanation of a DAG network's two outputs for one observation (api v1.31).
+ *
+ * ``receipts[m]`` explains output m. ``sensitivity[m][k]`` = d output m / d input k, exact, by a
+ * backward pass through the DAG (every path from the input to the output counts).
+ * ``contributions[e]`` = w_e * a of its source: what wire e of ``dag_network`` carries now.
+ * Rounded to 4 decimals.
+ */
+export interface DagExplanation {
+  contributions: number[];
+  receipts: DagOutputReceipt[];
+  sensitivity: number[][];
+}
+/**
+ * Why one output of a DAG network has its value (api v1.31, ``explain/dag.py``).
+ *
+ * ``output`` is 0 for steer and 1 for throttle, ``node`` its node id. ``sources`` are the nodes
+ * its wires come from (an input, a hidden node), ``inputs`` their values a, ``contributions`` the
+ * products w * a; with ``bias`` they add up to ``z``, and ``value`` = f(z). Rounded to 4
+ * decimals.
+ */
+export interface DagOutputReceipt {
+  bias: number;
+  contributions: number[];
+  inputs: number[];
+  node: number;
+  output: number;
+  sources: number[];
+  value: number;
+  z: number;
+}
+
+/**
+ * The selected car's network when it is a DAG (a NEAT checkpoint; api v1.31, task 9B.5).
+ *
+ * Sent where ``network`` is sent for a layered network (after ``scenario`` and every
+ * ``select_car``). Node ids follow the genome's convention: inputs 0 ... n_inputs - 1, outputs
+ * n_inputs ... n_inputs + n_outputs - 1, any other id a hidden node. ``node_ids`` lists every
+ * node, the inputs first, then the computing nodes in evaluation order (each after every node
+ * that feeds it); ``depths[k]`` is the depth of ``node_ids[k]`` (0 for an input, 1 + the largest
+ * depth among its sources). ``biases[k]`` and ``activations[k]`` belong to computing node
+ * ``node_ids[n_inputs + k]``. Wire e runs from ``sources[e]`` to ``targets[e]`` with weight
+ * ``weights[e]``; only wires that carry a signal are listed. Rounded to 4 decimals.
+ */
+export interface DagNetworkMessage {
+  activations: ("tanh" | "sigmoid" | "relu" | "linear")[];
+  biases: number[];
+  car: number;
+  depths: number[];
+  n_inputs: number;
+  n_outputs: number;
+  node_ids: number[];
+  sources: number[];
+  targets: number[];
+  type: "dag_network";
+  weights: number[];
+}
+
+/**
+ * Every value of one forward pass of the selected car's DAG network (api v1.31).
+ *
+ * ``values[k]`` is a, the output of node ``node_ids[k]`` (for an input, the observation);
+ * ``weighted_sums[k]`` is z of computing node ``node_ids[n_inputs + k]``. Same node order as
+ * ``dag_network``. Rounded to 4 decimals; computed by Python (``core/nn/dag.py``).
+ */
+export interface DagNetworkTrace {
+  node_ids: number[];
+  values: number[];
+  weighted_sums: number[];
+}
+
+/**
+ * Why one output of a DAG network has its value (api v1.31, ``explain/dag.py``).
+ *
+ * ``output`` is 0 for steer and 1 for throttle, ``node`` its node id. ``sources`` are the nodes
+ * its wires come from (an input, a hidden node), ``inputs`` their values a, ``contributions`` the
+ * products w * a; with ``bias`` they add up to ``z``, and ``value`` = f(z). Rounded to 4
+ * decimals.
+ */
+export interface DagOutputReceipt {
+  bias: number;
+  contributions: number[];
+  inputs: number[];
+  node: number;
+  output: number;
+  sources: number[];
+  value: number;
+  z: number;
+}
+
+/**
  * Answer to ``GET /api/datasets/{id}``: the metadata as stored, the 2 label histograms
  * (steer, throttle), the 7 observation histograms (observation v1 order) and the map.
  */
@@ -700,9 +818,13 @@ export interface CarColumns {
 }
 /**
  * Extra detail for the selected car: rays in metres, the observation, the neuron readout
- * (neuron driver) or the network trace (random networks); the other is null.
+ * (neuron driver) or the network trace (random networks); the other is null. For a DAG network
+ * (a NEAT checkpoint, api v1.31) ``dag_trace`` and ``dag_explain`` are filled instead of
+ * ``trace`` and ``explain``.
  */
 export interface SelectedCar {
+  dag_explain: DagExplanation | null;
+  dag_trace: DagNetworkTrace | null;
   explain: Explanation | null;
   index: number;
   neuron: NeuronReadout | null;
@@ -710,6 +832,49 @@ export interface SelectedCar {
   rays: number[];
   trace: NetworkTrace | null;
   trail: TrailPoints | null;
+}
+/**
+ * The explanation of a DAG network's two outputs for one observation (api v1.31).
+ *
+ * ``receipts[m]`` explains output m. ``sensitivity[m][k]`` = d output m / d input k, exact, by a
+ * backward pass through the DAG (every path from the input to the output counts).
+ * ``contributions[e]`` = w_e * a of its source: what wire e of ``dag_network`` carries now.
+ * Rounded to 4 decimals.
+ */
+export interface DagExplanation {
+  contributions: number[];
+  receipts: DagOutputReceipt[];
+  sensitivity: number[][];
+}
+/**
+ * Why one output of a DAG network has its value (api v1.31, ``explain/dag.py``).
+ *
+ * ``output`` is 0 for steer and 1 for throttle, ``node`` its node id. ``sources`` are the nodes
+ * its wires come from (an input, a hidden node), ``inputs`` their values a, ``contributions`` the
+ * products w * a; with ``bias`` they add up to ``z``, and ``value`` = f(z). Rounded to 4
+ * decimals.
+ */
+export interface DagOutputReceipt {
+  bias: number;
+  contributions: number[];
+  inputs: number[];
+  node: number;
+  output: number;
+  sources: number[];
+  value: number;
+  z: number;
+}
+/**
+ * Every value of one forward pass of the selected car's DAG network (api v1.31).
+ *
+ * ``values[k]`` is a, the output of node ``node_ids[k]`` (for an input, the observation);
+ * ``weighted_sums[k]`` is z of computing node ``node_ids[n_inputs + k]``. Same node order as
+ * ``dag_network``. Rounded to 4 decimals; computed by Python (``core/nn/dag.py``).
+ */
+export interface DagNetworkTrace {
+  node_ids: number[];
+  values: number[];
+  weighted_sums: number[];
 }
 /**
  * The explanation of the selected car's two outputs for one observation (task 2.9).
@@ -1098,11 +1263,14 @@ export interface NativeGroup {
  * ray lengths in metres, ``observation`` what its network read, ``action`` what it chose there
  * (api v1.9, ADR-028: progress and status let the HUD show that moment too). ``trace`` and
  * ``explain`` are its network's forward pass and explanation for that observation, exactly as a
- * frame at that step showed them (null for drivers without a network). Rounded like a frame.
+ * frame at that step showed them (null for drivers without a network); for a DAG network
+ * ``dag_trace`` and ``dag_explain`` instead (api v1.31). Rounded like a frame.
  */
 export interface MomentMessage {
   action: number[];
   car: number;
+  dag_explain: DagExplanation | null;
+  dag_trace: DagNetworkTrace | null;
   explain: Explanation | null;
   observation: number[];
   progress: number;
@@ -1116,6 +1284,49 @@ export interface MomentMessage {
   v: number;
   x: number;
   y: number;
+}
+/**
+ * The explanation of a DAG network's two outputs for one observation (api v1.31).
+ *
+ * ``receipts[m]`` explains output m. ``sensitivity[m][k]`` = d output m / d input k, exact, by a
+ * backward pass through the DAG (every path from the input to the output counts).
+ * ``contributions[e]`` = w_e * a of its source: what wire e of ``dag_network`` carries now.
+ * Rounded to 4 decimals.
+ */
+export interface DagExplanation {
+  contributions: number[];
+  receipts: DagOutputReceipt[];
+  sensitivity: number[][];
+}
+/**
+ * Why one output of a DAG network has its value (api v1.31, ``explain/dag.py``).
+ *
+ * ``output`` is 0 for steer and 1 for throttle, ``node`` its node id. ``sources`` are the nodes
+ * its wires come from (an input, a hidden node), ``inputs`` their values a, ``contributions`` the
+ * products w * a; with ``bias`` they add up to ``z``, and ``value`` = f(z). Rounded to 4
+ * decimals.
+ */
+export interface DagOutputReceipt {
+  bias: number;
+  contributions: number[];
+  inputs: number[];
+  node: number;
+  output: number;
+  sources: number[];
+  value: number;
+  z: number;
+}
+/**
+ * Every value of one forward pass of the selected car's DAG network (api v1.31).
+ *
+ * ``values[k]`` is a, the output of node ``node_ids[k]`` (for an input, the observation);
+ * ``weighted_sums[k]`` is z of computing node ``node_ids[n_inputs + k]``. Same node order as
+ * ``dag_network``. Rounded to 4 decimals; computed by Python (``core/nn/dag.py``).
+ */
+export interface DagNetworkTrace {
+  node_ids: number[];
+  values: number[];
+  weighted_sums: number[];
 }
 /**
  * The explanation of the selected car's two outputs for one observation (task 2.9).
@@ -1453,8 +1664,8 @@ export interface RunSummary {
  * raced GA generation for the ``"population"`` driver (api v1.22), else null.
  * ``network_kind`` (api v1.30, task 9B.4a) says what kind of network drives: ``"layered"`` for
  * the random networks, a layered checkpoint and a raced generation (their ``network`` messages
- * follow), ``"dag"`` for a NEAT checkpoint (no ``network`` message: the Network view cannot draw
- * a DAG yet), null for drivers without a network.
+ * follow), ``"dag"`` for a NEAT checkpoint (a ``dag_network`` message follows instead, and frames
+ * carry ``dag_trace`` and ``dag_explain``, api v1.31), null for drivers without a network.
  */
 export interface ScenarioMessage {
   car_half_width: number;
@@ -1535,9 +1746,13 @@ export interface SelectCar {
 
 /**
  * Extra detail for the selected car: rays in metres, the observation, the neuron readout
- * (neuron driver) or the network trace (random networks); the other is null.
+ * (neuron driver) or the network trace (random networks); the other is null. For a DAG network
+ * (a NEAT checkpoint, api v1.31) ``dag_trace`` and ``dag_explain`` are filled instead of
+ * ``trace`` and ``explain``.
  */
 export interface SelectedCar {
+  dag_explain: DagExplanation | null;
+  dag_trace: DagNetworkTrace | null;
   explain: Explanation | null;
   index: number;
   neuron: NeuronReadout | null;
@@ -1545,6 +1760,49 @@ export interface SelectedCar {
   rays: number[];
   trace: NetworkTrace | null;
   trail: TrailPoints | null;
+}
+/**
+ * The explanation of a DAG network's two outputs for one observation (api v1.31).
+ *
+ * ``receipts[m]`` explains output m. ``sensitivity[m][k]`` = d output m / d input k, exact, by a
+ * backward pass through the DAG (every path from the input to the output counts).
+ * ``contributions[e]`` = w_e * a of its source: what wire e of ``dag_network`` carries now.
+ * Rounded to 4 decimals.
+ */
+export interface DagExplanation {
+  contributions: number[];
+  receipts: DagOutputReceipt[];
+  sensitivity: number[][];
+}
+/**
+ * Why one output of a DAG network has its value (api v1.31, ``explain/dag.py``).
+ *
+ * ``output`` is 0 for steer and 1 for throttle, ``node`` its node id. ``sources`` are the nodes
+ * its wires come from (an input, a hidden node), ``inputs`` their values a, ``contributions`` the
+ * products w * a; with ``bias`` they add up to ``z``, and ``value`` = f(z). Rounded to 4
+ * decimals.
+ */
+export interface DagOutputReceipt {
+  bias: number;
+  contributions: number[];
+  inputs: number[];
+  node: number;
+  output: number;
+  sources: number[];
+  value: number;
+  z: number;
+}
+/**
+ * Every value of one forward pass of the selected car's DAG network (api v1.31).
+ *
+ * ``values[k]`` is a, the output of node ``node_ids[k]`` (for an input, the observation);
+ * ``weighted_sums[k]`` is z of computing node ``node_ids[n_inputs + k]``. Same node order as
+ * ``dag_network``. Rounded to 4 decimals; computed by Python (``core/nn/dag.py``).
+ */
+export interface DagNetworkTrace {
+  node_ids: number[];
+  values: number[];
+  weighted_sums: number[];
 }
 /**
  * The explanation of the selected car's two outputs for one observation (task 2.9).

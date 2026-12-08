@@ -80,6 +80,22 @@ function hasCompletedGA(): boolean {
     });
 }
 
+// A 9-generation NEAT run of the shipped config, seed 1, for the Network view of DAG networks
+// (task 9B.5, about 1.5 min): its checkpoint 8 is the first champion with a hidden neuron (16) and
+// checkpoint 9 has two (13 and 17), so the view has columns, skip wires and grown structure to show.
+export const E2E_NEAT_TAG = "e2e";
+
+function hasCompletedNeat(): boolean {
+  if (!existsSync(runsDir)) return false;
+  return readdirSync(runsDir)
+    .filter((name) => name.endsWith(`-neat-${E2E_NEAT_TAG}`))
+    .some((name) => {
+      const meta = join(runsDir, name, "meta.json");
+      const last = join(runsDir, name, "checkpoints", "unit_9.npz");
+      return existsSync(meta) && existsSync(last) && JSON.parse(readFileSync(meta, "utf8")).status === "completed";
+    });
+}
+
 // An expert demonstration dataset for the dataset inspector (task 6.2): the exam's 10 starts on
 // the training loop, no random starts (tag "e2e"), recorded into data/demos/ (git-ignored) with
 // `nd demo-record` unless one is there. The expert is deterministic, so it is always the same.
@@ -117,6 +133,13 @@ export default function globalSetup(): void {
     execFileSync(
       "uv",
       ["run", "python", "-m", "neurodrive", "train", "--config", "configs/ga.yaml", "--units", "2", "--tag", E2E_GA_TAG],
+      { cwd: repoRoot, stdio: "inherit" },
+    );
+  }
+  if (!hasCompletedNeat()) {
+    execFileSync(
+      "uv",
+      ["run", "python", "-m", "neurodrive", "train", "--config", "configs/neat.yaml", "--units", "9", "--seed", "1", "--tag", E2E_NEAT_TAG],
       { cwd: repoRoot, stdio: "inherit" },
     );
   }

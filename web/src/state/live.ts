@@ -3,6 +3,7 @@ import { create } from "zustand";
 import type {
   ActivationCurves,
   CheckpointRef,
+  DagNetworkMessage,
   PopulationRef,
   EpisodeEndMessage,
   DatasetSavedMessage,
@@ -58,6 +59,7 @@ export type Command =
 export type ServerMessage =
   | ScenarioMessage
   | NetworkMessage
+  | DagNetworkMessage
   | ExplanationMessage
   | MomentMessage
   | FrameMessage
@@ -169,6 +171,11 @@ export interface LiveState {
    */
   network: NetworkMessage | null;
   /**
+   * The selected car's network when it is a DAG (a NEAT checkpoint, api v1.31, task 9B.5): sent
+   * instead of `network`, once per load and per car selection; `dagNetwork.car` says whose it is.
+   */
+  dagNetwork: DagNetworkMessage | null;
+  /**
    * The server's answer to the last `what_if`, while it still applies: it is dropped as soon as a
    * frame shows another step or another car, or a new scenario loads.
    */
@@ -235,6 +242,7 @@ export const initialLive: LiveState = {
   activations: null,
   frame: null,
   network: null,
+  dagNetwork: null,
   whatIfResult: null,
   trail: null,
   moment: null,
@@ -264,6 +272,7 @@ function isServerMessage(value: unknown): value is ServerMessage {
   return (
     type === "scenario" ||
     type === "network" ||
+    type === "dag_network" ||
     type === "explanation" ||
     type === "moment" ||
     type === "frame" ||
@@ -349,6 +358,7 @@ export const useLive = create<LiveState & LiveActions>()((set, get) => ({
           scenario: message,
           frame: null,
           network: null,
+          dagNetwork: null,
           whatIfResult: null,
           trail: null,
           moment: null,
@@ -360,6 +370,9 @@ export const useLive = create<LiveState & LiveActions>()((set, get) => ({
         break;
       case "network":
         set({ network: message });
+        break;
+      case "dag_network":
+        set({ dagNetwork: message });
         break;
       case "explanation":
         set({ whatIfResult: message });

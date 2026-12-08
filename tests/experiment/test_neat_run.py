@@ -241,10 +241,12 @@ def test_a_replayed_neat_checkpoint_drives_exactly_its_exam_drive(examined):
         "checkpoint": {"run": store.path.name, "unit": unit},
     }
     replies = session.handle_text(json.dumps(command))
-    assert [r.type for r in replies] == ["scenario", "frame"]  # no layered network message
+    # no layered network message: a dag_network one instead (api v1.31, task 9B.5)
+    assert [r.type for r in replies] == ["scenario", "dag_network", "frame"]
     assert replies[0].network_kind == "dag" and replies[0].n_cars == 10
-    frame = replies[1]
+    frame = replies[2]
     assert frame.selected.trace is None and frame.selected.explain is None
+    assert frame.selected.dag_trace is not None and frame.selected.dag_explain is not None
     world = session._world
     session._advance(10**7)
     assert world.done
@@ -255,7 +257,7 @@ def test_a_replayed_neat_checkpoint_drives_exactly_its_exam_drive(examined):
         assert Status(int(world.status[car])).name.lower() == episode["status"]
         assert float(world.progress[car]) == episode["progress_m"]  # to the last digit
     replies = session.handle_text(json.dumps({"type": "select_car", "index": 3}))
-    assert [r.type for r in replies] == ["frame"]
+    assert [r.type for r in replies] == ["dag_network", "frame"]
     (refused,) = session.handle_text(json.dumps({"type": "what_if", "overrides": {"0": 1.0}}))
     assert refused.type == "error"
 
