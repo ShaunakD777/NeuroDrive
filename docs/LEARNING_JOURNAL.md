@@ -2519,3 +2519,28 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Open question: none of the NEAT tasks names a learner, config or checkpoint file, yet the
   Network view (9B.5) and Study S8b (9B.6) need saved NEAT networks; where should that task go, and
   should a NEAT network file be a network v2 or a genome file beside the exam?
+
+### 2026-12-08 — Task 9B.2 DAG forward pass
+- Concept: a forward pass for a feed-forward network of any shape (a DAG), where a node may read
+  inputs and hidden nodes at once (skip connections); the depth of a node as "which round it can
+  be computed in", which turns a shapeless graph back into layer-like batches; the genome →
+  phenotype step as a real translation (disabled wires and innovation numbers stay behind);
+  gather and scatter-add to compute many different networks in one pass.
+- Key equation(s) in words: z_j = the sum over the enabled wires into j of weight × the source's
+  value, plus b_j; a_j = f_j(z_j); depth 0 for inputs and 1 + the largest depth of a node's
+  sources otherwise, so every wire goes from a shallower node to a deeper one.
+- What we observed: in the worked example node 2, fed by input 0 and hidden node 3, has depth 2
+  and output 0.91794 (z_2 = 1.57577); switching the disabled wire back on would add 4 to z_2. The
+  7 × 2 starting genome and a 434-weight [7, 16, 16, 2] network rewritten as a DAG agree with the
+  layered `forward` to within 1e-12, and any network gives bit-for-bit the same numbers alone, in a
+  batch or among 11 other networks of different shapes. 150 minimal networks take about 12 µs per
+  pass.
+- Surprise or difficulty: "same numbers" has two strengths. Alone and in a population the same
+  code adds each node's products in the same order, so the results are identical; against the
+  layered pass, a matrix product may add in another order, and floating-point addition is not
+  associative, so only "within 1e-12" holds. Also, depth must use the *largest* source depth: with
+  the smallest, a node is computed beside the node feeding it and reads a value that does not
+  exist yet (planted bug 2).
+- Open question: NEAT networks will often be deeper but much smaller than the fixed one; will the
+  number of depths (the number of rounds per pass) or the number of wires dominate the cost once
+  networks grow in 9B.6?

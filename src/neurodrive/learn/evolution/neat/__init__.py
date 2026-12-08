@@ -15,7 +15,9 @@ Modules (Phase 9B):
 * ``genome.py`` (task 9B.1): node and connection genes, the ``Genome`` and its rules (a
   feed-forward network without cycles), the starting genome, and the alignment of two genomes
   by innovation number (matching, disjoint and excess genes).
+* ``phenotype.py`` (task 9B.2): ``genome_to_network``, the genome's network (its phenotype) as
+  a ``core.nn.dag.DagNetwork``, whose forward pass (``dag_forward``, ``DagPopulation``) records
+  every node in a ``DagTrace``.
 
-Planned: the forward pass of a genome's network with a ForwardTrace (9B.2), mutation and
-crossover (9B.3), speciation and fitness sharing (9B.4).
+Planned: mutation and crossover (9B.3), speciation and fitness sharing (9B.4).
 """

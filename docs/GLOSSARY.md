@@ -89,6 +89,10 @@ Add a term the first time a task uses it. Keep definitions short and concrete.
 | Matching / disjoint / excess genes | Two NEAT genomes lined up by innovation number: a number both have is matching; a number only one has is excess if it is larger than every number of the other genome, otherwise disjoint. |
 | DAG (directed acyclic graph) | A network of one-way wires with no loop: following wires forward you can never come back to where you started. A feed-forward network is a DAG. |
 | Topological order | An order of a DAG's nodes in which every node comes after every node that feeds it; the order in which a forward pass can compute them. Kahn's algorithm finds one by repeatedly taking a node whose inputs are all done. |
+| Depth (of a node in a DAG) | When a node can be computed: inputs have depth 0, every other node 1 + the largest depth among the nodes feeding it. All nodes of one depth depend only on shallower ones, so a forward pass can compute them together, like a layer (task 9B.2). |
+| Skip connection | A wire that jumps over nodes, for example from an input straight to an output while other paths go through hidden nodes. Layered networks have none; NEAT networks often do. |
+| Phenotype (NEAT) | The network a NEAT genome builds: its nodes and the wires that carry a signal. Unlike the GA's, the step from genome to network is a translation, not a relabelling: disabled wires and innovation numbers stay behind in the genome (`genome_to_network`, task 9B.2). |
+| Gather / scatter-add | Two array steps that batch a graph: *gather* reads the values at a list of positions (every wire's source), *scatter-add* adds a list of numbers into chosen positions (every wire's product into its target). Together they compute all of one depth's weighted sums in a few calls. |
 | Reward | A small score given after each step in reinforcement learning. |
 | Return | The (discounted) sum of future rewards from a moment onward. |
 | Discount factor (γ) | How much future rewards count compared with immediate ones. |

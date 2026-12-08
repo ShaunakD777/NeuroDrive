@@ -107,6 +107,7 @@ neurodrive/
 │  │  │  ├─ init.py              initialisation schemes
 │  │  │  ├─ forward.py           forward pass + ForwardTrace, single & batched
 │  │  │  ├─ population.py        forward pass for N different networks at once
+│  │  │  ├─ dag.py               feed-forward networks of any shape (DAGs): DagNetwork, depth levels, dag_forward + DagTrace, DagPopulation (task 9B.2)
 │  │  │  ├─ backward.py          backpropagation (Phase 3)
 │  │  │  ├─ gradcheck.py         finite-difference gradient checking
 │  │  │  └─ io.py                save/load .npz network files
@@ -124,7 +125,7 @@ neurodrive/
 │  ├─ learn/
 │  │  ├─ base.py                 Learner contract (v0 since task 3.7), budget counters
 │  │  ├─ supervised/             toy_tasks.py, train_toy.py, datasets.py, demos.py (dataset v1, §6.16), imitation.py, dagger.py
-│  │  ├─ evolution/              random_search.py, genome.py (gene map, genome matrices), ga.py (evaluation and ranking since 7.2; the generation loop and `GALearner` since 7.5), selection.py (tournament and rank selection, 7.3), variation.py (Gaussian mutation and uniform crossover, 7.4), es.py (Evolution Strategies: the gradient estimated from fitness, antithetic pairs, centered ranks and `ESLearner`, 9A.1), neat/ (innovation.py: the innovation tracker, genome.py: node and connection genes, the feed-forward rules, the starting genome and the alignment by innovation number, 9B.1; the forward pass, mutation, crossover and species to come)
+│  │  ├─ evolution/              random_search.py, genome.py (gene map, genome matrices), ga.py (evaluation and ranking since 7.2; the generation loop and `GALearner` since 7.5), selection.py (tournament and rank selection, 7.3), variation.py (Gaussian mutation and uniform crossover, 7.4), es.py (Evolution Strategies: the gradient estimated from fitness, antithetic pairs, centered ranks and `ESLearner`, 9A.1), neat/ (innovation.py: the innovation tracker, genome.py: node and connection genes, the feed-forward rules, the starting genome and the alignment by innovation number, 9B.1; phenotype.py: `genome_to_network`, the genome's network as a `core/nn/dag.py` DagNetwork, 9B.2; mutation, crossover and species to come)
 │  │  ├─ rl/                     returns.py, gaussian_policy.py, reinforce.py, actor_critic.py, ppo.py
 │  │  └─ hybrid/                 distill.py, pretrain_finetune.py
 │  ├─ experiment/
@@ -304,6 +305,25 @@ ADR and a new version.
 ### 6.9 Forward pass and ForwardTrace
 z_l = W_l · a_{l−1} + b_l, then a_l = f_l(z_l), with a_0 = the observation. The **ForwardTrace**
 records every a_l and z_l. It feeds the Network view, the explanations and backprop.
+
+*DAG networks (task 9B.2, ADR-077, `core/nn/dag.py`; ForwardTrace above is unchanged):* a network of
+any feed-forward shape (a NEAT genome's phenotype, built by `learn/evolution/neat/phenotype.py:
+genome_to_network`) is a `DagNetwork`: n_in inputs (ids 0 … n_in − 1, no bias), computing nodes
+in an evaluation order (each after every node feeding it; outputs are ids n_in … n_in + n_out − 1),
+a bias and an activation name per computing node, and the wires that carry a signal (a genome's
+disabled wires are left out). Each computing node j computes z_j = Σ over its wires k → j of
+w_kj · a_k + b_j, adding its wires in their given order (innovation order for a genome), then
+a_j = f_j(z_j). The pass runs by **depth** (0 for inputs, 1 + the largest depth of a node's
+sources, 1 if none): all nodes of one depth at once, by a gather of the source values, a multiply
+and a scatter-add (`np.bincount`). `DagPopulation` lays N networks of any shapes side by side and
+runs them in one pass (row i of the observations to network i); `dag_forward(network, obs)` is the
+same pass for one network on (n_in,) or (N, n_in) observations. A network gives bit-for-bit the
+same numbers alone, in a batch or in a population. Its trace is a `DagTrace`: `node_ids` (inputs,
+then computing nodes in evaluation order), `values` (a of every node, the inputs' being the
+observation) and `weighted_sums` (z of every computing node), 1-D for one observation or (N, ·),
+with `output`, `value(id)` and `weighted_sum(id)`. A `DagPopulation`'s trace gives `output`
+(N, n_out) and `car(i)`. `DagTrace` is in memory only; no driving policy, network file or API
+message uses it yet.
 
 ### 6.10 Policy protocol
 A policy maps observations of shape (N, 7) to actions of shape (N, 2). It may also provide a
