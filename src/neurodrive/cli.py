@@ -62,7 +62,8 @@ def serve(
 _STUDY_HELP = "Study id written into each run's meta.json, e.g. S4 (ADR-043)."
 _EPOCHS_HELP = "Override training.epochs (toy and imitation configs)."
 _UNITS_HELP = (
-    "Override budget.units (random_search; ga: generations) or dagger.rounds (dagger configs)."
+    "Override budget.units (random_search; ga and es: generations) or dagger.rounds (dagger "
+    "configs)."
 )
 _DATASETS_HELP = (
     "Folder of demonstration datasets for imitation and DAgger (default: data/demos/); "
@@ -118,12 +119,14 @@ def train(
     study: str | None = typer.Option(None, help=_STUDY_HELP),
     datasets_dir: str | None = typer.Option(None, help=_DATASETS_HELP),
 ) -> None:
-    """Train from a config file (toy, random_search, imitation, dagger, ga); write a run folder."""
+    """Train from a config file (toy, random_search, imitation, dagger, ga, es); write a run
+    folder."""
     import sys
 
     from neurodrive.experiment.config import (
         ConfigError,
         DaggerRunConfig,
+        ESRunConfig,
         GARunConfig,
         ImitationRunConfig,
         ToyRunConfig,
@@ -132,6 +135,7 @@ def train(
     from neurodrive.experiment.runner import (
         pin_dataset,
         train_dagger_run,
+        train_es_run,
         train_ga_run,
         train_imitation_run,
         train_random_search_run,
@@ -172,8 +176,9 @@ def train(
         for line in _dagger_lines(aggregated):
             typer.echo(line)
         return
-    if isinstance(run_config, GARunConfig):
-        evolved = train_ga_run(run_config, runs_dir, meta, on_start=announce)
+    if isinstance(run_config, GARunConfig | ESRunConfig):
+        train_evolution = train_ga_run if isinstance(run_config, GARunConfig) else train_es_run
+        evolved = train_evolution(run_config, runs_dir, meta, on_start=announce)
         typer.echo(f"status: {evolved.status} after {evolved.units_done} generations")
         typer.echo(_best_line(evolved))
         return
@@ -189,7 +194,7 @@ def train(
 
 
 def _best_line(found) -> str:
-    """One line on a random-search run's best network."""
+    """One line on a random-search, GA or ES run's best network (ES: its best centre)."""
     if found.best_fitness is None:
         return "best fitness: none (no unit finished)"
     return f"best fitness: {found.best_fitness:.4f} (found in unit {found.best_unit})"

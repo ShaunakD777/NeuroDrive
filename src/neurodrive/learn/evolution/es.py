@@ -98,7 +98,8 @@ class ESSettings:
     ``optimizer`` a name from ``core.optim.OPTIMIZERS`` with ``learning_rate`` η and its other
     ``optimizer_settings``; ``start_fractions``, ``lateral_offsets``, ``target_laps`` and
     ``fitness_formula`` give the evaluation exactly as for random search and the GA. The defaults
-    are provisional; the shipped config is task 9A.2's (ADR-073).
+    are ``configs/es.yaml``'s: N 50 and σ 0.05 as in task 9A.1, η 0.05 chosen by task 9A.2's
+    pilot (ADR-074).
     """
 
     spec: NetworkSpec = field(default_factory=NetworkSpec)
@@ -108,7 +109,7 @@ class ESSettings:
     antithetic: bool = True
     shaping: str = "centered_ranks"
     optimizer: str = "adam"
-    learning_rate: float = 0.02
+    learning_rate: float = 0.05
     optimizer_settings: dict[str, float] = field(default_factory=dict)
     start_fractions: tuple[float, ...] = (0.0, 0.2, 0.4, 0.6, 0.8)
     lateral_offsets: tuple[float, ...] = (0.0, 1.5)

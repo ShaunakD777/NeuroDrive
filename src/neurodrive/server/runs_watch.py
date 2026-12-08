@@ -39,6 +39,7 @@ from neurodrive import __version__
 from neurodrive.experiment.config import (
     ConfigError,
     DaggerRunConfig,
+    ESRunConfig,
     GARunConfig,
     RandomSearchRunConfig,
     ToyRunConfig,
@@ -125,10 +126,11 @@ class Launcher:
             except ConfigError:
                 continue
             toy = isinstance(config, ToyRunConfig)
-            by_units = isinstance(config, RandomSearchRunConfig | DaggerRunConfig | GARunConfig)
+            searches = RandomSearchRunConfig | GARunConfig | ESRunConfig  # GA v1.21, ES v1.29
+            by_units = isinstance(config, searches | DaggerRunConfig)
             if isinstance(config, DaggerRunConfig):  # its units are rounds (api v1.19, ADR-049)
                 length = config.dagger.rounds
-            elif isinstance(config, RandomSearchRunConfig | GARunConfig):  # GA: api v1.21
+            elif isinstance(config, searches):
                 length = config.budget.units
             else:
                 length = config.training.epochs

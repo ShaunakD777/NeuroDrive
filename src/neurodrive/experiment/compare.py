@@ -58,7 +58,7 @@ EXAM_METRICS = {
 }
 SELECTIONS = ("last", "training")
 BASELINE_METHODS = frozenset({"random_network", "hand_neuron", "scripted_expert"})
-FITNESS_METHODS = frozenset({"ga", "random_search"})
+FITNESS_METHODS = frozenset({"ga", "random_search", "es"})
 LOSS_METHODS = frozenset({"imitation", "dagger"})
 
 
@@ -153,7 +153,8 @@ def native_series(
     method: str, config: dict[str, Any], meta: dict[str, Any], records: Sequence[dict[str, Any]]
 ) -> NativeSeries | None:
     """The run's own metric: validation loss (or the training loss without a validation set) for
-    imitation and DAgger, best fitness so far for the GA and random search; None otherwise."""
+    imitation and DAgger, best fitness so far for the GA and random search, and for ES the best
+    centre's fitness so far (task 9A.2); None otherwise."""
     if not records:
         return None
     diverged = meta.get("status") == "diverged" or bool(records[-1].get("diverged"))

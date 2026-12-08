@@ -6,6 +6,7 @@ import type { ChipKind } from "../../components/ui/controls";
 
 const METHOD_LABEL: Record<string, string> = {
   ga: "genetic algorithm",
+  es: "evolution strategies",
   random_search: "random search",
   imitation: "imitation (cloning)",
   dagger: "DAgger",
@@ -46,6 +47,11 @@ export function configText(method: string, config: Record<string, unknown>): str
     if (v("variation.crossover_rate") !== undefined) parts.push(`crossover ${v("variation.crossover_rate")}`);
     if (v("variation.mutation_rate") !== undefined)
       parts.push(`mutation ${v("variation.mutation_rate")} × σ ${v("variation.mutation_strength")}`);
+    if (typeof v("fitness.formula") === "string") parts.push(`fitness ${v("fitness.formula")}`);
+  } else if (method === "es") {
+    if (v("es.population") !== undefined) parts.push(`${v("es.population")} nudges of σ ${v("es.sigma")}`);
+    if (typeof v("es.shaping") === "string") parts.push(String(v("es.shaping")).replaceAll("_", " "));
+    if (v("optimizer.name") !== undefined) parts.push(`${v("optimizer.name")} lr ${v("optimizer.learning_rate")}`);
     if (typeof v("fitness.formula") === "string") parts.push(`fitness ${v("fitness.formula")}`);
   } else if (method === "imitation" || method === "dagger") {
     if (v("data.dataset") !== undefined) parts.push(`data ${v("data.dataset")}`);

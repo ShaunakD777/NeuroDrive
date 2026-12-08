@@ -2450,3 +2450,22 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   estimate, sets the early step length.
 - Open question: is σ = 0.05 the right nudge size for these networks, and does ES at an equal
   budget of environment steps learn faster than the GA (9A.2, 9A.3)?
+
+### 2026-12-08 — Task 9A.2 ES configs and runs
+- Concept: hyperparameters (σ, the nudge size; η, the step size) and tuning them with a small pilot,
+  one factor at a time, judged on training-track fitness only and on seeds of its own, so the
+  study can test the choice on seeds that played no part in it.
+- Key equation(s) in words: a generation costs (N + 1) × S × k̄ environment steps (the centre
+  drives too); a nudge has length about σ√P (0.05 × √434 ≈ 1.04, about a fifth of |θ₀| ≈ 5.4) and
+  Adam's early steps move θ by about η√P (0.02 → 0.42, 0.05 → 1.04).
+- What we observed: ES now trains, sweeps and resumes like the GA (a real run killed after 4
+  generations and resumed equals an uninterrupted one). In the pilot, seed 91 found a centre that
+  finishes all 10 starts within 10 M steps in four of five arms (generation 11 at η 0.05, 18 at the
+  base point, 25–26 at η 0.01 or σ 0.1), but seed 90 stalled near fitness 0.3 in every arm. The
+  rule chose η 0.05; σ 0.02 was clearly the worst, its nudged networks too alike to rank.
+- Surprise or difficulty: the seed mattered more than any setting: the two seeds differed by
+  0.65–0.96 in every arm, the arms by about 0.16 at most. And the fastest arm was also the least steady:
+  its θ kept growing (5.4 → 9.8) and one centre fell from 1.24 to 0.33 three generations after its
+  best. A pilot of two seeds can only rule out bad settings, not rank good ones.
+- Open question: why does seed 90 stall in every arm (a crash spot every nudge shares?), and over
+  S8a's longer budget, does η 0.05 keep its lead or does its growing θ need weight decay?

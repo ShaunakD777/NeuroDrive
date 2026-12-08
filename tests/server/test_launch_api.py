@@ -157,13 +157,23 @@ def test_configs_lists_the_ga_config(configs, runs):
     assert (ga["length_field"], ga["length"]) == ("units", 100)
 
 
+def test_configs_lists_the_es_config(configs, runs):
+    # api v1.29 (task 9A.2): an ES config is listed; its units are its generations.
+    shutil.copy(CONFIGS / "es.yaml", configs / "es.yaml")
+    with TestClient(create_app(runs_dir=runs, configs_dir=configs)) as client:
+        answer = client.get("/api/configs").json()["configs"]
+    (es,) = [c for c in answer if c["name"] == "es.yaml"]
+    assert (es["method"], es["task"], es["seed"]) == ("es", None, 0)
+    assert (es["length_field"], es["length"]) == ("units", 100)
+
+
 def test_bad_launches_are_refused_and_start_nothing(client, runs):
     cases = [
         ({"config": "missing.yaml"}, "unknown config"),
         ({"config": "broken.yaml"}, "unknown config"),
         ({"config": "../configs/toy_xor.yaml"}, "unknown config"),
         ({"config": "small_search.yaml", "epochs": 5}, "--epochs is for toy and imitation configs"),
-        ({"config": "toy_xor.yaml", "units": 5}, "--units is for random_search, ga and dagger"),
+        ({"config": "toy_xor.yaml", "units": 5}, "--units is for random_search, ga, es and dagger"),
         ({"config": "toy_xor.yaml", "seed": -1}, "seed"),
         ({"config": "toy_xor.yaml", "tag": "a b"}, "tag"),
     ]

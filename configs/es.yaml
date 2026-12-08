@@ -1,0 +1,35 @@
+# Evolution Strategies (tasks 9A.1 and 9A.2, ADR-073, ADR-074): one unit is one generation.
+# Keep one network, the centre theta. Each generation drive N nudged copies theta + sigma * eps
+# (and the centre itself), estimate from their fitness which way fitness rises, and move theta
+# that way with Adam. The checkpoint is the centre the generation scored.
+# Train:   uv run python -m neurodrive train --config configs/es.yaml
+# Resume:  uv run python -m neurodrive resume --run runs/<run_id>
+# Per generation: one metrics line and one line of extra/population.jsonl (every nudge's fitness).
+# Format: docs/ARCHITECTURE.md section 6.15 (config v1).
+method: es
+seed: 0
+tag: default
+network:                    # the same driving network as random search and the GA (rule 2)
+  layer_sizes: [7, 16, 16, 2]
+  hidden_activation: tanh
+  output_activation: tanh
+  init_scheme: xavier       # theta_0: one draw from this initialisation
+es:
+  population: 50            # N nudged networks per generation (510 cars with the centre: 51 x 10 starts)
+  sigma: 0.05               # the noise scale: a nudge has length about sigma * sqrt(434) = 1.04
+  antithetic: true          # nudges in mirrored pairs +e, -e (N must be even)
+  shaping: centered_ranks   # centered_ranks: only the order of the scores counts | raw
+optimizer:                  # the step up the estimated gradient
+  name: adam                # sgd | momentum | rmsprop | adam (with their own settings)
+  learning_rate: 0.05       # eta: Adam's first steps move every weight by about eta (the 9A.2 pilot's choice)
+fitness:                    # the GA's: f = progress (up to 1) + a time bonus; mean over starts
+  track: train_loop_01      # a training track; held-out tracks are refused
+  start_fractions: [0.0, 0.2, 0.4, 0.6, 0.8]   # the Driving Exam's starts on this track ...
+  lateral_offsets: [0.0, 1.5]                  # ... centred and 1.5 m to the left
+  target_laps: 2
+  formula: time_bonus        # time_bonus: p + c(1 - t/T) | finish_bonus: p + c | progress: p (ADR-062)
+budget:                     # any limit reached stops the run after that unit
+  units: 100                # 100 generations = 5,100 networks scored
+  env_steps: null
+  wall_clock_s: null
+exams: true                 # the Driving Exam at every checkpoint and every better centre

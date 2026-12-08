@@ -8,7 +8,7 @@ is first read; a **teacher query** is one label the teacher gave on a state the 
 **training time** leaves exams and the database mirror out.
 
 Each test trains a small run through the real runner and counts again by another route:
-random search and the GA by re-driving every network they scored *alone* through
+random search, the GA and ES (task 9A.2) by re-driving every network they scored *alone* through
 ``run_episode`` (not their batched evaluation loop) and adding up each car's driven steps;
 imitation by the rows of the dataset file; DAgger by the frames per round of the dataset it saved.
 """
@@ -29,11 +29,13 @@ from neurodrive.env.world import World, WorldConfig
 from neurodrive.experiment.config import parse_config
 from neurodrive.experiment.runner import (
     train_dagger_run,
+    train_es_run,
     train_ga_run,
     train_imitation_run,
     train_random_search_run,
 )
 from neurodrive.experiment.store import RunStore
+from neurodrive.learn.evolution import es as es_module
 from neurodrive.learn.evolution import ga as ga_module
 from neurodrive.learn.evolution import random_search as rs_module
 from neurodrive.learn.supervised.demos import driven_steps, record_expert, save_dataset
@@ -71,7 +73,7 @@ def drive_alone(network, track: Track, settings: rs_module.RandomSearchSettings)
 
 @pytest.fixture
 def recount(monkeypatch) -> list[int]:
-    """Wrap the batched evaluation that random search and the GA use: for every call (one per
+    """Wrap the batched evaluation that random search, the GA and ES use: for every call (one per
     unit), re-drive each of its networks alone and keep the total car-steps."""
     counted: list[int] = []
     real = rs_module.evaluate
@@ -82,6 +84,7 @@ def recount(monkeypatch) -> list[int]:
 
     monkeypatch.setattr(rs_module, "evaluate", counting)
     monkeypatch.setattr(ga_module, "evaluate", counting)
+    monkeypatch.setattr(es_module, "evaluate", counting)
     return counted
 
 
@@ -124,6 +127,35 @@ def test_the_ga_reports_the_car_steps_of_every_network_elites_included(recount, 
     )
     store = train_ga_run(config, tmp_path).store
     check_lines(store)
+    assert len(recount) == 3 and all(n > 0 for n in recount)
+    assert increments(store, "env_steps_total") == recount
+    assert increments(store, "demo_frames_total") == [0, 0, 0]
+    assert increments(store, "teacher_queries_total") == [0, 0, 0]
+
+
+def test_es_reports_the_car_steps_of_the_centre_and_every_nudge(recount, tmp_path, monkeypatch):
+    """ES scores N + 1 networks per generation: the centre (row 0) and its N nudges."""
+    config = parse_config(
+        {
+            "method": "es",
+            "tag": "audit",
+            "es": {"population": 4, "sigma": 0.2},
+            "fitness": {"start_fractions": [0.0, 0.5], "lateral_offsets": [0.0]},
+            "budget": {"units": 3},
+            "exams": False,
+        }
+    )
+    networks: list[int] = []
+    counting = es_module.evaluate  # the recount wrapper; also note how many networks it scored
+
+    def noting(nets, track, settings):
+        networks.append(len(nets))
+        return counting(nets, track, settings)
+
+    monkeypatch.setattr(es_module, "evaluate", noting)
+    store = train_es_run(config, tmp_path).store
+    check_lines(store)
+    assert networks == [5, 5, 5]  # the centre and 4 nudges, every generation
     assert len(recount) == 3 and all(n > 0 for n in recount)
     assert increments(store, "env_steps_total") == recount
     assert increments(store, "demo_frames_total") == [0, 0, 0]

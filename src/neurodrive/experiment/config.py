@@ -2,8 +2,8 @@
 
 A config file is YAML. Its ``method`` field says which kind of run it describes: ``toy`` (task
 4.6b), ``random_search`` (task 5.7, ``configs/random_search.yaml``), ``imitation`` (task 6.3,
-``configs/imitation.yaml``), ``dagger`` (task 6.6, ``configs/dagger.yaml``) or ``ga`` (task 7.5,
-``configs/ga.yaml``). A toy config
+``configs/imitation.yaml``), ``dagger`` (task 6.6, ``configs/dagger.yaml``), ``ga`` (task 7.5,
+``configs/ga.yaml``) or ``es`` (task 9A.2, ``configs/es.yaml``). A toy config
 (config v1, docs/ARCHITECTURE.md §6.15) looks like::
 
     method: toy
@@ -53,6 +53,12 @@ A GA config (task 7.5, ADR-056, ``configs/ga.yaml``) has random search's ``netwo
 tournament or rank, ``tournament_size`` k, ``rank_pressure`` s in [1, 2]) and ``variation``
 (``crossover_rate`` c and ``mutation_rate`` p in [0, 1], ``mutation_strength`` sigma >= 0).
 
+An ES config (task 9A.2, ADR-074, ``configs/es.yaml``) has random search's ``network``,
+``fitness``, ``budget`` (``--units`` overrides ``budget.units``: one unit is one generation) and
+``exams``, plus ``es`` (``population`` N >= 2, even with ``antithetic`` pairs; ``sigma`` the noise
+scale > 0; ``antithetic``; ``shaping`` centered_ranks or raw) and ``optimizer`` (as for toys and
+imitation; default Adam at the learner's learning rate).
+
 The learners keep their own plain settings (``learn/`` does not use Pydantic); this module
 converts between the file and them. Every list of valid names comes from the module that owns it.
 """
@@ -82,6 +88,7 @@ from neurodrive.env.car import ACTION_SIZE
 from neurodrive.env.sensors import OBSERVATION_SIZE
 from neurodrive.env.track import Track
 from neurodrive.experiment.exam import DEFAULT_TRACKS_DIR, EXAM_V1, TRAINING_TRACK
+from neurodrive.learn.evolution.es import SHAPINGS, ESSettings
 from neurodrive.learn.evolution.ga import SELECTIONS, BreedingSettings, GASettings
 from neurodrive.learn.evolution.random_search import FITNESS_FORMULAS, RandomSearchSettings
 from neurodrive.learn.supervised.dagger import DaggerSettings
@@ -370,6 +377,52 @@ class GARunConfig(_Section):
     exams: bool = True
 
 
+_ES = ESSettings()  # ES's defaults live in learn/evolution/es.py
+
+
+class ESSection(_Section):
+    """ES's generation: N nudged networks of noise scale sigma, mirrored in pairs or not, and how
+    their fitness becomes the weights of the gradient estimate (task 9A.2, ADR-074)."""
+
+    population: Annotated[StrictInt, Field(ge=2)] = _ES.population
+    sigma: Annotated[float, Field(gt=0.0)] = _ES.sigma
+    antithetic: bool = _ES.antithetic
+    shaping: str = _ES.shaping
+
+    @field_validator("shaping")
+    @classmethod
+    def _shaping(cls, v: str) -> str:
+        return _one_of(v, SHAPINGS, "fitness shaping")
+
+    @model_validator(mode="after")
+    def _pairs(self) -> "ESSection":
+        if self.antithetic and self.population % 2:
+            raise ValueError(
+                f"population ({self.population}) must be even with antithetic pairs "
+                "(each nudge +e comes with its mirror -e)"
+            )
+        return self
+
+
+def _es_optimizer() -> AdamSection:
+    """The default ES step: Adam at the learner's learning rate."""
+    return AdamSection(name="adam", learning_rate=_ES.learning_rate)
+
+
+class ESRunConfig(_Section):
+    """A complete Evolution Strategies run (task 9A.2, ADR-074): one unit is one generation."""
+
+    method: Literal["es"]
+    seed: Annotated[StrictInt, Field(ge=0)] = 0
+    tag: str = Field("default", pattern=r"^[A-Za-z0-9_-]+$")
+    network: DrivingNetworkSection = Field(default_factory=DrivingNetworkSection)
+    es: ESSection = Field(default_factory=ESSection)
+    optimizer: OptimizerSection = Field(default_factory=_es_optimizer)
+    fitness: FitnessSection = Field(default_factory=FitnessSection)
+    budget: BudgetSection
+    exams: bool = True
+
+
 Name = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]+$")]
 
 
@@ -465,16 +518,22 @@ class DaggerRunConfig(_Section):
 
 
 RunConfig = (
-    ToyRunConfig | RandomSearchRunConfig | ImitationRunConfig | DaggerRunConfig | GARunConfig
+    ToyRunConfig
+    | RandomSearchRunConfig
+    | ImitationRunConfig
+    | DaggerRunConfig
+    | GARunConfig
+    | ESRunConfig
 )
-METHODS = ("toy", "random_search", "imitation", "dagger", "ga")
+METHODS = ("toy", "random_search", "imitation", "dagger", "ga", "es")
 _MODELS: dict[str, type[_Section]] = {
     "random_search": RandomSearchRunConfig,
     "imitation": ImitationRunConfig,
     "dagger": DaggerRunConfig,
     "ga": GARunConfig,
+    "es": ESRunConfig,
 }
-_BY_UNITS = ("random_search", "ga")  # methods whose --units overrides budget.units
+_BY_UNITS = ("random_search", "ga", "es")  # methods whose --units overrides budget.units
 
 
 # --- reading ---
@@ -519,7 +578,7 @@ def parse_config(
     """Validate ``data`` (a parsed YAML mapping) and return the config.
 
     ``seed``, ``tag``, ``epochs`` (toy and imitation: training.epochs) and ``units`` (random
-    search and GA: budget.units; DAgger: dagger.rounds) override the file's values when given.
+    search, GA and ES: budget.units; DAgger: dagger.rounds) override the file's values when given.
     A Phase 3 flat config is converted first. Raises ``ConfigError`` listing every problem.
     """
     if not isinstance(data, dict):
@@ -550,7 +609,7 @@ def parse_config(
     elif units is not None:
         if method not in _BY_UNITS:
             raise ConfigError(
-                ["--units is for random_search, ga and dagger configs; use --epochs"], source
+                ["--units is for random_search, ga, es and dagger configs; use --epochs"], source
             )
         budget = data.get("budget")
         data["budget"] = (
@@ -664,6 +723,32 @@ def to_ga_settings(config: GARunConfig) -> GASettings:
             mutation_rate=var.mutation_rate,
             mutation_strength=var.mutation_strength,
         ),
+    )
+
+
+def to_es_settings(config: ESRunConfig) -> ESSettings:
+    """The learner's ``ESSettings`` for this config (the optimizer's own settings, such as Adam's
+    beta1, beta2 and eps, pass through as ``optimizer_settings``)."""
+    net, es, opt = config.network, config.es, config.optimizer
+    settings = {k: v for k, v in opt.model_dump().items() if k not in ("name", "learning_rate")}
+    return ESSettings(
+        spec=NetworkSpec(
+            layer_sizes=tuple(net.layer_sizes),
+            hidden_activation=net.hidden_activation,
+            output_activation=net.output_activation,
+        ),
+        init_scheme=net.init_scheme,
+        population=es.population,
+        sigma=es.sigma,
+        antithetic=es.antithetic,
+        shaping=es.shaping,
+        optimizer=opt.name,
+        learning_rate=opt.learning_rate,
+        optimizer_settings=settings,
+        start_fractions=tuple(config.fitness.start_fractions),
+        lateral_offsets=tuple(config.fitness.lateral_offsets),
+        target_laps=config.fitness.target_laps,
+        fitness_formula=config.fitness.formula,
     )
 
 
