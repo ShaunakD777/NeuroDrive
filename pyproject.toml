@@ -36,6 +36,10 @@ packages = ["src/neurodrive"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# The project root on sys.path, so a test may import another test file's helpers as
+# `tests.<area>.<module>` (the DAG tests share test_dag's example networks). `python -m pytest`
+# adds the root by itself, plain `pytest` (as in CI) does not.
+pythonpath = ["."]
 # -n auto: one worker per CPU core (pytest-xdist, ADR-061); --dist loadfile keeps each test
 # file on one worker, so its module-scoped fixtures (small trained runs) are built only once.
 # Pass -n0 to run in a single process (to debug, or to use breakpoints).
