@@ -182,7 +182,7 @@ export function Compare({ headerExtra }: { headerExtra?: ReactNode }) {
           <Icon name="flag" />
           <span>
             <b>The Driving Exam is the only yardstick across methods.</b> Every network drives the same 10 starts on the
-            training loop and 40 on held-out tracks. Loss and fitness are each method&apos;s own objective, so they stay in
+            training loop and 40 on held-out tracks. Loss, fitness and return are each method&apos;s own objective, so they stay in
             their own panels below. Budgets differ too: switch the currency to see what each method spent.
           </span>
         </section>
@@ -420,7 +420,9 @@ export function Compare({ headerExtra }: { headerExtra?: ReactNode }) {
                         title={nativeTitle(p)}
                         note={`Median line and IQR band per ${unitName(p.method)} across each group's seeds; past a seed's last ${unitName(p.method)} only the seeds still training count.`}
                         xLabel={`${unitName(p.method)}s`}
-                        yLabel={p.objective === "loss" ? p.metric.replaceAll("_", " ") : "fitness"}
+                        yLabel={
+                          p.objective === "loss" ? p.metric.replaceAll("_", " ") : p.objective === "return" ? "mean return" : "fitness"
+                        }
                         step={false}
                         yLog={p.objective === "loss"}
                         series={p.groups.map((b) => ({

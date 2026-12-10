@@ -62,8 +62,8 @@ def serve(
 _STUDY_HELP = "Study id written into each run's meta.json, e.g. S4 (ADR-043)."
 _EPOCHS_HELP = "Override training.epochs (toy and imitation configs)."
 _UNITS_HELP = (
-    "Override budget.units (random_search; ga, es and neat: generations) or dagger.rounds "
-    "(dagger configs)."
+    "Override budget.units (random_search; ga, es and neat: generations; reinforce, "
+    "actor_critic and ppo: policy updates) or dagger.rounds (dagger configs)."
 )
 _DATASETS_HELP = (
     "Folder of demonstration datasets for imitation and DAgger (default: data/demos/); "
@@ -119,8 +119,8 @@ def train(
     study: str | None = typer.Option(None, help=_STUDY_HELP),
     datasets_dir: str | None = typer.Option(None, help=_DATASETS_HELP),
 ) -> None:
-    """Train from a config file (toy, random_search, imitation, dagger, ga, es, neat); write a
-    run folder."""
+    """Train from a config file (toy, random_search, imitation, dagger, ga, es, neat, reinforce,
+    actor_critic, ppo); write a run folder."""
     import sys
 
     from neurodrive.experiment.config import (
@@ -130,6 +130,7 @@ def train(
         GARunConfig,
         ImitationRunConfig,
         NeatRunConfig,
+        RLRunConfig,
         ToyRunConfig,
         load_config,
     )
@@ -141,6 +142,7 @@ def train(
         train_imitation_run,
         train_neat_run,
         train_random_search_run,
+        train_rl_run,
         train_toy_run,
     )
 
@@ -189,6 +191,11 @@ def train(
         typer.echo(f"status: {evolved.status} after {evolved.units_done} generations")
         typer.echo(_best_line(evolved))
         return
+    if isinstance(run_config, RLRunConfig):
+        learned = train_rl_run(run_config, runs_dir, meta, on_start=announce)
+        typer.echo(f"status: {learned.status} after {learned.units_done} updates")
+        typer.echo(_return_line(learned.best_return, learned.best_unit))
+        return
     if not isinstance(run_config, ToyRunConfig):
         found = train_random_search_run(run_config, runs_dir, meta, on_start=announce)
         typer.echo(f"status: {found.status} after {found.units_done} units")
@@ -205,6 +212,13 @@ def _best_line(found) -> str:
     if found.best_fitness is None:
         return "best fitness: none (no unit finished)"
     return f"best fitness: {found.best_fitness:.4f} (found in unit {found.best_unit})"
+
+
+def _return_line(best_return: float | None, best_unit: int) -> str:
+    """One line on an RL run's best mean return of a rollout (undiscounted, task 10.7b)."""
+    if best_return is None:
+        return "best mean return: none (no update finished)"
+    return f"best mean return: {best_return:.4f} (in update {best_unit})"
 
 
 @app.command()
@@ -244,6 +258,8 @@ def resume(
     last = metrics[-1] if metrics else {}
     if "best_fitness" in last:
         typer.echo(f"best fitness: {last['best_fitness']:.4f} (found in unit {last['best_unit']})")
+    if "best_return" in last:
+        typer.echo(_return_line(last["best_return"], last["best_unit"]))
     if isinstance(learner, DaggerLearner):  # the frames are saved once the run has ended
         for line in _dagger_lines(
             dagger_result(store, status, save_dagger_dataset(store, learner, demos))
@@ -266,11 +282,13 @@ def sweep(
     study: str | None = typer.Option(None, help=_STUDY_HELP),
     datasets_dir: str | None = typer.Option(None, help=_DATASETS_HELP),
 ) -> None:
-    """Train one config once per seed; summarise the final loss or best fitness (median, IQR)."""
+    """Train one config once per seed; summarise the final loss, best fitness or best mean return
+    (median, IQR)."""
     from neurodrive.experiment.config import (
         ConfigError,
         DaggerRunConfig,
         ImitationRunConfig,
+        RLRunConfig,
         ToyRunConfig,
         load_config,
     )
@@ -323,6 +341,18 @@ def sweep(
         typer.echo(
             f"final validation loss: median {s.median:.6g} [IQR {s.q1:.6g} to {s.q3:.6g}] over "
             f"{s.n} seeds (a diverged run, or one without a validation set, counts as inf)"
+        )
+        return
+    if isinstance(run_config, RLRunConfig):
+        best = []
+        for seed, learned in zip(seed_list, results, strict=True):
+            best.append(float("-inf") if learned.best_return is None else learned.best_return)
+            line = _return_line(learned.best_return, learned.best_unit)
+            typer.echo(f"  seed {seed}: {learned.store.path.name}  {learned.status}  {line}")
+        s = summarise(best)
+        typer.echo(
+            f"best mean return: median {s.median:.4f} [IQR {s.q1:.4f} to {s.q3:.4f}] over "
+            f"{s.n} seeds (a run without a finished update counts as -inf)"
         )
         return
     if not isinstance(run_config, ToyRunConfig):

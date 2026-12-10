@@ -254,12 +254,14 @@ export interface CompareRun {
  * random-search, GA, ES or NEAT budget has no unit limit). ``task`` is the toy task (null for the
  * others). ``imitation`` was added in api v1.17 (task 6.3), ``dagger`` in api v1.19 (task 6.6),
  * ``ga`` in api v1.21 (task 7.5), ``es`` in api v1.29 (task 9A.2), ``neat`` in api v1.30
- * (task 9B.4a).
+ * (task 9B.4a), ``reinforce``, ``actor_critic`` and ``ppo`` in api v1.32 (task 10.7b; their
+ * units are policy updates).
  */
 export interface ConfigInfo {
   length: number | null;
   length_field: "epochs" | "units";
-  method: "toy" | "random_search" | "imitation" | "dagger" | "ga" | "es" | "neat";
+  method:
+    "toy" | "random_search" | "imitation" | "dagger" | "ga" | "es" | "neat" | "reinforce" | "actor_critic" | "ppo";
   name: string;
   seed: number;
   tag: string;
@@ -282,12 +284,14 @@ export interface ConfigListResponse {
  * random-search, GA, ES or NEAT budget has no unit limit). ``task`` is the toy task (null for the
  * others). ``imitation`` was added in api v1.17 (task 6.3), ``dagger`` in api v1.19 (task 6.6),
  * ``ga`` in api v1.21 (task 7.5), ``es`` in api v1.29 (task 9A.2), ``neat`` in api v1.30
- * (task 9B.4a).
+ * (task 9B.4a), ``reinforce``, ``actor_critic`` and ``ppo`` in api v1.32 (task 10.7b; their
+ * units are policy updates).
  */
 export interface ConfigInfo {
   length: number | null;
   length_field: "epochs" | "units";
-  method: "toy" | "random_search" | "imitation" | "dagger" | "ga" | "es" | "neat";
+  method:
+    "toy" | "random_search" | "imitation" | "dagger" | "ga" | "es" | "neat" | "reinforce" | "actor_critic" | "ppo";
   name: string;
   seed: number;
   tag: string;
@@ -1231,13 +1235,16 @@ export interface ExamTable {
 }
 /**
  * The groups that share a method, a native metric and (for fitness) a fitness formula.
+ *
+ * ``objective`` "return" (higher is better: an RL method's mean return per update) was added in
+ * api v1.32 (task 10.7b, ADR-085).
  */
 export interface NativePanel {
   formula: string | null;
   groups: NativeGroup[];
   method: string;
   metric: string;
-  objective: "loss" | "fitness";
+  objective: "loss" | "fitness" | "return";
 }
 /**
  * One group's own training metric per unit (``stats.curve_bands``; null = +infinity, where a

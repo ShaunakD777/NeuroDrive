@@ -3,8 +3,9 @@
 A config file is YAML. Its ``method`` field says which kind of run it describes: ``toy`` (task
 4.6b), ``random_search`` (task 5.7, ``configs/random_search.yaml``), ``imitation`` (task 6.3,
 ``configs/imitation.yaml``), ``dagger`` (task 6.6, ``configs/dagger.yaml``), ``ga`` (task 7.5,
-``configs/ga.yaml``), ``es`` (task 9A.2, ``configs/es.yaml``) or ``neat`` (task 9B.4a,
-``configs/neat.yaml``). A toy config
+``configs/ga.yaml``), ``es`` (task 9A.2, ``configs/es.yaml``), ``neat`` (task 9B.4a,
+``configs/neat.yaml``), or one of the reinforcement learners ``reinforce``, ``actor_critic`` and
+``ppo`` (task 10.7b, ``configs/<method>.yaml``). A toy config
 (config v1, docs/ARCHITECTURE.md §6.15) looks like::
 
     method: toy
@@ -68,6 +69,18 @@ and ``normalise_from``; the threshold, its target number of species, step and fl
 ``reproduction`` (elites, survivors, crossover rate, stagnation) and ``mutation`` (9B.3's rates,
 sigma and ``weight_limit``, which is also the range of the first generation's weights).
 
+An RL config (task 10.7b, ADR-085: ``reinforce``, ``actor_critic`` or ``ppo``) has a driving
+``network`` (the policy's mean), ``environment`` (the training ``track``, ``cars`` N per rollout,
+``target_laps``, and the random starts' ``start_lateral`` m and ``start_heading`` rad; a held-out
+track is refused), ``reward`` (reward v1's ``progress_scale`` k and ``crash_penalty`` C, so a
+reward-shaping study is a config change), ``policy`` (``initial_std``, ``learn_std``, ``min_std``,
+``max_std``), ``returns`` (``gamma``; REINFORCE also ``weighting``), the actor's ``optimizer``
+(default Adam at the learner's rate), ``budget`` (``--units`` overrides ``budget.units``: one unit
+is one policy update) and ``exams``. The actor-critic and PPO add ``critic`` (its network,
+``steps`` K and its own ``optimizer``), PPO adds ``ppo`` (``gae_lambda``, ``clip_epsilon``,
+``epochs``, ``minibatches``, ``entropy_coef``, ``normalize_advantages``). Every default is the
+learner's own, which the 10.5-10.7 checks ran.
+
 The learners keep their own plain settings (``learn/`` does not use Pydantic); this module
 converts between the file and them. Every list of valid names comes from the module that owns it.
 """
@@ -94,6 +107,7 @@ from neurodrive.core.nn.spec import NetworkSpec
 from neurodrive.core.optim import OPTIMIZERS
 from neurodrive.core.rng import make_rng
 from neurodrive.env.car import ACTION_SIZE
+from neurodrive.env.feedback import REWARD_V1, RewardParams
 from neurodrive.env.sensors import OBSERVATION_SIZE
 from neurodrive.env.track import Track
 from neurodrive.experiment.exam import DEFAULT_TRACKS_DIR, EXAM_V1, TRAINING_TRACK
@@ -104,6 +118,10 @@ from neurodrive.learn.evolution.neat.reproduction import ReproductionSettings
 from neurodrive.learn.evolution.neat.speciation import SpeciationSettings
 from neurodrive.learn.evolution.neat.variation import MutationSettings
 from neurodrive.learn.evolution.random_search import FITNESS_FORMULAS, RandomSearchSettings
+from neurodrive.learn.rl.actor_critic import ActorCriticSettings
+from neurodrive.learn.rl.ppo import PPOSettings
+from neurodrive.learn.rl.reinforce import WEIGHTINGS, ReinforceSettings
+from neurodrive.learn.rl.rollout import TRACK_START_HEADING, TRACK_START_LATERAL
 from neurodrive.learn.supervised.dagger import DaggerSettings
 from neurodrive.learn.supervised.demos import RANDOM_START_HEADING, RANDOM_START_LATERAL
 from neurodrive.learn.supervised.imitation import ImitationSettings
@@ -618,6 +636,179 @@ class DaggerRunConfig(_Section):
     exams: bool = True
 
 
+# --- reinforcement learning (task 10.7b, ADR-085) ---
+
+_RL = ReinforceSettings()  # the RL learners' defaults live in learn/rl/
+_AC = ActorCriticSettings()
+_PPO = PPOSettings()
+RL_CARS = 20  # cars per rollout, as in the 10.5-10.7 checks (ADR-085, D4A)
+
+
+class EnvironmentSection(_Section):
+    """Where an RL policy drives: N cars on a training track, each episode ``target_laps`` laps,
+    from random starts moved sideways by up to ``start_lateral`` m and turned by up to
+    ``start_heading`` rad (DAgger's recipe, ADR-044), at rest."""
+
+    track: str = TRAINING_TRACK
+    cars: Annotated[StrictInt, Field(ge=1)] = RL_CARS
+    target_laps: Annotated[StrictInt, Field(ge=1)] = 2
+    start_lateral: Annotated[float, Field(ge=0.0, lt=2.5)] = TRACK_START_LATERAL
+    start_heading: Annotated[float, Field(ge=0.0, le=math.pi)] = TRACK_START_HEADING
+
+    @field_validator("track")
+    @classmethod
+    def _training_track(cls, v: str) -> str:
+        if _track_split(v) != "train":
+            raise ValueError(
+                f"{v!r} is a held-out track; reinforcement learning may only drive training "
+                "tracks (EXPERIMENT_PROTOCOL rule 7)"
+            )
+        return v
+
+
+class RewardSection(_Section):
+    """The step reward r = k * ds - C * crashed (reward v1's k = 0.1 per metre, C = 5; ADR-083)."""
+
+    progress_scale: Annotated[float, Field(gt=0.0)] = REWARD_V1.progress_scale
+    crash_penalty: Annotated[float, Field(ge=0.0)] = REWARD_V1.crash_penalty
+
+
+class PolicySection(_Section):
+    """The Gaussian policy's spread: sigma at the start, whether log sigma is learned, and the
+    range [min_std, max_std] it is kept in."""
+
+    initial_std: Annotated[float, Field(gt=0.0)] = _RL.initial_std
+    learn_std: bool = _RL.learn_std
+    min_std: Annotated[float, Field(gt=0.0)] = _RL.min_std
+    max_std: Annotated[float, Field(gt=0.0)] = _RL.max_std
+
+    @model_validator(mode="after")
+    def _ordered(self) -> "PolicySection":
+        if not self.min_std <= self.initial_std <= self.max_std:
+            raise ValueError(
+                "need min_std <= initial_std <= max_std, got "
+                f"{self.min_std}, {self.initial_std}, {self.max_std}"
+            )
+        return self
+
+
+class ReturnsSection(_Section):
+    """The discount gamma of the returns the actor-critic and PPO learn from."""
+
+    gamma: Annotated[float, Field(ge=0.0, le=1.0)] = _RL.gamma
+
+
+class ReinforceReturnsSection(ReturnsSection):
+    """REINFORCE's returns: gamma, and whether each step is weighted by the return after it
+    (reward_to_go) or by its episode's whole return (episode)."""
+
+    weighting: str = _RL.weighting
+
+    @field_validator("weighting")
+    @classmethod
+    def _weighting(cls, v: str) -> str:
+        return _one_of(v, WEIGHTINGS, "weighting")
+
+
+def _critic_optimizer() -> AdamSection:
+    """The critic's default step: Adam at the actor-critic's critic learning rate."""
+    return AdamSection(name="adam", learning_rate=_AC.critic_learning_rate)
+
+
+class CriticSection(NetworkSection):
+    """The critic: a value network (7 inputs, 1 output, linear by default), its K full-batch
+    steps per rollout and its own optimizer."""
+
+    layer_sizes: list[Annotated[StrictInt, Field(ge=1)]] = Field(
+        default_factory=lambda: list(_AC.critic_spec.layer_sizes), min_length=2
+    )
+    hidden_activation: str = _AC.critic_spec.hidden_activation
+    output_activation: str = _AC.critic_spec.output_activation
+    init_scheme: str = _AC.critic_init
+    steps: Annotated[StrictInt, Field(ge=1)] = _AC.critic_steps
+    optimizer: OptimizerSection = Field(default_factory=_critic_optimizer)
+
+    @field_validator("layer_sizes")
+    @classmethod
+    def _values(cls, v: list[int]) -> list[int]:
+        if (v[0], v[-1]) != (OBSERVATION_SIZE, 1):
+            raise ValueError(
+                f"a critic needs {OBSERVATION_SIZE} inputs first and 1 output last, got {v}"
+            )
+        return v
+
+
+class PPOSection(_Section):
+    """PPO's own settings: GAE's lambda, the clip epsilon, K epochs of M minibatches, the
+    entropy coefficient c_H and whether the advantages are normalised per rollout."""
+
+    gae_lambda: Annotated[float, Field(ge=0.0, le=1.0)] = _PPO.gae_lambda
+    clip_epsilon: Annotated[float, Field(gt=0.0)] = _PPO.clip_epsilon
+    epochs: Annotated[StrictInt, Field(ge=1)] = _PPO.epochs
+    minibatches: Annotated[StrictInt, Field(ge=1)] = _PPO.minibatches
+    entropy_coef: Annotated[float, Field(ge=0.0)] = _PPO.entropy_coef
+    normalize_advantages: bool = _PPO.normalize_advantages
+
+
+def _actor_optimizer(learning_rate: float):
+    """A default factory: the actor's Adam at ``learning_rate``."""
+    return lambda: AdamSection(name="adam", learning_rate=learning_rate)
+
+
+class ReinforceRunConfig(_Section):
+    """A complete REINFORCE run (task 10.7b, ADR-085): one unit is one policy update."""
+
+    method: Literal["reinforce"]
+    seed: Annotated[StrictInt, Field(ge=0)] = 0
+    tag: str = Field("default", pattern=r"^[A-Za-z0-9_-]+$")
+    network: DrivingNetworkSection = Field(default_factory=DrivingNetworkSection)
+    environment: EnvironmentSection = Field(default_factory=EnvironmentSection)
+    reward: RewardSection = Field(default_factory=RewardSection)
+    policy: PolicySection = Field(default_factory=PolicySection)
+    returns: ReinforceReturnsSection = Field(default_factory=ReinforceReturnsSection)
+    optimizer: OptimizerSection = Field(default_factory=_actor_optimizer(_RL.learning_rate))
+    budget: BudgetSection
+    exams: bool = True
+
+
+class ActorCriticRunConfig(_Section):
+    """A complete actor-critic run (task 10.7b, ADR-085): one unit is one policy update."""
+
+    method: Literal["actor_critic"]
+    seed: Annotated[StrictInt, Field(ge=0)] = 0
+    tag: str = Field("default", pattern=r"^[A-Za-z0-9_-]+$")
+    network: DrivingNetworkSection = Field(default_factory=DrivingNetworkSection)
+    environment: EnvironmentSection = Field(default_factory=EnvironmentSection)
+    reward: RewardSection = Field(default_factory=RewardSection)
+    policy: PolicySection = Field(default_factory=PolicySection)
+    returns: ReturnsSection = Field(default_factory=ReturnsSection)
+    optimizer: OptimizerSection = Field(default_factory=_actor_optimizer(_AC.learning_rate))
+    critic: CriticSection = Field(default_factory=CriticSection)
+    budget: BudgetSection
+    exams: bool = True
+
+
+class PPORunConfig(_Section):
+    """A complete PPO run (task 10.7b, ADR-085): one unit is one policy update."""
+
+    method: Literal["ppo"]
+    seed: Annotated[StrictInt, Field(ge=0)] = 0
+    tag: str = Field("default", pattern=r"^[A-Za-z0-9_-]+$")
+    network: DrivingNetworkSection = Field(default_factory=DrivingNetworkSection)
+    environment: EnvironmentSection = Field(default_factory=EnvironmentSection)
+    reward: RewardSection = Field(default_factory=RewardSection)
+    policy: PolicySection = Field(default_factory=PolicySection)
+    returns: ReturnsSection = Field(default_factory=ReturnsSection)
+    optimizer: OptimizerSection = Field(default_factory=_actor_optimizer(_PPO.learning_rate))
+    critic: CriticSection = Field(default_factory=CriticSection)
+    ppo: PPOSection = Field(default_factory=PPOSection)
+    budget: BudgetSection
+    exams: bool = True
+
+
+RLRunConfig = ReinforceRunConfig | ActorCriticRunConfig | PPORunConfig
+RL_METHODS = ("reinforce", "actor_critic", "ppo")
+
 RunConfig = (
     ToyRunConfig
     | RandomSearchRunConfig
@@ -626,8 +817,11 @@ RunConfig = (
     | GARunConfig
     | ESRunConfig
     | NeatRunConfig
+    | ReinforceRunConfig
+    | ActorCriticRunConfig
+    | PPORunConfig
 )
-METHODS = ("toy", "random_search", "imitation", "dagger", "ga", "es", "neat")
+METHODS = ("toy", "random_search", "imitation", "dagger", "ga", "es", "neat", *RL_METHODS)
 _MODELS: dict[str, type[_Section]] = {
     "random_search": RandomSearchRunConfig,
     "imitation": ImitationRunConfig,
@@ -635,8 +829,12 @@ _MODELS: dict[str, type[_Section]] = {
     "ga": GARunConfig,
     "es": ESRunConfig,
     "neat": NeatRunConfig,
+    "reinforce": ReinforceRunConfig,
+    "actor_critic": ActorCriticRunConfig,
+    "ppo": PPORunConfig,
 }
-_BY_UNITS = ("random_search", "ga", "es", "neat")  # methods whose --units sets budget.units
+# methods whose --units sets budget.units (RL: one unit is one policy update)
+_BY_UNITS = ("random_search", "ga", "es", "neat", *RL_METHODS)
 
 
 # --- reading ---
@@ -647,8 +845,10 @@ def _format_errors(exc: ValidationError) -> list[str]:
     problems = []
     for err in exc.errors():
         loc = [str(p) for p in err["loc"]]
-        if len(loc) > 1 and loc[0] == "optimizer" and loc[1] in OPTIMIZER_SECTIONS:
-            loc.pop(1)  # Pydantic adds the chosen optimizer's name; the file has no such level
+        for i in range(len(loc) - 1):  # optimizer, critic.optimizer
+            if loc[i] == "optimizer" and loc[i + 1] in OPTIMIZER_SECTIONS:
+                loc.pop(i + 1)  # Pydantic adds the chosen optimizer's name; the file has none
+                break
         valid = ", ".join(OPTIMIZERS)
         if err["type"] == "extra_forbidden":
             message = "unknown field (not allowed here)"
@@ -713,7 +913,10 @@ def parse_config(
     elif units is not None:
         if method not in _BY_UNITS:
             raise ConfigError(
-                ["--units is for random_search, ga, es, neat and dagger configs; use --epochs"],
+                [
+                    "--units is for random_search, ga, es, neat, reinforce, actor_critic, ppo "
+                    "and dagger configs; use --epochs"
+                ],
                 source,
             )
         budget = data.get("budget")
@@ -855,6 +1058,83 @@ def to_es_settings(config: ESRunConfig) -> ESSettings:
         target_laps=config.fitness.target_laps,
         fitness_formula=config.fitness.formula,
     )
+
+
+def _optimizer_parts(opt) -> tuple[str, float, dict[str, float]]:
+    """An optimizer section as (name, learning rate, its own settings such as Adam's betas)."""
+    settings = {k: v for k, v in opt.model_dump().items() if k not in ("name", "learning_rate")}
+    return opt.name, opt.learning_rate, settings
+
+
+def _actor_settings(config: RLRunConfig) -> dict[str, Any]:
+    """The settings every RL learner shares: the mean network, sigma, gamma and the actor's
+    optimizer."""
+    net, policy = config.network, config.policy
+    name, rate, settings = _optimizer_parts(config.optimizer)
+    return {
+        "spec": NetworkSpec(
+            layer_sizes=tuple(net.layer_sizes),
+            hidden_activation=net.hidden_activation,
+            output_activation=net.output_activation,
+        ),
+        "init_scheme": net.init_scheme,
+        "gamma": config.returns.gamma,
+        "initial_std": policy.initial_std,
+        "learn_std": policy.learn_std,
+        "min_std": policy.min_std,
+        "max_std": policy.max_std,
+        "optimizer": name,
+        "learning_rate": rate,
+        "optimizer_settings": settings,
+    }
+
+
+def _critic_settings(config: ActorCriticRunConfig | PPORunConfig) -> dict[str, Any]:
+    """The critic's settings of an actor-critic or PPO config."""
+    critic = config.critic
+    name, rate, settings = _optimizer_parts(critic.optimizer)
+    return {
+        "critic_spec": NetworkSpec(
+            layer_sizes=tuple(critic.layer_sizes),
+            hidden_activation=critic.hidden_activation,
+            output_activation=critic.output_activation,
+        ),
+        "critic_init": critic.init_scheme,
+        "critic_optimizer": name,
+        "critic_learning_rate": rate,
+        "critic_optimizer_settings": settings,
+        "critic_steps": critic.steps,
+    }
+
+
+def to_reinforce_settings(config: ReinforceRunConfig) -> ReinforceSettings:
+    """The learner's ``ReinforceSettings`` for this config (task 10.7b)."""
+    return ReinforceSettings(**_actor_settings(config), weighting=config.returns.weighting)
+
+
+def to_actor_critic_settings(config: ActorCriticRunConfig) -> ActorCriticSettings:
+    """The learner's ``ActorCriticSettings`` for this config (task 10.7b)."""
+    return ActorCriticSettings(**_actor_settings(config), **_critic_settings(config))
+
+
+def to_ppo_settings(config: PPORunConfig) -> PPOSettings:
+    """The learner's ``PPOSettings`` for this config (task 10.7b)."""
+    ppo = config.ppo
+    return PPOSettings(
+        **_actor_settings(config),
+        **_critic_settings(config),
+        gae_lambda=ppo.gae_lambda,
+        clip_epsilon=ppo.clip_epsilon,
+        epochs=ppo.epochs,
+        minibatches=ppo.minibatches,
+        entropy_coef=ppo.entropy_coef,
+        normalize_advantages=ppo.normalize_advantages,
+    )
+
+
+def to_reward_params(config: RLRunConfig) -> RewardParams:
+    """The step reward's k and C of an RL config."""
+    return RewardParams(config.reward.progress_scale, config.reward.crash_penalty)
 
 
 def to_neat_settings(config: NeatRunConfig) -> NeatSettings:

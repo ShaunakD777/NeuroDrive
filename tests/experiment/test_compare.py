@@ -344,6 +344,30 @@ def test_a_neat_run_has_its_best_fitness_as_its_native_series(tmp_path):
     )
 
 
+@pytest.mark.parametrize("method", ["reinforce", "actor_critic", "ppo"])
+def test_an_rl_run_has_its_mean_return_per_update_as_its_native_series(tmp_path, method):
+    # task 10.7b (ADR-085, D3A): each update's mean return, drops included (not best-so-far)
+    rl = make_run(
+        tmp_path,
+        method,
+        "r",
+        [
+            line(1, 2000, mean_return=12.5, best_return=12.5),
+            line(2, 5000, mean_return=-3.0, best_return=12.5),
+            line(3, 9000, mean_return=40.0, best_return=40.0),
+        ],
+        {0: card()},
+    )
+    n = run_series(rl).native
+    assert (n.metric, n.objective, n.formula, n.unit, n.values) == (
+        "mean_return",
+        "return",
+        None,
+        [1, 2, 3],
+        [12.5, -3.0, 40.0],
+    )
+
+
 # ── whole comparisons ───────────────────────────────────────────────────────────────────────
 
 

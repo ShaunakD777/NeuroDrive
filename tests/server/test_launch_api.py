@@ -177,6 +177,20 @@ def test_configs_lists_the_neat_config(configs, runs):
     assert (neat["length_field"], neat["length"]) == ("units", 100)
 
 
+def test_configs_lists_the_rl_configs(configs, runs):
+    # api v1.32 (task 10.7b): REINFORCE, actor-critic and PPO configs are listed; their units
+    # are policy updates.
+    for name in ("reinforce", "actor_critic", "ppo"):
+        shutil.copy(CONFIGS / f"{name}.yaml", configs / f"{name}.yaml")
+    with TestClient(create_app(runs_dir=runs, configs_dir=configs)) as client:
+        answer = client.get("/api/configs").json()["configs"]
+    listed = {c["name"]: c for c in answer}
+    for name in ("reinforce", "actor_critic", "ppo"):
+        rl = listed[f"{name}.yaml"]
+        assert (rl["method"], rl["task"], rl["seed"]) == (name, None, 0)
+        assert (rl["length_field"], rl["length"]) == ("units", 300)
+
+
 def test_bad_launches_are_refused_and_start_nothing(client, runs):
     cases = [
         ({"config": "missing.yaml"}, "unknown config"),
@@ -185,7 +199,7 @@ def test_bad_launches_are_refused_and_start_nothing(client, runs):
         ({"config": "small_search.yaml", "epochs": 5}, "--epochs is for toy and imitation configs"),
         (
             {"config": "toy_xor.yaml", "units": 5},
-            "--units is for random_search, ga, es, neat and dagger",
+            "--units is for random_search, ga, es, neat, reinforce, actor_critic, ppo and dagger",
         ),
         ({"config": "toy_xor.yaml", "seed": -1}, "seed"),
         ({"config": "toy_xor.yaml", "tag": "a b"}, "tag"),

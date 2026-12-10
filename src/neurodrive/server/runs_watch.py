@@ -37,12 +37,15 @@ from pydantic import ValidationError
 
 from neurodrive import __version__
 from neurodrive.experiment.config import (
+    ActorCriticRunConfig,
     ConfigError,
     DaggerRunConfig,
     ESRunConfig,
     GARunConfig,
     NeatRunConfig,
+    PPORunConfig,
     RandomSearchRunConfig,
+    ReinforceRunConfig,
     ToyRunConfig,
     load_config,
 )
@@ -127,8 +130,16 @@ class Launcher:
             except ConfigError:
                 continue
             toy = isinstance(config, ToyRunConfig)
-            # GA api v1.21, ES v1.29, NEAT v1.30
-            searches = RandomSearchRunConfig | GARunConfig | ESRunConfig | NeatRunConfig
+            # GA api v1.21, ES v1.29, NEAT v1.30, RL v1.32 (units: policy updates)
+            searches = (
+                RandomSearchRunConfig
+                | GARunConfig
+                | ESRunConfig
+                | NeatRunConfig
+                | ReinforceRunConfig
+                | ActorCriticRunConfig
+                | PPORunConfig
+            )
             by_units = isinstance(config, searches | DaggerRunConfig)
             if isinstance(config, DaggerRunConfig):  # its units are rounds (api v1.19, ADR-049)
                 length = config.dagger.rounds

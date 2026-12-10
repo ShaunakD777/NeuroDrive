@@ -2880,3 +2880,25 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   or both, and should σ be allowed to shrink to its floor (the steering σ hit 0.05 in four
   seeds)? 10.7b and S9 must decide; S9 also asks whether the entropy bonus (left at 0 after a
   two-seed pilot) changes this.
+
+### 2026-12-10 — Task 10.7b RL configs and runs
+- Concept: a method's native metric against the shared exam. RL optimises the return, its own
+  number, which is read in its own panel; only the Driving Exam is compared across methods. The
+  three RL learners became full methods (configs, `nd train` / `sweep` / `resume`, Training,
+  Timeline, Compare), with no change to what they learn.
+- Key equation(s) in words: one update costs the sum of the steps its cars drove before their
+  episodes ended (3 cars driving 1,800, 300 and 60 steps cost 2,160). Its native number is the
+  mean over the cars of the undiscounted return G = 0.1 × metres − 5 × crashed (146.2, 15 and −2
+  give 53.07).
+- What we observed: building the learner from the shipped config gives bit for bit the same
+  updates as the check scripts' direct construction, for all three methods. A PPO run killed hard
+  after update 3 and resumed was identical to an uninterrupted run in every metric, episode,
+  critic file, checkpoint and exam drive. Both the budget audit's independent step count and the
+  episode lengths match the ledger. The `reward` section reaches the world: doubling k doubles
+  every return of the first rollout.
+- Surprise or difficulty: almost nothing was new code. The decisions were the hard part: what
+  Compare should draw for RL (the per-update mean, which can fall, rather than a best-so-far
+  that hides collapses), and whether to examine the noisy policy (not yet: the exam stays
+  deterministic as the protocol says).
+- Open question: should a stochastic exam be added before Study S9, so that a policy that laps
+  only with its noise is not scored as a crash?

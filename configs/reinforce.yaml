@@ -1,0 +1,43 @@
+# REINFORCE (tasks 10.5 and 10.7b, ADR-084, ADR-085): one unit is one policy update.
+# A Gaussian policy drives: the network gives the mean mu of each action and the car does
+# a = mu + sigma * eps. After a rollout of N cars, every action is made more likely in
+# proportion to the return that followed it. The checkpoint is the mean network that drove the
+# update; the Driving Exam drives it without noise (EXPERIMENT_PROTOCOL: policy mode deterministic).
+# Train:   uv run python -m neurodrive train --config configs/reinforce.yaml
+# Resume:  uv run python -m neurodrive resume --run runs/<run_id>
+# Per update: one metrics line (returns, sigma, gradient size) and one line of
+# extra/episodes.jsonl (every car's return, length and ending).
+# Format: docs/ARCHITECTURE.md section 6.15 (config v1). The values are the 10.5 check's.
+method: reinforce
+seed: 0
+tag: default
+network:                    # the policy's mean: the same driving network as every method (rule 2)
+  layer_sizes: [7, 16, 16, 2]
+  hidden_activation: tanh
+  output_activation: tanh
+  init_scheme: xavier
+environment:                # where the policy practises
+  track: train_loop_01      # a training track; held-out tracks are refused
+  cars: 20                  # N episodes per update, driven together in one world
+  target_laps: 2            # an episode ends after 2 laps, a crash, a stall or the timeout
+  start_lateral: 1.0        # random starts: anywhere on the lap, up to 1 m sideways ...
+  start_heading: 0.1        # ... and turned by up to 0.1 rad, at rest
+reward:                     # r = progress_scale * metres forward - crash_penalty on the crash step
+  progress_scale: 0.1       # reward v1 (ADR-083): two laps are worth about 146
+  crash_penalty: 5.0
+policy:                     # the spread sigma of a = mu + sigma * eps, one per action
+  initial_std: 0.5
+  learn_std: true           # log sigma is learned along with the weights
+  min_std: 0.05             # sigma is kept in [min_std, max_std]
+  max_std: 1.0
+returns:
+  gamma: 0.99               # the discount: a reward k steps ahead counts gamma^k (horizon about 100 steps)
+  weighting: reward_to_go   # reward_to_go: each action by the return after it | episode: by the whole episode's
+optimizer:                  # the step up the estimated gradient
+  name: adam                # sgd | momentum | rmsprop | adam (with their own settings)
+  learning_rate: 0.001      # eta (the 10.5 check; a one-seed pilot hinted that 0.003 laps sooner)
+budget:                     # any limit reached stops the run after that unit
+  units: 300                # 300 updates of 20 cars: about 8 M environment steps in the 10.5 check
+  env_steps: null
+  wall_clock_s: null
+exams: true                 # the Driving Exam at every checkpoint and every better mean return

@@ -94,9 +94,9 @@ export function plottableKeys(records: readonly Record<string, unknown>[]): stri
   return keys;
 }
 
-/** The metric shown first: random search's best fitness, a toy run's loss, else the first one. */
+/** The metric shown first: random search's best fitness, a toy run's loss, an RL run's mean return, else the first one. */
 export function defaultMetric(keys: readonly string[]): string | null {
-  for (const preferred of ["best_fitness", "loss"]) if (keys.includes(preferred)) return preferred;
+  for (const preferred of ["best_fitness", "loss", "mean_return"]) if (keys.includes(preferred)) return preferred;
   return keys[0] ?? null;
 }
 

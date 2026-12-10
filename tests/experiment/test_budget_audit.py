@@ -11,7 +11,10 @@ Each test trains a small run through the real runner and counts again by another
 random search, the GA, ES (task 9A.2) and NEAT (task 9B.4a) by re-driving every network they
 scored *alone* through
 ``run_episode`` (not their batched evaluation loop) and adding up each car's driven steps;
-imitation by the rows of the dataset file; DAgger by the frames per round of the dataset it saved.
+imitation by the rows of the dataset file; DAgger by the frames per round of the dataset it saved;
+REINFORCE, the actor-critic and PPO (task 10.7b) by counting, at every step of their training
+world, the cars still running when it starts (their draws are random, so they are counted where
+they drive rather than re-driven), and by the episode lengths of ``extra/episodes.jsonl``.
 """
 
 import json
@@ -35,12 +38,14 @@ from neurodrive.experiment.runner import (
     train_imitation_run,
     train_neat_run,
     train_random_search_run,
+    train_rl_run,
 )
 from neurodrive.experiment.store import RunStore
 from neurodrive.learn.evolution import es as es_module
 from neurodrive.learn.evolution import ga as ga_module
 from neurodrive.learn.evolution import random_search as rs_module
 from neurodrive.learn.evolution.neat import learner as neat_module
+from neurodrive.learn.rl.rollout import TrackEnv
 from neurodrive.learn.supervised.demos import driven_steps, record_expert, save_dataset
 
 pytestmark = pytest.mark.slow
@@ -194,6 +199,47 @@ def test_neat_reports_the_car_steps_of_every_genome_the_kept_ones_included(tmp_p
     assert networks == [5, 5, 5]
     assert len(counted) == 3 and all(n > 0 for n in counted)
     assert increments(store, "env_steps_total") == counted
+    assert increments(store, "demo_frames_total") == [0, 0, 0]
+    assert increments(store, "teacher_queries_total") == [0, 0, 0]
+
+
+@pytest.mark.parametrize("method", ["reinforce", "actor_critic", "ppo"])
+def test_rl_reports_the_car_steps_of_every_running_car(method, tmp_path, monkeypatch):
+    """An RL update's environment steps are the steps of the cars still running in its rollout:
+    counted at the world's every step, and equal to the sum of the episodes' lengths."""
+    config = parse_config(
+        {
+            "method": method,
+            "tag": "audit",
+            "environment": {"cars": 4, "target_laps": 1},
+            "budget": {"units": 3},
+            "exams": False,
+        }
+    )
+    counted: list[int] = []
+    real = TrackEnv.step
+
+    def counting(self, actions, rng=None):
+        if not counted or self._starting:  # a reset since the last step: a new rollout
+            counted.append(0)
+            self._starting = False
+        counted[-1] += int(self.running.sum())
+        return real(self, actions, rng)
+
+    real_reset = TrackEnv.reset
+
+    def noting_reset(self, rng=None):
+        self._starting = True
+        return real_reset(self, rng)
+
+    monkeypatch.setattr(TrackEnv, "step", counting)
+    monkeypatch.setattr(TrackEnv, "reset", noting_reset)
+    store = train_rl_run(config, tmp_path).store
+    check_lines(store)
+    assert len(counted) == 3 and all(n > 0 for n in counted)
+    assert increments(store, "env_steps_total") == counted
+    lengths = [sum(line["lengths"]) for line in store.read_extra_lines("episodes")]
+    assert lengths == counted
     assert increments(store, "demo_frames_total") == [0, 0, 0]
     assert increments(store, "teacher_queries_total") == [0, 0, 0]
 

@@ -1,0 +1,59 @@
+# PPO, proximal policy optimisation (tasks 10.7 and 10.7b, ADR-085): one unit is one policy update.
+# The actor-critic's two networks, with GAE advantages (lambda blends the critic's guesses with
+# the real returns) and many small steps per rollout: K epochs of M minibatches on the clipped
+# objective, which stops pushing an action once its probability has changed by more than
+# epsilon. The checkpoint is the actor's mean network; the Driving Exam drives it without
+# noise, and task 10.7 found that this can crash where the noisy policy laps.
+# Train:   uv run python -m neurodrive train --config configs/ppo.yaml
+# Resume:  uv run python -m neurodrive resume --run runs/<run_id>
+# Per update: one metrics line (also clip fraction and approximate KL), one line of
+# extra/episodes.jsonl and the critic in extra/critic/unit_<u>.npz.
+# Format: docs/ARCHITECTURE.md section 6.15 (config v1). The values are the 10.7 check's.
+method: ppo
+seed: 0
+tag: default
+network:                    # the actor's mean: the same driving network as every method (rule 2)
+  layer_sizes: [7, 16, 16, 2]
+  hidden_activation: tanh
+  output_activation: tanh
+  init_scheme: xavier
+environment:                # where the policy practises
+  track: train_loop_01      # a training track; held-out tracks are refused
+  cars: 20                  # N episodes per update, driven together in one world
+  target_laps: 2
+  start_lateral: 1.0        # random starts: anywhere on the lap, up to 1 m sideways ...
+  start_heading: 0.1        # ... and turned by up to 0.1 rad, at rest
+reward:                     # r = progress_scale * metres forward - crash_penalty on the crash step
+  progress_scale: 0.1       # reward v1 (ADR-083)
+  crash_penalty: 5.0
+policy:                     # the spread sigma of a = mu + sigma * eps, one per action
+  initial_std: 0.5
+  learn_std: true
+  min_std: 0.05             # the steering sigma reached this floor in 4 of the 10.7 check's 5 seeds
+  max_std: 1.0
+returns:
+  gamma: 0.99
+optimizer:                  # the actor's step, taken K x M times per update
+  name: adam
+  learning_rate: 0.0003
+critic:                     # the value network V(s), trained full-batch on the lambda-returns
+  layer_sizes: [7, 16, 16, 1]
+  hidden_activation: tanh
+  output_activation: linear
+  init_scheme: xavier
+  steps: 10
+  optimizer:
+    name: adam
+    learning_rate: 0.003
+ppo:
+  gae_lambda: 0.95          # lambda: 1 = the real returns (noisy), 0 = one step plus the critic (biased)
+  clip_epsilon: 0.2         # epsilon: no further push once the probability ratio leaves [0.8, 1.2]
+  epochs: 10                # K passes over each rollout ...
+  minibatches: 32           # ... each cut into M shuffled minibatches
+  entropy_coef: 0.0         # c_H: a bonus for spread; 0.01 inflated sigma without gain in the 10.7 pilot
+  normalize_advantages: true
+budget:
+  units: 300                # 300 updates of 20 cars: 20 min per seed in the 10.7 check (5 at once)
+  env_steps: null
+  wall_clock_s: null
+exams: true                 # the Driving Exam at every checkpoint and every better mean return

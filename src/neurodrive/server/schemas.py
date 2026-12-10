@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-API_VERSION = "v1.31"
+API_VERSION = "v1.32"
 
 
 class WireModel(BaseModel):
@@ -853,11 +853,23 @@ class ConfigInfo(WireModel):
     random-search, GA, ES or NEAT budget has no unit limit). ``task`` is the toy task (null for the
     others). ``imitation`` was added in api v1.17 (task 6.3), ``dagger`` in api v1.19 (task 6.6),
     ``ga`` in api v1.21 (task 7.5), ``es`` in api v1.29 (task 9A.2), ``neat`` in api v1.30
-    (task 9B.4a).
+    (task 9B.4a), ``reinforce``, ``actor_critic`` and ``ppo`` in api v1.32 (task 10.7b; their
+    units are policy updates).
     """
 
     name: str
-    method: Literal["toy", "random_search", "imitation", "dagger", "ga", "es", "neat"]
+    method: Literal[
+        "toy",
+        "random_search",
+        "imitation",
+        "dagger",
+        "ga",
+        "es",
+        "neat",
+        "reinforce",
+        "actor_critic",
+        "ppo",
+    ]
     task: str | None
     seed: int
     tag: str
@@ -1161,11 +1173,14 @@ class NativeGroup(WireModel):
 
 
 class NativePanel(WireModel):
-    """The groups that share a method, a native metric and (for fitness) a fitness formula."""
+    """The groups that share a method, a native metric and (for fitness) a fitness formula.
+
+    ``objective`` "return" (higher is better: an RL method's mean return per update) was added in
+    api v1.32 (task 10.7b, ADR-085)."""
 
     method: str
     metric: str
-    objective: Literal["loss", "fitness"]
+    objective: Literal["loss", "fitness", "return"]
     formula: str | None
     groups: list[NativeGroup]
 

@@ -148,7 +148,7 @@ describe("notes and titles", () => {
     const panel = (method: string, metric: string, formula: string | null): NativePanel => ({
       method,
       metric,
-      objective: metric.includes("loss") ? "loss" : "fitness",
+      objective: metric.includes("loss") ? "loss" : metric.includes("return") ? "return" : "fitness",
       formula,
       groups: [],
     });
@@ -162,6 +162,9 @@ describe("notes and titles", () => {
     expect(nativeTitle(panel("neat", "best_fitness", "time_bonus"))).toBe(
       "NEAT: best fitness so far (time bonus formula)",
     );
+    // the RL methods' learning curve (task 10.7b): no formula, the mean return of each update
+    expect(nativeTitle(panel("ppo", "mean_return", null))).toBe("PPO: mean return per update");
+    expect(nativeTitle(panel("actor_critic", "mean_return", null))).toBe("actor-critic: mean return per update");
   });
 
   it("counts the GA's, ES's and NEAT's units in generations", () => {
@@ -172,6 +175,7 @@ describe("notes and titles", () => {
       "round",
       "unit",
     ]);
+    expect([unitName("reinforce"), unitName("actor_critic"), unitName("ppo")]).toEqual(["update", "update", "update"]);
   });
 });
 

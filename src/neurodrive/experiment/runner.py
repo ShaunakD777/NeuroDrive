@@ -39,7 +39,10 @@ wall-clock times. The mirror's rows of that run are then copied again from the c
 behavioural-cloning run (task 6.3), ``train_dagger_run`` a DAgger run (task 6.6; it also saves
 the frames it collected as a dataset, :func:`save_dagger_dataset`), ``train_ga_run`` a
 genetic-algorithm run (task 7.5), ``train_es_run`` an Evolution Strategies run (task 9A.2),
-``train_neat_run`` a NEAT run (task 9B.4a; its checkpoints are DAG network files, ADR-080);
+``train_neat_run`` a NEAT run (task 9B.4a; its checkpoints are DAG network files, ADR-080),
+``train_reinforce_run``, ``train_actor_critic_run`` and ``train_ppo_run`` reinforcement-learning
+runs (task 10.7b, ADR-085: one unit is one policy update; the checkpoint is the policy's mean
+network, which the exam drives deterministically);
 ``sweep_seeds`` runs one
 config once per seed (``nd sweep``, task 4.7a, ADR-033); ``learner_from_config`` rebuilds the
 learner a run folder's config describes, for ``nd resume`` (task 5.7).
@@ -66,22 +69,30 @@ from neurodrive.env.policies import network_policy
 from neurodrive.env.sensors import OBSERVATION_SIZE
 from neurodrive.env.track import Track
 from neurodrive.experiment.config import (
+    ActorCriticRunConfig,
     DaggerRunConfig,
     ESRunConfig,
     GARunConfig,
     ImitationRunConfig,
     NeatRunConfig,
+    PPORunConfig,
     RandomSearchRunConfig,
+    ReinforceRunConfig,
+    RLRunConfig,
     RunConfig,
     ToyRunConfig,
     parse_config,
     resolved,
+    to_actor_critic_settings,
     to_dagger_settings,
     to_es_settings,
     to_ga_settings,
     to_imitation_settings,
     to_neat_settings,
+    to_ppo_settings,
     to_random_search_settings,
+    to_reinforce_settings,
+    to_reward_params,
     to_toy_config,
 )
 from neurodrive.experiment.db import DB_NAME, Mirror
@@ -92,6 +103,10 @@ from neurodrive.learn.evolution.es import ESLearner
 from neurodrive.learn.evolution.ga import GALearner
 from neurodrive.learn.evolution.neat.learner import NeatLearner
 from neurodrive.learn.evolution.random_search import RandomSearchLearner
+from neurodrive.learn.rl.actor_critic import ActorCriticLearner
+from neurodrive.learn.rl.ppo import PPOLearner
+from neurodrive.learn.rl.reinforce import ReinforceLearner
+from neurodrive.learn.rl.rollout import TrackEnv
 from neurodrive.learn.supervised.dagger import DaggerLearner, collected_dataset
 from neurodrive.learn.supervised.demos import (
     DEFAULT_DATASETS_DIR,
@@ -506,6 +521,8 @@ def learner_from_config(
     if isinstance(config, NeatRunConfig):
         track = Track.from_json(Path(tracks_dir) / f"{config.fitness.track}.json")
         return NeatLearner(to_neat_settings(config), track, make_rng(config.seed))
+    if isinstance(config, ReinforceRunConfig | ActorCriticRunConfig | PPORunConfig):
+        return _rl_learner(config, tracks_dir)
     if isinstance(config, ImitationRunConfig):
         _, dataset = pin_dataset(config, datasets_dir)
         return ImitationLearner(to_imitation_settings(config), dataset, make_rng(config.seed))
@@ -515,6 +532,30 @@ def learner_from_config(
         return DaggerLearner(to_dagger_settings(config), dataset, track, make_rng(config.seed))
     toy = to_toy_config(config)
     return ToyLearner(toy, make_rng(toy.seed))
+
+
+def rl_env(config: RLRunConfig, tracks_dir: str | Path = DEFAULT_TRACKS_DIR) -> TrackEnv:
+    """The training world an RL config describes: N cars on its training track, its start ranges
+    and its reward (``TrackEnv`` refuses a held-out track as well)."""
+    env = config.environment
+    return TrackEnv(
+        Track.from_json(Path(tracks_dir) / f"{env.track}.json"),
+        env.cars,
+        target_laps=env.target_laps,
+        lateral_m=env.start_lateral,
+        heading_rad=env.start_heading,
+        reward=to_reward_params(config),
+    )
+
+
+def _rl_learner(config: RLRunConfig, tracks_dir: str | Path) -> Learner:
+    """REINFORCE, the actor-critic or PPO for ``config``, from ``make_rng(seed)``."""
+    env, rng = rl_env(config, tracks_dir), make_rng(config.seed)
+    if isinstance(config, PPORunConfig):
+        return PPOLearner(to_ppo_settings(config), env, rng)
+    if isinstance(config, ActorCriticRunConfig):
+        return ActorCriticLearner(to_actor_critic_settings(config), env, rng)
+    return ReinforceLearner(to_reinforce_settings(config), env, rng)
 
 
 def train_imitation_run(
@@ -744,6 +785,111 @@ def train_neat_run(
     return _train_search_run(config, runs_dir, extra_meta, tracks_dir, on_start)
 
 
+@dataclass(frozen=True)
+class RLRunResult:
+    """What ``train_reinforce_run``, ``train_actor_critic_run`` and ``train_ppo_run`` report:
+    the folder, the status, the policy updates done, the best mean (undiscounted) return of a
+    rollout and the update that drove it, and the last update's mean return."""
+
+    store: RunStore
+    status: str
+    units_done: int
+    best_return: float | None  # None if no update finished
+    best_unit: int
+    last_return: float | None
+
+
+def _train_rl_run(
+    config: RLRunConfig,
+    runs_dir: str | Path,
+    extra_meta: dict | None,
+    tracks_dir: str | Path,
+    on_start: Callable[[RunStore], None] | None,
+) -> RLRunResult:
+    """The steps of every RL ``train_*_run``: the learner from ``make_rng(seed)``, the run folder
+    with the resolved config (``on_start(store)`` then), :func:`run` with the budget and exams."""
+    data = resolved(config)
+    learner = learner_from_config(data, tracks_dir)
+    store = RunStore.create(runs_dir, learner.name, config.tag, data, extra_meta=extra_meta)
+    if on_start is not None:
+        on_start(store)
+    budget = Budget(**config.budget.model_dump())
+    status = run(learner, store, budget, exams=config.exams, tracks_dir=tracks_dir)
+    metrics = store.read_metrics()
+    last = metrics[-1] if metrics else {}
+    return RLRunResult(
+        store,
+        status,
+        len(metrics),
+        last.get("best_return"),
+        last.get("best_unit", 0),
+        last.get("mean_return"),
+    )
+
+
+def train_reinforce_run(
+    config: ReinforceRunConfig,
+    runs_dir: str | Path,
+    extra_meta: dict | None = None,
+    tracks_dir: str | Path = DEFAULT_TRACKS_DIR,
+    on_start: Callable[[RunStore], None] | None = None,
+) -> RLRunResult:
+    """Train one REINFORCE run described by ``config`` under ``runs_dir`` (task 10.7b).
+
+    The learner and its world from ``make_rng(seed)``, the run folder with the resolved config,
+    then :func:`run` with the budget and exams setting. One unit is one policy update; each adds
+    a line to ``extra/episodes.jsonl``.
+    """
+    return _train_rl_run(config, runs_dir, extra_meta, tracks_dir, on_start)
+
+
+def train_actor_critic_run(
+    config: ActorCriticRunConfig,
+    runs_dir: str | Path,
+    extra_meta: dict | None = None,
+    tracks_dir: str | Path = DEFAULT_TRACKS_DIR,
+    on_start: Callable[[RunStore], None] | None = None,
+) -> RLRunResult:
+    """Train one actor-critic run described by ``config`` under ``runs_dir`` (task 10.7b).
+
+    As :func:`train_reinforce_run`; each update also saves the critic that judged it in
+    ``extra/critic/unit_<u>.npz``.
+    """
+    return _train_rl_run(config, runs_dir, extra_meta, tracks_dir, on_start)
+
+
+def train_ppo_run(
+    config: PPORunConfig,
+    runs_dir: str | Path,
+    extra_meta: dict | None = None,
+    tracks_dir: str | Path = DEFAULT_TRACKS_DIR,
+    on_start: Callable[[RunStore], None] | None = None,
+) -> RLRunResult:
+    """Train one PPO run described by ``config`` under ``runs_dir`` (task 10.7b).
+
+    As :func:`train_actor_critic_run`.
+    """
+    return _train_rl_run(config, runs_dir, extra_meta, tracks_dir, on_start)
+
+
+_RL_TRAINERS: dict[type, Callable[..., RLRunResult]] = {
+    ReinforceRunConfig: train_reinforce_run,
+    ActorCriticRunConfig: train_actor_critic_run,
+    PPORunConfig: train_ppo_run,
+}
+
+
+def train_rl_run(
+    config: RLRunConfig,
+    runs_dir: str | Path,
+    extra_meta: dict | None = None,
+    tracks_dir: str | Path = DEFAULT_TRACKS_DIR,
+    on_start: Callable[[RunStore], None] | None = None,
+) -> RLRunResult:
+    """The ``train_*_run`` of ``config``'s RL method (for ``nd train`` and ``nd sweep``)."""
+    return _RL_TRAINERS[type(config)](config, runs_dir, extra_meta, tracks_dir, on_start)
+
+
 _SEED_PART = re.compile(r"^(\d+)(?:-(\d+))?$")
 
 
@@ -779,7 +925,8 @@ def sweep_seeds(
     """Train ``config`` once per seed; returns the sweep id and one result per seed.
 
     The sweep id is ``<YYYYMMDD-HHMMSS>-<method>-<tag>`` (formed like a run id; the method is
-    ``toy_<task>``, ``random_search``, ``imitation``, ``dagger``, ``ga``, ``es`` or ``neat``).
+    ``toy_<task>``, ``random_search``, ``imitation``, ``dagger``, ``ga``, ``es``, ``neat``,
+    ``reinforce``, ``actor_critic`` or ``ppo``).
     Run k gets seed k, tag ``<tag>-s<k>`` (so its resolved config re-creates it on its own) and
     ``"sweep": <id>`` in its ``meta.json``, plus ``"study": <study>`` when ``study`` is given
     (ADR-043). Runs are trained one after another. An imitation or DAgger config's dataset is
@@ -813,6 +960,8 @@ def sweep_seeds(
             results.append(train_es_run(one, runs_dir, extra_meta=meta))
         elif isinstance(one, NeatRunConfig):
             results.append(train_neat_run(one, runs_dir, extra_meta=meta))
+        elif isinstance(one, ReinforceRunConfig | ActorCriticRunConfig | PPORunConfig):
+            results.append(train_rl_run(one, runs_dir, extra_meta=meta))
         else:
             results.append(train_random_search_run(one, runs_dir, extra_meta=meta))
     return sweep_id, results

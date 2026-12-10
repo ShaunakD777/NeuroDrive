@@ -1,0 +1,52 @@
+# Actor-critic (tasks 10.6 and 10.7b, ADR-085): one unit is one policy update.
+# REINFORCE's Gaussian policy (the actor), plus a second network, the critic V(s), that guesses
+# the return from each state. Every action is weighted by its advantage, the return that
+# followed it minus the critic's guess, which removes much of the noise; the critic then
+# learns the returns of the new rollout. The checkpoint is the actor's mean network; the Driving
+# Exam drives it without noise.
+# Train:   uv run python -m neurodrive train --config configs/actor_critic.yaml
+# Resume:  uv run python -m neurodrive resume --run runs/<run_id>
+# Per update: one metrics line, one line of extra/episodes.jsonl and the critic that judged the
+# update in extra/critic/unit_<u>.npz.
+# Format: docs/ARCHITECTURE.md section 6.15 (config v1). The values are the 10.6 check's.
+method: actor_critic
+seed: 0
+tag: default
+network:                    # the actor's mean: the same driving network as every method (rule 2)
+  layer_sizes: [7, 16, 16, 2]
+  hidden_activation: tanh
+  output_activation: tanh
+  init_scheme: xavier
+environment:                # where the policy practises
+  track: train_loop_01      # a training track; held-out tracks are refused
+  cars: 20                  # N episodes per update, driven together in one world
+  target_laps: 2
+  start_lateral: 1.0        # random starts: anywhere on the lap, up to 1 m sideways ...
+  start_heading: 0.1        # ... and turned by up to 0.1 rad, at rest
+reward:                     # r = progress_scale * metres forward - crash_penalty on the crash step
+  progress_scale: 0.1       # reward v1 (ADR-083)
+  crash_penalty: 5.0
+policy:                     # the spread sigma of a = mu + sigma * eps, one per action
+  initial_std: 0.5
+  learn_std: true
+  min_std: 0.05
+  max_std: 1.0
+returns:
+  gamma: 0.99               # the discount; at a timeout the critic's V(s_end) stands in for the rest
+optimizer:                  # the actor's step
+  name: adam
+  learning_rate: 0.001
+critic:                     # the value network V(s): 7 inputs, 1 number out
+  layer_sizes: [7, 16, 16, 1]
+  hidden_activation: tanh
+  output_activation: linear # a value may be any number
+  init_scheme: xavier
+  steps: 10                 # K full-batch steps on the squared error per update
+  optimizer:
+    name: adam
+    learning_rate: 0.003
+budget:
+  units: 300                # 300 updates of 20 cars: about 9 M environment steps in the 10.6 check
+  env_steps: null
+  wall_clock_s: null
+exams: true                 # the Driving Exam at every checkpoint and every better mean return

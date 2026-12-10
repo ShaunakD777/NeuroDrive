@@ -6,7 +6,7 @@
 import type { BudgetTable, ExamStat, MethodCompareGroup, MethodCompareRequest, NativePanel } from "../../api/generated";
 import type { RunGroup } from "./charts";
 import { formatNumber } from "./charts";
-import { methodLabel } from "./runSummary";
+import { isRlMethod, methodLabel } from "./runSummary";
 
 export type ExamMetric = MethodCompareRequest["metric"];
 export type Budget = MethodCompareRequest["budget"];
@@ -161,7 +161,9 @@ export function nativeTitle(panel: NativePanel): string {
           ? panel.method === "es"
             ? "best centre's fitness so far"
             : "best fitness so far"
-          : panel.metric.replaceAll("_", " ");
+          : panel.metric === "mean_return"
+            ? "mean return per update"
+            : panel.metric.replaceAll("_", " ");
   const formula = panel.formula ? ` (${panel.formula.replaceAll("_", " ")} formula)` : "";
   return `${methodLabel(panel.method)}: ${metric}${formula}`;
 }
@@ -171,6 +173,7 @@ export function unitName(method: string): string {
   if (method === "imitation") return "epoch";
   if (method === "dagger") return "round";
   if (method === "ga" || method === "es" || method === "neat") return "generation";
+  if (isRlMethod(method)) return "update";
   return "unit";
 }
 
