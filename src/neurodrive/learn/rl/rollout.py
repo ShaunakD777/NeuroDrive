@@ -18,7 +18,9 @@ and flags come from ``env/feedback.step_with_feedback`` (reward v1, ADR-083).
    for every car that was running before the step;
 3. put the rows car by car (each car's steps in time order), so the rows of one episode are
    contiguous and its last row carries its ending flag; ``learn/rl/returns.returns_to_go`` can
-   then run over all rows at once without one episode's return leaking into the next.
+   then run over all rows at once without one episode's return leaking into the next;
+4. keep each car's **final observation**, the state after its last step (task 10.6): a critic
+   completes the return of an episode the clock cut with its guess V(s_end) (ADR-083).
 
 The rows are the budget: every row is one environment step (a car-step driven while running,
 the ledger of ARCHITECTURE §6.12).
@@ -167,6 +169,7 @@ class TrackEnv:
                 raise ValueError(f"starts need {self.n} arc lengths and {self.n} offsets")
             self.starts = (s0, lateral)
         self._obs = np.zeros((self.n, OBSERVATION_SIZE))
+        self._stepped = np.ones(self.n, dtype=bool)  # cars that moved in the last step
         self._ready = False
 
     @property
@@ -199,12 +202,18 @@ class TrackEnv:
                 heading_jitter=self.heading_rad,
             )
         self._obs = np.zeros((self.n, OBSERVATION_SIZE))
+        self._stepped = np.ones(self.n, dtype=bool)
         self._ready = True
         return self.observe()
 
     def observe(self) -> Array:
-        """The 7 observations of every car, (N, 7); cars that stopped keep their last ones."""
-        run = self.world.running
+        """The 7 observations of every car, (N, 7).
+
+        Built for every car that moved in the last step, the ones that stopped in it included, so
+        a car that has stopped keeps the observation of the moment it stopped (its final
+        observation, task 10.6).
+        """
+        run = self._stepped
         cars = self.world.cars
         if run.any():
             self._obs[run] = build_observation(
@@ -226,6 +235,7 @@ class TrackEnv:
         if a.shape != (self.n, ACTION_SIZE):
             raise ValueError(f"actions must have shape ({self.n}, {ACTION_SIZE}), got {a.shape}")
         a = np.clip(a, -1.0, 1.0)
+        self._stepped = self.world.running.copy()
         return step_with_feedback(self.world, a[:, 0], a[:, 1], self.reward)
 
 
@@ -236,7 +246,8 @@ class Rollout:
     Per row (R rows): ``observations`` (R, D), ``actions`` (R, A) as drawn, ``log_probs`` (R,)
     log pi(a | s) under the policy that drove, ``rewards``, ``terminated``, ``truncated`` (R,),
     ``episode`` (R,) the car. Per episode (M = N): ``returns`` (the undiscounted sum of its
-    rewards), ``lengths`` (its rows) and ``status`` (how it ended, the world's ``Status``).
+    rewards), ``lengths`` (its rows), ``status`` (how it ended, the world's ``Status``) and
+    ``final_observations`` (M, D), the observation after its last step (task 10.6).
     """
 
     observations: Array
@@ -249,6 +260,7 @@ class Rollout:
     returns: Array
     lengths: NDArray[np.int64]
     status: NDArray[np.int8]
+    final_observations: Array
 
     @property
     def n_rows(self) -> int:
@@ -317,4 +329,5 @@ def collect(
         returns=np.bincount(episode, weights=rewards, minlength=env.n),
         lengths=lengths,
         status=env.status.copy(),
+        final_observations=obs,  # observe() after the last step: every car's final state
     )

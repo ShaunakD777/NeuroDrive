@@ -2820,3 +2820,32 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   its signal is a large number times pure noise.
 - Open question: is seed 1's plateau a variance problem a baseline (10.6) fixes, or a real local
   optimum? And how much of the lap is memorised bend order rather than driving?
+
+### 2026-12-10 — Task 10.6 Baseline + critic
+- Concept: a baseline b(s) subtracted from the return leaves the policy gradient's average
+  unchanged and only changes its noise; the best practical baseline is a learned value function,
+  the critic V(s), trained by regression on the returns it sees. Actor (the policy) + critic =
+  actor-critic; each action is judged by its advantage A_t = G_t − V(s_t). A critic also lets an
+  episode stopped by the clock be completed with its guess V(s_end) (bootstrapping, ADR-083).
+- Key equation(s) in words: g_hat = (1/M) Σ (G_t − V(s_t)) ∇ log π(a_t | s_t); the critic
+  minimises the mean of (V(s_t) − G_t)², the targets held fixed. Bandit example: the variance of
+  one estimate is 21.75 with no baseline, 10.5 with the average reward, 191.75 with a bad guess,
+  while the average stays the exact gradient 2.
+- What we observed: on the corridor a good driver's gradient variance fell 50 to 10,000 times
+  with any baseline, because every return is about 100 and one constant removes that; for drivers
+  that steer into the walls only 30–43 % went, and the critic did no better than the batch's
+  mean return. The corridor was learned as with REINFORCE (98–99 in every seed). On
+  `train_loop_01` (seeds 0–2, paired with 10.5): seed 2 lapped from every exam start 5 updates
+  sooner; seed 0's noisy policy learned better and more steadily (91 % of training drives
+  finished against 77 %, no collapse, gradients 3–4× smaller) but its mean network lapped 6/10 at
+  best where REINFORCE's lapped 10/10; seed 1 stayed on the same plateau although its critic
+  explained 72 % of the returns' spread. Both hypotheses on the variance (V1) and the track (T1)
+  failed as stated.
+- Surprise or difficulty: that the explained variance is a poor sign of a good critic once the
+  policy is good (returns that hardly differ leave nothing to explain); that removing the
+  bootstrap at the time limit leaves driving intact but makes the critic's error 3,000 times
+  larger, because the return then depends on the time left, which the car cannot see; and that
+  a calmer gradient for the noisy policy did not give a better mean network for the exam.
+- Open question: should RL checkpoints be judged on the noisy policy as well as on the mean, or
+  chosen by a rule that rewards stability? Does PPO's limit on how far the policy moves (10.7)
+  stop the mean network's jumping between a lap and a crash?

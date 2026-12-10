@@ -7,6 +7,7 @@ from neurodrive.core.nn.init import init_network
 from neurodrive.core.nn.spec import NetworkSpec
 from neurodrive.core.rng import make_rng
 from neurodrive.env.feedback import step_with_feedback
+from neurodrive.env.sensors import build_observation, edge_grid
 from neurodrive.env.track import Track
 from neurodrive.env.world import Status, World, WorldConfig
 from neurodrive.experiment.exam import DEFAULT_TRACKS_DIR, exam_starts
@@ -50,6 +51,21 @@ def test_rows_are_grouped_by_car_and_each_episode_ends_on_its_last_row() -> None
     assert ro.lengths.max() <= 100
     np.testing.assert_array_equal(ro.returns, np.bincount(ro.episode, weights=ro.rewards))
     assert ro.observations.shape == (ro.n_rows, 1) and ro.actions.shape == (ro.n_rows, 1)
+
+
+def test_corridor_final_observations_are_the_states_after_the_last_step() -> None:
+    """x / W after each car's last move: past a wall for a crash, inside for a timeout."""
+    env = CorridorEnv(9, starts=EVAL_STARTS)
+    ro = collect(corridor_policy(3), env, make_rng(1))
+    np.testing.assert_array_equal(ro.final_observations, env.observe())
+    p = env.params
+    for car in range(9):
+        last = ro.first_rows[car] + ro.lengths[car] - 1
+        move = p.dt * p.max_speed * np.clip(ro.actions[last, 0], -1.0, 1.0) / p.half_width
+        assert ro.final_observations[car, 0] == pytest.approx(ro.observations[last, 0] + move)
+        crashed = ro.status[car] == Status.CRASHED
+        assert (abs(ro.final_observations[car, 0]) >= 1.0) == crashed
+    assert (ro.status == Status.TIMEOUT).any() and (ro.status == Status.CRASHED).any()
 
 
 def test_replaying_each_cars_actions_alone_gives_its_rows_bit_for_bit() -> None:
@@ -153,6 +169,14 @@ def test_track_rows_replay_through_step_with_feedback(track_rollout) -> None:
     # reward v1 over a drive: 0.1 * progress - 5 * crashed (ADR-083)
     crashed = ro.status == Status.CRASHED
     np.testing.assert_allclose(ro.returns, 0.1 * world.progress - 5.0 * crashed, atol=1e-9)
+    # each car's final observation is built where it stopped (stopped cars stay frozen)
+    c = world.cars
+    final = build_observation(
+        edge_grid(TRACK), c.x, c.y, c.psi, c.v, world.road_heading, world.params.v_max
+    )
+    np.testing.assert_allclose(ro.final_observations, final, rtol=0, atol=1e-12)
+    last_rows = ro.observations[ro.first_rows + ro.lengths - 1]
+    assert not np.array_equal(ro.final_observations, last_rows)  # the state after, not before
 
 
 def test_track_rows_are_whole_episodes(track_rollout) -> None:

@@ -66,6 +66,7 @@ def hand_rollout(actions, rewards, terminated, truncated, episode) -> Rollout:
         returns=np.bincount(episode, weights=rewards, minlength=m),
         lengths=np.bincount(episode, minlength=m).astype(np.int64),
         status=np.full(m, Status.CRASHED, dtype=np.int8),
+        final_observations=np.zeros((m, 1)),
     )
 
 

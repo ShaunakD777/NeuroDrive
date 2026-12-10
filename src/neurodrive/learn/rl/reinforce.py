@@ -49,7 +49,7 @@ from numpy.typing import NDArray
 from neurodrive.core.nn.init import init_network
 from neurodrive.core.nn.network import Network
 from neurodrive.core.nn.spec import NetworkSpec
-from neurodrive.core.optim import make_optimizer
+from neurodrive.core.optim import Optimizer, make_optimizer
 from neurodrive.core.rng import Rng, child_rng
 from neurodrive.env.world import Status
 from neurodrive.learn.base import LearnerState, UnitResult, generator_state, set_generator_state
@@ -138,6 +138,44 @@ def _flat(arrays: list[Array]) -> Array:
     return np.concatenate([np.ravel(a) for a in arrays])
 
 
+def _finite(arrays: list[Array]) -> bool:
+    return all(np.isfinite(a).all() for a in arrays)
+
+
+def optimizer_state(
+    optimizer: Optimizer, prefix: str, info_key: str
+) -> tuple[dict[str, np.ndarray], dict[str, Any]]:
+    """An optimizer's memory as named arrays ``<prefix>_<buffer>_<i>`` and an info dict.
+
+    The info holds ``<info_key>_buffers`` (how many arrays each buffer has) and
+    ``<info_key>_t`` (Adam's step count, or None).
+    """
+    arrays: dict[str, np.ndarray] = {}
+    buffers = {}
+    for name in _OPTIMIZER_BUFFERS:
+        values = getattr(optimizer, name, None)
+        if values is not None:
+            buffers[name] = len(values)
+            arrays.update({f"{prefix}_{name}_{i}": v for i, v in enumerate(values)})
+    info = {f"{info_key}_buffers": buffers, f"{info_key}_t": getattr(optimizer, "t", None)}
+    return arrays, info
+
+
+def restore_optimizer(
+    optimizer: Optimizer,
+    arrays: dict[str, np.ndarray],
+    info: dict[str, Any],
+    prefix: str,
+    info_key: str,
+) -> None:
+    """Put back what :func:`optimizer_state` saved."""
+    for name, count in info[f"{info_key}_buffers"].items():
+        values = [np.array(arrays[f"{prefix}_{name}_{i}"], dtype=np.float64) for i in range(count)]
+        setattr(optimizer, name, values)
+    if info[f"{info_key}_t"] is not None:
+        optimizer.t = info[f"{info_key}_t"]
+
+
 class ReinforceLearner:
     """REINFORCE as a learner (learner v1, resumable; ADR-084).
 
@@ -176,6 +214,18 @@ class ReinforceLearner:
     def train_unit(self) -> UnitResult:
         """Collect a rollout, estimate g_hat, step theta up it, report."""
         st = self.settings
+        rollout, policy, improved = self._collect()
+        weights = reinforce_weights(rollout, st.gamma, st.weighting)
+        grads, new, std_clipped = self._actor_step(policy, rollout, weights)
+        diverged = not _finite(new)
+        if not diverged:
+            self.policy = policy.with_parameters(new)
+        return self._unit_result(rollout, policy, improved, grads, new, std_clipped, diverged)
+
+    # ----- the pieces of one update, shared with the actor-critic (10.6) ----------------------
+
+    def _collect(self) -> tuple[Rollout, GaussianPolicy, bool]:
+        """Count the unit, drive one rollout, remember its mean network, note a new best."""
         self.units += 1
         policy = self.policy
         rollout = collect(policy, self.env, self.action_rng, self.start_rng, self.step_rng)
@@ -184,25 +234,44 @@ class ReinforceLearner:
         improved = self.best_return is None or mean_return > self.best_return
         if improved:
             self.best_return, self.best_unit = mean_return, self.units
+        return rollout, policy, improved
 
-        grads = policy_gradient(policy, rollout, st.gamma, st.weighting).as_list()
+    def _actor_step(
+        self, policy: GaussianPolicy, rollout: Rollout, weights: Array
+    ) -> tuple[list[Array], list[Array], bool]:
+        """g_hat = sum w grad log pi; the optimizer steps with -g_hat; l kept in its range.
+
+        Returns the gradient, the proposed parameters (not yet taken) and whether l was clipped.
+        """
+        st = self.settings
+        grads = policy.log_prob_gradient(rollout.observations, rollout.actions, weights).as_list()
         if not st.learn_std:
             grads[-1] = np.zeros_like(grads[-1])
-        params = policy.parameters()
-        new = self.optimizer.step(params, [-g for g in grads])
+        new = self.optimizer.step(policy.parameters(), [-g for g in grads])
         low, high = math.log(st.min_std), math.log(st.max_std)
         std_clipped = bool(np.any((new[-1] < low) | (new[-1] > high)))
         new[-1] = np.clip(new[-1], low, high)
-        diverged = not all(np.isfinite(p).all() for p in new)
-        old_flat = _flat(params)
-        if not diverged:
-            self.policy = policy.with_parameters(new)
+        return grads, new, std_clipped
 
+    def _unit_result(
+        self,
+        rollout: Rollout,
+        policy: GaussianPolicy,
+        improved: bool,
+        grads: list[Array],
+        new: list[Array],
+        std_clipped: bool,
+        diverged: bool,
+        more_metrics: dict[str, Any] | None = None,
+        arrays: dict[str, dict[str, Array]] | None = None,
+    ) -> UnitResult:
+        """The unit's metrics line, its episodes line and its budget (``policy`` drove)."""
+        st = self.settings
         g0 = returns_to_go(rollout.rewards, st.gamma, rollout.terminated, rollout.truncated)[
             rollout.first_rows
         ]
         metrics: dict[str, Any] = {
-            "mean_return": mean_return,
+            "mean_return": float(rollout.returns.mean()),
             "best_return": self.best_return,
             "improved": improved,
             "best_unit": self.best_unit,
@@ -220,8 +289,11 @@ class ReinforceLearner:
             "std_clipped": std_clipped,
             "entropy": policy.entropy(),
             "grad_norm": float(np.linalg.norm(_flat(grads))),
-            "step_norm": None if diverged else float(np.linalg.norm(_flat(new) - old_flat)),
+            "step_norm": None
+            if diverged
+            else float(np.linalg.norm(_flat(new) - _flat(policy.parameters()))),
             "theta_norm": float(np.linalg.norm(self.policy.flatten())),
+            **(more_metrics or {}),
         }
         line = {
             "returns": rollout.returns.tolist(),
@@ -234,6 +306,7 @@ class ReinforceLearner:
             diverged=diverged,
             new_best=improved,
             extra={"episodes": line},
+            arrays=arrays or {},
         )
 
     def current_networks(self) -> list[Network]:
@@ -243,20 +316,15 @@ class ReinforceLearner:
     def state(self) -> LearnerState:
         """theta (network and l), the checkpoint, the optimizer's memory, counters, generators."""
         arrays: dict[str, np.ndarray] = {"theta": self.policy.flatten(), "scored": self.scored}
-        buffers = {}
-        for name in _OPTIMIZER_BUFFERS:
-            values = getattr(self.optimizer, name, None)
-            if values is not None:
-                buffers[name] = len(values)
-                arrays.update({f"opt_{name}_{i}": v for i, v in enumerate(values)})
+        opt_arrays, opt_info = optimizer_state(self.optimizer, "opt", "optimizer")
+        arrays.update(opt_arrays)
         return LearnerState(
             arrays=arrays,
             info={
                 "units": self.units,
                 "best_return": self.best_return,
                 "best_unit": self.best_unit,
-                "optimizer_buffers": buffers,
-                "optimizer_t": getattr(self.optimizer, "t", None),
+                **opt_info,
                 "action_rng": generator_state(self.action_rng),
                 "start_rng": generator_state(self.start_rng),
                 "step_rng": generator_state(self.step_rng),
@@ -270,11 +338,7 @@ class ReinforceLearner:
             self.settings.spec, np.array(arrays["theta"], dtype=np.float64)
         )
         self.scored = np.array(arrays["scored"], dtype=np.float64)
-        for name, count in info["optimizer_buffers"].items():
-            values = [np.array(arrays[f"opt_{name}_{i}"], dtype=np.float64) for i in range(count)]
-            setattr(self.optimizer, name, values)
-        if info["optimizer_t"] is not None:
-            self.optimizer.t = info["optimizer_t"]
+        restore_optimizer(self.optimizer, arrays, info, "opt", "optimizer")
         self.units, self.best_return = info["units"], info["best_return"]
         self.best_unit = info["best_unit"]
         set_generator_state(self.action_rng, info["action_rng"])
