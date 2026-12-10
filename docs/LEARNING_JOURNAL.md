@@ -2796,3 +2796,27 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Open question: since some random networks start near the optimum, how should 10.5 show that
   REINFORCE really learns: several seeds, wrong-way starting networks, or the drift (which makes
   "do nothing" crash and needs a learned bias)?
+
+### 2026-12-10 — Task 10.5 REINFORCE
+- Concept: the policy gradient. The world cannot be differentiated, but the policy's own
+  log-probability can: the gradient of the expected return is the average of "return after the
+  action times the score of the action" (the likelihood-ratio identity). REINFORCE drives a batch
+  of episodes, weights every step's score by its return-to-go and steps up that estimate. It is
+  on-policy: every update needs fresh driving.
+- Key equation(s) in words: the estimate is one over the number of episodes, times the sum over
+  every step of the return from that step on, times the gradient of the log-probability of the
+  action drawn there; the optimizer descends, so it is handed minus that.
+- What we observed: on the corridor 100 updates of 16 episodes bring every seed to 97-99 of the
+  optimal 99.5, also the two whose random networks started by steering into the walls (9.9 and
+  22). On the track, two of three seeds learned to lap `train_loop_01` from every exam start in
+  55-84 updates (best laps about 30 s, faster than the expert's 33 s); the third sat for 250
+  updates on a plateau of "drive 300 m fast, then crash". The laps do not transfer: every
+  held-out track crashes, even the same loop driven the other way round.
+- Surprise or difficulty: that vanilla REINFORCE laps at all; I expected slow progress. And how
+  noisy one estimate is: on a one-step problem half of the single estimates point the wrong way,
+  yet their average is the exact gradient. Keeping the clipped action instead of the drawn one
+  breaks learning completely; weighting by the reward instead of the return does not, on the
+  corridor, because there the greedy choice is optimal. σ hardly learned: with returns near 99,
+  its signal is a large number times pure noise.
+- Open question: is seed 1's plateau a variance problem a baseline (10.6) fixes, or a real local
+  optimum? And how much of the lap is memorised bend order rather than driving?
