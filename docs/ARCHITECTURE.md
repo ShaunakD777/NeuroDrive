@@ -126,7 +126,7 @@ neurodrive/
 │  │  ├─ base.py                 Learner contract (v0 since task 3.7), budget counters
 │  │  ├─ supervised/             toy_tasks.py, train_toy.py, datasets.py, demos.py (dataset v1, §6.16), imitation.py, dagger.py
 │  │  ├─ evolution/              random_search.py, genome.py (gene map, genome matrices), ga.py (evaluation and ranking since 7.2; the generation loop and `GALearner` since 7.5), selection.py (tournament and rank selection, 7.3), variation.py (Gaussian mutation and uniform crossover, 7.4), es.py (Evolution Strategies: the gradient estimated from fitness, antithetic pairs, centered ranks and `ESLearner`, 9A.1), neat/ (innovation.py: the innovation tracker, genome.py: node and connection genes, the feed-forward rules, the starting genome and the alignment by innovation number, 9B.1; phenotype.py: `genome_to_network`, the genome's network as a `core/nn/dag.py` DagNetwork, 9B.2; variation.py: weight mutation (perturb or replace), add node, add connection and crossover by innovation number with the fitter parent's structure, 9B.3; speciation.py: the compatibility distance, species around representatives, the adaptive threshold and explicit fitness sharing, and reproduction.py: seats per species by largest remainder, stagnation, elites, parents inside a species and `next_generation`, 9B.4; learner.py: `NeatSettings`, `evaluate_dag_networks` and `NeatLearner`, the generation loop under the learner contract, resumable, 9B.4a)
-│  │  ├─ rl/                     returns.py (returns G_t = r_t + γ G_{t+1} by one backward pass, episode boundaries, bootstrapping at truncations, horizon and half-life of γ, 10.2), gaussian_policy.py, reinforce.py, actor_critic.py, ppo.py
+│  │  ├─ rl/                     returns.py (returns G_t = r_t + γ G_{t+1} by one backward pass, episode boundaries, bootstrapping at truncations, horizon and half-life of γ, 10.2), gaussian_policy.py (mean from the network, learnable log σ, sampling, log π and its gradient, entropy, 10.3), reinforce.py, actor_critic.py, ppo.py
 │  │  └─ hybrid/                 distill.py, pretrain_finetune.py
 │  ├─ experiment/
 │  │  ├─ config.py               Pydantic models for every config file (toy: config v1, §6.15)
@@ -377,6 +377,18 @@ DAG; the runner's exams, `nd exam` and the budget audit use it.
 *Expert (task 5.3):* `env/experts.py: ScriptedExpert` satisfies the protocol but is bound to one
 `World` at construction, because the 7 observations do not hold the privileged state it drives
 by. Its `act` checks the observations' shape and ignores their values; build one expert per world.
+
+*Stochastic (task 10.3, `learn/rl/gaussian_policy.py`):* `GaussianPolicy(network, log_std, rng,
+deterministic)` takes the network's output as the mean μ of an independent bell curve per action,
+with a learnable log σ per action shared by every state (default σ = 0.5). `sample(obs, rng)` draws
+a = μ + σ·ε with ε ~ N(0, 1), one draw per action, and returns a `PolicySample` (actions, means,
+log π per row, the forward trace); `log_prob`, `log_prob_gradient` (the gradient of Σ w_n log π(a_n | s_n)
+over the network's weights and biases, by backpropagation of (a − μ)/σ², and over log σ,
+((a − μ)²/σ² − 1)), `entropy`; parameters in the order [W_0, b_0, …, log σ] (`parameters`,
+`with_parameters`, `flatten`, `unflatten`). `act` draws from its own generator, or in deterministic
+mode returns μ, bit for bit what `MLPPolicy(network)` drives; actions are not clipped (the world
+clips, §6.5; log π belongs to the drawn number). Any network shape, not only 7 → 2. Log σ is not in
+a network file yet (10.5).
 
 ### 6.11 Episode Recording (recording v1)
 Metadata: track, seed, dt, policy reference (run, unit, car indices), physics/observation versions.

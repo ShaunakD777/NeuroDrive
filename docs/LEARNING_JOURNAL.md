@@ -2751,3 +2751,25 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   rule "a real end wins over a bootstrap" needed its own test at the last step.
 - Open question: γ = 0.99 looks 2.3 s ahead at half weight; a car at 20 m/s covers 46 m in that
   time. Is that enough to see the hairpin of `train_loop_01` before braking is too late?
+
+### 2026-12-10 — Task 10.3 Gaussian policy
+- Concept: a stochastic policy gives a distribution over actions and draws from it, so the car
+  explores. Ours is a bell curve per action: the network gives its centre μ, a learnable log σ its
+  width, the same for every state. The log-probability of a drawn action, and its gradient (the
+  score function), say how to change every parameter to make that action more likely.
+- Key equation(s) in words: log π is, for each action, minus half the squared number of σ the
+  action landed from the mean, minus log σ, minus half the log of 2π, added over the actions. Its
+  slope towards the mean is the distance divided by σ²; its slope in log σ is the squared distance
+  in σ units minus 1. Backpropagation carries the first through the network like a loss gradient.
+- What we observed: an action two σ above the mean gives log π −2.23 for that action; the gradient
+  says "move the mean up by 4 per unit, widen σ by 3"; an action dead on the mean says "narrow σ,
+  −1". The gradient check agreed with finite differences on all 436 parameters to better than
+  1e-6, and over 200,000 draws the score function averaged out to zero.
+- Surprise or difficulty: that last fact is the heart of policy gradients: the score function
+  alone carries no information; only weighting it by the return makes some actions win. Also,
+  the worked example's sixth decimal was wrong by hand (rounding ½ ln 2π twice), and the test
+  caught it before the code was blamed.
+- Open question: the mean is a tanh output but the drawn action is clipped by the world; near
+  full throttle about 42 % of draws (μ 0.9, σ 0.5) are clipped yet still pull μ towards values tanh
+  cannot reach. Will that saturate the throttle in 10.5, and do we then need a floor on σ or a
+  squashed Gaussian?
