@@ -117,6 +117,11 @@ Add a term the first time a task uses it. Keep definitions short and concrete.
 | Reward | A small score given after each step in reinforcement learning. |
 | Return | The (discounted) sum of future rewards from a moment onward. |
 | Discount factor (γ) | How much future rewards count compared with immediate ones. |
+| Step reward (reward v1) | NeuroDrive's reward: 0.1 for every metre of forward progress in a step, minus 5 in the step a car crashes (task 10.1, `env/feedback.py`). Over a drive it adds up to a tenth of the progress, minus 5 for a crash, so a fast and a slow two-lap drive earn the same unless future rewards are discounted. |
+| Terminated | An episode that really ended: nothing more can be earned after it. In NeuroDrive a crash, a finish or a stall. The last step's learning target is just its reward. |
+| Truncated | An episode cut off from outside, here by the time limit, although the car could have kept earning. The last step's learning target adds the critic's estimate of what was still to come. |
+| Bootstrapping | Using a learned estimate (the critic's value of the next state) in place of the rewards that were not observed, for example when an episode was truncated. |
+| Reward shaping | Choosing or adding reward terms (a time penalty, a finish bonus, a bigger crash penalty) to steer what a reinforcement learner prefers. A badly shaped reward can be maximised by behaviour nobody wanted, such as crashing early to escape a time penalty. |
 | Policy gradient | Make actions that led to higher return more likely. |
 | Value function / critic | A network that predicts the expected return from a state. |
 | Advantage | How much better an action turned out than the critic expected. |

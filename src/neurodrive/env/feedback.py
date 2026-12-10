@@ -1,0 +1,119 @@
+"""The step-reward tap: a reward for every car after every step, and how its episode ended (§6.7).
+
+The environment offers three kinds of feedback ("taps"): the teacher label (``experts.py``), the
+episode summary (``experiment/metrics.py``) and, here, the **step reward** that reinforcement
+learning learns from.
+
+**Reward v1** (confirmed in task 10.1, ADR-083). For car i in step t:
+
+    r_t = k * ds_t - C * crashed_t
+
+* ``ds_t``: metres of forward progress the car made in this step (the world's ``last_ds``;
+  negative when it drives backwards, 0 for a car that is no longer running);
+* ``k``: reward per metre, ``progress_scale`` = 0.1;
+* ``C``: the crash penalty, ``crash_penalty`` = 5, given once, in the step the car crashes;
+* ``crashed_t``: 1 if the car crashed in this step, else 0.
+
+Example: at 20 m/s with a step of 1/30 s a car moves 0.667 m, r = 0.1 * 0.667 = 0.0667; in the
+step it crashes it moves 0.5 m, r = 0.1 * 0.5 - 5 = -4.95. Over a whole drive the rewards add up
+to k * P - C * (crashed), with P the drive's total progress.
+
+**How the episode ended.** Reinforcement learning has to know whether more reward was still
+possible when a car stopped:
+
+* **terminated**: the drive really ended and nothing more can be earned: the car *crashed*,
+  *finished* its target laps, or *stalled* (the world ends a car that is not moving);
+* **truncated**: the time limit cut off a car that could have kept earning (*timeout*). The car
+  sees no clock, so the cut-off is ours, not the road's; a critic may bootstrap from it.
+
+Each flag is raised once per car, in the step its status changes, and never both. The module uses
+no randomness and changes nothing in the world.
+"""
+
+from dataclasses import dataclass
+
+import numpy as np
+from numpy.typing import ArrayLike, NDArray
+
+from neurodrive.env.world import Status, World
+
+Array = NDArray[np.float64]
+
+TERMINAL_STATUSES = (Status.CRASHED, Status.FINISHED, Status.STALLED)
+TRUNCATING_STATUSES = (Status.TIMEOUT,)
+
+
+@dataclass(frozen=True)
+class RewardParams:
+    """The settings of the step reward r = k * ds - C * crashed.
+
+    ``progress_scale`` is k, the reward per metre of forward progress (must be > 0);
+    ``crash_penalty`` is C, subtracted once in the step a car crashes (must be >= 0).
+    """
+
+    progress_scale: float = 0.1
+    crash_penalty: float = 5.0
+
+    def __post_init__(self) -> None:
+        if not self.progress_scale > 0.0:
+            raise ValueError("progress_scale must be positive")
+        if not self.crash_penalty >= 0.0:
+            raise ValueError("crash_penalty must not be negative")
+
+
+REWARD_V1 = RewardParams()
+
+
+@dataclass(frozen=True)
+class StepFeedback:
+    """What one step gave each of the N cars.
+
+    ``reward``: r for each car (0 for a car that was not running); ``terminated``: True for a car
+    whose drive really ended in this step (crashed, finished or stalled); ``truncated``: True for
+    a car the time limit stopped in this step.
+    """
+
+    reward: Array
+    terminated: NDArray[np.bool_]
+    truncated: NDArray[np.bool_]
+
+
+def step_feedback(
+    world: World, was_running: ArrayLike, params: RewardParams = REWARD_V1
+) -> StepFeedback:
+    """The feedback of the step the world has just taken.
+
+    ``was_running`` is ``world.running`` copied *before* that step. Then:
+
+    1. a car *ended now* if it was running before the step and is not running after it;
+    2. reward = k * ds for every car (ds is 0 for cars that were not running), minus C for each
+       car that ended now with status crashed;
+    3. terminated = ended now with status crashed, finished or stalled; truncated = ended now with
+       status timeout.
+    """
+    before = np.asarray(was_running, dtype=bool)
+    if before.shape != (world.n,):
+        raise ValueError(f"was_running must hold one value per car ({world.n})")
+    ended = before & ~world.running
+    status = world.status
+    crashed = ended & (status == Status.CRASHED)
+    reward = np.where(before, params.progress_scale * world.last_ds, 0.0)
+    reward = reward - params.crash_penalty * crashed
+    return StepFeedback(
+        reward=reward,
+        terminated=ended & np.isin(status, TERMINAL_STATUSES),
+        truncated=ended & np.isin(status, TRUNCATING_STATUSES),
+    )
+
+
+def step_with_feedback(
+    world: World, steer: ArrayLike, throttle: ArrayLike, params: RewardParams = REWARD_V1
+) -> StepFeedback:
+    """Step the world with these actions and return the step's feedback.
+
+    The same as copying ``world.running``, calling ``world.step(steer, throttle)`` and then
+    :func:`step_feedback`, in one call so the copy cannot be forgotten.
+    """
+    was_running = world.running.copy()
+    world.step(steer, throttle)
+    return step_feedback(world, was_running, params)

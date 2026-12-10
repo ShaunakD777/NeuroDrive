@@ -2712,3 +2712,22 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   genomes, a species threshold that does not swing between its limits) change S8b? Can ES's centre
   be protected (an elite or a step-size rule) without losing its generality? What-if, the
   generation race, the evolution charts and lineage do not cover ES or NEAT yet.
+
+### 2026-12-10 — Task 10.1 Reward review + step-reward tap
+- Concept: the step reward, the third feedback tap: a small number after every step instead of a
+  label (imitation) or one score per drive (evolution). And the two ways an episode can stop:
+  terminated (a crash, a finish or a stall: nothing more to earn) and truncated (the time limit
+  cut off a car that could have kept earning).
+- Key equation(s) in words: the reward is a tenth of the metres gained in the step, minus 5 in the
+  step the car crashes; over a drive the rewards add up to a tenth of the progress, minus 5 for a
+  crash. A later critic's target for an episode's last step is the reward alone when terminated,
+  and the reward plus γ times its estimate of the next state when truncated.
+- What we observed: on `train_loop_01` the expert (66 s) and a slow expert (86.5 s) both earn
+  exactly 146.18 for two laps: without a discount the reward cannot see speed. With γ = 0.99 the
+  fast one earns 4.86 against 4.12. The −5 crash penalty is about the whole discounted value of
+  driving on at γ = 0.99, and a finish bonus 1,980 steps away would be worth 0.99^1980 ≈ 2e-9.
+- Surprise or difficulty: the reward we planned in Phase 0 hides its time pressure in the
+  discount factor, which fitness v2 makes explicit with its time bonus. Choosing γ is therefore
+  partly choosing how much a fast lap matters.
+- Open question: will a policy trained with γ = 0.99 (a horizon of about 3 s, 60 m) learn to brake
+  before a hairpin it cannot yet "see" in its return, and does a larger γ help or only add noise?

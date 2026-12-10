@@ -118,7 +118,7 @@ neurodrive/
 │  │  ├─ car.py                  batched kinematic car physics
 │  │  ├─ sensors.py              batched raycasts + observation builder
 │  │  ├─ world.py                World: reset/step for N cars, termination
-│  │  ├─ feedback.py             (planned, not built: the teacher label is `experts.py`, the episode summary `experiment/metrics.py`; the step reward comes with Phase 10)
+│  │  ├─ feedback.py             the step-reward tap: reward v1 and the terminated / truncated flags per car per step (task 10.1); the teacher label is `experts.py`, the episode summary `experiment/metrics.py`
 │  │  ├─ experts.py              scripted expert driver (privileged state)
 │  │  ├─ policies.py             Policy protocol + Keyboard/Neuron/MLP/Population/Expert/Stochastic policies; DagPolicy, DagPopulationPolicy, network_policy (9B.4a)
 │  │  └─ episode.py              episode runner + EpisodeRecording
@@ -270,6 +270,20 @@ ADR and a new version.
     current state of every car. It laps all six tracks from all 10 exam starts.
 - **Step reward** (reward v1): r_t = 0.1·Δs_t (metres of forward progress this step); add −5 on
   the crash step. Revised in Phase 10 via ADR.
+  - *As built (task 10.1, ADR-083: reward v1 confirmed unchanged; the ending flags are an addition
+    within feedback v1):* `env/feedback.py`. `RewardParams(progress_scale k = 0.1,
+    crash_penalty C = 5)`, `REWARD_V1`; `step_feedback(world, was_running, params)` reads a world
+    that has just stepped (`was_running` = `world.running` copied before the step) and returns a
+    `StepFeedback` of three arrays, one value per car: `reward` = k·`last_ds` − C for a car that
+    crashed in this step (0 for a car that was not running), `terminated` (ended in this step by a
+    crash, a finish or a stall: nothing more can be earned, so no bootstrapping) and `truncated`
+    (ended in this step by the time limit: the observation has no clock, so a critic may bootstrap
+    from the last state). Each flag is raised once per car, never both. `step_with_feedback(world,
+    steer, throttle, params)` does the copy, the step and the feedback in one call. Over a drive
+    the rewards sum to k·P − C·crashed. Without discounting the reward is blind to speed (on
+    `train_loop_01` from the exam's starts, the expert and an expert at half its bend speed both
+    earn 146.18 for two laps); speed pays only through the discount γ (γ = 0.99: 4.86 against
+    4.12).
 - **Episode summary** (summary v1): total progress P, laps, crashed (yes/no), steps alive, lap
   times, mean speed, steering smoothness (as built: `experiment/metrics.py: EpisodeMetrics`, task 5.2).
   ~~Fitness v1~~ = P + 200·(laps completed) + (time_limit − finish_time) if finished: planned, never
