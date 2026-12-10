@@ -2773,3 +2773,26 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   full throttle about 42 % of draws (μ 0.9, σ 0.5) are clipped yet still pull μ towards values tanh
   cannot reach. Will that saturate the throttle in 10.5, and do we then need a floor on σ or a
   squashed Gaussian?
+
+### 2026-12-10 — Task 10.4 Toy corridor environment
+- Concept: a Markov decision process is states, actions, a transition and a reward per step. The
+  toy corridor is one small enough to write on four lines: a car's sideways position is the whole
+  state, a sideways speed is the action, and the best policy is known exactly ("full speed to the
+  centre, then hold"). A learner that cannot solve it has a bug; the track is not to blame.
+- Key equation(s) in words: the next position is the old one plus a tenth of a second times the
+  clipped speed (plus drift and push); the reward is one minus the squared position as a share of
+  the half-width, minus 5 in the step the car touches a wall; a wall ends the episode for real
+  (terminated), step 100 only cuts it off (truncated).
+- What we observed: the optimal driver scores 99.53 of a possible 100 on nine starts, doing
+  nothing 73.33, a driver heading for a wall about 1.3. Untrained one-input networks are spread
+  across that whole range: two of five already nearly centre (98.7), two steer into a wall (13
+  and 10), and the policy's noise (σ 0.5) always costs a little more.
+- Surprise or difficulty: the reward's form decides what is learnable. With "−x²" a car near the
+  wall loses 90 by staying but 5 by crashing, so it would learn to crash; paying for every
+  centred step makes survival worth something. Also: a car pushed from the centre at 0.1 m a step
+  crashes in step 11, not 10, because ten additions of 0.1 are 0.9999999999999999 in floating
+  point. And with a crosswind, I first expected the same optimal score as without one, but going
+  against the wind is slower, so it is a little lower (99.47).
+- Open question: since some random networks start near the optimum, how should 10.5 show that
+  REINFORCE really learns: several seeds, wrong-way starting networks, or the drift (which makes
+  "do nothing" crash and needs a learned bias)?
