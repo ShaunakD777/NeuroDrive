@@ -2849,3 +2849,34 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Open question: should RL checkpoints be judged on the noisy policy as well as on the mean, or
   chosen by a rule that rewards stability? Does PPO's limit on how far the policy moves (10.7)
   stop the mean network's jumping between a lap and a crash?
+
+### 2026-12-10 — Task 10.7 GAE and PPO
+- Concept: PPO keeps the actor-critic's two networks and changes two things. The advantage is
+  GAE, a discounted sum of one-step TD errors whose dial λ runs from "trust the critic after one
+  step" (λ = 0) to "real return minus guess" (λ = 1, task 10.6). And each rollout is reused for
+  10 epochs of 32 minibatch steps, made safe by clipping the probability ratio: a row stops
+  pulling once its action is 20 % more (or less) likely than when the car drove.
+- Key equation(s) in words: the TD error is the reward plus the discounted guess for the next
+  state minus the guess for this one; the advantage is the TD errors summed ahead with weight
+  (γλ)^k; the ratio is the new policy's probability of the drawn action over the old one's; the
+  objective is the mean of the smaller of (ratio × advantage) and (ratio clipped to [0.8, 1.2] ×
+  advantage); its gradient is the score function weighted by advantage × ratio on the rows the
+  clip leaves active, zero elsewhere.
+- What we observed: the corridor reached 95 sooner than with the actor-critic (units 10/5/5/0/0
+  against 40/5/25/0/0). On `train_loop_01` the mean network lapped from all 10 exam starts in
+  seeds 0, 2 and 4 (the phase's "3 of 5", first seen here), seed 0 after only 0.09 M environment
+  steps (REINFORCE 0.77 M), and every lapping seed was still lapping at unit 300 with laps 2-3 s
+  faster than REINFORCE's. One update moved the policy little (approximate KL 0.003-0.006); with
+  the clip off, the same update at a high learning rate moved it about 6,500 times further.
+  Seed 1, stuck for REINFORCE and the actor-critic, left its plateau: its noisy policy finished
+  every drive from about unit 75.
+- Surprise or difficulty: in seeds 1 and 3 the noisy policy finished 50 of 50 drives from the
+  exam's starts while its own mean network crashed on every one, running into the first bend at
+  top speed without steering or braking. The network learned to drive the states its wobble
+  produces; without the wobble it never reaches them. The exam, which drives the mean, missed two
+  working drivers. Seed 2 lapped later than REINFORCE (T2 failed), its mean network jumping
+  between 9/10 and a crash.
+- Open question: how should an RL checkpoint be examined and chosen, the noisy policy, the mean,
+  or both, and should σ be allowed to shrink to its floor (the steering σ hit 0.05 in four
+  seeds)? 10.7b and S9 must decide; S9 also asks whether the entropy bonus (left at 0 after a
+  two-seed pilot) changes this.
