@@ -2731,3 +2731,23 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   partly choosing how much a fast lap matters.
 - Open question: will a policy trained with γ = 0.99 (a horizon of about 3 s, 60 m) learn to brake
   before a hairpin it cannot yet "see" in its return, and does a larger γ help or only add noise?
+
+### 2026-12-10 — Task 10.2 Returns and discounting
+- Concept: the return G_t is the reward still to come from step t, with a reward n steps ahead
+  counted γⁿ times. Worked backwards from the end it is one pass over the episode (the
+  reward-to-go). A real end (terminated) cuts the sum to the reward alone; a cut by the clock
+  (truncated), or the end of a recording, continues it with a guess of what would have followed
+  (bootstrapping), 0 until a critic exists.
+- Key equation(s) in words: the return of a step is its reward plus γ times the return of the
+  next step; after a terminated step nothing follows; after a truncated step the critic's value of
+  the next state follows. The effective horizon is 1 / (1 − γ) steps, the half-life ln 0.5 / ln γ.
+- What we observed: rewards 1, 1, −5 at γ = 0.9 give −2.15, −3.5, −5: a crash two steps ahead
+  already makes the first step look bad. A truncated run of rewards 1 is worth 2.71 without a
+  bootstrap and exactly 10 = 1 / (1 − 0.9) with the right one. The expert's ten exam drives give
+  mean returns of 4.86, 12.01, 61.83 and 146.18 at γ = 0.99, 0.995, 0.999 and 1, the 10.1 review's
+  numbers, now from the project's own code.
+- Surprise or difficulty: of five planted bugs, the one that survived the first tests was the
+  quietest: a sequence that ends exactly where a car crashed still added the critic's guess. The
+  rule "a real end wins over a bootstrap" needed its own test at the last step.
+- Open question: γ = 0.99 looks 2.3 s ahead at half weight; a car at 20 m/s covers 46 m in that
+  time. Is that enough to see the hairpin of `train_loop_01` before braking is too late?
