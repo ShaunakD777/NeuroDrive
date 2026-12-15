@@ -458,7 +458,18 @@ def baseline(
 
 @app.command("demo-record")
 def demo_record(
-    teacher: str = typer.Option("expert", help="Who drives: expert (keyboard: task 6.1b)."),
+    teacher: str = typer.Option(
+        "expert", help="Who drives: expert, or network (a trained one, with --run; task 11.1)."
+    ),
+    run: str | None = typer.Option(
+        None, "--run", help="With --teacher network: the run folder, e.g. runs/<run_id>."
+    ),
+    unit: int | None = typer.Option(
+        None,
+        "--unit",
+        help="With --teacher network: the checkpoint that drives (default: the best one on the "
+        "training track).",
+    ),
     track: str = typer.Option("train_loop_01", help="Training track to record on."),
     random_starts: int = typer.Option(
         10, help="Seeded random starts besides the exam's 10 starts (0: exam starts only)."
@@ -487,6 +498,8 @@ def demo_record(
     from neurodrive.env.track import Track
     from neurodrive.experiment.exam import DEFAULT_TRACKS_DIR, EXAM_V1
     from neurodrive.experiment.store import _git_info
+    from neurodrive.experiment.teachers import network_teacher
+    from neurodrive.learn.hybrid.distill import record_network, total_experience
     from neurodrive.learn.supervised.demos import (
         DemoDataset,
         find_dataset,
@@ -496,11 +509,17 @@ def demo_record(
     )
 
     try:
-        if teacher != "expert":
+        if teacher not in ("expert", "network"):
             raise ValueError(
-                f"unknown teacher {teacher!r}; only expert so far (keyboard demos are recorded "
+                f"unknown teacher {teacher!r}; expert or network (keyboard demos are recorded "
                 "from the live session, task 6.1b)"
             )
+        if teacher == "network" and run is None:
+            raise ValueError("--teacher network needs --run <run folder>")
+        if teacher != "network" and (run is not None or unit is not None):
+            raise ValueError("--run and --unit need --teacher network")
+        if teacher == "network" and starts_from is not None:
+            raise ValueError("--starts-from is only for the expert")
         path = DEFAULT_TRACKS_DIR / f"{track}.json"
         if not path.is_file():
             raise ValueError(f"unknown track {track!r}")
@@ -515,16 +534,22 @@ def demo_record(
                 target_laps=EXAM_V1.target_laps,
             )
         else:
-            dataset = record_expert(
-                Track.from_json(path),
-                start_fractions=EXAM_V1.start_fractions,
-                lateral_offsets=EXAM_V1.lateral_offsets,
-                random_starts=random_starts,
-                seed=seed,
-                target_laps=EXAM_V1.target_laps,
-                random_lateral_m=start_lateral,
-                random_heading_rad=start_heading,
-            )
+            starts = {
+                "start_fractions": EXAM_V1.start_fractions,
+                "lateral_offsets": EXAM_V1.lateral_offsets,
+                "random_starts": random_starts,
+                "seed": seed,
+                "target_laps": EXAM_V1.target_laps,
+                "random_lateral_m": start_lateral,
+                "random_heading_rad": start_heading,
+            }
+            if run is not None:
+                found = network_teacher(run, unit)
+                dataset = record_network(
+                    Track.from_json(path), found.network, found.source, **starts
+                )
+            else:
+                dataset = record_expert(Track.from_json(path), **starts)
         folder = save_dataset(dataset, out_dir, tag, provenance=_git_info())
     except (ValueError, FileNotFoundError) as exc:
         typer.echo(str(exc), err=True)
@@ -540,6 +565,16 @@ def demo_record(
         f"({', '.join(f'{n} {s}' for s, n in sorted(outcomes.items()))}); {size / 1e6:.1f} MB"
     )
     typer.echo(f"nearly straight (|steer| < 0.1): {meta['straight_share']:.3f} of the frames")
+    if teacher == "network":
+        source = meta["teacher"]["params"]
+        why = "best on the training track" if source["chosen_by"] == "training" else "named"
+        cost = source["cost"]
+        typer.echo(f"teacher: {source['run']} unit {source['unit']} ({why})")
+        typer.echo(
+            f"experience: {cost['env_steps']:,} environment steps and {cost['demo_frames']:,} "
+            f"demonstration frames to train the teacher + {dataset.n_frames:,} frames here = "
+            f"{total_experience(dataset):,}"
+        )
 
 
 @app.command("demo-merge")

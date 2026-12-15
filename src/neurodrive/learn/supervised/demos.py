@@ -20,6 +20,9 @@ Keyboard demonstrations (task 6.1b, ADR-051): :class:`DemoRecorder` is filled on
 by the live session while a person drives one car; its dataset has teacher ``keyboard`` and the
 label is the clipped action the car was given.
 
+Network demonstrations (task 11.1, ADR-088): ``learn/hybrid/distill.py`` records a trained network
+through the same :func:`record_driver` as the expert; its dataset has teacher kind ``network``.
+
 A dataset is a folder ``<out_dir>/<YYYYMMDD-HHMMSS>-<teacher>-<tag>/`` with
 
 * ``dataset.npz``: ``observation`` (F, 7), ``label`` (F, 2), ``episode`` and ``step`` (F,)
@@ -40,6 +43,7 @@ learned from have changed since.
 import hashlib
 import json
 import re
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -53,6 +57,7 @@ from neurodrive.core.rng import child_rng, make_rng
 from neurodrive.env.car import ACTION_NAMES, ACTION_SIZE, ACTION_VERSION
 from neurodrive.env.episode import PHYSICS_VERSION, EpisodeRecording, run_episode
 from neurodrive.env.experts import DEFAULT_EXPERT, ExpertParams, ScriptedExpert
+from neurodrive.env.policies import Policy
 from neurodrive.env.sensors import OBSERVATION_NAMES, OBSERVATION_SIZE, OBSERVATION_VERSION
 from neurodrive.env.track import Track
 from neurodrive.env.world import Status, World, WorldConfig
@@ -199,19 +204,24 @@ def exam_like_starts(
     return s0, lateral
 
 
-def record_expert(
+def record_driver(
     track: Track,
+    make_policy: Callable[[World], Policy],
+    teacher: dict[str, Any],
     *,
     start_fractions: tuple[float, ...],
     lateral_offsets: tuple[float, ...],
     random_starts: int,
     seed: int,
     target_laps: int = 2,
-    params: ExpertParams = DEFAULT_EXPERT,
     random_lateral_m: float = RANDOM_START_LATERAL,
     random_heading_rad: float = RANDOM_START_HEADING,
 ) -> DemoDataset:
-    """Let the scripted expert drive and keep what it saw and did.
+    """Let a teacher drive and keep what it saw and did.
+
+    ``make_policy(world)`` gives the teacher's driver for one world (the scripted expert needs
+    the world it drives in, a network ignores it); ``teacher`` describes it in the metadata and
+    must have a ``kind``.
 
     1. Refuse a held-out track (protocol rule 7: they are never used for training).
     2. Group "exam": one car per fraction x offset (at rest, along the road), one batch.
@@ -219,9 +229,9 @@ def record_expert(
        length uniform on the lap, sideways uniform on ±``random_lateral_m`` (default 1 m),
        heading offset on ±``random_heading_rad`` (default 0.1 rad; wider ranges since the 6.6
        follow-up, ADR-050), from the ``starts`` stream of ``make_rng(seed)``; one batch.
-    4. Each group is one world with the per-track rules for ``target_laps`` and its own
-       :class:`ScriptedExpert`, driven by ``run_episode``; its frames are cut out by
-       :func:`frames_from_recording`. Episodes are numbered exam starts first.
+    4. Each group is one world with the per-track rules for ``target_laps`` and its own driver,
+       driven by ``run_episode``; its frames are cut out by :func:`frames_from_recording`.
+       Episodes are numbered exam starts first.
 
     The metadata has no ``created_at`` or provenance: :func:`save_dataset` adds them, so two
     recordings with the same arguments are identical.
@@ -258,9 +268,7 @@ def record_expert(
     rows: list[dict[str, np.ndarray]] = []
     episodes: list[dict[str, Any]] = []
     for kind, world in groups:
-        recording = run_episode(
-            world, ScriptedExpert(world, params), seed=seed if kind == "random" else None
-        )
+        recording = run_episode(world, make_policy(world), seed=seed if kind == "random" else None)
         rows.append(frames_from_recording(recording, first_episode=len(episodes)))
         for car, n in enumerate(driven_steps(recording)):
             episodes.append(
@@ -279,7 +287,7 @@ def record_expert(
     frames = int(arrays["observation"].shape[0])
     meta = {
         "dataset_version": DATASET_VERSION,
-        "teacher": {"kind": "expert", "params": asdict(params)},
+        "teacher": teacher,
         "track": track.name,
         "track_split": track.split,
         "starts": {
@@ -304,6 +312,33 @@ def record_expert(
         "car_params": asdict(exam_world.params),
     }
     return DemoDataset(meta=meta, **arrays)
+
+
+def record_expert(
+    track: Track,
+    *,
+    start_fractions: tuple[float, ...],
+    lateral_offsets: tuple[float, ...],
+    random_starts: int,
+    seed: int,
+    target_laps: int = 2,
+    params: ExpertParams = DEFAULT_EXPERT,
+    random_lateral_m: float = RANDOM_START_LATERAL,
+    random_heading_rad: float = RANDOM_START_HEADING,
+) -> DemoDataset:
+    """Let the scripted expert drive and keep what it saw and did (:func:`record_driver`)."""
+    return record_driver(
+        track,
+        lambda world: ScriptedExpert(world, params),
+        {"kind": "expert", "params": asdict(params)},
+        start_fractions=start_fractions,
+        lateral_offsets=lateral_offsets,
+        random_starts=random_starts,
+        seed=seed,
+        target_laps=target_laps,
+        random_lateral_m=random_lateral_m,
+        random_heading_rad=random_heading_rad,
+    )
 
 
 class DemoRecorder:

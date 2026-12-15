@@ -2970,3 +2970,24 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Open questions: would a crash penalty that grows from 0 avoid the standing still? Should σ shrink
   to 0 by the end of training, so that the exam drives the policy that practised? What reward would
   make a racing line pay? Does PPO, given more than 10 M steps, lose generality late as the GA does?
+
+### 2026-12-15 — Task 11.1 Distillation
+- Concept: distillation. A network that one method trained becomes the teacher of a fresh one. The
+  GA only ever heard one score per drive, but its champion can say what to do in every moment, so
+  evolution's feedback becomes labels.
+- Key equation(s) in words: the loss is still the average squared difference between the student's
+  and the teacher's actions. If the same input carries throttle labels 1.0 and 0.6, the best answer
+  is 0.8 and the throttle loss cannot go below 0.04. A network teacher never gives two labels for
+  one input, so nothing but the student's shape and training stands in the way of 0. Total
+  experience = the teacher's training + the frames recorded.
+- What we observed: three GA champions each taught a student. After one or two passes over about
+  50,000 frames every student lapped the training loop from all 10 starts. At epoch 100 less than
+  0.3 % of the variation in the teacher's actions was left unexplained, against 7.4 % for
+  expert-taught networks. The students copied the weaknesses as well: in all 120 held-out drives the
+  student ended the same way as its teacher, in 113 of them within 5 m of the same spot.
+- Surprise or difficulty: two mistakes in our own check. The first students shared the GA's seed and
+  so began as genome 0 of their teacher's first generation (harmless here, but it could have been
+  the winner). And the bar for the loss was so loose that always answering the average would have
+  passed, because a GA champion's actions vary so little.
+- Open question: distillation moved the skill without improving it. Can the student go past its
+  teacher if it continues with another kind of feedback (11.2, 11.3)?
