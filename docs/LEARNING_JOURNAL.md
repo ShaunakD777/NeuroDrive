@@ -2712,3 +2712,261 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   genomes, a species threshold that does not swing between its limits) change S8b? Can ES's centre
   be protected (an elite or a step-size rule) without losing its generality? What-if, the
   generation race, the evolution charts and lineage do not cover ES or NEAT yet.
+
+### 2026-12-10 — Task 10.1 Reward review + step-reward tap
+- Concept: the step reward, the third feedback tap: a small number after every step instead of a
+  label (imitation) or one score per drive (evolution). And the two ways an episode can stop:
+  terminated (a crash, a finish or a stall: nothing more to earn) and truncated (the time limit
+  cut off a car that could have kept earning).
+- Key equation(s) in words: the reward is a tenth of the metres gained in the step, minus 5 in the
+  step the car crashes; over a drive the rewards add up to a tenth of the progress, minus 5 for a
+  crash. A later critic's target for an episode's last step is the reward alone when terminated,
+  and the reward plus γ times its estimate of the next state when truncated.
+- What we observed: on `train_loop_01` the expert (66 s) and a slow expert (86.5 s) both earn
+  exactly 146.18 for two laps: without a discount the reward cannot see speed. With γ = 0.99 the
+  fast one earns 4.86 against 4.12. The −5 crash penalty is about the whole discounted value of
+  driving on at γ = 0.99, and a finish bonus 1,980 steps away would be worth 0.99^1980 ≈ 2e-9.
+- Surprise or difficulty: the reward we planned in Phase 0 hides its time pressure in the
+  discount factor, which fitness v2 makes explicit with its time bonus. Choosing γ is therefore
+  partly choosing how much a fast lap matters.
+- Open question: will a policy trained with γ = 0.99 (a horizon of about 3 s, 60 m) learn to brake
+  before a hairpin it cannot yet "see" in its return, and does a larger γ help or only add noise?
+
+### 2026-12-10 — Task 10.2 Returns and discounting
+- Concept: the return G_t is the reward still to come from step t, with a reward n steps ahead
+  counted γⁿ times. Worked backwards from the end it is one pass over the episode (the
+  reward-to-go). A real end (terminated) cuts the sum to the reward alone; a cut by the clock
+  (truncated), or the end of a recording, continues it with a guess of what would have followed
+  (bootstrapping), 0 until a critic exists.
+- Key equation(s) in words: the return of a step is its reward plus γ times the return of the
+  next step; after a terminated step nothing follows; after a truncated step the critic's value of
+  the next state follows. The effective horizon is 1 / (1 − γ) steps, the half-life ln 0.5 / ln γ.
+- What we observed: rewards 1, 1, −5 at γ = 0.9 give −2.15, −3.5, −5: a crash two steps ahead
+  already makes the first step look bad. A truncated run of rewards 1 is worth 2.71 without a
+  bootstrap and exactly 10 = 1 / (1 − 0.9) with the right one. The expert's ten exam drives give
+  mean returns of 4.86, 12.01, 61.83 and 146.18 at γ = 0.99, 0.995, 0.999 and 1, the 10.1 review's
+  numbers, now from the project's own code.
+- Surprise or difficulty: of five planted bugs, the one that survived the first tests was the
+  quietest: a sequence that ends exactly where a car crashed still added the critic's guess. The
+  rule "a real end wins over a bootstrap" needed its own test at the last step.
+- Open question: γ = 0.99 looks 2.3 s ahead at half weight; a car at 20 m/s covers 46 m in that
+  time. Is that enough to see the hairpin of `train_loop_01` before braking is too late?
+
+### 2026-12-10 — Task 10.3 Gaussian policy
+- Concept: a stochastic policy gives a distribution over actions and draws from it, so the car
+  explores. Ours is a bell curve per action: the network gives its centre μ, a learnable log σ its
+  width, the same for every state. The log-probability of a drawn action, and its gradient (the
+  score function), say how to change every parameter to make that action more likely.
+- Key equation(s) in words: log π is, for each action, minus half the squared number of σ the
+  action landed from the mean, minus log σ, minus half the log of 2π, added over the actions. Its
+  slope towards the mean is the distance divided by σ²; its slope in log σ is the squared distance
+  in σ units minus 1. Backpropagation carries the first through the network like a loss gradient.
+- What we observed: an action two σ above the mean gives log π −2.23 for that action; the gradient
+  says "move the mean up by 4 per unit, widen σ by 3"; an action dead on the mean says "narrow σ,
+  −1". The gradient check agreed with finite differences on all 436 parameters to better than
+  1e-6, and over 200,000 draws the score function averaged out to zero.
+- Surprise or difficulty: that last fact is the heart of policy gradients: the score function
+  alone carries no information; only weighting it by the return makes some actions win. Also,
+  the worked example's sixth decimal was wrong by hand (rounding ½ ln 2π twice), and the test
+  caught it before the code was blamed.
+- Open question: the mean is a tanh output but the drawn action is clipped by the world; near
+  full throttle about 42 % of draws (μ 0.9, σ 0.5) are clipped yet still pull μ towards values tanh
+  cannot reach. Will that saturate the throttle in 10.5, and do we then need a floor on σ or a
+  squashed Gaussian?
+
+### 2026-12-10 — Task 10.4 Toy corridor environment
+- Concept: a Markov decision process is states, actions, a transition and a reward per step. The
+  toy corridor is one small enough to write on four lines: a car's sideways position is the whole
+  state, a sideways speed is the action, and the best policy is known exactly ("full speed to the
+  centre, then hold"). A learner that cannot solve it has a bug; the track is not to blame.
+- Key equation(s) in words: the next position is the old one plus a tenth of a second times the
+  clipped speed (plus drift and push); the reward is one minus the squared position as a share of
+  the half-width, minus 5 in the step the car touches a wall; a wall ends the episode for real
+  (terminated), step 100 only cuts it off (truncated).
+- What we observed: the optimal driver scores 99.53 of a possible 100 on nine starts, doing
+  nothing 73.33, a driver heading for a wall about 1.3. Untrained one-input networks are spread
+  across that whole range: two of five already nearly centre (98.7), two steer into a wall (13
+  and 10), and the policy's noise (σ 0.5) always costs a little more.
+- Surprise or difficulty: the reward's form decides what is learnable. With "−x²" a car near the
+  wall loses 90 by staying but 5 by crashing, so it would learn to crash; paying for every
+  centred step makes survival worth something. Also: a car pushed from the centre at 0.1 m a step
+  crashes in step 11, not 10, because ten additions of 0.1 are 0.9999999999999999 in floating
+  point. And with a crosswind, I first expected the same optimal score as without one, but going
+  against the wind is slower, so it is a little lower (99.47).
+- Open question: since some random networks start near the optimum, how should 10.5 show that
+  REINFORCE really learns: several seeds, wrong-way starting networks, or the drift (which makes
+  "do nothing" crash and needs a learned bias)?
+
+### 2026-12-10 — Task 10.5 REINFORCE
+- Concept: the policy gradient. The world cannot be differentiated, but the policy's own
+  log-probability can: the gradient of the expected return is the average of "return after the
+  action times the score of the action" (the likelihood-ratio identity). REINFORCE drives a batch
+  of episodes, weights every step's score by its return-to-go and steps up that estimate. It is
+  on-policy: every update needs fresh driving.
+- Key equation(s) in words: the estimate is one over the number of episodes, times the sum over
+  every step of the return from that step on, times the gradient of the log-probability of the
+  action drawn there; the optimizer descends, so it is handed minus that.
+- What we observed: on the corridor 100 updates of 16 episodes bring every seed to 97-99 of the
+  optimal 99.5, also the two whose random networks started by steering into the walls (9.9 and
+  22). On the track, two of three seeds learned to lap `train_loop_01` from every exam start in
+  55-84 updates (best laps about 30 s, faster than the expert's 33 s); the third sat for 250
+  updates on a plateau of "drive 300 m fast, then crash". The laps do not transfer: every
+  held-out track crashes, even the same loop driven the other way round.
+- Surprise or difficulty: that vanilla REINFORCE laps at all; I expected slow progress. And how
+  noisy one estimate is: on a one-step problem half of the single estimates point the wrong way,
+  yet their average is the exact gradient. Keeping the clipped action instead of the drawn one
+  breaks learning completely; weighting by the reward instead of the return does not, on the
+  corridor, because there the greedy choice is optimal. σ hardly learned: with returns near 99,
+  its signal is a large number times pure noise.
+- Open question: is seed 1's plateau a variance problem a baseline (10.6) fixes, or a real local
+  optimum? And how much of the lap is memorised bend order rather than driving?
+
+### 2026-12-10 — Task 10.6 Baseline + critic
+- Concept: a baseline b(s) subtracted from the return leaves the policy gradient's average
+  unchanged and only changes its noise; the best practical baseline is a learned value function,
+  the critic V(s), trained by regression on the returns it sees. Actor (the policy) + critic =
+  actor-critic; each action is judged by its advantage A_t = G_t − V(s_t). A critic also lets an
+  episode stopped by the clock be completed with its guess V(s_end) (bootstrapping, ADR-083).
+- Key equation(s) in words: g_hat = (1/M) Σ (G_t − V(s_t)) ∇ log π(a_t | s_t); the critic
+  minimises the mean of (V(s_t) − G_t)², the targets held fixed. Bandit example: the variance of
+  one estimate is 21.75 with no baseline, 10.5 with the average reward, 191.75 with a bad guess,
+  while the average stays the exact gradient 2.
+- What we observed: on the corridor a good driver's gradient variance fell 50 to 10,000 times
+  with any baseline, because every return is about 100 and one constant removes that; for drivers
+  that steer into the walls only 30–43 % went, and the critic did no better than the batch's
+  mean return. The corridor was learned as with REINFORCE (98–99 in every seed). On
+  `train_loop_01` (seeds 0–2, paired with 10.5): seed 2 lapped from every exam start 5 updates
+  sooner; seed 0's noisy policy learned better and more steadily (91 % of training drives
+  finished against 77 %, no collapse, gradients 3–4× smaller) but its mean network lapped 6/10 at
+  best where REINFORCE's lapped 10/10; seed 1 stayed on the same plateau although its critic
+  explained 72 % of the returns' spread. Both hypotheses on the variance (V1) and the track (T1)
+  failed as stated.
+- Surprise or difficulty: that the explained variance is a poor sign of a good critic once the
+  policy is good (returns that hardly differ leave nothing to explain); that removing the
+  bootstrap at the time limit leaves driving intact but makes the critic's error 3,000 times
+  larger, because the return then depends on the time left, which the car cannot see; and that
+  a calmer gradient for the noisy policy did not give a better mean network for the exam.
+- Open question: should RL checkpoints be judged on the noisy policy as well as on the mean, or
+  chosen by a rule that rewards stability? Does PPO's limit on how far the policy moves (10.7)
+  stop the mean network's jumping between a lap and a crash?
+
+### 2026-12-10 — Task 10.7 GAE and PPO
+- Concept: PPO keeps the actor-critic's two networks and changes two things. The advantage is
+  GAE, a discounted sum of one-step TD errors whose dial λ runs from "trust the critic after one
+  step" (λ = 0) to "real return minus guess" (λ = 1, task 10.6). And each rollout is reused for
+  10 epochs of 32 minibatch steps, made safe by clipping the probability ratio: a row stops
+  pulling once its action is 20 % more (or less) likely than when the car drove.
+- Key equation(s) in words: the TD error is the reward plus the discounted guess for the next
+  state minus the guess for this one; the advantage is the TD errors summed ahead with weight
+  (γλ)^k; the ratio is the new policy's probability of the drawn action over the old one's; the
+  objective is the mean of the smaller of (ratio × advantage) and (ratio clipped to [0.8, 1.2] ×
+  advantage); its gradient is the score function weighted by advantage × ratio on the rows the
+  clip leaves active, zero elsewhere.
+- What we observed: the corridor reached 95 sooner than with the actor-critic (units 10/5/5/0/0
+  against 40/5/25/0/0). On `train_loop_01` the mean network lapped from all 10 exam starts in
+  seeds 0, 2 and 4 (the phase's "3 of 5", first seen here), seed 0 after only 0.09 M environment
+  steps (REINFORCE 0.77 M), and every lapping seed was still lapping at unit 300 with laps 2-3 s
+  faster than REINFORCE's. One update moved the policy little (approximate KL 0.003-0.006); with
+  the clip off, the same update at a high learning rate moved it about 6,500 times further.
+  Seed 1, stuck for REINFORCE and the actor-critic, left its plateau: its noisy policy finished
+  every drive from about unit 75.
+- Surprise or difficulty: in seeds 1 and 3 the noisy policy finished 50 of 50 drives from the
+  exam's starts while its own mean network crashed on every one, running into the first bend at
+  top speed without steering or braking. The network learned to drive the states its wobble
+  produces; without the wobble it never reaches them. The exam, which drives the mean, missed two
+  working drivers. Seed 2 lapped later than REINFORCE (T2 failed), its mean network jumping
+  between 9/10 and a crash.
+- Open question: how should an RL checkpoint be examined and chosen, the noisy policy, the mean,
+  or both, and should σ be allowed to shrink to its floor (the steering σ hit 0.05 in four
+  seeds)? 10.7b and S9 must decide; S9 also asks whether the entropy bonus (left at 0 after a
+  two-seed pilot) changes this.
+
+### 2026-12-10 — Task 10.7b RL configs and runs
+- Concept: a method's native metric against the shared exam. RL optimises the return, its own
+  number, which is read in its own panel; only the Driving Exam is compared across methods. The
+  three RL learners became full methods (configs, `nd train` / `sweep` / `resume`, Training,
+  Timeline, Compare), with no change to what they learn.
+- Key equation(s) in words: one update costs the sum of the steps its cars drove before their
+  episodes ended (3 cars driving 1,800, 300 and 60 steps cost 2,160). Its native number is the
+  mean over the cars of the undiscounted return G = 0.1 × metres − 5 × crashed (146.2, 15 and −2
+  give 53.07).
+- What we observed: building the learner from the shipped config gives bit for bit the same
+  updates as the check scripts' direct construction, for all three methods. A PPO run killed hard
+  after update 3 and resumed was identical to an uninterrupted run in every metric, episode,
+  critic file, checkpoint and exam drive. Both the budget audit's independent step count and the
+  episode lengths match the ledger. The `reward` section reaches the world: doubling k doubles
+  every return of the first rollout.
+- Surprise or difficulty: almost nothing was new code. The decisions were the hard part: what
+  Compare should draw for RL (the per-update mean, which can fall, rather than a best-so-far
+  that hides collapses), and whether to examine the noisy policy (not yet: the exam stays
+  deterministic as the protocol says).
+- Open question: should a stochastic exam be added before Study S9, so that a policy that laps
+  only with its noise is not scored as a crash?
+
+### 2026-12-15 — Task 10.8 RL views
+- Concept: reading a critic against reality. At every step the critic forecasts the reward still to
+  come (V); the drive then shows what really came (G); the gap A = G − V is the advantage the
+  learner trains on. All three are now on the look-back strip, with the step reward, and the
+  policy's spread σ is a chart in the Timeline.
+- Key equation(s) in words: the return from a step is its reward plus γ times the return from the
+  next step; after a crash nothing follows, for a car still driving the critic's guess stands in.
+  Rewards 0.05, 0.05, −4.96 with γ 0.9 give returns −3.9226, −4.414, −4.96.
+- What we observed (PPO runs of 10.7, unit 300, the 10 exam starts on `train_loop_01`): in seeds 1
+  and 3 every car crashes, and one step before the crash the critic still expects 8.4 (median).
+  30 steps before it, it expects about 9 and the car gets about −0.9. In seeds 0, 2 and 4, whose cars all finish, the
+  average advantage over a drive is close to 0 (median 0.06 to 0.10): there the critic is right.
+- Surprise or difficulty: the Brief predicted that the value would fall before the bend where seed 1
+  crashes. It does not. The critic learned from the noisy policy, which gets through that bend, so
+  it has no reason to expect trouble. It is as blind to the finish: 30 steps before it, it expects
+  8 to 9 where about 2.5 is left, because no input says how much of the race remains.
+- Open question: would a critic trained on the mean network's own drives see the crash coming, and
+  would the policy then learn to brake there without its noise?
+
+### 2026-12-15 — Task 10.9 Study S9
+- Concept: reward design. The reward is all RL is told about driving well, and it pays for what it
+  says, not for what was meant. An ablation changes one setting and keeps the rest, so a change in
+  behaviour has one possible cause.
+- Key equation(s) in words: the step reward is 0.1 × metres forward, minus the crash penalty C in the
+  step a car crashes, minus b × the distance from the centreline. Rewards of 0.5 at offsets 0, 2 and
+  −1 m with b = 0.1 and γ = 0.9 give a return of 1.094 instead of 1.355.
+- What we observed: a centring penalty of 0.01 moved the car 1.8 m closer to the middle, so reward
+  design does change the line. No run found a racing line: 54 of 59 finishing runs hug the inside of
+  the loop, the cheapest way to collect centreline progress. Imitation lapped after 0.039 M frames,
+  PPO after 1.01 M steps (7 of 10 seeds), the GA after 6.65 M (7 of 10). Without a crash penalty all
+  ten seeds learned to finish.
+- Surprise or difficulty: the crash penalty can teach a beginner to stand still. In seed 12 the same
+  first practice drives were worth −0.44 with the penalty and +0.31 without it; with it, PPO stood
+  still for 8,316 of 8,330 updates. And the network the exam drives is not the one that practised:
+  the default's median T is 0.00 without its noise and 0.89 with it.
+- Open question: would a crash penalty that starts at 0 and grows keep the careful driving without the
+  standing still? And should σ shrink to 0 by the end of training, so the mean network is also the
+  one that practised?
+
+### 2026-12-15 — Phase 10 complete (tag `phase-10`)
+- What was built: the third feedback channel, a reward after every step, with separate flags for a
+  drive that ended and one cut off by the clock (10.1); returns and discounting (10.2); a Gaussian
+  policy whose network gives the mean action and whose spread σ is learned (10.3); a toy corridor
+  with a known best answer (10.4). On these, three learners from first principles: REINFORCE (10.5),
+  the actor-critic, where a second network learns what to expect (10.6), and PPO with GAE, the
+  clipped objective and an entropy bonus (10.7). They became full methods with configs, sweeps,
+  exact resume, budgets and exams (10.7b, a task added in 10.5); the views show the reward, the
+  critic's value, the real return and the advantage along a drive, and σ over training (10.8, api
+  v1.33). Study S9 ablated the reward, the discount and the entropy bonus and compared PPO with
+  evolution and imitation (10.9). At the closing check 2,729 Python tests (one skipped without
+  PyTorch), 366 web unit tests and all 107 browser tests passed, and so did every pre-commit hook.
+- What was learned: RL is told how good each step was, never what to do, so it learns what the
+  reward says and not what was meant. PPO laps the training loop in 3 of 5 seeds (10.7) and 7 of 10
+  (S9), in about 28 s. No run drives a racing line: most hug the inside of the loop, where progress
+  along the centreline is cheapest. A small centring penalty moves the car 1.8 m closer to the
+  middle. The fine for crashing can teach a beginner to stand still (found after the runs, not yet
+  tested). And the policy that practises, with noise, is a different driver from its mean network,
+  which the exam tests: either can finish where the other crashes.
+- Decisions: ADR-083 to ADR-087, all chosen by the user (reward v1 confirmed and the step-reward
+  tap, REINFORCE in Python first, the RL configs and the deterministic exam, the RL views, Study
+  S9 and the centring penalty).
+- Fixed along the way: ten S9 runs stopped when Windows refused to rename a saved state that
+  another program had open; every atomic write of a run folder now retries, and the runs continued
+  from their last saved update.
+- Open questions: would a crash penalty that grows from 0 avoid the standing still? Should σ shrink
+  to 0 by the end of training, so that the exam drives the policy that practised? What reward would
+  make a racing line pay? Does PPO, given more than 10 M steps, lose generality late as the GA does?

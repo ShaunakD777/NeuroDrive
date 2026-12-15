@@ -14,6 +14,8 @@ const points = (steps: number[], replace = false): TrailPoints => ({
   x: steps.map((s) => s * 10),
   y: steps.map(() => 0),
   action: steps.map((s) => [s / 100, 0.5]),
+  reward: steps.map((s) => s / 1000),
+  value: steps.map((s) => s + 0.5),
 });
 
 function frame(step: number, car = 0, trail: TrailPoints | null = points([step - 1]), playing = false): FrameMessage {
@@ -36,7 +38,7 @@ function frame(step: number, car = 0, trail: TrailPoints | null = points([step -
         [0, 0],
       ],
     },
-    selected: { index: car, rays: [1, 2, 3, 4, 5], observation: [0, 0, 0, 0, 0, 0, 0], neuron: null, trace: null, explain: null, trail, dag_trace: null, dag_explain: null },
+    selected: { index: car, rays: [1, 2, 3, 4, 5], observation: [0, 0, 0, 0, 0, 0, 0], neuron: null, trace: null, explain: null, trail, returns: null, dag_trace: null, dag_explain: null },
   };
 }
 
@@ -81,6 +83,7 @@ const scenario: ScenarioMessage = {
   ray_angles: [1.05, 0.52, 0, -0.52, -1.05],
   ray_range: 50,
   trail_seconds: 0.2, // 6 steps, so trimming is easy to see
+  feedback: { progress_scale: 0.1, crash_penalty: 5, gamma: 0.99, from_run: false, critic_unit: null },
 };
 
 let sent: { type: string; step?: number }[];
@@ -118,6 +121,17 @@ describe("updateTrail", () => {
       [0.04, 0.5],
     ]);
     expect(updateTrail(trail, 0, points([]), 9).steps).toEqual([]);
+  });
+
+  it("keeps the reward and the value with their steps, or no value without a critic", () => {
+    let trail = updateTrail(null, 0, points([0, 1, 2, 3], true), 0);
+    trail = updateTrail(trail, 0, points([4]), 2);
+    expect(trail.steps).toEqual([2, 3, 4]);
+    expect(trail.reward).toEqual([0.002, 0.003, 0.004]);
+    expect(trail.value).toEqual([2.5, 3.5, 4.5]);
+    const none = updateTrail(null, 0, { ...points([0, 1], true), value: null }, 0);
+    expect(updateTrail(none, 0, { ...points([2]), value: null }, 1).value).toBeNull();
+    expect(updateTrail(none, 0, points([7], true), 0).value).toEqual([7.5]); // a checkpoint with a critic
   });
 
   it("points for another car never join the old car's trail", () => {

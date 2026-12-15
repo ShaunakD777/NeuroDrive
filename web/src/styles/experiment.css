@@ -671,6 +671,58 @@
   grid-column: span 7;
 }
 
+/* Two panels one under the other in one column of the dashboard (task 10.8). */
+.dash-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+
+/* The policy's spread σ (task 10.8): steer and throttle, and the range it is kept in. */
+.std-line-throttle {
+  stroke: var(--series-2);
+}
+
+.std-dot-steer {
+  fill: var(--series-1);
+}
+
+.std-dot-throttle {
+  fill: var(--series-2);
+}
+
+.std-bound-line {
+  stroke: var(--text-3);
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+}
+
+.std-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.std-key {
+  display: inline-block;
+  width: 16px;
+  margin-right: 4px;
+  border-top: 2px solid var(--series-1);
+  vertical-align: middle;
+}
+
+.std-key.std-throttle {
+  border-color: var(--series-2);
+}
+
+.std-key.std-bound {
+  border-top: 1px dashed var(--text-3);
+}
+
 .span-5 {
   grid-column: span 5;
 }

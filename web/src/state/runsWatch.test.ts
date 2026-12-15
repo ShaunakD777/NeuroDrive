@@ -141,6 +141,7 @@ describe("what is drawn", () => {
     expect(plottableKeys(records)).toEqual(["best_fitness", "unit_median_fitness"]);
     expect(defaultMetric(["unit_median_fitness", "best_fitness"])).toBe("best_fitness");
     expect(defaultMetric(["loss_before", "loss"])).toBe("loss");
+    expect(defaultMetric(["env_steps_total", "mean_return", "best_return"])).toBe("mean_return");
     expect(defaultMetric(["x"])).toBe("x");
     expect(defaultMetric([])).toBeNull();
   });

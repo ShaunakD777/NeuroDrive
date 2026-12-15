@@ -8,6 +8,9 @@ const METHOD_LABEL: Record<string, string> = {
   ga: "genetic algorithm",
   es: "evolution strategies",
   neat: "NEAT",
+  reinforce: "REINFORCE",
+  actor_critic: "actor-critic",
+  ppo: "PPO",
   random_search: "random search",
   imitation: "imitation (cloning)",
   dagger: "DAgger",
@@ -15,6 +18,14 @@ const METHOD_LABEL: Record<string, string> = {
   hand_neuron: "hand-wired neuron",
   scripted_expert: "scripted expert",
 };
+
+/** The reinforcement learners (task 10.7b): one unit is one policy update. */
+export const RL_METHODS: readonly string[] = ["reinforce", "actor_critic", "ppo"];
+
+/** Whether `method` is a reinforcement learner. */
+export function isRlMethod(method: string): boolean {
+  return RL_METHODS.includes(method);
+}
 
 /** A run's method in words: "genetic algorithm", "toy · xor", or the name with spaces. */
 export function methodLabel(method: string): string {
@@ -61,6 +72,13 @@ export function configText(method: string, config: Record<string, unknown>): str
     if (v("mutation.add_node_rate") !== undefined)
       parts.push(`add node ${v("mutation.add_node_rate")}, add wire ${v("mutation.add_connection_rate")}`);
     if (typeof v("fitness.formula") === "string") parts.push(`fitness ${v("fitness.formula")}`);
+  } else if (isRlMethod(method)) {
+    if (v("environment.cars") !== undefined) parts.push(`${v("environment.cars")} cars per update`);
+    if (v("returns.gamma") !== undefined) parts.push(`γ ${v("returns.gamma")}`);
+    if (v("policy.initial_std") !== undefined) parts.push(`σ₀ ${v("policy.initial_std")}`);
+    if (v("optimizer.name") !== undefined) parts.push(`${v("optimizer.name")} lr ${v("optimizer.learning_rate")}`);
+    if (v("ppo.gae_lambda") !== undefined)
+      parts.push(`λ ${v("ppo.gae_lambda")}, ε ${v("ppo.clip_epsilon")}, ${v("ppo.epochs")} × ${v("ppo.minibatches")}`);
   } else if (method === "imitation" || method === "dagger") {
     if (v("data.dataset") !== undefined) parts.push(`data ${v("data.dataset")}`);
     if (v("optim.name") !== undefined) parts.push(`${v("optim.name")} lr ${v("optim.lr")}`);

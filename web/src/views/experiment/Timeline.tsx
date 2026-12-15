@@ -13,7 +13,9 @@ import { CarRows, ExamCard, useExamCard } from "./ExamCard";
 import { Evolution, Loading, Missing } from "./Evolution";
 import { LiveChart } from "./LiveChart";
 import { Figure } from "./Plot";
-import { atOrBefore, configText, configValue, methodLabel, percent, statusKind } from "./runSummary";
+import { PolicyStdChart } from "./PolicyStdChart";
+import { stdBounds, stdSeries } from "./rlCharts";
+import { atOrBefore, configText, configValue, isRlMethod, methodLabel, percent, statusKind } from "./runSummary";
 import { ViewQuestion } from "../../components/ViewQuestion";
 
 /** Runs whose checkpoints drive: everything but toy runs, with at least one checkpoint. */
@@ -38,6 +40,7 @@ function sameShift(a: StartShift | null, b: StartShift | null): boolean {
  * for every other method the cursor is a checkpoint, and every move replays its exam drive (the
  * Environment view shows the 10 cars, the Network view the checkpoint's network and what changed;
  * for a NEAT run the evolved network by depth and what grew, task 9B.5).
+ * A reinforcement-learning run also shows its policy's spread σ under its chart (task 10.8).
  * Beside the run's chart sits the Driving Exam card of that checkpoint (for a GA run the newest
  * one examined at or before the generation), with what each car did on the chosen track. The page
  * only sends commands and draws: the drives, the cards and the change come from the server. The
@@ -147,6 +150,8 @@ export function Timeline({ headerExtra }: { headerExtra?: ReactNode }) {
   const keys = plottableKeys(watch.records);
   const metric = defaultMetric(keys);
   const drawn = useMemo(() => (metric ? series(watch.records, metric) : { unit: [], value: [] }), [watch.records, metric]);
+  const isRl = run !== null && isRlMethod(run.method);
+  const spread = useMemo(() => (isRl ? stdSeries(watch.records) : null), [isRl, watch.records]);
   const isReplayed =
     replaying !== null && replaying.run === runId && replaying.unit === replayUnit && sameShift(replayedShift, shift);
   const expertShown = policy === "expert" && replayedShift !== null && sameShift(replayedShift, shift);
@@ -466,28 +471,41 @@ export function Timeline({ headerExtra }: { headerExtra?: ReactNode }) {
         )}
         {body === undefined && runId !== null && (
           <>
-            <div className="panel span-7">
-              {metric !== null && unit !== null ? (
-                <LiveChart
-                  unit={drawn.unit}
-                  value={drawn.value}
-                  metric={metric}
-                  budgetUnits={null}
-                  examUnits={units}
-                  cursor={unit}
-                  onPick={(u) => {
-                    const i = units.indexOf(u);
-                    if (i >= 0) moveTo(i);
-                  }}
-                />
-              ) : (
-                <Figure title="The run's own score">
-                  <Missing>
-                    {unit === null
-                      ? "This run has no checkpoint yet."
-                      : "This run has no metric over units to draw (a baseline is one fixed network, examined once)."}
-                  </Missing>
-                </Figure>
+            <div className="span-7 dash-stack">
+              <div className="panel">
+                {metric !== null && unit !== null ? (
+                  <LiveChart
+                    unit={drawn.unit}
+                    value={drawn.value}
+                    metric={metric}
+                    budgetUnits={null}
+                    examUnits={units}
+                    cursor={unit}
+                    onPick={(u) => {
+                      const i = units.indexOf(u);
+                      if (i >= 0) moveTo(i);
+                    }}
+                  />
+                ) : (
+                  <Figure title="The run's own score">
+                    <Missing>
+                      {unit === null
+                        ? "This run has no checkpoint yet."
+                        : "This run has no metric over units to draw (a baseline is one fixed network, examined once)."}
+                    </Missing>
+                  </Figure>
+                )}
+              </div>
+              {spread !== null && run !== null && (
+                <div className="panel">
+                  <PolicyStdChart
+                    series={spread}
+                    bounds={detail !== null && detail.runId === runId ? stdBounds(run.method, detail.config) : null}
+                    checkpoints={units}
+                    cursor={unit}
+                    onPick={(u) => moveTo(units.indexOf(u))}
+                  />
+                </div>
               )}
             </div>
             <div className="panel span-5">{exam}</div>

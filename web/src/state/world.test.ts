@@ -36,6 +36,7 @@ const scenario: ScenarioMessage = {
   ray_angles: [1.05, 0.52, 0, -0.52, -1.05],
   ray_range: 50,
   trail_seconds: 0.2,
+  feedback: { progress_scale: 0.1, crash_penalty: 5, gamma: 0.99, from_run: false, critic_unit: null },
 };
 
 const geometry: TrackGeometry = {
@@ -78,7 +79,8 @@ function frame(step: number, car = 0, playing = false): FrameMessage {
       explain: null,
       dag_trace: null,
       dag_explain: null,
-      trail: { replace: false, steps: [], x: [], y: [], action: [] },
+      trail: { replace: false, steps: [], x: [], y: [], action: [], reward: [], value: null },
+      returns: null,
     },
   };
 }
@@ -134,7 +136,7 @@ function whatIfResult(car: number, step: number): ExplanationMessage {
 }
 
 const network = (car: number) => ({ type: "network", car, layers: [7, 2], weights: [], biases: [] }) as unknown as NetworkMessage;
-const trail = (car: number): Trail => ({ car, steps: [1], x: [1], y: [0], action: [[0, 0]] });
+const trail = (car: number): Trail => ({ car, steps: [1], x: [1], y: [0], action: [[0, 0]], reward: [0], value: null });
 
 function inputs(changes: Partial<WorldInputs["live"]> = {}, viewStep: number | null = null, overrides: Record<number, number> = {}): WorldInputs {
   return {

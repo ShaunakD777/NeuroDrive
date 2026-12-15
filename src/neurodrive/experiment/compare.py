@@ -60,6 +60,7 @@ SELECTIONS = ("last", "training")
 BASELINE_METHODS = frozenset({"random_network", "hand_neuron", "scripted_expert"})
 FITNESS_METHODS = frozenset({"ga", "random_search", "es", "neat"})
 LOSS_METHODS = frozenset({"imitation", "dagger"})
+RETURN_METHODS = frozenset({"reinforce", "actor_critic", "ppo"})  # task 10.7b, ADR-085
 
 
 @dataclass(frozen=True)
@@ -101,7 +102,7 @@ class NativeSeries:
     """A run's own training metric per unit (``None`` where it diverged)."""
 
     metric: str
-    objective: str  # "loss" (lower is better) or "fitness" (higher is better)
+    objective: str  # "loss" (lower is better), "fitness" or "return" (higher is better)
     formula: str | None  # the fitness formula, for fitness only
     unit: list[int]
     values: list[float | None]
@@ -153,8 +154,10 @@ def native_series(
     method: str, config: dict[str, Any], meta: dict[str, Any], records: Sequence[dict[str, Any]]
 ) -> NativeSeries | None:
     """The run's own metric: validation loss (or the training loss without a validation set) for
-    imitation and DAgger, best fitness so far for the GA and random search, and for ES the best
-    centre's fitness so far (task 9A.2); None otherwise."""
+    imitation and DAgger, best fitness so far for the GA and random search, for ES the best
+    centre's fitness so far (task 9A.2), and for REINFORCE, the actor-critic and PPO the mean
+    undiscounted return of each update's rollout (``mean_return``, task 10.7b, ADR-085: RL's
+    learning curve, drops included); None otherwise."""
     if not records:
         return None
     diverged = meta.get("status") == "diverged" or bool(records[-1].get("diverged"))
@@ -164,6 +167,8 @@ def native_series(
     elif method in FITNESS_METHODS:
         metric, objective = "best_fitness", "fitness"
         formula = str((config.get("fitness") or {}).get("formula", "time_bonus"))
+    elif method in RETURN_METHODS:
+        metric, objective, formula = "mean_return", "return", None
     else:
         return None
     values = [None if r.get(metric) is None else float(r[metric]) for r in records]

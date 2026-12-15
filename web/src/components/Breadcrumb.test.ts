@@ -21,6 +21,7 @@ const SCENARIO: ScenarioMessage = {
   target_laps: 2,
   time_limit: 92,
   trail_seconds: 3,
+  feedback: { progress_scale: 0.1, crash_penalty: 5, gamma: 0.99, from_run: false, critic_unit: null },
   v_max: 30,
 };
 

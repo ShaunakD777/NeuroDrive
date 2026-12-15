@@ -1,13 +1,25 @@
 import { useLive } from "../../state/live";
 import { useMoment, usePlayback } from "../../state/playback";
-import { useSelection } from "../../state/selection";
+import { type TrailColour, useSelection } from "../../state/selection";
 import { describeOutput } from "../network/inspect";
 import { num } from "../network/networkLayout";
 import { stripPaths, stripPeak, stripX } from "./stageLayout";
-import { agoText } from "./trailLayout";
+import { activeColour, agoText, gapPaths, polyline, rewardTop } from "./trailLayout";
 
 const W = 1000; // the strip's drawing width (SVG units; stretched to the box)
-const H = 56;
+const H = 112; // four rows: steer, throttle, the step reward, and the return beside the value
+const REWARD = { mid: 72, half: 14 };
+const RETURN = { top: 84, bottom: 109 };
+
+/** Where a row's label starts: `y` in drawing units, at whatever height the strip has. */
+function rowTop(y: number): React.CSSProperties {
+  return { top: `calc(var(--strip-h) * ${y / H})` };
+}
+
+/** A number with its sign, to 2 decimals (3 below 0.1, where step rewards live): +0.067, −1.80. */
+function signed(v: number): string {
+  return `${v < 0 ? "−" : "+"}${Math.abs(v).toFixed(Math.abs(v) < 0.1 ? 3 : 2)}`;
+}
 
 /**
  * The look-back strip (task 2.11, restyled in task E3 as recommendation E15): the selected car's
@@ -17,12 +29,20 @@ const H = 56;
  * (`inspect_step`); the Network view and the inspector then show the network as it was. Beside it,
  * the readout of the step being looked at and "Back to now" (step R2: the readout moved here from a
  * line under the strip, and the trail's colour key onto the track, so the track keeps the space).
+ *
+ * Task 10.8 (ADR-086) adds two rows and a choice. The reward row is each step's reward r; the crash
+ * penalty, many times larger, is a full-height mark. The return row holds what the critic expected
+ * from each step on, V (actor-critic and PPO checkpoints), and, while paused, what the car really
+ * collected, G, dashed where it still rests on a guess; the gap between them is the advantage,
+ * filled in the colour of its sign. "Trail colour" picks what colours the trail on the track.
  */
 export function TrailPanel() {
   const frame = useLive((s) => s.frame);
   const trail = useLive((s) => s.trail);
   const dt = useLive((s) => s.scenario?.dt ?? 1 / 30);
   const output = useSelection((s) => s.output);
+  const colour = useSelection((s) => s.trailColour);
+  const select = useSelection((s) => s.select);
   const viewStep = usePlayback((s) => s.viewStep);
   const view = usePlayback((s) => s.view);
   const backToLive = usePlayback((s) => s.backToLive);
@@ -44,6 +64,61 @@ export function TrailPanel() {
   const throttleArea = stripPaths(throttle, xs, 42, 12, throttleTop);
   const cursor = stripX(value, first, last, W);
 
+  const top = rewardTop(trail.reward);
+  const rewardArea = stripPaths(trail.reward.map((r) => Math.max(-top / 3, r)), xs, REWARD.mid, REWARD.half, top);
+  const penalties = xs.filter((_, k) => trail.reward[k] < -top); // a crash
+  const given = frame.selected?.returns ?? null; // only while paused
+  const returns = given !== null && given.steps.length === trail.steps.length ? given : null;
+  const shown = [...(returns?.returns ?? []), ...(trail.value ?? []), 0];
+  const hi = shown.reduce((m, v) => Math.max(m, v));
+  const lo = shown.reduce((m, v) => Math.min(m, v));
+  const yOf = (v: number) => RETURN.bottom - ((v - lo) / Math.max(1e-9, hi - lo)) * (RETURN.bottom - RETURN.top);
+  const gy = returns?.returns.map(yOf) ?? [];
+  const vy = trail.value?.map(yOf) ?? [];
+  const gap = returns !== null && trail.value !== null ? gapPaths(xs, gy, vy) : null;
+  const from = returns?.provisional_from ?? null;
+  const sure = from === null ? gy.length : Math.max(0, trail.steps.indexOf(from)); // solid before, dashed after
+  const critic = <b className="strip-key-value">critic</b>;
+  const returnLabel =
+    returns === null ? (
+      <>{trail.value !== null && <>{critic} · </>}return: pause to see</>
+    ) : (
+      <>
+        <b className="strip-key-return">return</b>
+        {trail.value !== null && <> · {critic}</>} {lo.toFixed(1)} to {hi.toFixed(1)}
+      </>
+    );
+
+  // What the looked-at step earned, expected and got: the server's numbers for that step.
+  const at = viewStep === null ? -1 : trail.steps.indexOf(viewStep);
+  let score: React.ReactNode = null;
+  if (at >= 0 && !frame.playing) {
+    const got = returns?.returns[at];
+    const open = returns !== null && from !== null && trail.steps[at] >= from;
+    const advantage = returns?.advantage?.[at];
+    score = (
+      <span data-testid="trail-score">
+        {" "}
+        Reward {signed(trail.reward[at])}
+        {trail.value !== null && <>; the critic expected {num(trail.value[at])} from here on</>}
+        {got !== undefined && (
+          <>
+            ; the car got {num(got)}
+            {returns?.tail === "cut" && " so far"}
+          </>
+        )}
+        {advantage !== undefined && (
+          <>
+            {" "}
+            (advantage {signed(advantage)}
+            {open && ", partly the critic's own guess"})
+          </>
+        )}
+        .
+      </span>
+    );
+  }
+
   let readout: React.ReactNode;
   if (frame.playing) {
     readout = <>Pause to look back along the trail.</>;
@@ -63,7 +138,7 @@ export function TrailPanel() {
           Step {moment.step} ({agoText(frame.step - moment.step, dt)}):
         </strong>{" "}
         steer {num(moment.action[0])} ({describeOutput(0, moment.action[0])}), throttle{" "}
-        {num(moment.action[1])} ({describeOutput(1, moment.action[1])}).
+        {num(moment.action[1])} ({describeOutput(1, moment.action[1])}).{score}
       </>
     );
   }
@@ -76,6 +151,20 @@ export function TrailPanel() {
           {viewStep === null ? "now" : `−${((frame.step - value) * dt).toFixed(1)} s`}
           <small>step {value}</small>
         </span>
+        <label className="trailstrip-colour">
+          <span>Trail colour</span>
+          <select
+            data-testid="trail-colour"
+            value={activeColour(trail, colour)}
+            onChange={(e) => select({ trailColour: e.target.value as TrailColour })}
+          >
+            <option value="decision">decision</option>
+            <option value="reward">reward</option>
+            <option value="value" disabled={trail.value === null}>
+              value{trail.value === null ? " (no critic)" : ""}
+            </option>
+          </select>
+        </label>
       </div>
       <div className="trailstrip-chart">
         <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
@@ -89,13 +178,41 @@ export function TrailPanel() {
             <path d={throttleArea.pos} className="ts-pos" />
             <path d={throttleArea.neg} className="ts-neg" />
           </g>
+          <line x1={0} x2={W} y1={REWARD.mid} y2={REWARD.mid} className="trailstrip-zero" />
+          <g className="trailstrip-area" data-testid="strip-reward">
+            <path d={rewardArea.pos} className="ts-pos" />
+            <path d={rewardArea.neg} className="ts-neg" />
+            {penalties.map((x) => (
+              <line key={x} x1={x} x2={x} y1={58} y2={80} className="trailstrip-crash" data-testid="strip-crash" />
+            ))}
+          </g>
+          <line x1={0} x2={W} y1={yOf(0)} y2={yOf(0)} className="trailstrip-zero" />
+          {gap !== null && (
+            <g className="trailstrip-gap" data-testid="strip-advantage">
+              <path d={gap.above} className="ts-pos" />
+              <path d={gap.below} className="ts-neg" />
+            </g>
+          )}
+          {trail.value !== null && <path d={polyline(xs, vy)} className="trailstrip-value" data-testid="strip-value" />}
+          {returns !== null && (
+            <g data-testid="strip-return" data-tail={returns.tail}>
+              <path d={polyline(xs, gy, 0, Math.min(gy.length, sure + 1))} className="trailstrip-return" />
+              <path d={polyline(xs, gy, sure)} className="trailstrip-return provisional" />
+            </g>
+          )}
           <line x1={cursor} x2={cursor} y1={0} y2={H} className="trailstrip-cursor" vectorEffect="non-scaling-stroke" />
         </svg>
-        <span className="trailstrip-label" style={{ top: 2 }}>
+        <span className="trailstrip-label" style={rowTop(2)}>
           steer ±{steerTop.toFixed(2)}
         </span>
-        <span className="trailstrip-label" style={{ top: 30 }}>
+        <span className="trailstrip-label" style={rowTop(30)}>
           throttle ±{throttleTop.toFixed(2)}
+        </span>
+        <span className="trailstrip-label" style={rowTop(58)}>
+          reward, top {top.toFixed(3)}
+        </span>
+        <span className="trailstrip-label" style={rowTop(84)} data-testid="strip-return-label">
+          {returnLabel}
         </span>
         <span className="trailstrip-scale num" aria-hidden="true">
           <span>−{((last - first) * dt).toFixed(0)} s</span>

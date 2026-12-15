@@ -8,7 +8,7 @@ import { defaultMetric, plottableKeys, runsNewestFirst, series, statusLabel } fr
 import { formatNumber, progressShare, shortName } from "./charts";
 import { LiveChart } from "./LiveChart";
 import { Figure } from "./Plot";
-import { methodLabel, percent } from "./runSummary";
+import { isRlMethod, methodLabel, percent } from "./runSummary";
 import { ViewQuestion } from "../../components/ViewQuestion";
 
 /** A whole number typed into a field, or null when the field is empty (keep the file's value). */
@@ -78,7 +78,9 @@ export function TrainingRuns({ headerExtra }: { headerExtra?: ReactNode }) {
       ? "Epochs"
       : config?.method === "ga" || config?.method === "es" || config?.method === "neat"
         ? "Generations"
-        : "Units";
+        : config !== null && isRlMethod(config.method)
+          ? "Updates"
+          : "Units";
 
   function onLaunch(event: FormEvent) {
     event.preventDefault();

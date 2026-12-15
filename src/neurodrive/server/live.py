@@ -41,6 +41,13 @@ calculation (sensors, the car's own network, the physics) uses only that car's n
 i's drive is exactly the drive the GA scored for network i at that start: the ``episode_end``
 message's per-car ``fitness`` equals the GA's per-start fitness f = p + c (1 - t / T) bit for
 bit. The session notes the step at which each car stops (t = that step times dt) for it.
+
+Rewards, values and returns (task 10.8, ADR-086, api v1.33). Every step of every driver is scored
+with the step reward of ``env/feedback.py``, and the trail points carry it. A replayed
+reinforcement-learning checkpoint uses its run's own reward and discount; an actor-critic or PPO
+one also brings the critic that judged it, whose V(s) goes with every trail point. While paused,
+frames carry the selected car's real returns G and the advantages G - V
+(``experiment/rl_view.py``). None of this changes the drive.
 """
 
 import json
@@ -61,6 +68,7 @@ from neurodrive.core.nn.spec import NetworkSpec
 from neurodrive.core.rng import child_rng, make_rng
 from neurodrive.env.car import CarState, step_cars
 from neurodrive.env.experts import ScriptedExpert
+from neurodrive.env.feedback import step_with_feedback
 from neurodrive.env.policies import (
     ConstantPolicy,
     DagPolicy,
@@ -74,12 +82,21 @@ from neurodrive.env.sensors import RAY_ANGLES, RAY_RANGE, edge_grid, observe
 from neurodrive.env.track import Track
 from neurodrive.env.world import Status, World, WorldConfig
 from neurodrive.experiment.exam import EXAM_V1, shifted_starts
+from neurodrive.experiment.rl_view import (
+    DEFAULT_FEEDBACK,
+    FeedbackSettings,
+    checkpoint_critic,
+    critic_unit,
+    return_view,
+    run_feedback,
+)
 from neurodrive.experiment.store import _git_info
 from neurodrive.explain.contributions import layer_contributions, neuron_contributions
 from neurodrive.explain.dag import dag_contributions, dag_receipt, dag_sensitivity
 from neurodrive.explain.sensitivity import sensitivity
 from neurodrive.learn.evolution.ga import ranking
 from neurodrive.learn.evolution.random_search import start_fitness
+from neurodrive.learn.rl.actor_critic import critic_values
 from neurodrive.learn.supervised.demos import DemoRecorder, save_dataset
 from neurodrive.server.runs import RunLibrary
 from neurodrive.server.schemas import (
@@ -94,6 +111,7 @@ from neurodrive.server.schemas import (
     ErrorMessage,
     Explanation,
     ExplanationMessage,
+    FeedbackInfo,
     FrameMessage,
     GhostPaths,
     InspectStep,
@@ -111,6 +129,7 @@ from neurodrive.server.schemas import (
     RecordStart,
     RecordStop,
     Reset,
+    ReturnTrace,
     ScenarioMessage,
     SelectCar,
     SelectedCar,
@@ -155,10 +174,15 @@ class DriveMemory:
     ``capacity`` steps are stored and memory never grows (60 s of 100 cars is about 20 MB, ADR-028
     added progress and status). The observation is stored at full precision, so a
     past forward pass recomputed from it is bit-identical to the one made live.
+
+    After the physics step, :meth:`record_reward` adds the reward that step earned to the same
+    row, and ``value`` holds the critic's V(o_t) when the driver has a critic (task 10.8).
     """
 
-    def __init__(self, capacity: int, n_cars: int) -> None:
+    def __init__(self, capacity: int, n_cars: int, *, values: bool = False) -> None:
         self.capacity = capacity
+        self.reward = np.zeros((capacity, n_cars))
+        self.value = np.zeros((capacity, n_cars)) if values else None
         self.x = np.zeros((capacity, n_cars))
         self.y = np.zeros((capacity, n_cars))
         self.psi = np.zeros((capacity, n_cars))
@@ -178,8 +202,15 @@ class DriveMemory:
     def has(self, step: int) -> bool:
         return self.first <= step < self.end
 
-    def record(self, world: World, observation: np.ndarray, action: np.ndarray) -> None:
-        """Store step ``world.step_count``: the state before the action, and the action."""
+    def record(
+        self,
+        world: World,
+        observation: np.ndarray,
+        action: np.ndarray,
+        value: np.ndarray | None = None,
+    ) -> None:
+        """Store step ``world.step_count``: the state before the action, the action, and what the
+        critic expected from that state."""
         t = world.step_count
         assert t == self.end, "steps must be recorded in order"
         row, cars = t % self.capacity, world.cars
@@ -189,20 +220,33 @@ class DriveMemory:
         self.progress[row] = world.progress
         self.status[row] = world.status
         self.time[row] = world.time
+        if self.value is not None:
+            self.value[row] = value
         self.end = t + 1
 
-    def trail(self, car: int, start: int, *, replace: bool) -> TrailPoints:
-        """Car ``car``'s remembered steps from ``start`` on (only those where it was running)."""
+    def record_reward(self, reward: np.ndarray) -> None:
+        """Store what the last recorded step earned (known only after the world has moved)."""
+        self.reward[(self.end - 1) % self.capacity] = reward
+
+    def drive(self, car: int, start: int = 0) -> tuple[np.ndarray, np.ndarray]:
+        """Car ``car``'s remembered steps from ``start`` on at which it was running, and the rows
+        they are stored in."""
         steps = np.arange(max(start, self.first), self.end)
         rows = steps % self.capacity
         keep = self.status[rows, car] == Status.RUNNING
-        steps, rows = steps[keep], rows[keep]
+        return steps[keep], rows[keep]
+
+    def trail(self, car: int, start: int, *, replace: bool) -> TrailPoints:
+        """Car ``car``'s remembered steps from ``start`` on (only those where it was running)."""
+        steps, rows = self.drive(car, start)
         return TrailPoints(
             replace=replace,
             steps=steps.tolist(),
             x=np.round(self.x[rows, car], 3).tolist(),
             y=np.round(self.y[rows, car], 3).tolist(),
             action=np.round(self.action[rows, car], 3).tolist(),
+            reward=np.round(self.reward[rows, car], 4).tolist(),
+            value=None if self.value is None else np.round(self.value[rows, car], 4).tolist(),
         )
 
 
@@ -289,6 +333,9 @@ class LiveSession:
         self._memory = DriveMemory(1, 0)
         self._trail_sent = 0  # the next step whose trail point the browser has not been sent
         self._trail_full = True  # send the whole trail with the next frame (new car or new drive)
+        self._feedback = DEFAULT_FEEDBACK  # the step reward and discount of the loaded drive
+        self._critic: Network | None = None  # the replayed checkpoint's critic, if it has one
+        self._returns: tuple[int, int, ReturnTrace] | None = None  # (car, end step, its returns)
 
     # ── incoming messages ───────────────────────────────────────────────────────────────────
 
@@ -411,6 +458,7 @@ class LiveSession:
         except KeyError:
             return [ErrorMessage(message=f"unknown track {command.track!r}")]
         replayed: AnyNetwork | None = None
+        feedback, critic = DEFAULT_FEEDBACK, None
         laps = WorldConfig.for_track(track).target_laps
         if command.start_shift is not None and command.policy not in ("checkpoint", "expert"):
             return [
@@ -421,6 +469,7 @@ class LiveSession:
             # Checked before anything changes: a refused checkpoint keeps the old scenario.
             try:
                 replayed = self._checkpoint_network(command)
+                feedback, critic = self._checkpoint_feedback(command)
             except ValueError as error:
                 return [ErrorMessage(message=str(error))]
         if exam_cars:
@@ -428,6 +477,7 @@ class LiveSession:
             command = command.model_copy(update={"n_cars": n_starts, "seed": None})
             laps = EXAM_V1.target_laps
         self._scenario = command
+        self._feedback, self._critic = feedback, critic
         self._race = None if race is None else race[0]
         if self._race is not None:
             laps = self._race.target_laps  # the GA's own lap count, as it scored the drives
@@ -485,6 +535,17 @@ class LiveSession:
             ray_angles=[round(float(a), 6) for a in RAY_ANGLES],
             ray_range=RAY_RANGE,
             trail_seconds=TRAIL_SECONDS,
+            feedback=FeedbackInfo(
+                progress_scale=feedback.reward.progress_scale,
+                crash_penalty=feedback.reward.crash_penalty,
+                gamma=feedback.gamma,
+                from_run=feedback.from_run,
+                critic_unit=(
+                    None
+                    if critic is None or command.checkpoint is None
+                    else critic_unit(command.checkpoint.unit)
+                ),
+            ),
         )
         return [scenario, *self._network_messages(), self._frame()]
 
@@ -522,7 +583,9 @@ class LiveSession:
             self._recorder.end_episode("stopped")
             self._recorder.begin_episode(self._world.start)
         capacity = round(TRAIL_SECONDS / self._world.dt)
-        self._memory = DriveMemory(capacity, scenario.n_cars)  # a new drive: forget the old one
+        # A new drive: forget the old one.
+        self._memory = DriveMemory(capacity, scenario.n_cars, values=self._critic is not None)
+        self._returns = None
         self._trail_sent = 0
         self._trail_full = True
 
@@ -630,6 +693,15 @@ class LiveSession:
             )
         return network
 
+    def _checkpoint_feedback(
+        self, command: LoadScenario
+    ) -> tuple[FeedbackSettings, Network | None]:
+        """The reward and discount to score ``command.checkpoint``'s drive with, and the critic
+        that judged it (None without one). Called after ``_checkpoint_network`` accepted it."""
+        assert command.checkpoint is not None and self.runs is not None
+        store = self.runs.store(command.checkpoint.run)
+        return run_feedback(store.read_config()), checkpoint_critic(store, command.checkpoint.unit)
+
     def _observe(self) -> np.ndarray:
         """The (N, 7) observation of every car now (computed once per step)."""
         world = self._world
@@ -648,12 +720,14 @@ class LiveSession:
                 break
             obs = self._observe()
             action = np.clip(np.asarray(policy.act(obs), dtype=np.float64), -1.0, 1.0)
-            self._memory.record(world, obs, action)  # step t: the state, then what was decided
+            value = None if self._critic is None else critic_values(self._critic, obs)
+            self._memory.record(world, obs, action, value)  # step t: the state, then the decision
             recorder = self._recorder
             if recorder is not None and recorder.is_open and world.running[0]:
                 cars = world.cars
                 recorder.add(obs[0], action[0], cars.x[0], cars.y[0], cars.psi[0], cars.v[0])
-            world.step(action[:, 0], action[:, 1])
+            feedback = step_with_feedback(world, action[:, 0], action[:, 1], self._feedback.reward)
+            self._memory.record_reward(feedback.reward)
             self._action = action
             stopped = (world.status != Status.RUNNING) & (self._end_step < 0)
             self._end_step[stopped] = world.step_count  # t = this step x dt (the GA's finish time)
@@ -689,6 +763,7 @@ class LiveSession:
                 trace=self._network_trace(obs, i),
                 explain=self._explain(obs, i),
                 trail=self._trail_update(),
+                returns=None if self.playing else self._return_trace(i),
                 dag_trace=self._dag_trace(obs, i),
                 dag_explain=self._dag_explain(obs, i),
             ),
@@ -703,6 +778,36 @@ class LiveSession:
         self._trail_sent = self._memory.end
         self._trail_full = False
         return points
+
+    def _return_trace(self, car: int) -> ReturnTrace:
+        """Car ``car``'s returns and advantages over the remembered steps, worked out once per
+        step and car (a paused session may send many frames of the same moment)."""
+        memory, world = self._memory, self._world
+        assert world is not None
+        if self._returns is not None and self._returns[:2] == (car, memory.end):
+            return self._returns[2]
+        steps, rows = memory.drive(car)
+        values = next_value = None
+        if self._critic is not None and memory.value is not None:
+            values = memory.value[rows, car]
+            next_value = float(critic_values(self._critic, self._observe()[car : car + 1])[0])
+        view = return_view(
+            memory.reward[rows, car],
+            int(world.status[car]),
+            self._feedback.gamma,
+            values,
+            next_value,
+        )
+        start = view.provisional_from
+        trace = ReturnTrace(
+            steps=steps.tolist(),
+            returns=np.round(view.returns, 4).tolist(),
+            advantage=None if view.advantages is None else np.round(view.advantages, 4).tolist(),
+            tail=view.tail,
+            provisional_from=None if start is None or start >= len(steps) else int(steps[start]),
+        )
+        self._returns = (car, memory.end, trace)
+        return trace
 
     def _inspect(self, command: InspectStep) -> list[WireModel]:
         """The selected car at a remembered step, recomputed from the stored observation."""

@@ -554,6 +554,10 @@ standard deviation, sampling, log-probability and its gradient); gradient check.
 **10.5 REINFORCE:** `learn/rl/reinforce.py` on the toy task, then on the track.
 **10.6 Baseline and critic:** a value network; advantage = return − value; `learn/rl/actor_critic.py`.
 **10.7 GAE and PPO:** `learn/rl/ppo.py` (clipped objective, several epochs per batch, entropy bonus).
+**10.7b RL configs and runs** (added in task 10.5, ADR-084): REINFORCE, actor-critic and PPO as
+full methods: their config sections (config v1 additions), `runner.train_<method>_run`, `nd train` /
+`sweep` / `resume`, the server's method list and labels, launchable from Training, and how Compare
+shows an RL method's native metric (the return). 10.8 then reads RL run folders.
 **10.8 RL views:** a reward trace along the trail, a value estimate overlay, the policy's standard
 deviation over training.
 **10.9 Study S9:** reward shaping, discount and entropy ablations; RL vs GA vs imitation under the

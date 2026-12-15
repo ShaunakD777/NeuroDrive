@@ -185,6 +185,12 @@ export const OBJECTIVES = {
     note: "higher is better",
     tip: "One score for a whole drive: comparable only between runs with the same fitness function",
   },
+  return: {
+    name: "Return",
+    arrow: "↑",
+    note: "higher is better",
+    tip: "The sum of an RL method's step rewards over a training drive: comparable only between runs with the same reward",
+  },
   exam: {
     name: "Driving Exam",
     arrow: "↑",
@@ -201,10 +207,11 @@ export const OBJECTIVES = {
 
 export type ObjectiveKind = keyof typeof OBJECTIVES;
 
-/** The objective of a run metric by its name: a loss, a fitness, or neither (no badge). */
+/** The objective of a run metric by its name: a loss, a fitness, a return, or neither (no badge). */
 export function objectiveOf(metric: string): ObjectiveKind | undefined {
   if (metric.includes("loss")) return "loss";
   if (metric.includes("fitness")) return "fitness";
+  if (metric.includes("return")) return "return";
   return undefined;
 }
 
