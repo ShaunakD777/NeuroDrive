@@ -86,8 +86,9 @@ def _now() -> str:
 
 
 def _replace(tmp: Path, target: Path, tries: int = 50) -> None:
-    """Rename ``tmp`` over ``target``. On Windows the rename fails while another process has
-    ``target`` open (the server reading it), so it is tried again for up to about half a second;
+    """Rename ``tmp`` over ``target``. On Windows the rename fails while another process has either
+    file open (the server reading it, or a program such as a virus scanner looking at a file just
+    written), so it is tried again for up to about half a second;
     on Linux and macOS the first try always succeeds."""
     for attempt in range(tries):
         try:
@@ -241,7 +242,7 @@ class RunStore:
         arrays = {f"a_{name}": value for name, value in state.arrays.items()}
         tmp = folder / "latest.tmp.npz"
         np.savez(tmp, __info__=np.array(text), **arrays)
-        os.replace(tmp, folder / "latest.npz")
+        _replace(tmp, folder / "latest.npz")
 
     def load_state(self) -> tuple[LearnerState, dict[str, Any]] | None:
         """The saved learner state and runner bookkeeping, or None if no unit saved one yet."""
@@ -260,7 +261,7 @@ class RunStore:
         text = "".join(json.dumps(m, allow_nan=False) + "\n" for m in kept)
         tmp = self.path / "metrics.tmp.jsonl"
         tmp.write_text(text, encoding="utf-8")
-        os.replace(tmp, self.path / "metrics.jsonl")
+        _replace(tmp, self.path / "metrics.jsonl")
         later = [u for u in self.checkpoint_units() if u > unit]
         for u in later:
             (self.path / "checkpoints" / f"unit_{u}.npz").unlink(missing_ok=True)
@@ -275,7 +276,7 @@ class RunStore:
             text = "".join(json.dumps(r, allow_nan=False) + "\n" for r in lines)
             tmp = self.path / "extra" / f"{name}.tmp.jsonl"
             tmp.write_text(text, encoding="utf-8")
-            os.replace(tmp, self.path / "extra" / f"{name}.jsonl")
+            _replace(tmp, self.path / "extra" / f"{name}.jsonl")
         for name in self.unit_array_names():
             for u in self.unit_array_units(name):
                 if u > unit:
@@ -309,7 +310,7 @@ class RunStore:
         folder.mkdir(exist_ok=True)
         tmp = folder / f"unit_{unit}.tmp.npz"
         np.savez(tmp, **arrays)
-        os.replace(tmp, self._unit_array_path(name, unit))
+        _replace(tmp, self._unit_array_path(name, unit))
 
     # --- reading ---
 

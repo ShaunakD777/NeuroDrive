@@ -18,6 +18,19 @@ Example: at 20 m/s with a step of 1/30 s a car moves 0.667 m, r = 0.1 * 0.667 = 
 step it crashes it moves 0.5 m, r = 0.1 * 0.5 - 5 = -4.95. Over a whole drive the rewards add up
 to k * P - C * (crashed), with P the drive's total progress.
 
+**The centring penalty** (task 10.9, ADR-087, Study S9's reward ablation). An optional third term,
+off by default, so reward v1 is unchanged:
+
+    r_t = k * ds_t - C * crashed_t - b * |e_t|
+
+* ``e_t``: the car's sideways distance from the centreline after the step, metres (the world's
+  ``lateral_offset``; left and right cost the same);
+* ``b``: ``centre_penalty``, the price per metre off-centre per step (default 0). Only a car that
+  was running pays it.
+
+Example: k = 0.1 with ds = 5 m gives 0.5 a step; with b = 0.1 at e = 0, 2 and -1 m the rewards are
+0.5, 0.3 and 0.4, and with gamma = 0.9 the return is 0.5 + 0.27 + 0.324 = 1.094 (1.355 without b).
+
 **How the episode ended.** Reinforcement learning has to know whether more reward was still
 possible when a car stopped:
 
@@ -45,20 +58,25 @@ TRUNCATING_STATUSES = (Status.TIMEOUT,)
 
 @dataclass(frozen=True)
 class RewardParams:
-    """The settings of the step reward r = k * ds - C * crashed.
+    """The settings of the step reward r = k * ds - C * crashed - b * |e|.
 
     ``progress_scale`` is k, the reward per metre of forward progress (must be > 0);
-    ``crash_penalty`` is C, subtracted once in the step a car crashes (must be >= 0).
+    ``crash_penalty`` is C, subtracted once in the step a car crashes (must be >= 0);
+    ``centre_penalty`` is b, subtracted every step per metre from the centreline (must be >= 0;
+    0, the default, is reward v1).
     """
 
     progress_scale: float = 0.1
     crash_penalty: float = 5.0
+    centre_penalty: float = 0.0
 
     def __post_init__(self) -> None:
         if not self.progress_scale > 0.0:
             raise ValueError("progress_scale must be positive")
         if not self.crash_penalty >= 0.0:
             raise ValueError("crash_penalty must not be negative")
+        if not self.centre_penalty >= 0.0:
+            raise ValueError("centre_penalty must not be negative")
 
 
 REWARD_V1 = RewardParams()
@@ -87,7 +105,7 @@ def step_feedback(
 
     1. a car *ended now* if it was running before the step and is not running after it;
     2. reward = k * ds for every car (ds is 0 for cars that were not running), minus C for each
-       car that ended now with status crashed;
+       car that ended now with status crashed, minus b * |e| for each car that was running;
     3. terminated = ended now with status crashed, finished or stalled; truncated = ended now with
        status timeout.
     """
@@ -99,6 +117,9 @@ def step_feedback(
     crashed = ended & (status == Status.CRASHED)
     reward = np.where(before, params.progress_scale * world.last_ds, 0.0)
     reward = reward - params.crash_penalty * crashed
+    if params.centre_penalty > 0.0:
+        off_centre = np.where(before, np.abs(world.lateral_offset), 0.0)
+        reward = reward - params.centre_penalty * off_centre
     return StepFeedback(
         reward=reward,
         terminated=ended & np.isin(status, TERMINAL_STATUSES),

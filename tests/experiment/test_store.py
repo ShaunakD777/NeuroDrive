@@ -1,6 +1,7 @@
 """Tests for experiment/store.py: run folder v0 is written and read back faithfully."""
 
 import json
+import os
 import re
 import threading
 from datetime import UTC, datetime
@@ -12,6 +13,7 @@ from neurodrive.core.nn.init import init_network
 from neurodrive.core.nn.spec import NetworkSpec
 from neurodrive.core.rng import make_rng
 from neurodrive.experiment.store import RUN_VERSION, RunStore
+from neurodrive.learn.base import LearnerState
 
 WHEN = datetime(2026, 10, 24, 9, 5, 7, tzinfo=UTC)
 CONFIG = {"task": "xor", "layer_sizes": [2, 4, 1], "learning_rate": 1.0, "seed": 3}
@@ -183,3 +185,25 @@ def test_bad_names_and_missing_folder(tmp_path):
         RunStore.create(tmp_path, "toy xor", "t", CONFIG)
     with pytest.raises(FileNotFoundError):
         RunStore.open(tmp_path / "nothing")
+
+
+def test_saving_the_state_waits_out_a_short_windows_file_lock(tmp_path, monkeypatch):
+    """On Windows a rename fails while another program has one of the files open. In Study S9 that
+    ended 10 runs at ``save_state``; a short lock must only delay the save."""
+    store = new_store(tmp_path)
+    store.save_state(LearnerState({"w": np.zeros(2)}, {"units": 1}), {"unit": 1})
+    real, refused = os.replace, []
+
+    def locked_three_times(src, dst):
+        if len(refused) < 3:
+            refused.append(dst)
+            raise PermissionError(5, "Access is denied")
+        real(src, dst)
+
+    monkeypatch.setattr(os, "replace", locked_three_times)
+    store.save_state(LearnerState({"w": np.ones(2)}, {"units": 2}), {"unit": 2})
+    state, runner = store.load_state()
+    assert len(refused) == 3
+    assert runner == {"unit": 2} and state.info == {"units": 2}
+    np.testing.assert_array_equal(state.arrays["w"], np.ones(2))
+    assert not (store.path / "state" / "latest.tmp.npz").exists()

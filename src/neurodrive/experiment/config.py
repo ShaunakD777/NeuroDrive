@@ -72,9 +72,10 @@ sigma and ``weight_limit``, which is also the range of the first generation's we
 An RL config (task 10.7b, ADR-085: ``reinforce``, ``actor_critic`` or ``ppo``) has a driving
 ``network`` (the policy's mean), ``environment`` (the training ``track``, ``cars`` N per rollout,
 ``target_laps``, and the random starts' ``start_lateral`` m and ``start_heading`` rad; a held-out
-track is refused), ``reward`` (reward v1's ``progress_scale`` k and ``crash_penalty`` C, so a
-reward-shaping study is a config change), ``policy`` (``initial_std``, ``learn_std``, ``min_std``,
-``max_std``), ``returns`` (``gamma``; REINFORCE also ``weighting``), the actor's ``optimizer``
+track is refused), ``reward`` (reward v1's ``progress_scale`` k and ``crash_penalty`` C, and since
+task 10.9, ADR-087, ``centre_penalty`` b, default 0; so a reward-shaping study is a config
+change), ``policy`` (``initial_std``, ``learn_std``, ``min_std``, ``max_std``),
+``returns`` (``gamma``; REINFORCE also ``weighting``), the actor's ``optimizer``
 (default Adam at the learner's rate), ``budget`` (``--units`` overrides ``budget.units``: one unit
 is one policy update) and ``exams``. The actor-critic and PPO add ``critic`` (its network,
 ``steps`` K and its own ``optimizer``), PPO adds ``ppo`` (``gae_lambda``, ``clip_epsilon``,
@@ -667,10 +668,12 @@ class EnvironmentSection(_Section):
 
 
 class RewardSection(_Section):
-    """The step reward r = k * ds - C * crashed (reward v1's k = 0.1 per metre, C = 5; ADR-083)."""
+    """The step reward r = k * ds - C * crashed - b * |e| (reward v1: k = 0.1 per metre, C = 5 and
+    b = 0, ADR-083; the centring penalty b per metre off-centre per step, ADR-087)."""
 
     progress_scale: Annotated[float, Field(gt=0.0)] = REWARD_V1.progress_scale
     crash_penalty: Annotated[float, Field(ge=0.0)] = REWARD_V1.crash_penalty
+    centre_penalty: Annotated[float, Field(ge=0.0)] = REWARD_V1.centre_penalty
 
 
 class PolicySection(_Section):
@@ -1133,8 +1136,9 @@ def to_ppo_settings(config: PPORunConfig) -> PPOSettings:
 
 
 def to_reward_params(config: RLRunConfig) -> RewardParams:
-    """The step reward's k and C of an RL config."""
-    return RewardParams(config.reward.progress_scale, config.reward.crash_penalty)
+    """The step reward's k, C and b of an RL config."""
+    reward = config.reward
+    return RewardParams(reward.progress_scale, reward.crash_penalty, reward.centre_penalty)
 
 
 def to_neat_settings(config: NeatRunConfig) -> NeatSettings:

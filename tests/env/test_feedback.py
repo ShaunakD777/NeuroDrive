@@ -233,9 +233,73 @@ def test_custom_settings_scale_progress_and_penalty(loop):
     assert fb.terminated[1]
 
 
+# ── the centring penalty (task 10.9, ADR-087) ───────────────────────────────────────────────
+
+
+def test_centring_penalty_on_the_s9_worked_example():
+    # Three steps of 5 m at e = 0, +2 and -1 m: rewards 0.5, 0.3, 0.4; return 1.094 at gamma 0.9
+    # (1.355 without the penalty). Left and right of the centre cost the same.
+    def returns(b: float) -> float:
+        total = 0.0
+        for t, e in enumerate((0.0, 2.0, -1.0)):
+            world = SimpleNamespace(
+                n=1,
+                running=np.array([True]),
+                status=np.array([Status.RUNNING]),
+                last_ds=np.array([5.0]),
+                lateral_offset=np.array([e]),
+            )
+            fb = step_feedback(world, [True], RewardParams(0.1, 5.0, b))
+            total += 0.9**t * fb.reward[0]
+        return total
+
+    assert returns(0.0) == pytest.approx(1.355, abs=1e-12)
+    assert returns(0.1) == pytest.approx(1.094, abs=1e-12)
+
+
+def test_only_cars_that_were_running_pay_the_centring_penalty():
+    # driving on 3 m right, crashing in this step at 5.2 m, stopped long ago at 5.5 m
+    world = SimpleNamespace(
+        n=3,
+        running=np.array([True, False, False]),
+        status=np.array([Status.RUNNING, Status.CRASHED, Status.CRASHED]),
+        last_ds=np.array([0.5, 0.5, 0.0]),
+        lateral_offset=np.array([-3.0, 5.2, 5.5]),
+    )
+    fb = step_feedback(world, [True, True, False], RewardParams(0.1, 5.0, 0.01))
+    np.testing.assert_allclose(fb.reward, [0.02, -5.002, 0.0], atol=1e-12)
+
+
+def test_the_penalty_adds_up_over_a_real_drive_and_zero_is_reward_v1(loop):
+    runs = {}
+    for b in (0.0, 0.01):
+        world = World(loop)
+        world.reset(lateral=[0.0, 3.0], speed=8.0)
+        rewards, offsets = [], []
+        for _ in range(60):
+            was = world.running.copy()
+            params = RewardParams(0.1, 5.0, b)
+            rewards.append(step_with_feedback(world, *steady(world, 10.0), params).reward)
+            offsets.append(np.where(was, np.abs(world.lateral_offset), 0.0))
+        runs[b] = np.array(rewards)
+        offsets = np.array(offsets)
+    np.testing.assert_allclose(runs[0.0] - runs[0.01], 0.01 * offsets, atol=1e-12)
+    assert offsets.sum() > 0
+    # b = 0 is reward v1 to the last bit
+    world = World(loop)
+    world.reset(lateral=[0.0, 3.0], speed=8.0)
+    v1 = np.array([step_with_feedback(world, *steady(world, 10.0)).reward for _ in range(60)])
+    assert np.array_equal(v1, runs[0.0])
+
+
 def test_defaults_are_reward_v1_and_bad_settings_are_rejected(loop):
-    assert REWARD_V1 == RewardParams(progress_scale=0.1, crash_penalty=5.0)
-    for bad in ({"progress_scale": 0.0}, {"progress_scale": -0.1}, {"crash_penalty": -1.0}):
+    assert REWARD_V1 == RewardParams(progress_scale=0.1, crash_penalty=5.0, centre_penalty=0.0)
+    for bad in (
+        {"progress_scale": 0.0},
+        {"progress_scale": -0.1},
+        {"crash_penalty": -1.0},
+        {"centre_penalty": -0.01},
+    ):
         with pytest.raises(ValueError):
             RewardParams(**bad)
     world = World(loop)

@@ -26,6 +26,7 @@ environment:                # where the policy practises
 reward:                     # r = progress_scale * metres forward - crash_penalty on the crash step
   progress_scale: 0.1       # reward v1 (ADR-083)
   crash_penalty: 5.0
+  centre_penalty: 0.0       # per metre off the centreline per step; 0 = reward v1 (Study S9, ADR-087)
 policy:                     # the spread sigma of a = mu + sigma * eps, one per action
   initial_std: 0.5
   learn_std: true

@@ -2921,3 +2921,23 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   8 to 9 where about 2.5 is left, because no input says how much of the race remains.
 - Open question: would a critic trained on the mean network's own drives see the crash coming, and
   would the policy then learn to brake there without its noise?
+
+### 2026-12-15 — Task 10.9 Study S9
+- Concept: reward design. The reward is all RL is told about driving well, and it pays for what it
+  says, not for what was meant. An ablation changes one setting and keeps the rest, so a change in
+  behaviour has one possible cause.
+- Key equation(s) in words: the step reward is 0.1 × metres forward, minus the crash penalty C in the
+  step a car crashes, minus b × the distance from the centreline. Rewards of 0.5 at offsets 0, 2 and
+  −1 m with b = 0.1 and γ = 0.9 give a return of 1.094 instead of 1.355.
+- What we observed: a centring penalty of 0.01 moved the car 1.8 m closer to the middle, so reward
+  design does change the line. No run found a racing line: 54 of 59 finishing runs hug the inside of
+  the loop, the cheapest way to collect centreline progress. Imitation lapped after 0.039 M frames,
+  PPO after 1.01 M steps (7 of 10 seeds), the GA after 6.65 M (7 of 10). Without a crash penalty all
+  ten seeds learned to finish.
+- Surprise or difficulty: the crash penalty can teach a beginner to stand still. In seed 12 the same
+  first practice drives were worth −0.44 with the penalty and +0.31 without it; with it, PPO stood
+  still for 8,316 of 8,330 updates. And the network the exam drives is not the one that practised:
+  the default's median T is 0.00 without its noise and 0.89 with it.
+- Open question: would a crash penalty that starts at 0 and grows keep the careful driving without the
+  standing still? And should σ shrink to 0 by the end of training, so the mean network is also the
+  one that practised?

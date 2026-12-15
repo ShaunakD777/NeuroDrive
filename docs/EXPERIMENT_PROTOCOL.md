@@ -110,7 +110,7 @@
 | S6 | 7 | How do population size, mutation and fitness design shape evolution? Does GA beat random search? Does evolution discover a racing line (cutting bends where the centreline expert does not)? (S6 done, task 7.9: `docs/studies/S6.md`; the expert turned out to cut every apex by about 0.6 m, so R1 was restated before any run) |
 | S7 | 8 | Imitation vs evolution: which learns more per unit of experience, and which generalises? (S7 done: runs and pre-registered analysis task 8.3, write-up task 8.4: `docs/studies/S7.md`) |
 | S8a/b | 9 | ES vs GA; fixed vs evolving topology. (S8a done, task 9A.3: `docs/studies/S8a.md`; at 40 M environment steps the GA laps first, ES's networks generalise better at the first lap. S8b done, task 9B.6: `docs/studies/S8b.md`; NEAT laps 5.8× sooner than the GA and grows to about 23 numbers, but growth buys neither lap time nor generality on this task, and every arm ends at held-out P ≈ 0.11 whatever its size) |
-| S9 | 10 | RL vs GA vs imitation; how does reward design change behaviour? Does RL discover a racing line? |
+| S9 | 10 | RL vs GA vs imitation; how does reward design change behaviour? Does RL discover a racing line? (S9 done, task 10.9: `docs/studies/S9.md`; a centring penalty changes the line, but no run drives a racing line; imitation needs about 1/26 of PPO's experience; PPO against the GA is not settled, as 3 of 10 seeds of each never lap within 10 M steps. The exam drives PPO's mean network; the study also reports the noisy driver, separately) |
 | S10 | 11 | Do hybrids beat their parts? |
 | S11 | 12 | Which methods generalise and stay robust, and what does that teach about AI? |
 

@@ -92,6 +92,7 @@ def test_the_shipped_config_is_the_checks_settings(method):
     assert (env.track, env.cars, env.target_laps) == ("train_loop_01", 20, 2)
     assert (env.start_lateral, env.start_heading) == (1.0, 0.1)
     assert (config.reward.progress_scale, config.reward.crash_penalty) == (0.1, 5.0)
+    assert config.reward.centre_penalty == 0.0  # reward v1; Study S9 switches it on (ADR-087)
     assert load_config(REPO / "configs" / f"{method}.yaml", units=7).budget.units == 7
 
 
@@ -122,7 +123,7 @@ def test_every_setting_reaches_the_learner():
                 "start_lateral": 0.5,
                 "start_heading": 0.2,
             },
-            reward={"progress_scale": 0.2, "crash_penalty": 1.0},
+            reward={"progress_scale": 0.2, "crash_penalty": 1.0, "centre_penalty": 0.03},
             policy={"initial_std": 0.3, "learn_std": False, "min_std": 0.1, "max_std": 0.6},
             returns={"gamma": 0.9},
             optimizer={"name": "momentum", "learning_rate": 0.01, "beta": 0.5},
@@ -165,6 +166,7 @@ def test_every_setting_reaches_the_learner():
     )
     assert env.world.config.target_laps == 3
     assert (env.reward.progress_scale, env.reward.crash_penalty) == (0.2, 1.0)
+    assert env.reward.centre_penalty == 0.03
     weighting = parse_config(config_data("reinforce", returns={"weighting": "episode"}))
     assert to_reinforce_settings(weighting).weighting == "episode"
 
@@ -191,6 +193,7 @@ def test_every_setting_reaches_the_learner():
         ("ppo", {"ppo": {"gae_lambda": 1.1}}, "ppo.gae_lambda"),
         ("ppo", {"reward": {"progress_scale": 0.0}}, "reward.progress_scale"),
         ("ppo", {"reward": {"crash_penalty": -1.0}}, "reward.crash_penalty"),
+        ("ppo", {"reward": {"centre_penalty": -0.1}}, "reward.centre_penalty"),
         ("ppo", {"network": {"layer_sizes": [7, 4, 1]}}, "a driving network needs"),
         ("ppo", {"budget": {}}, "give at least one of"),
     ],
@@ -247,6 +250,21 @@ def test_the_reward_section_reaches_the_world():
         returns.append(np.array(result.extra["episodes"]["returns"]))
     assert np.all(returns[0] != 0.0)
     np.testing.assert_allclose(returns[1], 2.0 * returns[0], rtol=1e-12)
+
+
+def test_the_centring_penalty_reaches_the_world_and_old_run_folders_read_as_before():
+    """The same seed drives the same first rollout, so b > 0 can only lower its returns; a config
+    without the field (every run folder before task 10.9) means b = 0."""
+    returns = {}
+    for b in (None, 0.0, 0.01):
+        reward = {} if b is None else {"centre_penalty": b}
+        data = resolved(parse_config(config_data(reward=reward)))
+        if b is None:
+            del data["reward"]["centre_penalty"]  # as an older folder's config.yaml
+        result = learner_from_config(data).train_unit()
+        returns[b] = np.array(result.extra["episodes"]["returns"])
+    assert np.array_equal(returns[None], returns[0.0])
+    assert np.all(returns[0.01] < returns[0.0])
 
 
 # ── a short run ─────────────────────────────────────────────────────────────────────────────
