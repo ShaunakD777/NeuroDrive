@@ -1,4 +1,5 @@
-"""Choosing a trained network from a run folder to be a teacher (task 11.1, ADR-088).
+"""Choosing a trained network from a run folder: a teacher (task 11.1, ADR-088), or the network a
+GA or PPO run starts from (task 11.2, ADR-089; :func:`find_run`, :func:`checkpoint_sha256`).
 
 A run holds many checkpoints. Which one teaches is decided by the protocol's training-track rule,
 the one Compare methods and the studies use (``compare.select_checkpoint``): the highest share of
@@ -11,6 +12,8 @@ steps, demonstration frames and teacher queries, plus the selection steps S the 
 generation 11, after 2,818,273 car-steps, gives ``unit`` 11 and ``cost.env_steps`` 2,818,273.
 """
 
+import hashlib
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -24,6 +27,7 @@ from neurodrive.experiment.compare import (
     select_checkpoint,
     selection_steps,
 )
+from neurodrive.experiment.db import run_folders
 from neurodrive.experiment.store import RunStore
 
 _COST = ("env_steps", "demo_frames", "teacher_queries")
@@ -36,6 +40,41 @@ class Teacher:
 
     network: Network | DagNetwork
     source: dict[str, Any]
+
+
+def find_run(runs_dir: str | Path, name: str) -> Path:
+    """The run folder ``name`` refers to in ``runs_dir``, as datasets are found (ADR-047).
+
+    1. A run folder called exactly ``name`` is the one (a run id).
+    2. Otherwise ``name`` is ``<method>-<tag>``: the newest **completed** run of that method and
+       tag (latest time first, then the highest ``-2``, ``-3`` suffix).
+    3. Nothing matches: ``FileNotFoundError``.
+    """
+    folder = Path(runs_dir)
+    if name and (folder / name / "meta.json").is_file():
+        return folder / name
+    pattern = re.compile(rf"^(\d{{8}}-\d{{6}})-{re.escape(name)}(?:-(\d+))?$")
+    found: list[tuple[str, int, Path]] = []
+    for path in run_folders(folder):
+        match = pattern.match(path.name)
+        if match is None:
+            continue
+        meta = RunStore.open(path).read_meta()
+        if meta["status"] == "completed" and f"{meta['method']}-{meta['tag']}" == name:
+            found.append((match.group(1), int(match.group(2) or 1), path))
+    if not found:
+        raise FileNotFoundError(
+            f"no run {name!r} in {folder.name}/ (a run id, or <method>-<tag> for the newest "
+            "completed run of that method and tag)"
+        )
+    return max(found)[2]
+
+
+def checkpoint_sha256(run: str | Path, unit: int) -> str:
+    """The SHA-256 checksum of checkpoint ``unit``'s file, as 64 hexadecimal digits: whether the
+    network is still the one a run started from."""
+    path = Path(run) / "checkpoints" / f"unit_{unit}.npz"
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def network_teacher(run: str | Path, unit: int | None = None) -> Teacher:

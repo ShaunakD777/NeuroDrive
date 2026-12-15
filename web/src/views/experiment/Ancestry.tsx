@@ -6,7 +6,7 @@ import { ChartHover } from "./ChartHover";
 import { formatNumber, linePath, nearestIndex } from "./charts";
 import { GenerationFrame, generationAt, generationScale, M, valueAxis } from "./GenerationFrame";
 import { Figure, Plot, pointerIn, useBox } from "./Plot";
-import { lineSummary, MARKS, markOf, stepText, type Mark } from "./ancestryChart";
+import { lineSummary, MARKS, markOf, shownMarks, stepText, type Mark } from "./ancestryChart";
 import { topEdge } from "./evolutionCharts";
 
 /** One marker of the line of descent, its shape by origin (see `MARKS`). */
@@ -14,6 +14,7 @@ function Marker({ mark, x, y }: { mark: Mark; x: number; y: number }) {
   const cls = `ancestry-mark ancestry-mark-${mark}`;
   switch (mark) {
     case "random":
+    case "pretrained":
       return <rect className={cls} x={x - 4} y={y - 4} width={8} height={8} />;
     case "crossed":
       return <path className={cls} d={`M${x} ${y - 5.5}L${x + 5.5} ${y}L${x} ${y + 5.5}L${x - 5.5} ${y}Z`} />;
@@ -139,7 +140,7 @@ export function Ancestry({
         actions={header}
         footer={
           <div className="net-legend">
-            {MARKS.filter((m) => m.key !== "unknown" || steps.some((s) => s.origin === "unknown")).map((m) => (
+            {shownMarks(steps).map((m) => (
               <span key={m.key} className="net-legend-item">
                 <MarkKey mark={m.key} /> {m.label}
               </span>

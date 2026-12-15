@@ -501,3 +501,6 @@ Add a term the first time a task uses it. Keep definitions short and concrete.
 | Distillation | Training a fresh network (the student) to give the same outputs as a network that is already trained (the teacher). The skill moves from one network to another, its mistakes included. |
 | Loss floor | The lowest loss any network could reach on a dataset. If one input appears with two different labels, the best single answer still misses both, so the floor is above 0. |
 | Unexplained share | The loss divided by the variance of the labels: 1 means no better than always answering the average, 0 means copied exactly. Lets losses on different teachers be compared. |
+| Pretraining | A first round of training whose result is the starting point of a second one, so the second does not begin from random weights. Here: imitation first, then the GA or PPO. |
+| Fine-tuning | Continuing to train an already trained network, usually with another kind of feedback. The imitated driver keeps driving, but now a score or a reward says what is better. |
+| Forgetting | Losing an ability of the pretrained network while it is trained further. A GA with an elite cannot lose training fitness, because its best network is kept unchanged; PPO keeps nothing, so it can. |

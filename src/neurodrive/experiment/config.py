@@ -55,6 +55,12 @@ A GA config (task 7.5, ADR-056, ``configs/ga.yaml``) has random search's ``netwo
 tournament or rank, ``tournament_size`` k, ``rank_pressure`` s in [1, 2]) and ``variation``
 (``crossover_rate`` c and ``mutation_rate`` p in [0, 1], ``mutation_strength`` sigma >= 0).
 
+A GA or PPO config may have a ``pretrained`` section (task 11.2, ADR-089): start from a network
+another run trained instead of random weights. ``run`` is a run id or ``<method>-<tag>`` (the
+newest completed such run), ``unit`` its checkpoint (null: the training-track rule's choice) and
+``sha256`` the checkpoint file's checksum. Validation does not look for the run: the runner finds
+it, and the run folder's config then names all three exactly. Without it (null) nothing changes.
+
 An ES config (task 9A.2, ADR-074, ``configs/es.yaml``) has random search's ``network``,
 ``fitness``, ``budget`` (``--units`` overrides ``budget.units``: one unit is one generation) and
 ``exams``, plus ``es`` (``population`` N >= 2, even with ``antithetic`` pairs; ``sigma`` the noise
@@ -394,6 +400,14 @@ class VariationSection(_Section):
     mutation_strength: Annotated[float, Field(ge=0.0)] = _BREEDING.mutation_strength
 
 
+class PretrainedSection(_Section):
+    """The trained network a GA or PPO run starts from (task 11.2, ADR-089)."""
+
+    run: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]+$")]
+    unit: Annotated[StrictInt, Field(ge=0)] | None = None
+    sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] | None = None
+
+
 class GARunConfig(_Section):
     """A complete genetic-algorithm run (task 7.5, ADR-056): one unit is one generation."""
 
@@ -401,6 +415,7 @@ class GARunConfig(_Section):
     seed: Annotated[StrictInt, Field(ge=0)] = 0
     tag: str = Field("default", pattern=r"^[A-Za-z0-9_-]+$")
     network: DrivingNetworkSection = Field(default_factory=DrivingNetworkSection)
+    pretrained: PretrainedSection | None = None
     population: PopulationSection = Field(default_factory=PopulationSection)
     selection: SelectionSection = Field(default_factory=SelectionSection)
     variation: VariationSection = Field(default_factory=VariationSection)
@@ -802,6 +817,7 @@ class PPORunConfig(_Section):
     reward: RewardSection = Field(default_factory=RewardSection)
     policy: PolicySection = Field(default_factory=PolicySection)
     returns: ReturnsSection = Field(default_factory=ReturnsSection)
+    pretrained: PretrainedSection | None = None
     optimizer: OptimizerSection = Field(default_factory=_actor_optimizer(_PPO.learning_rate))
     critic: CriticSection = Field(default_factory=CriticSection)
     ppo: PPOSection = Field(default_factory=PPOSection)
@@ -879,13 +895,15 @@ def parse_config(
     tag: str | None = None,
     epochs: int | None = None,
     units: int | None = None,
+    pretrained: str | None = None,
     source: str = "config",
 ) -> RunConfig:
     """Validate ``data`` (a parsed YAML mapping) and return the config.
 
     ``seed``, ``tag``, ``epochs`` (toy and imitation: training.epochs) and ``units`` (random
     search, GA, ES and NEAT: budget.units; DAgger: dagger.rounds) override the file's values when
-    given.
+    given. ``pretrained`` (GA and PPO) replaces the whole ``pretrained`` section by that run at its
+    training-track checkpoint.
     A Phase 3 flat config is converted first. Raises ``ConfigError`` listing every problem.
     """
     if not isinstance(data, dict):
@@ -900,6 +918,8 @@ def parse_config(
         data["seed"] = seed
     if tag is not None:
         data["tag"] = tag
+    if pretrained is not None:
+        data["pretrained"] = {"run": pretrained}
     method = data.get("method")
     if epochs is not None:
         if method in (*_BY_UNITS, "dagger"):
@@ -942,6 +962,7 @@ def load_config(
     tag: str | None = None,
     epochs: int | None = None,
     units: int | None = None,
+    pretrained: str | None = None,
 ) -> RunConfig:
     """Read and validate the YAML config file at ``path`` (overrides as in :func:`parse_config`)."""
     path = Path(path)
@@ -959,7 +980,15 @@ def load_config(
         raise ConfigError([f"not valid YAML at {where}: {problem}"], source) from None
     if data is None:
         raise ConfigError(["the file is empty"], source)
-    return parse_config(data, seed=seed, tag=tag, epochs=epochs, units=units, source=source)
+    return parse_config(
+        data,
+        seed=seed,
+        tag=tag,
+        epochs=epochs,
+        units=units,
+        pretrained=pretrained,
+        source=source,
+    )
 
 
 # --- converting ---

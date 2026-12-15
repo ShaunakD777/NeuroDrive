@@ -69,6 +69,18 @@ export function mutatedCounts(m: {
 }
 
 /**
+ * One sentence on a network of generation 1, which has no parent in its run (task 11.2): `step` is
+ * its ancestry step, or null when the run records none (then it was random: starting from a
+ * pretrained network came after the lineage). Example: 9 nudged genes give "a copy of the
+ * pretrained network with 9 genes nudged, in generation 1".
+ */
+export function firstGenerationNote(step: { origin: string; mutated: number | null } | null): string {
+  if (step?.origin !== "pretrained") return "a random genome of generation 1: it has no parent";
+  if (!step.mutated) return "the pretrained network itself, in generation 1";
+  return `a copy of the pretrained network with ${step.mutated} gene${step.mutated === 1 ? "" : "s"} nudged, in generation 1`;
+}
+
+/**
  * One sentence on where a GA network came from, with the parents' ranks in their generation
  * (`parents_rank` is 0-based, shown from 1) and how many of its N genes came from where (step N1).
  * Example: a crossed child of rows 3 and 15 (ranks 0 and 3) that took 204 of 434 genes from row 15

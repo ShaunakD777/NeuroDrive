@@ -4,15 +4,28 @@ import type { AncestryStepView } from "../../api/generated";
 // is marked and described. The line itself is computed by Python (`GET .../ancestry`).
 
 /** How a step is drawn: by its origin, with crossed children apart from uncrossed ones. */
-export type Mark = "random" | "elite" | "child" | "crossed" | "unknown";
+export type Mark = "random" | "pretrained" | "elite" | "child" | "crossed" | "unknown";
 
 export const MARKS: { key: Mark; label: string }[] = [
   { key: "random", label: "random (generation 1)" },
+  { key: "pretrained", label: "from the pretrained network (generation 1)" },
   { key: "elite", label: "elite: an exact copy" },
   { key: "child", label: "child, not crossed" },
   { key: "crossed", label: "crossed child" },
   { key: "unknown", label: "origin not recorded" },
 ];
+
+/**
+ * The marks to explain under a line: a run starts either from random networks or from a pretrained
+ * one (task 11.2), so only the kind of start it has is listed; "unknown" only when it occurs.
+ */
+export function shownMarks(steps: readonly Pick<AncestryStepView, "origin">[]): typeof MARKS {
+  const has = (origin: AncestryStepView["origin"]) => steps.some((s) => s.origin === origin);
+  return MARKS.filter((m) => {
+    if (m.key === "unknown" || m.key === "pretrained") return has(m.key);
+    return m.key !== "random" || !has("pretrained");
+  });
+}
 
 export function markOf(step: Pick<AncestryStepView, "origin" | "crossed">): Mark {
   if (step.origin === "child") return step.crossed ? "crossed" : "child";
@@ -30,6 +43,8 @@ export function stepText(step: AncestryStepView): string {
   switch (step.origin) {
     case "random":
       return `${head}: a random genome`;
+    case "pretrained":
+      return step.mutated === 0 ? `${head}: the pretrained network itself` : `${head}: a copy of the pretrained network, ${mutated}`;
     case "unknown":
       return `${head}: origin not recorded (the run was resumed from before task 7.8)`;
     case "elite":

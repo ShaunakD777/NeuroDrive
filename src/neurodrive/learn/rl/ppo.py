@@ -54,6 +54,7 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
+from neurodrive.core.nn.network import Network
 from neurodrive.core.nn.spec import NetworkSpec
 from neurodrive.core.rng import Rng, child_rng
 from neurodrive.learn.base import LearnerState, UnitResult, generator_state, set_generator_state
@@ -240,8 +241,10 @@ class PPOLearner(ActorCriticLearner):
     feedback_kind = "step_reward"
     settings: PPOSettings
 
-    def __init__(self, settings: PPOSettings, env: RLEnv, rng: Rng) -> None:
-        super().__init__(settings, env, rng)
+    def __init__(
+        self, settings: PPOSettings, env: RLEnv, rng: Rng, start: Network | None = None
+    ) -> None:
+        super().__init__(settings, env, rng, start)
         self.minibatch_rng = child_rng(rng, "minibatch")
 
     def _epochs(

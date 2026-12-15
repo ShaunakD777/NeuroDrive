@@ -71,6 +71,12 @@ _DATASETS_HELP = (
 )
 
 
+_PRETRAINED_HELP = (
+    "Start a ga or ppo config from this run's network instead of the config's: a run id, or "
+    "<method>-<tag> for the newest completed run (task 11.2)."
+)
+
+
 def _datasets_dir(datasets_dir: str | None) -> Path:
     from neurodrive.learn.supervised.demos import DEFAULT_DATASETS_DIR
 
@@ -118,6 +124,7 @@ def train(
     runs_dir: str = typer.Option("runs", help="Folder to create the run folder in."),
     study: str | None = typer.Option(None, help=_STUDY_HELP),
     datasets_dir: str | None = typer.Option(None, help=_DATASETS_HELP),
+    pretrained: str | None = typer.Option(None, help=_PRETRAINED_HELP),
 ) -> None:
     """Train from a config file (toy, random_search, imitation, dagger, ga, es, neat, reinforce,
     actor_critic, ppo); write a run folder."""
@@ -130,12 +137,14 @@ def train(
         GARunConfig,
         ImitationRunConfig,
         NeatRunConfig,
+        PPORunConfig,
         RLRunConfig,
         ToyRunConfig,
         load_config,
     )
     from neurodrive.experiment.runner import (
         pin_dataset,
+        pin_pretrained,
         train_dagger_run,
         train_es_run,
         train_ga_run,
@@ -149,12 +158,24 @@ def train(
     demos = _datasets_dir(datasets_dir)
     try:
         _check_study_option(study)
-        run_config = load_config(Path(config), seed=seed, tag=tag, epochs=epochs, units=units)
+        run_config = load_config(
+            Path(config), seed=seed, tag=tag, epochs=epochs, units=units, pretrained=pretrained
+        )
         if isinstance(run_config, ImitationRunConfig | DaggerRunConfig):
             run_config, _ = pin_dataset(run_config, demos)  # refuse a missing dataset up front
+        begin = None
+        if isinstance(run_config, GARunConfig | PPORunConfig):
+            _, begin = pin_pretrained(run_config, runs_dir)  # refuse a missing network up front
     except (ConfigError, FileNotFoundError, ValueError) as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=2) from None
+    if begin is not None:
+        src = begin.source
+        typer.echo(
+            f"pretrained: checkpoint {src['unit']} of {src['run']}, which cost "
+            f"{src['cost']['env_steps']:,} environment steps and "
+            f"{src['cost']['demo_frames']:,} demonstration frames"
+        )
     meta = {"study": study} if study is not None else None
 
     def announce(store) -> None:
@@ -241,7 +262,9 @@ def resume(
     demos = _datasets_dir(datasets_dir)
     try:
         store = RunStore.open(run)
-        learner = learner_from_config(store.read_config(), datasets_dir=demos)
+        learner = learner_from_config(
+            store.read_config(), datasets_dir=demos, runs_dir=store.path.parent
+        )
         if not isinstance(learner, Resumable):
             raise ValueError(
                 f"{learner.name} runs cannot be resumed (the learner saves no state); "
@@ -287,12 +310,19 @@ def sweep(
     from neurodrive.experiment.config import (
         ConfigError,
         DaggerRunConfig,
+        GARunConfig,
         ImitationRunConfig,
+        PPORunConfig,
         RLRunConfig,
         ToyRunConfig,
         load_config,
     )
-    from neurodrive.experiment.runner import parse_seeds, pin_dataset, sweep_seeds
+    from neurodrive.experiment.runner import (
+        parse_seeds,
+        pin_dataset,
+        pin_pretrained,
+        sweep_seeds,
+    )
     from neurodrive.experiment.stats import summarise
 
     demos = _datasets_dir(datasets_dir)
@@ -302,6 +332,8 @@ def sweep(
         run_config = load_config(Path(config), tag=tag, epochs=epochs, units=units)
         if isinstance(run_config, ImitationRunConfig | DaggerRunConfig):
             run_config, _ = pin_dataset(run_config, demos)
+        if isinstance(run_config, GARunConfig | PPORunConfig):
+            pin_pretrained(run_config, runs_dir)  # refuse a missing network up front
     except (ConfigError, FileNotFoundError, ValueError) as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=2) from None

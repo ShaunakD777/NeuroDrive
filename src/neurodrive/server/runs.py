@@ -393,7 +393,7 @@ class RunLibrary:
         if not 0 <= row < n:
             raise ValueError(f"generation {unit} has {n} networks; there is no row {row}")
         if unit == 1:
-            raise ValueError("a network of generation 1 is random: it has no parent to compare")
+            raise ValueError("a network of generation 1 has no parent in this run to compare with")
         lines = {r["unit"]: r for r in store.read_extra_lines("lineage")}
         rows = (lines.get(unit) or {}).get("rows")
         if rows is None:

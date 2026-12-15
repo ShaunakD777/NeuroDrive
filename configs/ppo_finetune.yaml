@@ -1,0 +1,64 @@
+# Pretrain, then fine-tune with PPO (task 11.2, ADR-089): configs/ppo.yaml, whose policy starts as a
+# network another method already trained instead of a random one. The critic starts fresh, and the
+# exploration noise is PPO's usual 0.5: the practice cars crash at first although the network
+# itself drives. Nothing keeps the old network, so PPO can forget; earlier checkpoints remain.
+# First:   uv run python -m neurodrive train --config configs/imitation.yaml
+# Train:   uv run python -m neurodrive train --config configs/ppo_finetune.yaml
+#          (--pretrained <run> starts from another run)
+# Resume:  uv run python -m neurodrive resume --run runs/<run_id>
+# This run's budget counts only its own driving; what the pretraining took is in its meta.json
+# (pretrained.cost).
+# Format: docs/ARCHITECTURE.md section 6.15 (config v1).
+method: ppo
+seed: 200                   # not the pretrained run's seed, so the two stages share no random numbers
+tag: finetune
+network:                    # the actor's mean: the same driving network as every method (rule 2)
+  layer_sizes: [7, 16, 16, 2]
+  hidden_activation: tanh
+  output_activation: tanh
+  init_scheme: xavier       # unused here: the weights come from the pretrained run
+pretrained:                 # the policy starts as this network; the critic starts fresh
+  run: imitation-default    # a run id in runs/, or <method>-<tag>: the newest completed such run
+  unit: null                # its checkpoint; null = the best on the training track (the run folder's
+  sha256: null              # config fills in the exact run, checkpoint and checksum)
+environment:                # where the policy practises
+  track: train_loop_01      # a training track; held-out tracks are refused
+  cars: 20                  # N episodes per update, driven together in one world
+  target_laps: 2
+  start_lateral: 1.0        # random starts: anywhere on the lap, up to 1 m sideways ...
+  start_heading: 0.1        # ... and turned by up to 0.1 rad, at rest
+reward:                     # r = progress_scale * metres forward - crash_penalty on the crash step
+  progress_scale: 0.1       # reward v1 (ADR-083)
+  crash_penalty: 5.0
+  centre_penalty: 0.0       # per metre off the centreline per step; 0 = reward v1 (Study S9, ADR-087)
+policy:                     # the spread sigma of a = mu + sigma * eps, one per action
+  initial_std: 0.5
+  learn_std: true
+  min_std: 0.05             # the steering sigma reached this floor in 4 of the 10.7 check's 5 seeds
+  max_std: 1.0
+returns:
+  gamma: 0.99
+optimizer:                  # the actor's step, taken K x M times per update
+  name: adam
+  learning_rate: 0.0003
+critic:                     # the value network V(s), trained full-batch on the lambda-returns
+  layer_sizes: [7, 16, 16, 1]
+  hidden_activation: tanh
+  output_activation: linear
+  init_scheme: xavier
+  steps: 10
+  optimizer:
+    name: adam
+    learning_rate: 0.003
+ppo:
+  gae_lambda: 0.95          # lambda: 1 = the real returns (noisy), 0 = one step plus the critic (biased)
+  clip_epsilon: 0.2         # epsilon: no further push once the probability ratio leaves [0.8, 1.2]
+  epochs: 10                # K passes over each rollout ...
+  minibatches: 32           # ... each cut into M shuffled minibatches
+  entropy_coef: 0.0         # c_H: a bonus for spread; 0.01 inflated sigma without gain in the 10.7 pilot
+  normalize_advantages: true
+budget:
+  units: 300                # 300 updates of 20 cars: 20 min per seed in the 10.7 check (5 at once)
+  env_steps: null
+  wall_clock_s: null
+exams: true                 # the Driving Exam at every checkpoint and every better mean return

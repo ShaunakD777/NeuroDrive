@@ -2991,3 +2991,25 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   passed, because a GA champion's actions vary so little.
 - Open question: distillation moved the skill without improving it. Can the student go past its
   teacher if it continues with another kind of feedback (11.2, 11.3)?
+
+### 2026-12-15 — Task 11.2 Pretrain then fine-tune
+- Concept: fine-tuning. A network that learned by copying the expert goes on learning from another
+  kind of feedback: the GA's score per drive, or PPO's reward per step.
+- Key equation(s) in words: the GA's first generation is the pretrained network itself plus 49
+  copies with about 2 % of their numbers nudged. The network itself competes like any other and the
+  best are always kept, so the best training fitness cannot fall. PPO acts with the network's answer
+  plus noise (0.2 + 0.5 × 1.5 = 0.95), and nothing keeps the old network. Experience of a hybrid =
+  the frames or steps of the first stage + those of the second.
+- What we observed: from three imitated networks (fitness 1.22 to 1.25) the GA reached 1.32 to 1.33
+  in 10 million steps, above what S7's GA runs of the same seed numbers reached from random weights
+  in 40 million (1.19, 1.25, 1.27). PPO climbed higher and with less driving, to 1.36 to 1.37 within
+  3.5 million steps, but at update 100 two of its three networks finished none of the 10 training
+  starts. On the held-out tracks there was no common direction: one network fell from 0.70 to 0.18
+  (GA) and 0.14 (PPO), one fell slightly, one rose from 0.11 to 0.23 and 0.24.
+- Surprise or difficulty: PPO had not forgotten how to drive. Its practice cars, which drive with
+  noise, all finished at update 100; only the network without its noise clipped the same bend 481 m
+  round from every start, the gap Study S9 found. And our own rule for choosing a checkpoint turned
+  out to be blind here: the imitated network already finishes every training start, so the rule
+  always picks the untouched starting point.
+- Open questions: how should Study S10 choose a fine-tuned checkpoint without looking at the
+  held-out tracks? Does fine-tuning on one track cost generality, as the first network suggests?

@@ -195,8 +195,10 @@ class ActorCriticLearner(ReinforceLearner):
     feedback_kind = "step_reward"
     settings: ActorCriticSettings
 
-    def __init__(self, settings: ActorCriticSettings, env: RLEnv, rng: Rng) -> None:
-        super().__init__(settings, env, rng)
+    def __init__(
+        self, settings: ActorCriticSettings, env: RLEnv, rng: Rng, start: Network | None = None
+    ) -> None:
+        super().__init__(settings, env, rng, start)
         self.critic = init_network(
             settings.critic_spec, child_rng(rng, "critic"), settings.critic_init
         )

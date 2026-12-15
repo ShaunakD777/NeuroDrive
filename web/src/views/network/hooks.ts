@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 
 import type { CheckpointDiff, CheckpointRef, DagCheckpointDiff, MutationView, PopulationInfo } from "../../api/generated";
-import { fetchCheckpointDiff, fetchCheckpoints, fetchDagDiff, fetchMutation } from "../../api/rest";
-import { previousCheckpoint } from "./diff";
+import { fetchAncestry, fetchCheckpointDiff, fetchCheckpoints, fetchDagDiff, fetchMutation } from "../../api/rest";
+import { firstGenerationNote, previousCheckpoint } from "./diff";
 
 // The Network view's two server lookups, moved out of NetworkView.tsx unchanged (task S0) so the
 // redesigned inspector rail, the breadcrumb and the Timeline can ask the same questions.
@@ -71,7 +71,9 @@ export type MutationState = { mutation: MutationView | null; note: string | null
 
 /**
  * In population mode (task 7.6): what made the selected car's network differ from its parents
- * (`GET .../generations/{g}/rows/{r}/mutation`, task 7.8). Generation 1 and the ghost have none;
+ * (`GET .../generations/{g}/rows/{r}/mutation`, task 7.8). Generation 1 and the ghost have none:
+ * for generation 1 the ancestry says whether the network is random or, in a fine-tuned run (task
+ * 11.2), the pretrained network or a mutated copy of it;
  * a run trained before task 7.8 gets the server's refusal as `error`.
  */
 export function useMutation(population: PopulationInfo | null, car: number | null): MutationState {
@@ -81,8 +83,16 @@ export function useMutation(population: PopulationInfo | null, car: number | nul
   const isGhost = population !== null && car !== null && car >= population.size;
   const key = `${run}/${unit}/${car}`;
   useEffect(() => {
-    if (run === null || unit === null || car === null || isGhost || unit < 2) return;
+    if (run === null || unit === null || car === null || isGhost) return;
     let live = true;
+    if (unit < 2) {
+      fetchAncestry(run, unit, car)
+        .then((a) => live && setFound({ key, state: { mutation: null, note: firstGenerationNote(a.steps[0]), error: null } }))
+        .catch(() => live && setFound({ key, state: { mutation: null, note: firstGenerationNote(null), error: null } }));
+      return () => {
+        live = false;
+      };
+    }
     fetchMutation(run, unit, car)
       .then((m) => live && setFound({ key, state: { mutation: m, note: null, error: null } }))
       .catch((e: Error) => live && setFound({ key, state: { mutation: null, note: null, error: e.message } }));
@@ -93,7 +103,6 @@ export function useMutation(population: PopulationInfo | null, car: number | nul
   if (population === null || car === null) return { mutation: null, note: null, error: null };
   if (isGhost)
     return { mutation: null, note: `the ghost: generation ${population.ghost_unit}'s champion, not part of this generation`, error: null };
-  if (population.unit < 2) return { mutation: null, note: "a random genome of generation 1: it has no parent", error: null };
   if (found === null || found.key !== key) return { mutation: null, note: "looking up its parents…", error: null };
   return found.state;
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { AncestryStepView } from "../../api/generated";
-import { lineSummary, markOf, stepText } from "./ancestryChart";
+import { lineSummary, markOf, shownMarks, stepText } from "./ancestryChart";
 
 const step = (s: Partial<AncestryStepView>): AncestryStepView => ({
   unit: 2,
@@ -40,6 +40,16 @@ describe("the ancestry section (task 7.8)", () => {
       "generation 1, row 3 (rank 1, F 1.9): a random genome",
     ]);
     expect(stepText(step({ parents: [5, 5], crossed: false, mutated: 2 }))).toContain("child of row 5 with itself, 2 mutated");
+  });
+
+  it("ends at the pretrained network in a fine-tuned run (task 11.2)", () => {
+    const first = step({ unit: 1, row: 0, fitness: 1.25, origin: "pretrained", parents: [], crossed: null, main_parent: null, mutated: 0 });
+    expect(markOf(first)).toBe("pretrained");
+    expect(stepText(first)).toBe("generation 1, row 0 (rank 1, F 1.25): the pretrained network itself");
+    expect(stepText({ ...first, mutated: 9 })).toContain("a copy of the pretrained network, 9 mutated");
+    const keys = (steps: AncestryStepView[]) => shownMarks(steps).map((m) => m.key);
+    expect(keys(LINE)).toEqual(["random", "elite", "child", "crossed"]);
+    expect(keys([LINE[0], first])).toEqual(["pretrained", "elite", "child", "crossed"]);
   });
 
   it("sums a line: one elite copy, one crossed child, one mutated gene", () => {
