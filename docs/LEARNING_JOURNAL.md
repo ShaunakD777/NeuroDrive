@@ -2902,3 +2902,22 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   deterministic as the protocol says).
 - Open question: should a stochastic exam be added before Study S9, so that a policy that laps
   only with its noise is not scored as a crash?
+
+### 2026-12-15 — Task 10.8 RL views
+- Concept: reading a critic against reality. At every step the critic forecasts the reward still to
+  come (V); the drive then shows what really came (G); the gap A = G − V is the advantage the
+  learner trains on. All three are now on the look-back strip, with the step reward, and the
+  policy's spread σ is a chart in the Timeline.
+- Key equation(s) in words: the return from a step is its reward plus γ times the return from the
+  next step; after a crash nothing follows, for a car still driving the critic's guess stands in.
+  Rewards 0.05, 0.05, −4.96 with γ 0.9 give returns −3.9226, −4.414, −4.96.
+- What we observed (PPO runs of 10.7, unit 300, the 10 exam starts on `train_loop_01`): in seeds 1
+  and 3 every car crashes, and one step before the crash the critic still expects 8.4 (median).
+  30 steps before it, it expects about 9 and the car gets about −0.9. In seeds 0, 2 and 4, whose cars all finish, the
+  average advantage over a drive is close to 0 (median 0.06 to 0.10): there the critic is right.
+- Surprise or difficulty: the Brief predicted that the value would fall before the bend where seed 1
+  crashes. It does not. The critic learned from the noisy policy, which gets through that bend, so
+  it has no reason to expect trouble. It is as blind to the finish: 30 steps before it, it expects
+  8 to 9 where about 2.5 is left, because no input says how much of the race remains.
+- Open question: would a critic trained on the mean network's own drives see the crash coming, and
+  would the policy then learn to brake there without its noise?

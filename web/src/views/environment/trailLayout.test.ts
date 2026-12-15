@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { agoText, nearestTrailStep, trailStyle, trailValues } from "./trailLayout";
+import { activeColour, agoText, gapPaths, nearestTrailStep, polyline, rewardTop, trailStyle, trailValues } from "./trailLayout";
 
 const trail = {
   car: 0,
@@ -12,6 +12,8 @@ const trail = {
     [0, 0.4],
     [0.5, -1],
   ],
+  reward: [0.025, 0.05, -4.96],
+  value: [4, -1, -2],
 };
 
 describe("trail colours", () => {
@@ -22,6 +24,22 @@ describe("trail colours", () => {
     expect(trailValues(null, 0)).toBeNull();
   });
 
+  it("take the step reward as a share of the largest; a crash is full strength, not the scale", () => {
+    expect(rewardTop(trail.reward)).toBe(0.05);
+    expect(trailValues(trail, null, "reward")).toEqual([0.5, 1, -1]);
+    expect(trailValues(trail, 0, "reward")).toEqual([0.5, 1, -1]); // whatever output is selected
+    expect(rewardTop([0, 0])).toBe(0.001); // a car that has not moved
+  });
+
+  it("take the critic's value as a share of the largest size, or the decision without a critic", () => {
+    expect(trailValues(trail, null, "value")).toEqual([1, -0.25, -0.5]);
+    const none = { ...trail, value: null };
+    expect(activeColour(none, "value")).toBe("decision");
+    expect(activeColour(trail, "value")).toBe("value");
+    expect(activeColour(none, "reward")).toBe("reward");
+    expect(trailValues(none, 1, "value")).toEqual([0.2, 0.4, -1]);
+  });
+
   it("sign picks the colour and size the strength (like the rays)", () => {
     expect(trailStyle(0.5).positive).toBe(true);
     expect(trailStyle(-0.5).positive).toBe(false);
@@ -30,6 +48,21 @@ describe("trail colours", () => {
     expect(trailStyle(3).width).toBe(5.5); // capped at full strength
     expect(trailStyle(1).alpha).toBe(1);
     expect(trailStyle(0.5).width).toBeGreaterThan(trailStyle(0.2).width);
+  });
+});
+
+describe("the return row", () => {
+  it("draws part of a line, so the uncertain end can be dashed", () => {
+    expect(polyline([0, 10, 20], [5, 6, 7])).toBe("M0.0 5.0L10.0 6.0L20.0 7.0");
+    expect(polyline([0, 10, 20], [5, 6, 7], 1)).toBe("M10.0 6.0L20.0 7.0");
+    expect(polyline([], [])).toBe("");
+  });
+
+  it("splits the gap into where the first line is higher on screen and where it is lower", () => {
+    const { above, below } = gapPaths([0, 10], [2, 8], [5, 5]);
+    expect(above).toBe("M0.0 2.0L10.0 5.0L10.0 5.0L0.0 5.0Z"); // only step 0 has height
+    expect(below).toBe("M0.0 5.0L10.0 8.0L10.0 5.0L0.0 5.0Z"); // only step 1
+    expect(gapPaths([], [], [])).toEqual({ above: "", below: "" });
   });
 });
 

@@ -1016,6 +1016,7 @@
 }
 
 .trailstrip-chart {
+  --strip-h: 112px;
   position: relative;
   padding-bottom: 14px;
 }
@@ -1023,7 +1024,7 @@
 .trailstrip-chart svg {
   display: block;
   width: 100%;
-  height: 56px;
+  height: var(--strip-h);
   border-radius: var(--r-1);
   background: var(--surface-2);
 }
@@ -1040,7 +1041,7 @@
   right: 0;
   top: 0;
   width: 100%;
-  height: 56px;
+  height: var(--strip-h);
   margin: 0;
   opacity: 0;
   cursor: ew-resize;
@@ -1081,6 +1082,67 @@
 .trailstrip-cursor {
   stroke: var(--accent);
   stroke-width: 2;
+}
+
+/* A short window: lower rows, so the track keeps its space (task 10.8). */
+@media (max-height: 800px) {
+  .trailstrip-chart {
+    --strip-h: 80px;
+  }
+}
+
+/* The return row's two lines, named in their own colours. */
+.strip-key-value {
+  color: var(--series-3);
+}
+
+.strip-key-return {
+  color: var(--text);
+}
+
+/* Task 10.8: the crash mark, the critic's value, the real return and the gap between them. */
+.trailstrip-crash {
+  stroke: var(--neg);
+  stroke-width: 3;
+  vector-effect: non-scaling-stroke;
+}
+
+.trailstrip-value,
+.trailstrip-return {
+  fill: none;
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.trailstrip-value {
+  stroke: var(--series-3);
+}
+
+.trailstrip-return {
+  stroke: var(--text);
+}
+
+.trailstrip-return.provisional {
+  stroke-dasharray: 4 3;
+}
+
+.trailstrip-gap {
+  opacity: 0.35;
+}
+
+.trailstrip-colour {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 6px;
+  font-size: 10.5px;
+  color: var(--text-3);
+}
+
+.trailstrip-colour select {
+  width: 100%;
+  padding: 2px 4px;
+  font-size: 11.5px;
 }
 
 .trailstrip-label {

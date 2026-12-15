@@ -75,7 +75,9 @@ export interface DriveInput {
 
 /**
  * The selected car's decision trail as the server sent it (ADR-027): at `steps[i]` the car was at
- * (`x[i]`, `y[i]`) and chose `action[i]`. Only kept and drawn here, never computed.
+ * (`x[i]`, `y[i]`) and chose `action[i]`, which earned `reward[i]`; `value[i]` is what the
+ * checkpoint's critic expected from there on (null without a critic, task 10.8). Only kept and
+ * drawn here, never computed.
  */
 export interface Trail {
   car: number;
@@ -83,6 +85,8 @@ export interface Trail {
   x: number[];
   y: number[];
   action: number[][];
+  reward: number[];
+  value: number[] | null;
 }
 
 /**
@@ -92,12 +96,14 @@ export interface Trail {
 export function updateTrail(trail: Trail | null, car: number, points: TrailPoints, keepFrom: number): Trail {
   const base: Trail =
     points.replace || trail === null || trail.car !== car
-      ? { car, steps: [], x: [], y: [], action: [] }
+      ? { car, steps: [], x: [], y: [], action: [], reward: [], value: points.value === null ? null : [] }
       : trail;
   let steps = [...base.steps, ...points.steps];
   let x = [...base.x, ...points.x];
   let y = [...base.y, ...points.y];
   let action = [...base.action, ...points.action];
+  let reward = [...base.reward, ...points.reward];
+  let value = base.value === null || points.value === null ? null : [...base.value, ...points.value];
   const drop = steps.findIndex((s) => s >= keepFrom);
   if (drop !== 0) {
     const from = drop === -1 ? steps.length : drop;
@@ -105,8 +111,10 @@ export function updateTrail(trail: Trail | null, car: number, points: TrailPoint
     x = x.slice(from);
     y = y.slice(from);
     action = action.slice(from);
+    reward = reward.slice(from);
+    value = value === null ? null : value.slice(from);
   }
-  return { car, steps, x, y, action };
+  return { car, steps, x, y, action, reward, value };
 }
 
 /** What a `load_scenario` message asks for. */

@@ -96,6 +96,21 @@ function hasCompletedNeat(): boolean {
     });
 }
 
+// A 3-update PPO run of the shipped config for the RL views (task 10.8, about 30 s): its metrics hold
+// σ per update and each update saves its critic (extra/critic/).
+export const E2E_PPO_TAG = "e2e";
+
+function hasCompletedPPO(): boolean {
+  if (!existsSync(runsDir)) return false;
+  return readdirSync(runsDir)
+    .filter((name) => name.endsWith(`-ppo-${E2E_PPO_TAG}`))
+    .some((name) => {
+      const meta = join(runsDir, name, "meta.json");
+      const critic = join(runsDir, name, "extra", "critic", "unit_3.npz");
+      return existsSync(meta) && existsSync(critic) && JSON.parse(readFileSync(meta, "utf8")).status === "completed";
+    });
+}
+
 // An expert demonstration dataset for the dataset inspector (task 6.2): the exam's 10 starts on
 // the training loop, no random starts (tag "e2e"), recorded into data/demos/ (git-ignored) with
 // `nd demo-record` unless one is there. The expert is deterministic, so it is always the same.
@@ -140,6 +155,13 @@ export default function globalSetup(): void {
     execFileSync(
       "uv",
       ["run", "python", "-m", "neurodrive", "train", "--config", "configs/neat.yaml", "--units", "9", "--seed", "1", "--tag", E2E_NEAT_TAG],
+      { cwd: repoRoot, stdio: "inherit" },
+    );
+  }
+  if (!hasCompletedPPO()) {
+    execFileSync(
+      "uv",
+      ["run", "python", "-m", "neurodrive", "train", "--config", "configs/ppo.yaml", "--units", "3", "--tag", E2E_PPO_TAG],
       { cwd: repoRoot, stdio: "inherit" },
     );
   }

@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-API_VERSION = "v1.32"
+API_VERSION = "v1.33"
 
 
 class WireModel(BaseModel):
@@ -307,6 +307,23 @@ class PopulationInfo(WireModel):
     ghost_fitness: float | None = None
 
 
+class FeedbackInfo(WireModel):
+    """How the live drive is scored step by step (api v1.33, task 10.8, ADR-086).
+
+    The step reward is r = ``progress_scale`` * metres forward - ``crash_penalty`` in the step of
+    a crash, and ``gamma`` discounts later rewards. ``from_run`` true: the replayed
+    reinforcement-learning run's own settings; false: reward v1 with the learners' default gamma.
+    ``critic_unit`` is the unit whose critic gives the values V(s) (the replayed checkpoint's; 1
+    for checkpoint 0), null when this driver has no critic.
+    """
+
+    progress_scale: float
+    crash_penalty: float
+    gamma: float
+    from_run: bool
+    critic_unit: int | None = None
+
+
 class ScenarioMessage(WireModel):
     """Sent after ``load_scenario``: what was loaded and the constants needed to draw it.
 
@@ -321,6 +338,7 @@ class ScenarioMessage(WireModel):
     the random networks, a layered checkpoint and a raced generation (their ``network`` messages
     follow), ``"dag"`` for a NEAT checkpoint (a ``dag_network`` message follows instead, and frames
     carry ``dag_trace`` and ``dag_explain``, api v1.31), null for drivers without a network.
+    ``feedback`` (api v1.33) is the step reward and the discount this drive is shown with.
     """
 
     type: Literal["scenario"] = "scenario"
@@ -343,6 +361,7 @@ class ScenarioMessage(WireModel):
     ray_angles: list[float]
     ray_range: float
     trail_seconds: float
+    feedback: FeedbackInfo
 
 
 class CarColumns(WireModel):
@@ -569,7 +588,10 @@ class TrailPoints(WireModel):
     ([steer, throttle]) from there. Only steps at which the car was still running are listed.
     ``replace`` true means "these are all the points the session remembers for this car" (after a
     load, a reset or a car change); false means "add these new points to the ones you have".
-    Rounded to 3 decimals.
+    Rounded to 3 decimals. ``reward[i]`` (api v1.33) is the step reward that action earned (the
+    crash penalty falls on the last point of a car that crashed), and ``value[i]`` what the
+    checkpoint's critic expected the car to collect from there on, V(s); ``value`` is null without
+    a critic. Both are rounded to 4 decimals.
     """
 
     replace: bool
@@ -577,6 +599,28 @@ class TrailPoints(WireModel):
     x: list[float]
     y: list[float]
     action: list[list[float]]
+    reward: list[float]
+    value: list[float] | None = None
+
+
+class ReturnTrace(WireModel):
+    """What the selected car really collected from each step of its trail on (api v1.33, ADR-086).
+
+    Sent with every frame while paused, because each new step changes every earlier return.
+    ``returns[i]`` is the discounted return G from step ``steps[i]`` on and ``advantage[i]`` is
+    G - V(s), how much better the drive went than the critic expected (null without a critic).
+    ``tail`` says what stands after the last step: ``"ended"`` nothing (the car crashed, finished
+    or stalled), ``"bootstrapped"`` the critic's guess for where the car is now, ``"cut"`` nothing
+    although the drive goes on (no critic). ``provisional_from`` is the first step whose return
+    rests mostly on that guess (the last 1 / (1 - gamma) steps), null for an ended drive. Rounded
+    to 4 decimals.
+    """
+
+    steps: list[int]
+    returns: list[float]
+    advantage: list[float] | None
+    tail: Literal["ended", "bootstrapped", "cut"]
+    provisional_from: int | None
 
 
 class MomentMessage(WireModel):
@@ -614,7 +658,8 @@ class SelectedCar(WireModel):
     """Extra detail for the selected car: rays in metres, the observation, the neuron readout
     (neuron driver) or the network trace (random networks); the other is null. For a DAG network
     (a NEAT checkpoint, api v1.31) ``dag_trace`` and ``dag_explain`` are filled instead of
-    ``trace`` and ``explain``."""
+    ``trace`` and ``explain``. ``returns`` (api v1.33) is filled while paused, null while
+    playing."""
 
     index: int
     rays: list[float]
@@ -623,6 +668,7 @@ class SelectedCar(WireModel):
     trace: NetworkTrace | None = None
     explain: Explanation | None = None
     trail: TrailPoints | None = None
+    returns: ReturnTrace | None = None
     dag_trace: DagNetworkTrace | None = None
     dag_explain: DagExplanation | None = None
 

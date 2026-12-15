@@ -134,6 +134,7 @@ neurodrive/
 │  │  ├─ store.py                run folder read/write
 │  │  ├─ toy_view.py             toy lab numbers for one checkpoint: predictions, loss, gradients, glow
 │  │  ├─ dataset_view.py         dataset inspector numbers: label/observation histograms, covered ranges, map rows
+│  │  ├─ rl_view.py              RL view numbers: a drive's returns and advantages, a checkpoint's critic and reward
 │  │  ├─ db.py                   SQLite mirror: schema, insert/update, rebuild, check
 │  │  ├─ exam.py                 the Driving Exam
 │  │  ├─ metrics.py              driving metric definitions
@@ -583,7 +584,7 @@ data/demos/<dataset_id>/
   and provenance.
 - Shown by the dataset inspector (task 6.2, ADR-045; dense coverage and the comparator, ADR-046): `GET datasets` and `GET datasets/{id}` (§7).
 
-## 7. Server API (api v1.32, ADR-085, ADR-081, ADR-080, ADR-074, ADR-070, ADR-069, ADR-068, ADR-060, ADR-059, ADR-058, ADR-057, ADR-056, ADR-051, ADR-016, ADR-018, ADR-019, ADR-023, ADR-024, ADR-025, ADR-026, ADR-027, ADR-028, ADR-031, ADR-033, ADR-035, ADR-041, ADR-042, ADR-045, ADR-046, ADR-047, ADR-048, ADR-049)
+## 7. Server API (api v1.33, ADR-086, ADR-085, ADR-081, ADR-080, ADR-074, ADR-070, ADR-069, ADR-068, ADR-060, ADR-059, ADR-058, ADR-057, ADR-056, ADR-051, ADR-016, ADR-018, ADR-019, ADR-023, ADR-024, ADR-025, ADR-026, ADR-027, ADR-028, ADR-031, ADR-033, ADR-035, ADR-041, ADR-042, ADR-045, ADR-046, ADR-047, ADR-048, ADR-049)
 
 REST (`/api/...`):
 - `GET health` → `{status: "ok", version}` (`version` is the NeuroDrive package version)
@@ -853,7 +854,10 @@ WebSocket `/ws/live` (one independent session per connection):
     networks, a layered checkpoint and a raced generation (their `network` messages follow),
     `"dag"` for a NEAT checkpoint (no `network` message; since api v1.31 a `dag_network` message
     and the DAG fields of `selected` instead, and the Network view draws the DAG), null for
-    drivers without a network.
+    drivers without a network. Since api v1.33 (task 10.8, ADR-086) also `feedback
+    {progress_scale, crash_penalty, gamma, from_run, critic_unit}`: the step reward and discount the
+    drive is shown with, a replayed RL run's own (`from_run` true) or reward v1 with γ 0.99, and the
+    unit whose critic gives the values (checkpoint u's own unit, 1 for checkpoint 0; null without one).
   - `frame {step, time, playing, speed, cars, selected}`: `cars` holds one array per quantity, one
     entry per car: `x`, `y`, `psi`, `v`, `alive`, `progress`, `status` (0 running, 1 crashed,
     2 finished, 3 stalled, 4 timeout), `action` (a [steer, throttle] pair per car; the last action
@@ -909,6 +913,17 @@ WebSocket `/ws/live` (one independent session per connection):
     (after a load, a reset or `select_car`) carries every remembered point; otherwise only the
     steps since the previous frame, to be added. The session remembers 60 s of every car's pose,
     observation (full precision) and action in fixed-size arrays, oldest overwritten.
+    *Since api v1.33 (task 10.8, ADR-086)* also `reward` (the step reward `action[i]` earned, every
+    driver; a crash's penalty falls on the last point) and `value` (the critic's V(s) there, null
+    without a critic), 4 decimals.
+  - `selected.returns {steps, returns, advantage, tail, provisional_from}` (api v1.33, ADR-086;
+    every driver, null while playing because each step changes every earlier return): the real
+    return G from each remembered step on and the advantage G − V (null without a critic). `tail`:
+    `"ended"` (crash, finish or stall: nothing follows), `"bootstrapped"` (still driving or timed
+    out: the critic's V for where the car is now stands in for the rest) or `"cut"` (the same without
+    a critic: 0 stands in). `provisional_from` is the first of the last 1 / (1 − γ) steps, whose
+    return rests mostly on that guess; null for an ended drive. `experiment/rl_view.py: return_view`,
+    through the learner's own `returns_to_go`.
   - `moment {car, step, time, x, y, psi, v, progress, status, rays, observation, action, trace,
     explain}`: the answer to `inspect_step`: the selected car at that step (`progress` and
     `status` as in `frame.cars`, ADR-028; the HUD shows them while looking back), with its
@@ -990,7 +1005,13 @@ them (`npm run gen:types`), so the two sides cannot drift apart.
   same test ids; the speed in km/h with mph under it, step R2, while `data-value` stays m/s); under
   the stage the look-back strip, the selected car's steer and throttle over the remembered steps
   with the slider laid over them and, in its right column, the readout of the step shown and "Back
-  to now" while looking back. Nothing is written under the strip (step R2: the help line went; a
+  to now" while looking back. Since task 10.8 (ADR-086) the strip has two more rows: the step reward
+  (a crash is a full-height mark, its penalty being some 50 times a step's reward) and the return
+  row, the critic's value V (`strip-value`) and, while paused, the real return G (`strip-return`,
+  dashed from `provisional_from` on) with the gap between them, the advantage, filled by its sign;
+  the readout names all four numbers of the looked-at step (`trail-score`), and "Trail colour"
+  (`trail-colour`: decision, reward, or value with a critic) picks what colours the trail on the
+  track. The strip is 112 px tall, 80 px in windows up to 800 px high. Nothing is written under the strip (step R2: the help line went; a
   control's tooltip says what it does, the keyboard driver's telemetry names its keys). The camera
   glides between targets (`geometry.ts` `easeCamera`, 450 ms, ease-out; none with reduced
   motion, which the browser tests set), looks ahead of a followed car (`lookAhead`), and keeps
@@ -1063,7 +1084,8 @@ them (`npm run gen:types`), so the two sides cannot drift apart.
 
 ### 8.1 Selection store (single source of UI truth)
 `mode` (live | replay), `runId`, `unit` (checkpoint), `carId`, `neuron` {layer, index},
-`connection` {layer, from, to}, `step` (time index), `output` (steer | throttle), `whatIf` (input overrides).
+`connection` {layer, from, to}, `step` (time index), `output` (steer | throttle), `whatIf` (input overrides),
+`trailColour` (decision | reward | value, task 10.8; kept when another scenario loads).
 
 *As built (task 2.11, `web/src/state/playback.ts`):* the time index lives in the playback
 store as `viewStep` (null = now). `view(step)` (paused only) sends `inspect_step` and clears the

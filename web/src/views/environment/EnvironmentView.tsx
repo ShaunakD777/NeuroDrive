@@ -34,7 +34,7 @@ import { StageBanners, Telemetry } from "./Telemetry";
 import { Transport } from "./Transport";
 import { useDrivingKeys } from "./useDrivingKeys";
 import { TrailPanel } from "./Trail";
-import { nearestTrailStep, trailValues } from "./trailLayout";
+import { activeColour, nearestTrailStep, trailValues } from "./trailLayout";
 import { ViewQuestion } from "../../components/ViewQuestion";
 
 // "free": the user moved or zoomed the view with the mouse; it stays put until Follow car /
@@ -165,6 +165,7 @@ export function EnvironmentView({
     const { frame, scenario, geometry: track } = live;
     const selected = frame?.selected?.index ?? 0;
     const output = outputIndex(useSelection.getState().output);
+    const trailColour = useSelection.getState().trailColour;
     const moment = activeMoment(live, usePlayback.getState().viewStep);
     // Emphasise the rays behind whatever is selected in the Network view (§8.2).
     const highlight = raysFor(useSelection.getState(), frame?.selected);
@@ -241,7 +242,7 @@ export function EnvironmentView({
           : {
               steps: trail.steps,
               points: trail.x.map((x, k) => [x, trail.y[k]]),
-              values: trailValues(trail, output),
+              values: trailValues(trail, output, trailColour),
             },
       moment:
         moment === null
@@ -261,7 +262,7 @@ export function EnvironmentView({
     // The camera (centre x, centre y in metres, pixels per metre) and its mode, for browser tests.
     canvas.dataset.camera = `${camera.cx.toFixed(3)}:${camera.cy.toFixed(3)}:${camera.scale.toFixed(4)}`;
     canvas.dataset.cameraMode = mode;
-    canvas.dataset.trailValues = (trailValues(trail, output) ?? []).join(","); // what colours it
+    canvas.dataset.trailValues = (trailValues(trail, output, trailColour) ?? []).join(","); // what colours it
     canvas.dataset.rays = compact || showRays ? "shown" : "hidden"; // the camera bar's switch (R2)
     // Where each car is on screen (CSS pixels), so browser tests can click a particular car.
     canvas.dataset.cars =
@@ -406,9 +407,11 @@ export function EnvironmentView({
   // The trail's colour key shows on the track only while the trail is drawn and coloured by an
   // output (step R2; it was a line under the strip); what the plain trail is, is the switch's tooltip.
   const trailShown = useLive((s) => s.trail !== null && s.trail.steps.length > 0 && s.trail.car === s.frame?.selected?.index);
-  const trailKey = !compact && showTrail && trailShown && output !== null;
+  const colourChoice = useSelection((s) => s.trailColour);
+  const trailColour = useLive((s) => activeColour(s.trail, colourChoice));
+  const trailKey = !compact && showTrail && trailShown && (trailColour !== "decision" || output !== null);
   const trailSeconds = useLive((s) => s.scenario?.trail_seconds ?? 60);
-  const trailHint = `Trail: where the selected car has been in the last ${trailSeconds} s; while paused, click a point of it to look back. Click Steer or Throttle on the Network page to colour it by that decision.`;
+  const trailHint = `Trail: where the selected car has been in the last ${trailSeconds} s; while paused, click a point of it to look back. Click Steer or Throttle on the Network page to colour it by that decision, or choose the reward or the value in the look-back strip.`;
 
   return (
     <section
@@ -561,7 +564,25 @@ export function EnvironmentView({
                     thicker = stronger.
                   </div>
                 )}
-                {trailKey && (
+                {trailKey && trailColour === "reward" && (
+                  <div className="stage-legend" data-testid="trail-legend">
+                    Trail coloured by the step reward:{" "}
+                    <i className="legend-line" style={{ background: "var(--track-pos)" }} aria-hidden="true" />{" "}
+                    <span className="ray-legend-pos">blue</span> = metres gained in that step,{" "}
+                    <i className="legend-line" style={{ background: "var(--track-neg)" }} aria-hidden="true" />{" "}
+                    <span className="ray-legend-neg">orange</span> = moving backwards; thicker = more.
+                  </div>
+                )}
+                {trailKey && trailColour === "value" && (
+                  <div className="stage-legend" data-testid="trail-legend">
+                    Trail coloured by the critic&apos;s value:{" "}
+                    <i className="legend-line" style={{ background: "var(--track-pos)" }} aria-hidden="true" />{" "}
+                    <span className="ray-legend-pos">blue</span> = it expects reward from there on,{" "}
+                    <i className="legend-line" style={{ background: "var(--track-neg)" }} aria-hidden="true" />{" "}
+                    <span className="ray-legend-neg">orange</span> = a loss (a crash); thicker = more.
+                  </div>
+                )}
+                {trailKey && trailColour === "decision" && (
                   <div className="stage-legend" data-testid="trail-legend">
                     Trail coloured by {output}:{" "}
                     <i className="legend-line" style={{ background: "var(--track-pos)" }} aria-hidden="true" />{" "}

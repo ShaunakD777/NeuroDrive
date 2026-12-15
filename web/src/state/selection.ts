@@ -10,6 +10,9 @@ import { useLive } from "./live";
 
 export type Mode = "live" | "replay";
 export type OutputName = "steer" | "throttle";
+/** What colours the trail on the track (task 10.8): the selected output's decision, the step
+ * reward, or what the critic expected from each point on. */
+export type TrailColour = "decision" | "reward" | "value";
 
 /** One neuron: which layer (0 = the inputs), and which position within that layer. */
 export interface NeuronRef {
@@ -48,6 +51,8 @@ export interface SelectionState {
    * null. Transient, like a hover: the diagram emphasises it while the pointer is on the row.
    */
   peek: NeuronRef | null;
+  /** The look-back strip's choice of trail colour; kept when another scenario loads. */
+  trailColour: TrailColour;
 }
 
 export interface SelectionActions {
@@ -89,6 +94,7 @@ export const initialSelection: SelectionState = {
   output: null,
   whatIf: {},
   peek: null,
+  trailColour: "decision",
 };
 
 const OUTPUT_NAMES: OutputName[] = ["steer", "throttle"];

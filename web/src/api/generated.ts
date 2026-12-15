@@ -824,7 +824,8 @@ export interface CarColumns {
  * Extra detail for the selected car: rays in metres, the observation, the neuron readout
  * (neuron driver) or the network trace (random networks); the other is null. For a DAG network
  * (a NEAT checkpoint, api v1.31) ``dag_trace`` and ``dag_explain`` are filled instead of
- * ``trace`` and ``explain``.
+ * ``trace`` and ``explain``. ``returns`` (api v1.33) is filled while paused, null while
+ * playing.
  */
 export interface SelectedCar {
   dag_explain: DagExplanation | null;
@@ -834,6 +835,7 @@ export interface SelectedCar {
   neuron: NeuronReadout | null;
   observation: number[];
   rays: number[];
+  returns: ReturnTrace | null;
   trace: NetworkTrace | null;
   trail: TrailPoints | null;
 }
@@ -934,6 +936,25 @@ export interface NeuronReadout {
   z: number;
 }
 /**
+ * What the selected car really collected from each step of its trail on (api v1.33, ADR-086).
+ *
+ * Sent with every frame while paused, because each new step changes every earlier return.
+ * ``returns[i]`` is the discounted return G from step ``steps[i]`` on and ``advantage[i]`` is
+ * G - V(s), how much better the drive went than the critic expected (null without a critic).
+ * ``tail`` says what stands after the last step: ``"ended"`` nothing (the car crashed, finished
+ * or stalled), ``"bootstrapped"`` the critic's guess for where the car is now, ``"cut"`` nothing
+ * although the drive goes on (no critic). ``provisional_from`` is the first step whose return
+ * rests mostly on that guess (the last 1 / (1 - gamma) steps), null for an ended drive. Rounded
+ * to 4 decimals.
+ */
+export interface ReturnTrace {
+  advantage: number[] | null;
+  provisional_from: number | null;
+  returns: number[];
+  steps: number[];
+  tail: "ended" | "bootstrapped" | "cut";
+}
+/**
  * Every value of one forward pass of the selected car's network, for the current state.
  *
  * ``activations[0]`` is the observation (the inputs), ``activations[l]`` is a_l, the outputs of
@@ -951,12 +972,17 @@ export interface NetworkTrace {
  * ([steer, throttle]) from there. Only steps at which the car was still running are listed.
  * ``replace`` true means "these are all the points the session remembers for this car" (after a
  * load, a reset or a car change); false means "add these new points to the ones you have".
- * Rounded to 3 decimals.
+ * Rounded to 3 decimals. ``reward[i]`` (api v1.33) is the step reward that action earned (the
+ * crash penalty falls on the last point of a car that crashed), and ``value[i]`` what the
+ * checkpoint's critic expected the car to collect from there on, V(s); ``value`` is null without
+ * a critic. Both are rounded to 4 decimals.
  */
 export interface TrailPoints {
   action: number[][];
   replace: boolean;
+  reward: number[];
   steps: number[];
+  value: number[] | null;
   x: number[];
   y: number[];
 }
@@ -1673,11 +1699,13 @@ export interface RunSummary {
  * the random networks, a layered checkpoint and a raced generation (their ``network`` messages
  * follow), ``"dag"`` for a NEAT checkpoint (a ``dag_network`` message follows instead, and frames
  * carry ``dag_trace`` and ``dag_explain``, api v1.31), null for drivers without a network.
+ * ``feedback`` (api v1.33) is the step reward and the discount this drive is shown with.
  */
 export interface ScenarioMessage {
   car_half_width: number;
   checkpoint: CheckpointRef | null;
   dt: number;
+  feedback: FeedbackInfo;
   n_cars: number;
   network_kind: ("layered" | "dag") | null;
   policy: "keyboard" | "constant" | "neuron" | "random_networks" | "expert" | "checkpoint" | "population";
@@ -1700,6 +1728,22 @@ export interface ScenarioMessage {
 export interface CheckpointRef {
   run: string;
   unit: number;
+}
+/**
+ * How the live drive is scored step by step (api v1.33, task 10.8, ADR-086).
+ *
+ * The step reward is r = ``progress_scale`` * metres forward - ``crash_penalty`` in the step of
+ * a crash, and ``gamma`` discounts later rewards. ``from_run`` true: the replayed
+ * reinforcement-learning run's own settings; false: reward v1 with the learners' default gamma.
+ * ``critic_unit`` is the unit whose critic gives the values V(s) (the replayed checkpoint's; 1
+ * for checkpoint 0), null when this driver has no critic.
+ */
+export interface FeedbackInfo {
+  crash_penalty: number;
+  critic_unit: number | null;
+  from_run: boolean;
+  gamma: number;
+  progress_scale: number;
 }
 /**
  * The raced GA generation (api v1.22, task 7.6, ADR-057), sent with the scenario.
@@ -1755,7 +1799,8 @@ export interface SelectCar {
  * Extra detail for the selected car: rays in metres, the observation, the neuron readout
  * (neuron driver) or the network trace (random networks); the other is null. For a DAG network
  * (a NEAT checkpoint, api v1.31) ``dag_trace`` and ``dag_explain`` are filled instead of
- * ``trace`` and ``explain``.
+ * ``trace`` and ``explain``. ``returns`` (api v1.33) is filled while paused, null while
+ * playing.
  */
 export interface SelectedCar {
   dag_explain: DagExplanation | null;
@@ -1765,6 +1810,7 @@ export interface SelectedCar {
   neuron: NeuronReadout | null;
   observation: number[];
   rays: number[];
+  returns: ReturnTrace | null;
   trace: NetworkTrace | null;
   trail: TrailPoints | null;
 }
@@ -1865,6 +1911,25 @@ export interface NeuronReadout {
   z: number;
 }
 /**
+ * What the selected car really collected from each step of its trail on (api v1.33, ADR-086).
+ *
+ * Sent with every frame while paused, because each new step changes every earlier return.
+ * ``returns[i]`` is the discounted return G from step ``steps[i]`` on and ``advantage[i]`` is
+ * G - V(s), how much better the drive went than the critic expected (null without a critic).
+ * ``tail`` says what stands after the last step: ``"ended"`` nothing (the car crashed, finished
+ * or stalled), ``"bootstrapped"`` the critic's guess for where the car is now, ``"cut"`` nothing
+ * although the drive goes on (no critic). ``provisional_from`` is the first step whose return
+ * rests mostly on that guess (the last 1 / (1 - gamma) steps), null for an ended drive. Rounded
+ * to 4 decimals.
+ */
+export interface ReturnTrace {
+  advantage: number[] | null;
+  provisional_from: number | null;
+  returns: number[];
+  steps: number[];
+  tail: "ended" | "bootstrapped" | "cut";
+}
+/**
  * Every value of one forward pass of the selected car's network, for the current state.
  *
  * ``activations[0]`` is the observation (the inputs), ``activations[l]`` is a_l, the outputs of
@@ -1882,12 +1947,17 @@ export interface NetworkTrace {
  * ([steer, throttle]) from there. Only steps at which the car was still running are listed.
  * ``replace`` true means "these are all the points the session remembers for this car" (after a
  * load, a reset or a car change); false means "add these new points to the ones you have".
- * Rounded to 3 decimals.
+ * Rounded to 3 decimals. ``reward[i]`` (api v1.33) is the step reward that action earned (the
+ * crash penalty falls on the last point of a car that crashed), and ``value[i]`` what the
+ * checkpoint's critic expected the car to collect from there on, V(s); ``value`` is null without
+ * a critic. Both are rounded to 4 decimals.
  */
 export interface TrailPoints {
   action: number[][];
   replace: boolean;
+  reward: number[];
   steps: number[];
+  value: number[] | null;
   x: number[];
   y: number[];
 }
@@ -2020,12 +2090,17 @@ export interface TrackInfo {
  * ([steer, throttle]) from there. Only steps at which the car was still running are listed.
  * ``replace`` true means "these are all the points the session remembers for this car" (after a
  * load, a reset or a car change); false means "add these new points to the ones you have".
- * Rounded to 3 decimals.
+ * Rounded to 3 decimals. ``reward[i]`` (api v1.33) is the step reward that action earned (the
+ * crash penalty falls on the last point of a car that crashed), and ``value[i]`` what the
+ * checkpoint's critic expected the car to collect from there on, V(s); ``value`` is null without
+ * a critic. Both are rounded to 4 decimals.
  */
 export interface TrailPoints {
   action: number[][];
   replace: boolean;
+  reward: number[];
   steps: number[];
+  value: number[] | null;
   x: number[];
   y: number[];
 }
