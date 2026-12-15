@@ -2941,3 +2941,32 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Open question: would a crash penalty that starts at 0 and grows keep the careful driving without the
   standing still? And should σ shrink to 0 by the end of training, so the mean network is also the
   one that practised?
+
+### 2026-12-15 — Phase 10 complete (tag `phase-10`)
+- What was built: the third feedback channel, a reward after every step, with separate flags for a
+  drive that ended and one cut off by the clock (10.1); returns and discounting (10.2); a Gaussian
+  policy whose network gives the mean action and whose spread σ is learned (10.3); a toy corridor
+  with a known best answer (10.4). On these, three learners from first principles: REINFORCE (10.5),
+  the actor-critic, where a second network learns what to expect (10.6), and PPO with GAE, the
+  clipped objective and an entropy bonus (10.7). They became full methods with configs, sweeps,
+  exact resume, budgets and exams (10.7b, a task added in 10.5); the views show the reward, the
+  critic's value, the real return and the advantage along a drive, and σ over training (10.8, api
+  v1.33). Study S9 ablated the reward, the discount and the entropy bonus and compared PPO with
+  evolution and imitation (10.9). At the closing check 2,729 Python tests (one skipped without
+  PyTorch), 366 web unit tests and all 107 browser tests passed, and so did every pre-commit hook.
+- What was learned: RL is told how good each step was, never what to do, so it learns what the
+  reward says and not what was meant. PPO laps the training loop in 3 of 5 seeds (10.7) and 7 of 10
+  (S9), in about 28 s. No run drives a racing line: most hug the inside of the loop, where progress
+  along the centreline is cheapest. A small centring penalty moves the car 1.8 m closer to the
+  middle. The fine for crashing can teach a beginner to stand still (found after the runs, not yet
+  tested). And the policy that practises, with noise, is a different driver from its mean network,
+  which the exam tests: either can finish where the other crashes.
+- Decisions: ADR-083 to ADR-087, all chosen by the user (reward v1 confirmed and the step-reward
+  tap, REINFORCE in Python first, the RL configs and the deterministic exam, the RL views, Study
+  S9 and the centring penalty).
+- Fixed along the way: ten S9 runs stopped when Windows refused to rename a saved state that
+  another program had open; every atomic write of a run folder now retries, and the runs continued
+  from their last saved update.
+- Open questions: would a crash penalty that grows from 0 avoid the standing still? Should σ shrink
+  to 0 by the end of training, so that the exam drives the policy that practised? What reward would
+  make a racing line pay? Does PPO, given more than 10 M steps, lose generality late as the GA does?

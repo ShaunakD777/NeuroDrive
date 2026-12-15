@@ -25,7 +25,13 @@ Environment with speed buttons, km/h and switches for the rays and the trail; F1
 weight × value from Python, the Network view's "Flow" lines and the strongest routes from an
 output back to the inputs, api v1.26), tagged `phase-visual-small`; the migration is complete and
 the prototype is kept frozen as the design reference
-(`prototypes/2d-redesign/IMPLEMENTATION_ROADMAP.md`). Phase 9 ("Advanced evolution") complete,
+(`prototypes/2d-redesign/IMPLEMENTATION_ROADMAP.md`). Phase 10 ("Reinforcement learning")
+complete, tagged `phase-10`: a step reward, returns and discounting, a Gaussian policy and a toy
+corridor; REINFORCE, the actor-critic and PPO written from first principles, each trained, resumed
+and examined like every other method; views of the reward, the critic's value and the advantage
+along a drive; and Study S9 (`docs/studies/S9.md`: a small centring penalty changes the line a car
+drives, no run finds a racing line, imitation needs about 1/26 of PPO's experience for its first
+lap, and PPO against the GA is not settled). Phase 9 ("Advanced evolution") is
 tagged `phase-9`: an Evolution Strategies learner (a gradient estimated from fitness alone, mirrored
 nudges, centered ranks, Adam) and Study S8a (`docs/studies/S8a.md`: the GA laps sooner, ES
 generalises better); NEAT from first principles (genome and innovation numbers, a forward pass for
@@ -44,8 +50,8 @@ GA against random search, its settings, fitness ablations and a documented fitne
 ("Supervised imitation") is tagged `phase-6`, Phase 5 ("The Driving Exam, baselines and training
 infrastructure") `phase-5`, Phase 4 ("Optimisers and experiment basics") `phase-4`, Phase 3
 ("Backpropagation (toy lab)") `phase-3`, Phase 2 ("Multilayer network and Network view") `phase-2`,
-Phase 1 ("One neuron can drive") `phase-1` and Phase 0 (foundations) `phase-0`. Next: Phase 10,
-"Reinforcement learning", starting with task 10.1 (see `docs/CHECKLIST.md`).
+Phase 1 ("One neuron can drive") `phase-1` and Phase 0 (foundations) `phase-0`. Next: Phase 11,
+"Hybrids", starting with task 11.1 (see `docs/CHECKLIST.md`).
 
 ## Prerequisites
 - [uv](https://docs.astral.sh/uv/) for Python. It downloads Python 3.12 by itself; your system
