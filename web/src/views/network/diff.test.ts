@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { changeStroke, mutatedCounts, mutationStroke, originText, OTHER_PARENT_STROKE, previousCheckpoint } from "./diff";
+import { changeStroke, firstGenerationNote, mutatedCounts, mutationStroke, originText, OTHER_PARENT_STROKE, previousCheckpoint } from "./diff";
 
 describe("changeStroke (task 5.9)", () => {
   it("draws the Brief's worked example: change [0.25, 0, -1]", () => {
@@ -59,6 +59,14 @@ describe("originText and mutatedCounts (task 7.8)", () => {
     );
     expect(originText({ ...base, origin: "child", parents: [3, 15], main_parent: 3, other_parent: 15, crossed: false, n_mutated: 1 })).toBe(
       "child of rows 3 and 15 of generation 11 (not crossed: a copy of row 3), 1 of its 434 genes mutated",
+    );
+  });
+  it("says where a generation 1 network came from (task 11.2)", () => {
+    expect(firstGenerationNote({ origin: "random", mutated: null })).toBe("a random genome of generation 1: it has no parent");
+    expect(firstGenerationNote(null)).toBe("a random genome of generation 1: it has no parent");
+    expect(firstGenerationNote({ origin: "pretrained", mutated: 0 })).toBe("the pretrained network itself, in generation 1");
+    expect(firstGenerationNote({ origin: "pretrained", mutated: 9 })).toBe(
+      "a copy of the pretrained network with 9 genes nudged, in generation 1",
     );
   });
   it("counts mutated weights and biases", () => {

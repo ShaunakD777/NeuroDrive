@@ -2970,3 +2970,107 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Open questions: would a crash penalty that grows from 0 avoid the standing still? Should σ shrink
   to 0 by the end of training, so that the exam drives the policy that practised? What reward would
   make a racing line pay? Does PPO, given more than 10 M steps, lose generality late as the GA does?
+
+### 2026-12-15 — Task 11.1 Distillation
+- Concept: distillation. A network that one method trained becomes the teacher of a fresh one. The
+  GA only ever heard one score per drive, but its champion can say what to do in every moment, so
+  evolution's feedback becomes labels.
+- Key equation(s) in words: the loss is still the average squared difference between the student's
+  and the teacher's actions. If the same input carries throttle labels 1.0 and 0.6, the best answer
+  is 0.8 and the throttle loss cannot go below 0.04. A network teacher never gives two labels for
+  one input, so nothing but the student's shape and training stands in the way of 0. Total
+  experience = the teacher's training + the frames recorded.
+- What we observed: three GA champions each taught a student. After one or two passes over about
+  50,000 frames every student lapped the training loop from all 10 starts. At epoch 100 less than
+  0.3 % of the variation in the teacher's actions was left unexplained, against 7.4 % for
+  expert-taught networks. The students copied the weaknesses as well: in all 120 held-out drives the
+  student ended the same way as its teacher, in 113 of them within 5 m of the same spot.
+- Surprise or difficulty: two mistakes in our own check. The first students shared the GA's seed and
+  so began as genome 0 of their teacher's first generation (harmless here, but it could have been
+  the winner). And the bar for the loss was so loose that always answering the average would have
+  passed, because a GA champion's actions vary so little.
+- Open question: distillation moved the skill without improving it. Can the student go past its
+  teacher if it continues with another kind of feedback (11.2, 11.3)?
+
+### 2026-12-15 — Task 11.2 Pretrain then fine-tune
+- Concept: fine-tuning. A network that learned by copying the expert goes on learning from another
+  kind of feedback: the GA's score per drive, or PPO's reward per step.
+- Key equation(s) in words: the GA's first generation is the pretrained network itself plus 49
+  copies with about 2 % of their numbers nudged. The network itself competes like any other and the
+  best are always kept, so the best training fitness cannot fall. PPO acts with the network's answer
+  plus noise (0.2 + 0.5 × 1.5 = 0.95), and nothing keeps the old network. Experience of a hybrid =
+  the frames or steps of the first stage + those of the second.
+- What we observed: from three imitated networks (fitness 1.22 to 1.25) the GA reached 1.32 to 1.33
+  in 10 million steps, above what S7's GA runs of the same seed numbers reached from random weights
+  in 40 million (1.19, 1.25, 1.27). PPO climbed higher and with less driving, to 1.36 to 1.37 within
+  3.5 million steps, but at update 100 two of its three networks finished none of the 10 training
+  starts. On the held-out tracks there was no common direction: one network fell from 0.70 to 0.18
+  (GA) and 0.14 (PPO), one fell slightly, one rose from 0.11 to 0.23 and 0.24.
+- Surprise or difficulty: PPO had not forgotten how to drive. Its practice cars, which drive with
+  noise, all finished at update 100; only the network without its noise clipped the same bend 481 m
+  round from every start, the gap Study S9 found. And our own rule for choosing a checkpoint turned
+  out to be blind here: the imitated network already finishes every training start, so the rule
+  always picks the untouched starting point.
+- Open questions: how should Study S10 choose a fine-tuned checkpoint without looking at the
+  held-out tracks? Does fine-tuning on one track cost generality, as the first network suggests?
+
+### 2026-12-16 — Task 11.3 Evolved initialisation → gradient refinement
+- Concept: global search, then local refinement. The GA looks for a network that can finish the
+  track; PPO then follows the reward's gradient from there.
+- Key equation(s) in words: an action that went better than expected pulls the network's answer
+  towards it: advantage × (action − answer) / noise². With 2 × (0.45 − 0.2) / 0.25 = 2 and a step of
+  0.01 the answer moves from 0.20 to 0.22. Cost = evolution's car-steps + PPO's: 4,254,394 +
+  4,000,000 = 8,254,394.
+- What we observed: from the first evolved network that finished all 10 starts, PPO reached a best
+  training fitness of 1.36 to 1.38 in all seven runs, above what the GA had after 40 million car-steps
+  (0.28 to 1.27). But PPO from random weights, with the same seeds and budget, did the same (1.36 to
+  1.38) and its practice cars finished after 0.3 to 1.1 million car-steps, against 4.9 to 14.3 million
+  counting evolution. The evolved start bought nothing we could measure.
+- Surprise or difficulty: the evolved skill did not survive the hand-over. Practising with noise, all
+  six networks that could finish every start could finish none at some checkpoint within 10 updates,
+  and then learned to drive again. The comparison that showed this was the control arm: both
+  predictions held, and without PPO from scratch beside it the hybrid would have looked like a
+  success.
+- Open questions: would an evolved start pay off where PPO from scratch often fails, for example on a
+  harder track? Could the noise start small and grow, so that the skill survives?
+
+### 2026-12-16 — Task 11.4 Study S10: do hybrids beat their parts?
+- Concept: a fair test of a combination. A hybrid has to beat each of its parts, not just the weaker
+  one, and the first stage's driving counts towards its total.
+- Key equation(s) in words: total experience = car-steps + demonstration frames of both stages. With
+  39,338 frames and 100,000 steps that is 139,338; against 1,310,000 it is a ratio of 0.106, or −0.973
+  as a difference of log10.
+- What we observed: imitation then PPO reached a 30 s lap after a median of 0.19 million, PPO alone
+  after 0.80 million. Imitation then GA lapped in 29.6 s, faster than both its parts (30.9 and 34.3).
+  Evolving first did not help PPO, and a copy of a GA network was as good as the GA network. No hybrid
+  beat both its parts on unseen tracks: continuing the imitation network on one track made it worse
+  there in 20 of 20 runs (median 0.72 before, about 0.14 after).
+- Surprise or difficulty: the usual rule for choosing a checkpoint would have hidden all of this, as it
+  always picks the untouched starting network. Breaking ties by lap time shows what the second stage
+  did, but it also picks the fast networks that generalise worse.
+- Open questions: why does PPO keep the skill of an imitation network (9 of 10 seeds) and lose that of
+  an evolved one (10 of 10)? Would training the second stage on several tracks keep the generality?
+
+### 2026-12-16 — Phase 11 complete (tag `phase-11`)
+- What was built: four ways to train one network with two kinds of feedback. Distillation, where a
+  trained network records the demonstrations a fresh one copies (11.1); pretraining by imitation,
+  then fine-tuning by the GA or PPO (11.2); evolution first, then PPO (11.3). Each second stage is an
+  ordinary run of its method that starts from a named network of another run, with the first stage's
+  cost recorded beside it. Study S10 compared all four with their parts at the same total
+  experience (11.4). At the closing check 2,783 Python tests (one skipped without PyTorch), 368 web
+  unit tests and all 107 browser tests passed, and so did every pre-commit hook.
+- What was learned: a hybrid inherits a starting point, not a guarantee. Imitation then PPO reaches a
+  30 s lap with about a quarter of the experience PPO needs alone. Imitation then the GA laps faster
+  than either part. Evolving first does not help PPO, whose noisy practice lost the evolved skill in
+  all ten seeds before it got fast, and a copy of a GA network is only as good as the GA network. No
+  hybrid beat both its parts on unseen tracks: continuing an imitation network on one track made it
+  worse there in 20 of 20 runs.
+- Decisions: ADR-088 to ADR-091, all chosen by the user (a network as the teacher, how a second stage
+  starts and what it costs, which evolved network PPO gets, and S10's budget, seeds and rule for
+  choosing a checkpoint).
+- Fixed along the way: our usual checkpoint rule cannot see fine-tuning, because it always picks the
+  untouched start; S10 breaks ties by the fastest training lap. One browser test sometimes clicked
+  where a car had been before the camera moved; it now waits for the camera.
+- Open questions: would fine-tuning on several tracks, or keeping the expert's frames in the second
+  stage, save the generality? Why does PPO keep the skill of an imitated network and lose that of an
+  evolved one? Would a good start matter more on a track where PPO alone often fails?

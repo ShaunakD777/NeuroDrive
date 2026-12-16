@@ -185,12 +185,17 @@ class ReinforceLearner:
     the mean network of the policy that drove the unit's rollout (before unit 1 the starting
     network), so the Driving Exam drives the network whose return the unit measured, as for ES;
     ``new_best`` when the unit's mean undiscounted return beats every earlier unit's.
+
+    ``start`` (task 11.2, ADR-089): a trained network to begin from instead of a fresh draw; every
+    generator is the same with or without it.
     """
 
     name = "reinforce"
     feedback_kind = "step_reward"
 
-    def __init__(self, settings: ReinforceSettings, env: RLEnv, rng: Rng) -> None:
+    def __init__(
+        self, settings: ReinforceSettings, env: RLEnv, rng: Rng, start: Network | None = None
+    ) -> None:
         spec = settings.spec
         if (spec.n_inputs, spec.n_outputs) != (env.n_observations, env.n_actions):
             raise ValueError(
@@ -198,7 +203,11 @@ class ReinforceLearner:
                 f"{env.n_observations} -> {env.n_actions}"
             )
         self.settings, self.env = settings, env
-        network = init_network(spec, child_rng(rng, "init"), settings.init_scheme)
+        if start is not None and start.spec != spec:
+            raise ValueError(f"the starting network is {start.spec}, the policy needs {spec}")
+        if start is None:
+            start = init_network(spec, child_rng(rng, "init"), settings.init_scheme)
+        network = start
         self.policy = GaussianPolicy(network, math.log(settings.initial_std))
         self.action_rng = child_rng(rng, "actions")
         self.start_rng = child_rng(rng, "starts")

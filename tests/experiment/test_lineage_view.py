@@ -107,6 +107,21 @@ def test_the_line_of_descent_of_the_worked_example():
     assert [s.row for s in ancestry(lineage, population, 2, 3, 2)] == [3, 3]
 
 
+def test_the_line_ends_at_the_pretrained_network():
+    """Task 11.2: generation 1 of a fine-tuned run; only there may a row be "pretrained"."""
+    lineage, population = lines(1, 2, 3)
+    rows = [{"origin": "pretrained", "mutated": []}] * 3
+    lineage[0] = {"unit": 1, "rows": [*rows, {"origin": "pretrained", "mutated": [1]}]}
+    first = ancestry(lineage, population, 3, None, 2, genomes={1: GEN1, 2: GEN2})[-1]
+    assert (first.unit, first.row, first.origin, first.mutated) == (1, 3, "pretrained", 1)
+    assert (first.parents, first.main_parent, first.distance) == ([], None, None)
+    with pytest.raises(ValueError, match="no parent in this run"):
+        mutation_change({"origin": "pretrained", "mutated": [1]}, GEN1[0], GEN1)
+    lineage[1] = lineage[0] | {"unit": 2}
+    with pytest.raises(ValueError, match="says pretrained, but only generation 1 is"):
+        ancestry(lineage, population, 3, None, 2)
+
+
 def test_the_line_stops_at_unknown_origins_and_refuses_missing_lines():
     lineage, population = lines(1, 2, 3)
     lineage[1] = {"unit": 2, "rows": None}  # resumed from a state saved before task 7.8

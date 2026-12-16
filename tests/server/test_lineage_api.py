@@ -106,7 +106,7 @@ def test_refusals(client, runs):
         (f"/api/runs/{run_id(runs, 'other')}/generations/1/ancestry", "GA run"),
         (f"/api/runs/{run_id(runs, 'old')}/generations/2/ancestry", "before task 7.8"),
         (f"/api/runs/{run_id(runs, 'old')}/generations/2/rows/1/mutation", "before task 7.8"),
-        (f"/api/runs/{rid}/generations/1/rows/1/mutation", "random"),
+        (f"/api/runs/{rid}/generations/1/rows/1/mutation", "no parent in this run"),
         (f"/api/runs/{rid}/generations/2/rows/{N}/mutation", "no row"),
         (f"/api/runs/{rid}/generations/9/ancestry", "no saved generation"),
     ]:
@@ -117,4 +117,4 @@ def test_refusals(client, runs):
 
 
 def test_the_api_version():
-    assert API_VERSION == "v1.33"
+    assert API_VERSION == "v1.34"

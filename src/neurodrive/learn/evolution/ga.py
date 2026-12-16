@@ -71,6 +71,8 @@ where B lists the genes taken from parent b (empty when not crossed; every other
 M the genes mutation nudged. The record of generation g + 1 is made when it is bred (end of unit
 g) and kept in the learner's state until unit g + 1 writes it, so a resumed run writes the same
 lines. The *main parent* of a child is the parent that gave more genes: a when P - |B| >= |B|.
+A run that starts from a pretrained network (task 11.2, ADR-089) has ``{"origin": "pretrained",
+"mutated": M}`` in generation 1 instead of "random".
 In the worked example above, generation g + 1's records are: row 0 elite of row 3; row 1 child of
 (3, 1), crossed, B = M = [0]; row 2 child of (1, 0), B = M = []; row 3 child of (3, 3), M = [0, 1].
 """
@@ -373,6 +375,15 @@ def first_lineage(n: int) -> list[dict[str, Any]]:
     return [{"origin": "random"} for _ in range(n)]
 
 
+@dataclass(frozen=True)
+class Founders:
+    """A first generation made elsewhere (task 11.2, ADR-089): ``genomes`` (N, P) and one lineage
+    record per row saying where it came from."""
+
+    genomes: NDArray[np.float64]
+    lineage: list[dict[str, Any]]
+
+
 def lineage_record(bred: Breeding) -> list[dict[str, Any]]:
     """How every row of a bred generation came about, as plain JSON values (task 7.8).
 
@@ -398,12 +409,12 @@ def lineage_record(bred: Breeding) -> list[dict[str, Any]]:
 def main_parent(record: dict[str, Any], n_genes: int) -> int | None:
     """The row of the previous generation a lineage record descends from most.
 
-    None for a random genome; the copied row for an elite; for a child the parent that gave more
-    genes: a gave P - |B| and b gave |B|, so a when P - |B| >= |B| (ties to a; always a when not
-    crossed). Example: P = 2, B = [0] is a tie, so a.
+    None for a random or pretrained genome (generation 1); the copied row for an elite;
+    for a child the parent that gave more genes: a gave P - |B| and b gave |B|, so a when
+    P - |B| >= |B| (ties to a; always a when not crossed). Example: P = 2, B = [0] is a tie, so a.
     """
     origin = record["origin"]
-    if origin == "random":
+    if origin in ("random", "pretrained"):
         return None
     parents = record["parents"]
     if origin == "elite":
@@ -435,15 +446,18 @@ class GALearner:
 
     One unit is one generation: score the current generation (``evaluate_genomes``), note its
     best network (the checkpoint) and statistics, then breed the next generation
-    (``next_generation``). Generation 1 is N Xavier genomes from the "init" child generator;
-    before it is scored, the network to checkpoint (unit 0) is its row 0. The elites are scored
-    again every generation (ADR-056, D1A): their change in fitness, the *elite drift*, must be 0.
+    (``next_generation``). Generation 1 is N Xavier genomes from the "init" child generator, or
+    the ``founders`` given (task 11.2: a pretrained network and its mutated copies); before it is
+    scored, the network to checkpoint (unit 0) is its row 0. The elites are scored again every
+    generation (ADR-056, D1A): their change in fitness, the *elite drift*, must be 0.
     """
 
     name = "ga"
     feedback_kind = "episode_score"
 
-    def __init__(self, settings: GASettings, track: Track, rng: Rng) -> None:
+    def __init__(
+        self, settings: GASettings, track: Track, rng: Rng, founders: Founders | None = None
+    ) -> None:
         if track.split != "train":
             raise ValueError(
                 f"{track.name!r} is a held-out track; fitness may only use training tracks"
@@ -455,9 +469,20 @@ class GALearner:
             )
         self.settings, self.track = settings, track
         self.generators = GAGenerators.from_master(rng)
-        self.genomes = random_genomes(
-            settings.spec, settings.population, child_rng(rng, "init"), settings.init_scheme
-        )
+        if founders is None:
+            founders = Founders(
+                random_genomes(
+                    settings.spec, settings.population, child_rng(rng, "init"), settings.init_scheme
+                ),
+                first_lineage(settings.population),
+            )
+        want = (settings.population, settings.spec.n_parameters)
+        if founders.genomes.shape != want or len(founders.lineage) != want[0]:
+            raise ValueError(
+                f"the first generation must have shape {want} and a lineage record per row, got "
+                f"{founders.genomes.shape} and {len(founders.lineage)} records"
+            )
+        self.genomes = founders.genomes
         self.champion = self.genomes[0].copy()  # the generation's best; row 0 before unit 1
         self.champion_fitness: float | None = None
         self.best_fitness: float | None = None  # the best of every generation so far
@@ -465,7 +490,7 @@ class GALearner:
         self.units = 0
         self.elite_fitness: Array | None = None  # rows 0 .. E - 1's fitness when they were kept
         # how the current generation was made (task 7.8); None = unknown (a state from before 7.8)
-        self.lineage: list[dict[str, Any]] | None = first_lineage(settings.population)
+        self.lineage: list[dict[str, Any]] | None = founders.lineage
 
     def train_unit(self) -> UnitResult:
         """Score this generation, record its best and statistics, breed the next one."""

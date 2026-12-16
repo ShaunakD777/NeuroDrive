@@ -2,6 +2,8 @@
 
 Every line g of a GA run's ``extra/lineage.jsonl`` says how each row of generation g came about
 from generation g - 1 (``learn/evolution/ga.py: lineage_record``): ``random`` (generation 1),
+``pretrained`` (generation 1 of a fine-tuned run, task 11.2: the pretrained network, M its nudged
+genes),
 ``elite`` (an exact copy of row r) or ``child`` (parents a and b, crossed or not, B the genes from
 b, M the mutated genes). This module turns those records into the two views of task 7.8.
 
@@ -19,7 +21,7 @@ y = (0.5, 0.4), delta = (+0.1, 0), c = (+1, 0), gene 0 from o. Child (0.0, 0.5) 
 M = [0, 1]: delta = (-0.2, +0.1), c = (-1, +0.5).
 
 **Line of descent.** From (g, r): note the step, then go to (g - 1, main parent) (an elite's copied
-row) until a random genome of generation 1, or a generation whose origins are unknown.
+row) until a random or pretrained genome of generation 1, or a generation whose origins are unknown.
 """
 
 from collections.abc import Mapping, Sequence
@@ -33,7 +35,7 @@ from neurodrive.core.nn.network import Network
 from neurodrive.core.nn.spec import NetworkSpec
 from neurodrive.learn.evolution.ga import main_parent, ranking
 
-ORIGINS = ("random", "elite", "child", "unknown")
+ORIGINS = ("random", "pretrained", "elite", "child", "unknown")
 
 
 @dataclass(frozen=True)
@@ -92,7 +94,8 @@ def ancestry(
     1. Start at (unit, row); look up its fitness (population line) and lineage record.
     2. Note the step: origin, parents, the genes from each parent, the mutated genes and, with
        ``genomes`` ({unit: matrix (N, P)}), the distance to the main parent.
-    3. Stop at a random genome or an unknown origin; else go to (unit - 1, main parent).
+    3. Stop at a random or pretrained genome or an unknown origin; else go to
+       (unit - 1, main parent).
 
     The steps run from generation ``unit`` back to the first. ``ValueError`` in plain words for a
     generation without its lines, a row that does not exist or records that do not fit.
@@ -121,8 +124,8 @@ def ancestry(
         origin = record["origin"]
         if origin not in ORIGINS:
             raise ValueError(f"unknown origin {origin!r} in generation {u}, row {r}")
-        if origin == "random" and u != 1:
-            raise ValueError(f"generation {u}, row {r} says random, but only generation 1 is")
+        if origin in ("random", "pretrained") and u != 1:
+            raise ValueError(f"generation {u}, row {r} says {origin}, but only generation 1 is")
         if origin in ("elite", "child") and u == 1:
             raise ValueError(f"generation 1, row {r} cannot have parents")
         parent = main_parent(record, n_genes) if origin in ("elite", "child") else None
@@ -135,6 +138,8 @@ def ancestry(
             if record["parents"][0] == record["parents"][1]:  # one parent twice
                 from_main, from_other = n_genes, 0
             mutated, crossed = len(record["mutated"]), bool(record["crossed"])
+        elif origin == "pretrained":
+            mutated = len(record["mutated"])
         elif origin == "elite":
             from_main, from_other, mutated = n_genes, 0, 0
         distance = None
@@ -197,7 +202,7 @@ def mutation_change(
     """The mutation diff of one network from its lineage ``record``, its genome ``child`` (P,)
     and the previous generation's genome matrix ``previous`` (N, P).
 
-    1. Refuse a random genome (it has no parent) or an unknown origin.
+    1. Refuse a random or pretrained genome (it has no parent in this run) or an unknown origin.
     2. Find the main parent m and the other parent o (``main_parent``).
     3. For every gene, its source parent (b for the genes in B, else a; an elite's copied row) and
        inherited value y_k; delta_k = x_k - y_k for the mutated genes, 0 for the others.
@@ -212,6 +217,11 @@ def mutation_change(
     origin = record.get("origin")
     if origin == "random":
         raise ValueError("a network of generation 1 is random: it has no parent to compare with")
+    if origin == "pretrained":
+        raise ValueError(
+            "a network of generation 1 comes from the pretrained network: it has no "
+            "parent in this run"
+        )
     if origin not in ("elite", "child"):
         raise ValueError("this generation's origins are unknown (a run resumed from before 7.8)")
     parents = [int(v) for v in record["parents"]]

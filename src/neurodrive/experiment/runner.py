@@ -51,6 +51,11 @@ An imitation config names its dataset by id or by a ``<teacher>-<tag>`` selector
 (:func:`pin_dataset`, ADR-047). The run folder's config names the exact dataset found and its
 SHA-256 checksum, so training again from that file, or resuming, uses the very same frames or
 refuses to start.
+
+A GA or PPO config may name a pretrained run to start from (:func:`pin_pretrained`, task 11.2,
+ADR-089), looked up in the folder the new run goes into and pinned in the same way: run id,
+checkpoint and checksum. ``meta.json`` gets ``pretrained``: where the network came from and what
+its training cost.
 """
 
 import re
@@ -63,6 +68,7 @@ from typing import Any
 
 from neurodrive.core.nn.dag import DagNetwork
 from neurodrive.core.nn.io import AnyNetwork
+from neurodrive.core.nn.network import Network
 from neurodrive.core.rng import make_rng
 from neurodrive.env.car import ACTION_SIZE
 from neurodrive.env.policies import network_policy
@@ -98,11 +104,13 @@ from neurodrive.experiment.config import (
 from neurodrive.experiment.db import DB_NAME, Mirror
 from neurodrive.experiment.exam import DEFAULT_TRACKS_DIR, ExamResult, run_exam
 from neurodrive.experiment.store import RunStore, _git_info
+from neurodrive.experiment.teachers import checkpoint_sha256, find_run, network_teacher
 from neurodrive.learn.base import Learner, Resumable
 from neurodrive.learn.evolution.es import ESLearner
 from neurodrive.learn.evolution.ga import GALearner
 from neurodrive.learn.evolution.neat.learner import NeatLearner
 from neurodrive.learn.evolution.random_search import RandomSearchLearner
+from neurodrive.learn.hybrid.pretrain_finetune import pretrained_founders
 from neurodrive.learn.rl.actor_critic import ActorCriticLearner
 from neurodrive.learn.rl.ppo import PPOLearner
 from neurodrive.learn.rl.reinforce import ReinforceLearner
@@ -497,16 +505,70 @@ def pin_dataset(
     return pinned, DemoDataset.load(folder)
 
 
+@dataclass(frozen=True)
+class PretrainedStart:
+    """The network a run starts from and its ``meta.json`` entry: ``source`` as for a teacher
+    (run, unit, method, seed, how it was chosen, cost, selection steps) plus ``sha256``."""
+
+    network: Network
+    source: dict[str, Any]
+
+
+def pin_pretrained[C: (GARunConfig, PPORunConfig)](
+    config: C, runs_dir: str | Path
+) -> tuple[C, PretrainedStart | None]:
+    """Find and load the network a config's ``pretrained`` section names; return the config naming
+    it exactly, and the network (None without that section).
+
+    1. :func:`find_run` turns ``run`` (an id or ``<method>-<tag>``) into one folder of
+       ``runs_dir``.
+    2. :func:`network_teacher` picks the checkpoint: ``unit``, or the training-track rule's.
+    3. Its file's checksum must equal ``sha256`` when the config gives one.
+    4. It must be a layered network of exactly the config's shape and activations.
+    5. The config is returned with the run id, the unit and the checksum written out.
+    """
+    section = config.pretrained
+    if section is None:
+        return config, None
+    folder = find_run(runs_dir, section.run)
+    teacher = network_teacher(folder, section.unit)
+    unit = teacher.source["unit"]
+    checksum = checkpoint_sha256(folder, unit)
+    if section.sha256 is not None and section.sha256 != checksum:
+        raise ValueError(
+            f"checkpoint {unit} of run {folder.name} has changed: its checksum is "
+            f"{checksum[:12]}..., the config says {section.sha256[:12]}..."
+        )
+    net, network = config.network, teacher.network
+    want = (tuple(net.layer_sizes), net.hidden_activation, net.output_activation)
+    if not isinstance(network, Network):
+        raise ValueError(f"run {folder.name} holds a NEAT network, which has no layers to train on")
+    spec = network.spec
+    if (spec.layer_sizes, spec.hidden_activation, spec.output_activation) != want:
+        raise ValueError(
+            f"run {folder.name} holds a {list(spec.layer_sizes)} {spec.hidden_activation} / "
+            f"{spec.output_activation} network, the config asks for {list(want[0])} {want[1]} / "
+            f"{want[2]}"
+        )
+    pinned = section.model_copy(update={"run": folder.name, "unit": unit, "sha256": checksum})
+    return (
+        config.model_copy(update={"pretrained": pinned}),
+        PretrainedStart(network, {**teacher.source, "sha256": checksum}),
+    )
+
+
 def learner_from_config(
     data: dict[str, Any],
     tracks_dir: str | Path = DEFAULT_TRACKS_DIR,
     datasets_dir: str | Path = DEFAULT_DATASETS_DIR,
+    runs_dir: str | Path = "runs",
 ) -> Learner:
     """The learner a (resolved) config describes, freshly built from its seed.
 
     For a run folder's ``config.yaml`` this is the learner exactly as the run started, which is
     what :func:`resume` needs (it then restores the saved state into it). An imitation config's
-    dataset is looked up in ``datasets_dir`` (:func:`pin_dataset`).
+    dataset is looked up in ``datasets_dir`` (:func:`pin_dataset`), a GA or PPO config's pretrained
+    run in ``runs_dir`` (:func:`pin_pretrained`).
     """
     config = parse_config(data, source="run config")
     if isinstance(config, RandomSearchRunConfig):
@@ -514,7 +576,10 @@ def learner_from_config(
         return RandomSearchLearner(to_random_search_settings(config), track, make_rng(config.seed))
     if isinstance(config, GARunConfig):
         track = Track.from_json(Path(tracks_dir) / f"{config.fitness.track}.json")
-        return GALearner(to_ga_settings(config), track, make_rng(config.seed))
+        _, start = pin_pretrained(config, runs_dir)
+        settings, rng = to_ga_settings(config), make_rng(config.seed)
+        founders = None if start is None else pretrained_founders(start.network, settings, rng)
+        return GALearner(settings, track, rng, founders)
     if isinstance(config, ESRunConfig):
         track = Track.from_json(Path(tracks_dir) / f"{config.fitness.track}.json")
         return ESLearner(to_es_settings(config), track, make_rng(config.seed))
@@ -522,7 +587,7 @@ def learner_from_config(
         track = Track.from_json(Path(tracks_dir) / f"{config.fitness.track}.json")
         return NeatLearner(to_neat_settings(config), track, make_rng(config.seed))
     if isinstance(config, ReinforceRunConfig | ActorCriticRunConfig | PPORunConfig):
-        return _rl_learner(config, tracks_dir)
+        return _rl_learner(config, tracks_dir, runs_dir)
     if isinstance(config, ImitationRunConfig):
         _, dataset = pin_dataset(config, datasets_dir)
         return ImitationLearner(to_imitation_settings(config), dataset, make_rng(config.seed))
@@ -548,11 +613,13 @@ def rl_env(config: RLRunConfig, tracks_dir: str | Path = DEFAULT_TRACKS_DIR) -> 
     )
 
 
-def _rl_learner(config: RLRunConfig, tracks_dir: str | Path) -> Learner:
+def _rl_learner(config: RLRunConfig, tracks_dir: str | Path, runs_dir: str | Path) -> Learner:
     """REINFORCE, the actor-critic or PPO for ``config``, from ``make_rng(seed)``."""
     env, rng = rl_env(config, tracks_dir), make_rng(config.seed)
     if isinstance(config, PPORunConfig):
-        return PPOLearner(to_ppo_settings(config), env, rng)
+        _, start = pin_pretrained(config, runs_dir)
+        network = None if start is None else start.network
+        return PPOLearner(to_ppo_settings(config), env, rng, network)
     if isinstance(config, ActorCriticRunConfig):
         return ActorCriticLearner(to_actor_critic_settings(config), env, rng)
     return ReinforceLearner(to_reinforce_settings(config), env, rng)
@@ -713,6 +780,16 @@ def train_random_search_run(
     return _train_search_run(config, runs_dir, extra_meta, tracks_dir, on_start)
 
 
+def _pin_start(config: Any, runs_dir: str | Path, extra_meta: dict | None) -> tuple[Any, Any]:
+    """Pin a GA or PPO config's pretrained run and note it in the run's extra meta fields. A
+    ``pretrained`` entry the caller already has (a sweep pins once) is kept."""
+    if not isinstance(config, GARunConfig | PPORunConfig) or config.pretrained is None:
+        return config, extra_meta
+    pinned, start = pin_pretrained(config, runs_dir)
+    assert start is not None
+    return pinned, {"pretrained": start.source, **(extra_meta or {})}
+
+
 def _train_search_run(
     config: RandomSearchRunConfig | GARunConfig | ESRunConfig | NeatRunConfig,
     runs_dir: str | Path,
@@ -721,8 +798,9 @@ def _train_search_run(
     on_start: Callable[[RunStore], None] | None,
 ) -> RandomSearchRunResult:
     """The steps of :func:`train_random_search_run`, for random search, the GA, ES and NEAT."""
+    config, extra_meta = _pin_start(config, runs_dir, extra_meta)
     data = resolved(config)
-    learner = learner_from_config(data, tracks_dir)
+    learner = learner_from_config(data, tracks_dir, runs_dir=runs_dir)
     store = RunStore.create(runs_dir, learner.name, config.tag, data, extra_meta=extra_meta)
     if on_start is not None:
         on_start(store)
@@ -808,8 +886,9 @@ def _train_rl_run(
 ) -> RLRunResult:
     """The steps of every RL ``train_*_run``: the learner from ``make_rng(seed)``, the run folder
     with the resolved config (``on_start(store)`` then), :func:`run` with the budget and exams."""
+    config, extra_meta = _pin_start(config, runs_dir, extra_meta)
     data = resolved(config)
-    learner = learner_from_config(data, tracks_dir)
+    learner = learner_from_config(data, tracks_dir, runs_dir=runs_dir)
     store = RunStore.create(runs_dir, learner.name, config.tag, data, extra_meta=extra_meta)
     if on_start is not None:
         on_start(store)
@@ -931,7 +1010,8 @@ def sweep_seeds(
     ``"sweep": <id>`` in its ``meta.json``, plus ``"study": <study>`` when ``study`` is given
     (ADR-043). Runs are trained one after another. An imitation or DAgger config's dataset is
     pinned once, before the first run, so every seed learns from the same frames even if a newer
-    dataset is recorded meanwhile.
+    dataset is recorded meanwhile; a GA or PPO config's pretrained run likewise (every seed then
+    starts from the same network).
     """
     if not seeds:
         raise ValueError("need at least one seed")
@@ -940,10 +1020,12 @@ def sweep_seeds(
     sweep_id = f"{when:%Y%m%d-%H%M%S}-{label}-{config.tag}"
     if isinstance(config, ImitationRunConfig | DaggerRunConfig):
         config, _ = pin_dataset(config, datasets_dir)
+    config, start_meta = _pin_start(config, runs_dir, None)
     results = []
     for seed in seeds:
         one = parse_config(resolved(config), seed=seed, tag=f"{config.tag}-s{seed}")
         meta = {"sweep": sweep_id} if study is None else {"sweep": sweep_id, "study": study}
+        meta |= start_meta or {}
         if isinstance(one, ToyRunConfig):
             results.append(train_toy_run(one, runs_dir, extra_meta=meta))
         elif isinstance(one, ImitationRunConfig):

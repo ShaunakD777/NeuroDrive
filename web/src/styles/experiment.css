@@ -1066,6 +1066,11 @@
   stroke: var(--text-2);
 }
 
+.ancestry-mark-pretrained {
+  fill: var(--surface);
+  stroke: var(--text-2);
+}
+
 .ancestry-mark-unknown {
   fill: none;
   stroke: var(--bad);

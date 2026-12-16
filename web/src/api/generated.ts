@@ -28,10 +28,12 @@ export interface Ancestry {
 }
 /**
  * One network on a line of descent (api v1.25, task 7.8, ADR-060): generation ``unit``,
- * ``row``, its fitness F and ``rank`` (0 = best), ``origin`` ("random", "elite", "child" or
- * "unknown"), ``parents`` (rows of the previous generation), ``crossed`` (children only),
- * ``main_parent`` (the next step's row; null at the end), the genes taken from the main and the
- * other parent, the number of mutated genes, and ``distance`` from the main parent's genome.
+ * ``row``, its fitness F and ``rank`` (0 = best), ``origin`` ("random", "elite", "child",
+ * "unknown" or, since api v1.34 (task 11.2), "pretrained": generation 1 of a run that starts
+ * from a trained network), ``parents`` (rows of the previous generation), ``crossed`` (children
+ * only), ``main_parent`` (the next step's row; null at the end), the genes taken from the main
+ * and the other parent, the number of mutated genes (a pretrained row: the genes nudged away
+ * from the pretrained network), and ``distance`` from the main parent's genome.
  */
 export interface AncestryStepView {
   crossed: boolean | null;
@@ -41,7 +43,7 @@ export interface AncestryStepView {
   from_other: number | null;
   main_parent: number | null;
   mutated: number | null;
-  origin: "random" | "elite" | "child" | "unknown";
+  origin: "random" | "pretrained" | "elite" | "child" | "unknown";
   parents: number[];
   rank: number;
   row: number;
@@ -50,10 +52,12 @@ export interface AncestryStepView {
 
 /**
  * One network on a line of descent (api v1.25, task 7.8, ADR-060): generation ``unit``,
- * ``row``, its fitness F and ``rank`` (0 = best), ``origin`` ("random", "elite", "child" or
- * "unknown"), ``parents`` (rows of the previous generation), ``crossed`` (children only),
- * ``main_parent`` (the next step's row; null at the end), the genes taken from the main and the
- * other parent, the number of mutated genes, and ``distance`` from the main parent's genome.
+ * ``row``, its fitness F and ``rank`` (0 = best), ``origin`` ("random", "elite", "child",
+ * "unknown" or, since api v1.34 (task 11.2), "pretrained": generation 1 of a run that starts
+ * from a trained network), ``parents`` (rows of the previous generation), ``crossed`` (children
+ * only), ``main_parent`` (the next step's row; null at the end), the genes taken from the main
+ * and the other parent, the number of mutated genes (a pretrained row: the genes nudged away
+ * from the pretrained network), and ``distance`` from the main parent's genome.
  */
 export interface AncestryStepView {
   crossed: boolean | null;
@@ -63,7 +67,7 @@ export interface AncestryStepView {
   from_other: number | null;
   main_parent: number | null;
   mutated: number | null;
-  origin: "random" | "elite" | "child" | "unknown";
+  origin: "random" | "pretrained" | "elite" | "child" | "unknown";
   parents: number[];
   rank: number;
   row: number;
