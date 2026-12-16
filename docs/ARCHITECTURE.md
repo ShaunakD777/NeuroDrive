@@ -161,10 +161,10 @@ neurodrive/
 ├─ scripts/                      one-off scripts: schema export for type generation, track generation, study figure export
 ├─ web/
 │  ├─ e2e/                       Playwright smoke tests (playwright.config.ts starts both servers)
-│  ├─ scripts/                   gen-types.mjs: Pydantic JSON Schema → TypeScript (`npm run gen:types`)
+│  ├─ scripts/                   gen-types.mjs: Pydantic JSON Schema → TypeScript (`npm run gen:types`); live-fps.mjs: measures the live view in a real browser (task 12.3)
 │  ├─ src/api/                   REST client, WebSocket client, generated types (committed)
 │  ├─ src/nav/                   the views table and hash routing (#/environment, #/network, #/experiment)
-│  ├─ src/state/                 selection store, layout store (Page/Split/All, drawers, theme), playback clock, runs watch + `/ws/runs` hook, world selector (task S2)
+│  ├─ src/state/                 selection store, layout store (Page/Split/All, drawers, theme), playback clock, runs watch + `/ws/runs` hook, world selector (task S2), calm copy of the live store (task 12.3)
 │  ├─ src/views/environment/     canvas renderer, trails, HUD, population mode
 │  ├─ src/views/network/         SVG diagram, output inspector, what-if panel, diff
 │  ├─ src/views/experiment/      toy lab (ToyLab, LossChart, ...), Compare methods (Compare, ExamStrip, MethodChart; task 8.1), Compare runs (CompareRuns, RunList, CompareChart), Training (TrainingRuns, LiveChart; task 5.8), Timeline (task 5.9), Datasets (DatasetView; task 6.2)
@@ -1386,6 +1386,22 @@ efficiency core (best 3.86 s)**: the **target is met** on both, at 0.34x and 0.7
 3.86 s. Each track's lists are built once per process: 1.3 s for the training loop, about 5 s
 for Monza (unpinned), then kept (`edge_grid`). Next in line, if needed, is the world step
 (projection onto the centreline), now a quarter of the time.
+
+*As built (task 12.3, ADR-094, 2026-12-17):* both targets measured, the live one in a browser for
+the first time. **Generation** (pinned, the same day before → after): worst case 2.15 → **1.24 s** on a
+performance core, 4.11 → **3.15 s** on an efficiency core. Real generations of 500 cars (S8a's GA,
+seed 20): generation 1, 10 and 45 took 1.96, 11.6 and 20.8 s and take 0.70, 5.2 and 9.5 s; the wall
+lists of the six tracks in `tracks/` 12.1 → 3.0 s per process. The sensors are still the largest
+part (66 %), then the world step (26 %). Every result is bit-identical. **Live view** (51 cars, 30 s
+into a race, `web/scripts/live-fps.mjs`, medians of 4-6 runs; this laptop's timings drift by 2x):
+30 frames per second arrive from the server, before and after. Screen updates per second and how
+busy the browser's drawing thread is: Environment with the network in the drawer 41 at 84 % → 86 at
+57 %; with the standings 39 at 85 % → 87 at 45 %; All layout 27 at 86 % (under 30 in 4 of 6 runs)
+→ 112 at 58 % (never under 75). What made the difference: components listen only to the values they
+show, the look-back strip and the standings follow 5 times a second (`web/src/state/calm.ts`), and
+the network's lines have a drawing of their own that is not repainted. The server's frames are not
+perfectly even: about two waits per second last 62 ms instead of 31, because Windows' clock moves in
+15.6 ms steps.
 
 ## 10. Testing layers
 See `EXPERIMENT_PROTOCOL.md` §1 for the component verification table.

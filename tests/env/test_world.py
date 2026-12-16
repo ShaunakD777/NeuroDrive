@@ -390,3 +390,24 @@ def test_time_limit_is_two_laps_at_sixteen_metres_per_second_rounded_up(loop):
     assert WorldConfig.for_track(monza, target_laps=1).time_limit == 182.0
     with pytest.raises(ValueError):
         time_limit_for(0.0)
+
+
+def test_stopped_cars_keep_their_last_place_and_earlier_arrays_are_not_changed(loop):
+    # Task 12.3: only running cars are searched for on the road. Car 1 leaves it at once.
+    world = World(loop)
+    world.reset(s0=[0.0, 100.0, 200.0], heading_offset=[0.0, math.pi / 2, 0.0], speed=15.0)
+    names = ("s", "lateral_offset", "road_heading", "progress", "last_ds", "status")
+    while world.running[1]:
+        before = {name: getattr(world, name) for name in names}
+        copies = {name: value.copy() for name, value in before.items()}
+        world.step(0.0, 0.3)
+        for name in names:  # a step makes new arrays; whoever kept the old ones is safe
+            assert np.array_equal(before[name], copies[name]), name
+    at_the_crash = {name: getattr(world, name)[1] for name in names if name != "last_ds"}
+    assert world.status[1] == Status.CRASHED and world.running.sum() == 2
+    moved = world.progress[[0, 2]].copy()
+    for _ in range(20):
+        world.step(0.0, 0.3)
+        assert world.last_ds[1] == 0.0
+        assert {name: getattr(world, name)[1] for name in at_the_crash} == at_the_crash
+    assert np.all(world.progress[[0, 2]] > moved)

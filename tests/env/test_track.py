@@ -288,3 +288,52 @@ def test_a_car_can_be_placed_and_projected_anywhere_on_monza(monza):
     s = np.linspace(0, track.length, 40, endpoint=False)
     x, y, _ = track.point_at(s)
     assert track.project(np.stack([x, y], axis=1)).e == pytest.approx(0.0, abs=1e-6)
+
+
+# ── the fast projection (task 12.3) gives exactly the plain one's numbers ───────────────────
+
+
+def plain_projection(track, q, candidates):
+    """The projection written the plain way, two coordinates at a time (as before task 12.3)."""
+    a, seg = track.points[candidates], track._seg[candidates]
+    rel = q[:, None, :] - a
+    u = np.clip(np.sum(rel * seg, axis=2) / track._seg_len[candidates] ** 2, 0.0, 1.0)
+    dist = np.linalg.norm(rel - u[..., None] * seg, axis=2)
+    best = np.argmin(dist, axis=1)
+    rows = np.arange(len(q))
+    idx = candidates[rows, best]
+    cross = seg[rows, best, 0] * rel[rows, best, 1] - seg[rows, best, 1] * rel[rows, best, 0]
+    e = np.where(cross >= 0.0, dist[rows, best], -dist[rows, best])
+    s = (track.s[idx] + u[rows, best] * track._seg_len[idx]) % track.length
+    return s, e, track._blend_heading(idx, u[rows, best]), idx
+
+
+def assert_same_projection(got, want):
+    for name, expected in zip(("s", "e", "heading", "index"), want, strict=True):
+        assert getattr(got, name).tobytes() == expected.tobytes(), name
+
+
+@pytest.mark.parametrize("path", sorted((ROOT / "tracks").glob("*.json")), ids=lambda p: p.stem)
+def test_projection_is_bit_identical_to_the_plain_one(path):
+    track = Track.from_json(path)
+    n = len(track.points)
+    rng = make_rng(3)
+    # Every stretch of road, the segments on both sides of the start line, and cars far off it.
+    near = np.r_[rng.integers(0, n, 400), np.arange(-20, 20) % n]
+    off = rng.uniform(-12.0, 12.0, (len(near), 2))
+    off[::10] = 0.0  # exactly on a sample: two segments are equally near
+    q = track.points[near] + off
+    for half in (15, 3):
+        window = (near[:, None] + np.arange(-half, half + 1)) % n
+        assert_same_projection(
+            track.project_window(q, near, half), plain_projection(track, q, window)
+        )
+    everywhere = np.broadcast_to(np.arange(n), (len(q), n))
+    assert_same_projection(track.project(q), plain_projection(track, q, everywhere))
+
+
+def test_projecting_no_points_gives_empty_arrays(circle):
+    nothing = circle.project_window(np.zeros((0, 2)), np.zeros(0, np.intp))
+    assert (
+        nothing.s.shape == nothing.e.shape == nothing.heading.shape == nothing.index.shape == (0,)
+    )

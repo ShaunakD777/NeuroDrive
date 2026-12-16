@@ -3109,3 +3109,19 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Open questions: would training with a little noise and a slightly different car every time teach the GA
   and PPO to watch their speed, and would that help on new roads too? What do PPO, ES and REINFORCE share
   that makes them good from odd starts?
+
+### 2026-12-17 — Task 12.3 Performance pass
+- Concept: profile first, then fix the largest share. Amdahl's law says how much a local speed-up is
+  worth for the whole.
+- Key equation(s) in words: speed-up = 1 / (the share left alone + the improved share / how many times
+  faster it got). The sensors were 69 % of a generation and got 1.8 times faster: 1 / (0.31 + 0.38) =
+  1.44 times for the whole. With the world step (25 %, 1.7 times) it is 1.69; measured 1.73.
+- What we observed: the generation target had long been met, the live one had never been measured where
+  it counts. 30 frames a second reached the browser, but in the All layout it mostly drew under 30. Now it
+  never falls below 75. Real generations take less than half the time, with every number unchanged: 53
+  saved exam cards of all nine methods came out the same.
+- Surprise or difficulty: in the All layout the thinking was not the problem but the painting. The 434
+  lines of the network never change while driving, and the browser painted them again with every frame
+  because they shared a drawing with the neurons. Hiding one part at a time found it in a minute.
+- Open question: is a race smoother to the eye if the server sends its frames evenly (31 ms apart, not
+  31 and now and then 62)?

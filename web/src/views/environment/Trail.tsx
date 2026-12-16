@@ -1,4 +1,4 @@
-import { useLive } from "../../state/live";
+import { useCalmLive } from "../../state/calm";
 import { useMoment, usePlayback } from "../../state/playback";
 import { type TrailColour, useSelection } from "../../state/selection";
 import { describeOutput } from "../network/inspect";
@@ -35,11 +35,14 @@ function signed(v: number): string {
  * from each step on, V (actor-critic and PPO checkpoints), and, while paused, what the car really
  * collected, G, dashed where it still rests on a guess; the gap between them is the advantage,
  * filled in the colour of its sign. "Trail colour" picks what colours the trail on the track.
+ *
+ * Task 12.3: while driving the strip redraws 5 times a second (`useCalmLive`), not with every frame:
+ * after a minute it is six shapes of 1,800 points. Paused, it is always exact.
  */
 export function TrailPanel() {
-  const frame = useLive((s) => s.frame);
-  const trail = useLive((s) => s.trail);
-  const dt = useLive((s) => s.scenario?.dt ?? 1 / 30);
+  const frame = useCalmLive((s) => s.frame);
+  const trail = useCalmLive((s) => s.trail);
+  const dt = useCalmLive((s) => s.scenario?.dt ?? 1 / 30);
   const output = useSelection((s) => s.output);
   const colour = useSelection((s) => s.trailColour);
   const select = useSelection((s) => s.select);

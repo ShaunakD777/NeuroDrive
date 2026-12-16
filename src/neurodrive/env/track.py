@@ -184,6 +184,10 @@ class Track:
         nxt = np.roll(self.points, -1, axis=0)
         self._seg = nxt - self.points  # vector from sample i to sample i+1
         self._seg_len = np.linalg.norm(self._seg, axis=1)
+        # What the projection reads of every segment: a_x, a_y, v_x, v_y (start point a, vector v)
+        # and |v|^2, each row contiguous in memory; _windows keeps the rows cut into windows.
+        self._segment_rows: Array = np.stack([*self.points.T, *self._seg.T, self._seg_len**2])
+        self._windows: dict[int, Array] = {}
         self.s: Array = np.concatenate([[0.0], np.cumsum(self._seg_len)[:-1]])
         self.length = float(self._seg_len.sum())
 
@@ -265,8 +269,7 @@ class Track:
         :meth:`project_window` is faster.
         """
         q = self._as_points(query)
-        every = np.broadcast_to(np.arange(len(self.points)), (len(q), len(self.points)))
-        return self._project_among(q, every)
+        return self._project_among(q, self._segment_rows[:, None, :], np.zeros(len(q), np.intp))
 
     def project_window(
         self, query: ArrayLike, near: ArrayLike, half_window: int = 15
@@ -281,10 +284,22 @@ class Track:
         keeps progress from jumping.
         """
         q = self._as_points(query)
-        near_idx = np.broadcast_to(np.asarray(near, dtype=np.intp), (len(q),))
-        offsets = np.arange(-half_window, half_window + 1)
-        window = (near_idx[:, None] + offsets[None, :]) % len(self.points)
-        return self._project_among(q, window)
+        near_idx = np.broadcast_to(np.asarray(near, dtype=np.intp), (len(q),)) % len(self.points)
+        windows = self._windows.get(half_window)
+        if windows is None:
+            windows = self._windows[half_window] = self._make_windows(half_window)
+        # Row i of windows[k] is row k of the segments i - half_window .. i + half_window.
+        return self._project_among(q, windows[:, near_idx], near_idx - half_window)
+
+    def _make_windows(self, half_window: int) -> Array:
+        """Every segment's window, as a (5, N, 2 * half_window + 1) view of the segment rows.
+
+        The rows are laid out once with ``half_window`` segments repeated at each end, so a
+        window that wraps round the loop is also one contiguous stretch (task 12.3).
+        """
+        n = len(self.points)
+        wrapped = self._segment_rows[:, np.arange(-half_window, n + half_window) % n]
+        return np.lib.stride_tricks.sliding_window_view(wrapped, 2 * half_window + 1, axis=1)
 
     def point_at(self, s: ArrayLike) -> tuple[Array, Array, Array]:
         """Position and road heading at arc length ``s`` (any real numbers; wraps round the loop).
@@ -314,33 +329,35 @@ class Track:
         ]
         return np.arctan2(t[:, 1], t[:, 0])
 
-    def _project_among(self, q: Array, candidates: NDArray[np.intp]) -> Projection:
-        """Nearest centreline point for each row of ``q`` among ``candidates`` (M, K) segments.
+    def _project_among(self, q: Array, rows: Array, first: NDArray[np.intp]) -> Projection:
+        """Nearest centreline point for each of the M rows of ``q`` among its candidate segments.
 
-        For each query point q and candidate segment (from sample ``a`` to the next sample ``b``):
+        ``rows`` (5, M or 1, K) holds a_x, a_y, v_x, v_y and |v|^2 of the K candidates of each
+        point, and ``first`` (M,) the index of each point's first candidate (the others follow
+        it round the loop). For each query point q and candidate segment (from sample ``a`` to
+        the next sample ``b``, v = b - a):
 
-        1. How far along the segment is q? ``u = dot(q - a, b - a) / |b - a|^2``, clamped to
-           [0, 1] so the nearest point stays on the segment.
-        2. The nearest point is ``a + u (b - a)``; its distance to q is measured.
+        1. How far along the segment is q? ``u = dot(q - a, v) / |v|^2``, clamped to [0, 1] so
+           the nearest point stays on the segment.
+        2. The nearest point is ``a + u v``; its distance to q is measured.
 
         The segment with the smallest distance wins. The result gives arc length
-        ``s = s_a + u * |b - a|``; the lateral offset ``e`` (that distance, positive when q is
+        ``s = s_a + u * |v|``; the lateral offset ``e`` (that distance, positive when q is
         left of the direction of travel, decided by the sign of the 2-D cross product of the
         segment direction with ``q - a``); and the road heading, a blend of the tangents at a
         and b.
         """
-        a = self.points[candidates]  # (M, K, 2) segment start points
-        seg = self._seg[candidates]  # (M, K, 2) segment vectors
-        rel = q[:, None, :] - a  # q - a for every candidate
-        u = np.sum(rel * seg, axis=2) / self._seg_len[candidates] ** 2
-        u = np.clip(u, 0.0, 1.0)
-        dist = np.linalg.norm(rel - u[..., None] * seg, axis=2)  # distance to the nearest point
+        a_x, a_y, v_x, v_y, squared = rows
+        r_x, r_y = q[:, 0, None] - a_x, q[:, 1, None] - a_y  # q - a for every candidate
+        u = np.clip((r_x * v_x + r_y * v_y) / squared, 0.0, 1.0)
+        off_x, off_y = r_x - u * v_x, r_y - u * v_y  # from the nearest point to q
+        dist = np.sqrt(off_x * off_x + off_y * off_y)
         best = np.argmin(dist, axis=1)
-        rows = np.arange(len(q))
-        idx = candidates[rows, best]
-        u_best, d_best = u[rows, best], dist[rows, best]
+        pick = np.arange(len(q)), best
+        idx = (first + best) % len(self.points)
+        u_best, d_best = u[pick], dist[pick]
 
-        cross = seg[rows, best, 0] * rel[rows, best, 1] - seg[rows, best, 1] * rel[rows, best, 0]
+        cross = self._seg[idx, 0] * r_y[pick] - self._seg[idx, 1] * r_x[pick]
         e = np.where(cross >= 0.0, d_best, -d_best)
         s = self.s[idx] + u_best * self._seg_len[idx]
         return Projection(

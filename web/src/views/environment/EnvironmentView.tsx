@@ -104,19 +104,21 @@ export function EnvironmentView({
   const [showTrail, setShowTrail] = useState(true);
 
   const geometry = useLive((s) => s.geometry);
-  const frame = useLive((s) => s.frame);
+  // Only what the page itself shows: the canvas reads each new frame from the store in `draw`, so
+  // this component must not listen to the frame and rebuild the whole stage with it (task 12.3).
+  const selectedCar = useLive((s) => s.frame?.selected?.index ?? 0);
   const race = useLive((s) => s.scenario?.population ?? null);
   // The rays the shared selection points at (a selected neuron, input or weight), for tests.
-  const highlightAttribute = useSelectedRays().join(",");
+  const highlightAttribute = useSelectedRays();
   // The selected output's sensitivity to each ray, when an output is selected (task 2.10).
   const output = useSelection((s) => s.output);
   // Looking at an earlier step (task 2.11): its explanation replaces the present one.
   const moment = useMoment();
-  const liveExplain = useLive((s) => s.frame?.selected?.explain ?? s.frame?.selected?.dag_explain ?? null); // a stable object per frame
   // a NEAT (DAG) network's explanation carries the same sensitivity table (task 9B.5)
-  const explain = moment === null ? liveExplain : (moment.explain ?? moment.dag_explain);
-  const sensitivityRow = raySensitivity(explain, outputIndex(output));
-  const sensitivityAttribute = sensitivityRow === null ? "" : sensitivityRow.join(",");
+  const sensitivityAttribute = useLive((s) => {
+    const from = moment ?? s.frame?.selected;
+    return raySensitivity(from?.explain ?? from?.dag_explain, outputIndex(output))?.join(",") ?? "";
+  });
   // The what-if ghost, while a what-if question about this car at this step is open (ADR-026).
   const ghost = useGhost();
   const ghostAttribute = ghost === null ? "" : ghost.what_if_end.join(",");
@@ -249,20 +251,22 @@ export function EnvironmentView({
           ? null
           : { step: moment.step, x: moment.x, y: moment.y, psi: moment.psi, rays: moment.rays },
     });
+    // Where each trail point is on screen: for clicking one, so only while paused (task 12.3).
+    const playing = frame?.playing ?? false;
     const trailScreen =
-      trail === null
+      trail === null || playing
         ? []
         : trail.x.map(
             (x, k) => worldToScreen(camera, size, x, trail.y[k]).map((v) => Math.round(v)) as [number, number],
           );
-    trailRef.current = { steps: trail?.steps ?? [], screen: trailScreen };
-    // For browser tests: each trail point as step:x:y on screen, and the step being looked at.
+    trailRef.current = { steps: playing ? [] : (trail?.steps ?? []), screen: trailScreen };
+    // For browser tests, also only while paused: each trail point as step:x:y on screen, and the step being looked at.
     canvas.dataset.trail = trailScreen.map(([sx, sy], k) => `${trail?.steps[k]}:${sx}:${sy}`).join(",");
     canvas.dataset.moment = moment === null ? "" : String(moment.step);
     // The camera (centre x, centre y in metres, pixels per metre) and its mode, for browser tests.
     canvas.dataset.camera = `${camera.cx.toFixed(3)}:${camera.cy.toFixed(3)}:${camera.scale.toFixed(4)}`;
     canvas.dataset.cameraMode = mode;
-    canvas.dataset.trailValues = (trailValues(trail, output, trailColour) ?? []).join(","); // what colours it
+    canvas.dataset.trailValues = playing ? "" : (trailValues(trail, output, trailColour) ?? []).join(","); // what colours it
     canvas.dataset.rays = compact || showRays ? "shown" : "hidden"; // the camera bar's switch (R2)
     // Where each car is on screen (CSS pixels), so browser tests can click a particular car.
     canvas.dataset.cars =
@@ -503,7 +507,7 @@ export function EnvironmentView({
             </div>
             <div className="stage-bottom" ref={bottomRef}>
               <StageBanners compact={false} />
-              {(ghost !== null || sensitivityRow !== null || race !== null || trailKey) && (
+              {(ghost !== null || sensitivityAttribute !== "" || race !== null || trailKey) && (
               <div className="stage-legends" data-open={legendOpen ? "true" : "false"}>
                 <button
                   type="button"
@@ -544,7 +548,7 @@ export function EnvironmentView({
                 )}
                 {ghost !== null && (
                   <div className="stage-legend" data-testid="ghost-legend">
-                    <b>What-if ghost</b> where car {(frame?.selected?.index ?? 0) + 1} would be in{" "}
+                    <b>What-if ghost</b> where car {selectedCar + 1} would be in{" "}
                     {ghost.seconds} s holding the what-if action{" "}
                     <i className="legend-line" style={{ background: "var(--track-select)" }} aria-hidden="true" /> (solid
                     line, see-through car) instead of its real action{" "}
@@ -553,7 +557,7 @@ export function EnvironmentView({
                     network would really decide again every step.
                   </div>
                 )}
-                {sensitivityRow !== null && (
+                {sensitivityAttribute !== "" && (
                   <div className="stage-legend" data-testid="ray-legend">
                     Rays coloured by how {output} reacts to them:{" "}
                     <i className="legend-line" style={{ background: "var(--track-pos)" }} aria-hidden="true" />{" "}
@@ -605,12 +609,11 @@ export function EnvironmentView({
   );
 }
 
-/** The rays highlighted for the current selection, as a React value (re-renders when it changes). */
-function useSelectedRays(): number[] {
+/** The rays highlighted for the current selection, joined by commas (re-renders when they change). */
+function useSelectedRays(): string {
   const neuron = useSelection((s) => s.neuron);
   const connection = useSelection((s) => s.connection);
-  const selected = useLive((s) => s.frame?.selected);
-  return raysFor({ neuron, connection }, selected);
+  return useLive((s) => raysFor({ neuron, connection }, s.frame?.selected).join(","));
 }
 
 /** Index of a named output in the action (steer 0, throttle 1), or null. */
@@ -620,8 +623,6 @@ function outputIndex(output: "steer" | "throttle" | null): number | null {
 
 /** The open what-if ghost as a React value (re-renders when it appears or goes). */
 function useGhost() {
-  const result = useLive((s) => s.whatIfResult);
-  const frame = useLive((s) => s.frame);
   const overrides = useSelection((s) => s.whatIf);
-  return activeGhost({ whatIfResult: result, frame }, overrides);
+  return useLive((s) => activeGhost(s, overrides));
 }

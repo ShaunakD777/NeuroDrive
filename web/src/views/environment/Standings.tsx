@@ -1,5 +1,5 @@
 import { Icon, type IconName } from "../../components/ui/Icon";
-import { useLive } from "../../state/live";
+import { useCalmLive } from "../../state/calm";
 import { useSelection } from "../../state/selection";
 import { bodyCss, bodyOf } from "./cars";
 import { carRole } from "./population";
@@ -12,12 +12,13 @@ const STATUS_ICON: Record<number, IconName> = { 1: "cross", 2: "flag", 3: "stall
  * Standings (task E3, recommendation E14), in the Environment page's drawer: every car in the order
  * they are on the road now (by progress, which the server sends). In a GA race each row also shows
  * the colour band and elite ring the GA's ranking gave it and its fitness F; for other drivers its
- * speed. A click selects the car in every view (`selectCar`).
+ * speed. A click selects the car in every view (`selectCar`). While driving it follows the race 5
+ * times a second (`useCalmLive`, task 12.3); a table of 51 rows cannot be read any faster.
  */
 export function Standings() {
-  const frame = useLive((s) => s.frame);
-  const scenario = useLive((s) => s.scenario);
-  const geometry = useLive((s) => s.geometry);
+  const frame = useCalmLive((s) => s.frame);
+  const scenario = useCalmLive((s) => s.scenario);
+  const geometry = useCalmLive((s) => s.geometry);
   if (frame === null || scenario === null) {
     return <p className="hint standings-empty">Waiting for the first frame…</p>;
   }

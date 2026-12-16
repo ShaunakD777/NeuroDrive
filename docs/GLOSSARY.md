@@ -521,3 +521,7 @@ Add a term the first time a task uses it. Keep definitions short and concrete.
 | R (robustness score) | The average progress over all sizes of one kind of change. 1.0, 1.0, 0.5, 0.25, 0.25 give 0.60. |
 | Easing off (B) | How much a network lowers its throttle if it is told that it drives 3 m/s faster than it does. 0 means it ignores its speed. |
 | Open and closed loop | Closed loop: look at the result and correct, as a driver who checks the speedometer. Open loop: press the pedal by a fixed amount and trust that the car behaves as always. A closed loop copes with a changed car, an open one does not. |
+| Profiling | Timing every part of a program while it runs, to find out which part is worth making faster. Guesses are often wrong. |
+| Amdahl's law | Speed-up = 1 / ((1 − p) + p / k): p is the share of the time that the improved part takes and k how many times faster it became. With p = 0.8 and k = 4 the whole is 2.5 times faster, not 4. |
+| Frame budget | The time one picture may take. At 30 pictures per second it is 1000 / 30 = 33.3 ms, shared by everything the browser does. |
+| Bit-identical | The same numbers down to the last binary digit. A speed-up that is bit-identical cannot change any result, so old studies can still be reproduced. |
