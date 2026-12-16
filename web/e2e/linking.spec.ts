@@ -36,6 +36,22 @@ async function carPositions(canvas: Locator): Promise<[number, number][]> {
   return text === "" ? [] : text.split(",").map((p) => p.split(":").map(Number) as [number, number]);
 }
 
+/** The cars' positions once the whole-track camera has been drawn and has stopped moving. The view
+ * publishes them on its next display frame, so a read right after "Fit" can still give the old,
+ * zoomed-in camera's positions, some of them outside the window. */
+async function fittedCarPositions(canvas: Locator, cars: number): Promise<[number, number][]> {
+  let previous = "";
+  await expect
+    .poll(async () => {
+      const [mode, text] = await canvas.evaluate((c) => [c.dataset.cameraMode, c.dataset.cars ?? ""]);
+      const settled = mode === "fit" && text === previous;
+      previous = text;
+      return settled && text.split(",").length === cars;
+    })
+    .toBe(true);
+  return carPositions(canvas);
+}
+
 test("clicking a car on the track switches the network diagram to that car", async ({ page }) => {
   await useRandomNetworks(page, 20, true);
   await chooseLayout(page, "All"); // track and network side by side
@@ -44,14 +60,16 @@ test("clicking a car on the track switches the network diagram to that car", asy
   await expect(page.getByText("The network of car 1").first()).toBeVisible();
 
   // Pick a car that has no other car close to it on screen, so the click is unambiguous.
-  await expect.poll(async () => (await carPositions(canvas)).length).toBe(20);
-  const cars = await carPositions(canvas);
+  const cars = await fittedCarPositions(canvas, 20);
+  const size = (await canvas.boundingBox())!;
   const alone = cars.findIndex(
     ([x, y], i) =>
       i > 0 &&
       cars.every(([u, v], j) => j === i || Math.hypot(u - x, v - y) > 30) &&
       x > 5 &&
-      y > 5,
+      y > 5 &&
+      x < size.width - 5 &&
+      y < size.height - 5,
   );
   expect(alone).toBeGreaterThan(0);
   const before = await page.getByTestId("net-edge-0-0-0").first().getAttribute("data-weight");
