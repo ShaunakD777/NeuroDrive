@@ -25,8 +25,13 @@ Environment with speed buttons, km/h and switches for the rays and the trail; F1
 weight × value from Python, the Network view's "Flow" lines and the strongest routes from an
 output back to the inputs, api v1.26), tagged `phase-visual-small`; the migration is complete and
 the prototype is kept frozen as the design reference
-(`prototypes/2d-redesign/IMPLEMENTATION_ROADMAP.md`). Phase 10 ("Reinforcement learning")
-complete, tagged `phase-10`: a step reward, returns and discounting, a Gaussian policy and a toy
+(`prototypes/2d-redesign/IMPLEMENTATION_ROADMAP.md`). Phase 11 ("Hybrids") complete,
+tagged `phase-11`: distillation (a fresh network copies a trained one), pretraining followed by
+fine-tuning (imitation, then the GA or PPO), evolution followed by PPO, and Study S10
+(`docs/studies/S10.md`: imitation then PPO reaches a 30 s lap with about a quarter of PPO's
+experience, and imitation then the GA laps faster than either part, but no hybrid beats both its
+parts on unseen tracks). Phase 10 ("Reinforcement learning") is
+tagged `phase-10`: a step reward, returns and discounting, a Gaussian policy and a toy
 corridor; REINFORCE, the actor-critic and PPO written from first principles, each trained, resumed
 and examined like every other method; views of the reward, the critic's value and the advantage
 along a drive; and Study S9 (`docs/studies/S9.md`: a small centring penalty changes the line a car
@@ -50,8 +55,8 @@ GA against random search, its settings, fitness ablations and a documented fitne
 ("Supervised imitation") is tagged `phase-6`, Phase 5 ("The Driving Exam, baselines and training
 infrastructure") `phase-5`, Phase 4 ("Optimisers and experiment basics") `phase-4`, Phase 3
 ("Backpropagation (toy lab)") `phase-3`, Phase 2 ("Multilayer network and Network view") `phase-2`,
-Phase 1 ("One neuron can drive") `phase-1` and Phase 0 (foundations) `phase-0`. Next: Phase 11,
-"Hybrids", starting with task 11.1 (see `docs/CHECKLIST.md`).
+Phase 1 ("One neuron can drive") `phase-1` and Phase 0 (foundations) `phase-0`. Next: Phase 12,
+"Final study and polish", starting with task 12.1 (see `docs/CHECKLIST.md`).
 
 ## Prerequisites
 - [uv](https://docs.astral.sh/uv/) for Python. It downloads Python 3.12 by itself; your system

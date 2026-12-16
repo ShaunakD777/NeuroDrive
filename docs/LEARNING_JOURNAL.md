@@ -3050,3 +3050,27 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   did, but it also picks the fast networks that generalise worse.
 - Open questions: why does PPO keep the skill of an imitation network (9 of 10 seeds) and lose that of
   an evolved one (10 of 10)? Would training the second stage on several tracks keep the generality?
+
+### 2026-12-16 — Phase 11 complete (tag `phase-11`)
+- What was built: four ways to train one network with two kinds of feedback. Distillation, where a
+  trained network records the demonstrations a fresh one copies (11.1); pretraining by imitation,
+  then fine-tuning by the GA or PPO (11.2); evolution first, then PPO (11.3). Each second stage is an
+  ordinary run of its method that starts from a named network of another run, with the first stage's
+  cost recorded beside it. Study S10 compared all four with their parts at the same total
+  experience (11.4). At the closing check 2,783 Python tests (one skipped without PyTorch), 368 web
+  unit tests and all 107 browser tests passed, and so did every pre-commit hook.
+- What was learned: a hybrid inherits a starting point, not a guarantee. Imitation then PPO reaches a
+  30 s lap with about a quarter of the experience PPO needs alone. Imitation then the GA laps faster
+  than either part. Evolving first does not help PPO, whose noisy practice lost the evolved skill in
+  all ten seeds before it got fast, and a copy of a GA network is only as good as the GA network. No
+  hybrid beat both its parts on unseen tracks: continuing an imitation network on one track made it
+  worse there in 20 of 20 runs.
+- Decisions: ADR-088 to ADR-091, all chosen by the user (a network as the teacher, how a second stage
+  starts and what it costs, which evolved network PPO gets, and S10's budget, seeds and rule for
+  choosing a checkpoint).
+- Fixed along the way: our usual checkpoint rule cannot see fine-tuning, because it always picks the
+  untouched start; S10 breaks ties by the fastest training lap. One browser test sometimes clicked
+  where a car had been before the camera moved; it now waits for the camera.
+- Open questions: would fine-tuning on several tracks, or keeping the expert's frames in the second
+  stage, save the generality? Why does PPO keep the skill of an imitated network and lose that of an
+  evolved one? Would a good start matter more on a track where PPO alone often fails?
