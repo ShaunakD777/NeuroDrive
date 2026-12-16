@@ -3033,3 +3033,20 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   success.
 - Open questions: would an evolved start pay off where PPO from scratch often fails, for example on a
   harder track? Could the noise start small and grow, so that the skill survives?
+
+### 2026-12-16 — Task 11.4 Study S10: do hybrids beat their parts?
+- Concept: a fair test of a combination. A hybrid has to beat each of its parts, not just the weaker
+  one, and the first stage's driving counts towards its total.
+- Key equation(s) in words: total experience = car-steps + demonstration frames of both stages. With
+  39,338 frames and 100,000 steps that is 139,338; against 1,310,000 it is a ratio of 0.106, or −0.973
+  as a difference of log10.
+- What we observed: imitation then PPO reached a 30 s lap after a median of 0.19 million, PPO alone
+  after 0.80 million. Imitation then GA lapped in 29.6 s, faster than both its parts (30.9 and 34.3).
+  Evolving first did not help PPO, and a copy of a GA network was as good as the GA network. No hybrid
+  beat both its parts on unseen tracks: continuing the imitation network on one track made it worse
+  there in 20 of 20 runs (median 0.72 before, about 0.14 after).
+- Surprise or difficulty: the usual rule for choosing a checkpoint would have hidden all of this, as it
+  always picks the untouched starting network. Breaking ties by lap time shows what the second stage
+  did, but it also picks the fast networks that generalise worse.
+- Open questions: why does PPO keep the skill of an imitation network (9 of 10 seeds) and lose that of
+  an evolved one (10 of 10)? Would training the second stage on several tracks keep the generality?
