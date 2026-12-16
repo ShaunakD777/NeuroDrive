@@ -3091,3 +3091,21 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Open questions: would training on several roads, some sharp, give the GA and PPO the general rule too?
   Why are imitation's fastest network and imitation then GA better on right-turning roads, after a
   loop that turns left?
+
+### 2026-12-16 — Task 12.2 Study S12: which methods still drive when the world changes?
+- Concept: robustness. The road stays the same and one other thing changes: the sensors, the car or the
+  start. Generalisation (S11) was the opposite: the same car on a new road.
+- Key equation(s) in words: the top speed in a bend is the square root of grip times radius: √(9 · 22.5) =
+  14.2 m/s, with half the grip 10.1 m/s. A constant throttle settles at throttle · 8 / drag: 0.24 · 8 /
+  0.1 = 19.2 m/s, at three quarters of the drag 25.6 m/s. R is the average progress over all sizes of a
+  change (1, 1, 0.5, 0.25, 0.25 give 0.60).
+- What we observed: imitation keeps 0.96 of its driving with noisy sensors, 0.86 with less grip and all of
+  it with other drag. It takes 0.20 off the throttle when told it is 3 m/s too fast; the GA 0.02. The
+  hand-wired neuron falls to 0.31 with noise but finishes from all 155 odd starts. Within a method, sturdier
+  networks also did better on S11's new roads (+0.48, still +0.39 at equal lap times).
+- Surprise or difficulty: weak brakes looked harmless in the pilot and ruin half of the PPO networks, the
+  fast ones that have learned to brake. And H4 held for the wrong reason: PPO copes with odd starts, but so
+  does ES, which never practised with noise, and the actor-critic practised and does not.
+- Open questions: would training with a little noise and a slightly different car every time teach the GA
+  and PPO to watch their speed, and would that help on new roads too? What do PPO, ES and REINFORCE share
+  that makes them good from odd starts?

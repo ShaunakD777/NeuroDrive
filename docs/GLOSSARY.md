@@ -516,3 +516,8 @@ Add a term the first time a task uses it. Keep definitions short and concrete.
 | Q (average progress) | Study S11's score: the progress of a drive (0 to 1, 1 = both laps finished) averaged over all drives on a group of roads. |
 | Mirror gap (M) | Q on the original roads minus Q on their mirror images. The training loop and the originals turn mostly left, so a large M means a network learned one side better than the other. |
 | Two kinds of luck | A result depends on which seeds were trained and on which roads were drawn. Resampling only the seeds hides the second. Study S11 calls a difference clear only if it survives resampling seeds, and seeds and roads together. |
+| Robustness | Still doing the job when the conditions change but the task does not: the same road with dirty sensors, a slippery surface or an odd start. Generalisation is about new roads, robustness about a changed world on the old one (Study S12). |
+| Sensor noise (σ) | A fresh random error on every distance reading at every step. σ is its typical size in metres: with σ = 2 m about two thirds of the errors are smaller than 2 m. |
+| R (robustness score) | The average progress over all sizes of one kind of change. 1.0, 1.0, 0.5, 0.25, 0.25 give 0.60. |
+| Easing off (B) | How much a network lowers its throttle if it is told that it drives 3 m/s faster than it does. 0 means it ignores its speed. |
+| Open and closed loop | Closed loop: look at the result and correct, as a driver who checks the speedometer. Open loop: press the pedal by a fixed amount and trust that the car behaves as always. A closed loop copes with a changed car, an open one does not. |

@@ -122,6 +122,7 @@ neurodrive/
 │  │  ├─ feedback.py             the step-reward tap: reward v1 and the terminated / truncated flags per car per step (task 10.1); the teacher label is `experts.py`, the episode summary `experiment/metrics.py`
 │  │  ├─ experts.py              scripted expert driver (privileged state)
 │  │  ├─ generate.py             random closed roads sorted by their sharpest bend, each with its mirror image (task 12.1)
+│  │  ├─ disturb.py              changed conditions for robustness tests: noisy distance sensors, a car with other grip, drag or brakes (task 12.2, ADR-093)
 │  │  ├─ policies.py             Policy protocol + Keyboard/Neuron/MLP/Population/Expert/Stochastic policies; DagPolicy, DagPopulationPolicy, network_policy (9B.4a)
 │  │  └─ episode.py              episode runner + EpisodeRecording
 │  ├─ learn/
@@ -218,6 +219,8 @@ Each step, in this order (semi-implicit Euler):
    radius of 100 m; at 10 m/s, about 11 m. Asking for more makes the car run wide.)
 4. Position: x ← x + v·cos ψ·dt, y ← y + v·sin ψ·dt.
 5. Only cars that are alive update. Dead cars freeze.
+
+*Robustness tests (task 12.2, ADR-093):* `env/disturb.py: changed_car` gives a World other values of grip, drag or brakes, and `NoisySensors` puts errors on the ray readings a policy is shown. Both are test conditions, not a new physics or observation version: training, the exam and the app always use the values above, and a recording stores the car it was driven with.
 
 ### 6.4 Sensors and Observation (observation v1, 7 numbers)
 - 5 rays at angles relative to heading: +60°, +30°, 0°, −30°, −60° (order: far-left → far-right).
