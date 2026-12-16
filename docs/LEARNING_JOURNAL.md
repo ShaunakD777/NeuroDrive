@@ -3013,3 +3013,23 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   always picks the untouched starting point.
 - Open questions: how should Study S10 choose a fine-tuned checkpoint without looking at the
   held-out tracks? Does fine-tuning on one track cost generality, as the first network suggests?
+
+### 2026-12-16 — Task 11.3 Evolved initialisation → gradient refinement
+- Concept: global search, then local refinement. The GA looks for a network that can finish the
+  track; PPO then follows the reward's gradient from there.
+- Key equation(s) in words: an action that went better than expected pulls the network's answer
+  towards it: advantage × (action − answer) / noise². With 2 × (0.45 − 0.2) / 0.25 = 2 and a step of
+  0.01 the answer moves from 0.20 to 0.22. Cost = evolution's car-steps + PPO's: 4,254,394 +
+  4,000,000 = 8,254,394.
+- What we observed: from the first evolved network that finished all 10 starts, PPO reached a best
+  training fitness of 1.36 to 1.38 in all seven runs, above what the GA had after 40 million car-steps
+  (0.28 to 1.27). But PPO from random weights, with the same seeds and budget, did the same (1.36 to
+  1.38) and its practice cars finished after 0.3 to 1.1 million car-steps, against 4.9 to 14.3 million
+  counting evolution. The evolved start bought nothing we could measure.
+- Surprise or difficulty: the evolved skill did not survive the hand-over. Practising with noise, all
+  six networks that could finish every start could finish none at some checkpoint within 10 updates,
+  and then learned to drive again. The comparison that showed this was the control arm: both
+  predictions held, and without PPO from scratch beside it the hybrid would have looked like a
+  success.
+- Open questions: would an evolved start pay off where PPO from scratch often fails, for example on a
+  harder track? Could the noise start small and grow, so that the skill survives?

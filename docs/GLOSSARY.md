@@ -504,3 +504,5 @@ Add a term the first time a task uses it. Keep definitions short and concrete.
 | Pretraining | A first round of training whose result is the starting point of a second one, so the second does not begin from random weights. Here: imitation first, then the GA or PPO. |
 | Fine-tuning | Continuing to train an already trained network, usually with another kind of feedback. The imitated driver keeps driving, but now a score or a reward says what is better. |
 | Forgetting | Losing an ability of the pretrained network while it is trained further. A GA with an elite cannot lose training fitness, because its best network is kept unchanged; PPO keeps nothing, so it can. |
+| Global search, then local refinement | Using a method that tries many different places first (evolution) and then one that climbs from the best place found (a gradient). It helps when the second method would otherwise start on the wrong hill, and only if it does not throw the starting place away. |
+| Hand-over | The moment the first stage of a hybrid stops and its network starts the second. Early is cheap and leaves more to improve; late is expensive and leaves less. |

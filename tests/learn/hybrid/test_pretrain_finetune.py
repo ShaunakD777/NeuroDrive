@@ -1,5 +1,6 @@
-"""Tests for learn/hybrid/pretrain_finetune.py (task 11.2, ADR-089): how one trained network
-becomes a first generation or the start of a policy, and what both stages cost together."""
+"""Tests for learn/hybrid/pretrain_finetune.py (tasks 11.2 and 11.3, ADR-089, ADR-090): how one
+trained network becomes a first generation or the start of a policy, and what both stages cost
+together."""
 
 import math
 from pathlib import Path
@@ -7,6 +8,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from neurodrive.core.nn.forward import predict
 from neurodrive.core.nn.init import init_network
 from neurodrive.core.nn.network import Network
 from neurodrive.core.nn.spec import NetworkSpec
@@ -16,7 +18,7 @@ from neurodrive.learn.evolution.ga import BreedingSettings, Founders, GALearner,
 from neurodrive.learn.hybrid import pretrain_finetune
 from neurodrive.learn.hybrid.pretrain_finetune import hybrid_experience, pretrained_founders
 from neurodrive.learn.rl.gaussian_policy import GaussianPolicy
-from neurodrive.learn.rl.ppo import PPOLearner, PPOSettings
+from neurodrive.learn.rl.ppo import PPOLearner, PPOSettings, ppo_gradient
 from neurodrive.learn.rl.rollout import TrackEnv
 
 TRAIN = Track.from_json(Path(__file__).resolve().parents[3] / "tracks" / "train_loop_01.json")
@@ -119,6 +121,22 @@ def test_the_briefs_noisy_action(std, steer):
     np.testing.assert_allclose(sample.actions, [[steer, steer]], atol=1e-12)
 
 
+@pytest.mark.parametrize(("advantage", "gradient", "after"), [(2.0, 2.0, 0.22), (-2.0, -2.0, 0.18)])
+def test_the_gradient_moves_the_answer_towards_what_worked(advantage, gradient, after):
+    """Task 11.3's worked example: mu = 0.2, s = 0.5, a = 0.45 and A = 2 give the gradient
+    A (a - mu) / s**2 = 2, and a plain step of 0.01 moves the answer to 0.22 (A = -2: 0.18)."""
+    spec = NetworkSpec(layer_sizes=(7, 2), output_activation="linear")  # its answer is its bias
+    network = Network(spec, [np.zeros((2, 7))], [np.full(2, 0.2)])
+    policy = GaussianPolicy(network, math.log(0.5))
+    obs, act = np.zeros((1, 7)), np.full((1, 2), 0.45)
+    found = ppo_gradient(policy, obs, act, policy.log_prob(obs, act), [advantage], clip=0.2)
+    np.testing.assert_allclose(found.gradients.network.biases[0], [gradient] * 2, atol=1e-12)
+    parameters = policy.parameters()
+    steps = [p + 0.01 * g for p, g in zip(parameters, found.gradients.as_list(), strict=True)]
+    nudged = policy.with_parameters(steps).network
+    np.testing.assert_allclose(predict(nudged, obs), [[after, after]], atol=1e-12)
+
+
 def test_ppo_starts_from_the_network_and_changes_nothing_else():
     network = init_network(NetworkSpec(), make_rng(5))
 
@@ -141,5 +159,7 @@ def test_ppo_starts_from_the_network_and_changes_nothing_else():
 def test_both_stages_are_added_up():
     cloned = {"env_steps": 0, "demo_frames": 39_338, "teacher_queries": 0}
     assert hybrid_experience(cloned, 10_000_000) == 10_039_338
+    evolved = {"env_steps": 4_254_394, "demo_frames": 0, "teacher_queries": 0}
+    assert hybrid_experience(evolved, 4_000_000) == 8_254_394  # task 11.3's Brief
     dagger = {"env_steps": 100, "demo_frames": 20, "teacher_queries": 100}
     assert hybrid_experience(dagger, 3, demo_frames=4) == 127  # queries label steps counted in E
