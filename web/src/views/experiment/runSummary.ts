@@ -115,3 +115,11 @@ export function percent(share: number): string {
 export function countOf(rate: number, n: number): number {
   return Math.round(rate * n);
 }
+
+/**
+ * The tracks the Timeline offers: the exam card's, or, when the server offers none of them
+ * (`nd serve --tracks-dir tracks/generated`, Study S11's roads), the server's own.
+ */
+export function replayTracks(onCard: readonly string[], served: readonly string[]): readonly string[] {
+  return served.length === 0 || onCard.some((t) => served.includes(t)) ? onCard : served;
+}

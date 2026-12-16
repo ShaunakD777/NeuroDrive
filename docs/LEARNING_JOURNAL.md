@@ -3074,3 +3074,20 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Open questions: would fine-tuning on several tracks, or keeping the expert's frames in the second
   stage, save the generality? Why does PPO keep the skill of an imitated network and lose that of an
   evolved one? Would a good start matter more on a track where PPO alone often fails?
+
+### 2026-12-16 — Task 12.1 Study S11: which methods drive roads they have never seen?
+- Concept: generalisation, and how far from home it is tested. New roads with familiar bends and new
+  roads with sharper bends ask different questions, so they are scored apart.
+- Key equation(s) in words: the radius of a bend is 1 divided by how fast the road turns: 1 / 0.0444 =
+  22.5 m, the sharpest metre of the training loop. Q is the average progress over all drives (1.0 and
+  0.4 give 0.70); the mirror gap M is the difference between a road and its mirror image (0.60).
+- What we observed: 79 of 90 networks finish every start on the training loop. On new roads with
+  familiar bends, imitation's median is 1.00, DAgger's 0.94, the others' 0.33 to 0.74, and one
+  hand-wired neuron gets 0.94. On roads with sharper bends imitation falls to 0.46: it finishes more than
+  half its drives down to bends of about 15 m and almost none at 12 m.
+- Surprise or difficulty: two of five predictions failed. The fastest imitation network was not less
+  general than the first one that laps, although four exam tracks had suggested so in S10. And most networks
+  do prefer one direction, but which one is luck of the seed, not the direction of the training loop.
+- Open questions: would training on several roads, some sharp, give the GA and PPO the general rule too?
+  Why are imitation's fastest network and imitation then GA better on right-turning roads, after a
+  loop that turns left?

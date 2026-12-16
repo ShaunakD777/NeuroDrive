@@ -45,6 +45,11 @@ def serve(
         None,
         help="Folder of demonstration datasets to show (default: data/demos/ in the repository).",
     ),
+    tracks_dir: str | None = typer.Option(
+        None,
+        help="Folder of track files to offer, e.g. tracks/generated (default: tracks/ in the"
+        " repository). Training from the app and the exam always use the default tracks.",
+    ),
 ) -> None:
     """Start the NeuroDrive server (REST and WebSocket) for the web viewer."""
     # Imported here so that `nd --help` stays fast and only this command touches the server.
@@ -52,7 +57,12 @@ def serve(
 
     from neurodrive.server.app import create_app
 
+    if tracks_dir is not None and not any(Path(tracks_dir).glob("*.json")):
+        raise typer.BadParameter(
+            f"no track files (*.json) in {tracks_dir}", param_hint="--tracks-dir"
+        )
     app_ = create_app(
+        tracks_dir=Path(tracks_dir) if tracks_dir else None,
         runs_dir=Path(runs_dir) if runs_dir else None,
         datasets_dir=Path(datasets_dir) if datasets_dir else None,
     )

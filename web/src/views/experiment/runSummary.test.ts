@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { atOrBefore, configText, configValue, countOf, methodLabel, percent, statusKind } from "./runSummary";
+import { atOrBefore, configText, configValue, countOf, methodLabel, percent, replayTracks, statusKind } from "./runSummary";
 
 describe("the Timeline's run summary (step X2)", () => {
   it("picks the newest unit at or before a generation (the Brief's examples)", () => {
@@ -92,5 +92,12 @@ describe("the Timeline's run summary (step X2)", () => {
     // held-out completion 0.275 over 40 episodes: 28 %, 11 of 40
     expect(percent(0.275)).toBe("28 %");
     expect(countOf(0.275, 40)).toBe(11);
+  });
+
+  it("offers the exam's tracks, and the server's own only when it has none of them (task 12.1)", () => {
+    const exam = ["train_loop_01", "hairpins_01"];
+    expect(replayTracks(exam, ["hairpins_01", "monza_cw", "train_loop_01"])).toEqual(exam);
+    expect(replayTracks(exam, [])).toEqual(exam); // the server's list has not arrived yet
+    expect(replayTracks(exam, ["gentle_01", "gentle_01_mirror"])).toEqual(["gentle_01", "gentle_01_mirror"]);
   });
 });

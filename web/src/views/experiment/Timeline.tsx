@@ -15,7 +15,7 @@ import { LiveChart } from "./LiveChart";
 import { Figure } from "./Plot";
 import { PolicyStdChart } from "./PolicyStdChart";
 import { stdBounds, stdSeries } from "./rlCharts";
-import { atOrBefore, configText, configValue, isRlMethod, methodLabel, percent, statusKind } from "./runSummary";
+import { atOrBefore, configText, configValue, isRlMethod, methodLabel, percent, replayTracks, statusKind } from "./runSummary";
 import { ViewQuestion } from "../../components/ViewQuestion";
 
 /** Runs whose checkpoints drive: everything but toy runs, with at least one checkpoint. */
@@ -49,7 +49,7 @@ function sameShift(a: StartShift | null, b: StartShift | null): boolean {
 export function Timeline({ headerExtra }: { headerExtra?: ReactNode }) {
   const [runs, setRuns] = useState<RunSummary[] | null>(null);
   const [runId, setRunId] = useState<string | null>(null);
-  const [track, setTrack] = useState("train_loop_01");
+  const [wantedTrack, setTrack] = useState("train_loop_01");
   const [index, setIndex] = useState<number | null>(null); // the checkpoint (other methods), null = newest
   const [picked, setPicked] = useState<number | null>(null); // the generation (GA), null = newest
   const [error, setError] = useState<string | null>(null);
@@ -60,6 +60,7 @@ export function Timeline({ headerExtra }: { headerExtra?: ReactNode }) {
   const shift = startShift(shiftM, shiftDeg);
 
   const loadScenario = useLive((s) => s.loadScenario);
+  const served = useLive((s) => s.tracks);
   const send = useLive((s) => s.send);
   const replaying = useLive((s) => s.scenario?.checkpoint ?? null);
   const replayedShift = useLive((s) => s.scenario?.start_shift ?? null);
@@ -131,7 +132,8 @@ export function Timeline({ headerExtra }: { headerExtra?: ReactNode }) {
       ? unit
       : null;
   const { card, error: cardError } = useExamCard(runId, examUnit);
-  const examTracks = card?.tracks.map((t) => t.track) ?? [track];
+  const examTracks = replayTracks(card?.tracks.map((t) => t.track) ?? [wantedTrack], served.map((t) => t.name));
+  const track = examTracks.includes(wantedTrack) ? wantedTrack : examTracks[0];
   const part = card?.tracks.find((t) => t.track === track) ?? null;
 
   /** Replay checkpoint `u` on `onTrack`; keeps playing if the live drive was playing. */

@@ -94,7 +94,8 @@ neurodrive/
 ├─ .claude/                      project slash commands + settings (committed); settings.local.json ignored
 ├─ pyproject.toml                Python package + deps (uv)
 ├─ configs/                      YAML experiment configs (one per method/study)
-├─ tracks/                       track definition JSON files
+├─ tracks/                       track definition JSON files (the exam and the app read this folder)
+│  └─ generated/                 40 generated held-out roads of Study S11 (`scripts/make_generated_tracks.py`, ADR-092); read by the study, and by the app only with `nd serve --tracks-dir tracks/generated`
 ├─ runs/                         run folders (git-ignored)
 ├─ src/neurodrive/
 │  ├─ core/                      maths with no knowledge of driving
@@ -120,6 +121,7 @@ neurodrive/
 │  │  ├─ world.py                World: reset/step for N cars, termination
 │  │  ├─ feedback.py             the step-reward tap: reward v1 and the terminated / truncated flags per car per step (task 10.1); the teacher label is `experts.py`, the episode summary `experiment/metrics.py`
 │  │  ├─ experts.py              scripted expert driver (privileged state)
+│  │  ├─ generate.py             random closed roads sorted by their sharpest bend, each with its mirror image (task 12.1)
 │  │  ├─ policies.py             Policy protocol + Keyboard/Neuron/MLP/Population/Expert/Stochastic policies; DagPolicy, DagPopulationPolicy, network_policy (9B.4a)
 │  │  └─ episode.py              episode runner + EpisodeRecording
 │  ├─ learn/
