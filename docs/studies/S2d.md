@@ -484,3 +484,54 @@ sees: on each arm, the points halfway between two training points (no noise).
   95 % right (median over the confirmation seeds).
 
 - **Reproduce:** `uv run python scripts/study_s2d.py --spirals`.
+
+### Results (run 2026-12-18, 60 runs, 68 s on 11 processes)
+
+**The shipped default** (plain gradient descent at 0.5, 5,000 epochs) solves 2 of 10 seeds. The
+median seed gets 98.3 % of the training points right (loss 0.019) and 98.7 % of the points
+between; the worst seed, 5, only 51.5 %: its boundary cuts across the spirals.
+
+**The candidates** on the tuning seeds 0–4 (seeds solved of 5, and the median loss, at each
+checkpoint; no run diverged):
+
+| Candidate | 2,000 | 5,000 | 10,000 | 20,000 |
+|---|---|---|---|---|
+| SGD 0.5, width 16 (the old default) | 0 · 0.22 | 0 · 0.016 | 4 · 0.0025 | 5 · 0.00038 |
+| SGD 1, width 16 | 0 · 0.082 | 4 · 0.0030 | 5 · 0.00057 | 5 · 0.00013 |
+| SGD 2, width 16 | 1 · 0.014 | 4 · 0.00053 | 5 · 0.00012 | 5 · 0.000044 |
+| Adam 0.003, width 16 | **5 · 0.00047** | 5 · 0.000031 | 5 · 0.0000017 | 5 · 1.4 × 10⁻⁸ |
+| Adam 0.01, width 16 | 5 · 0.000077 | 5 · 0.0000073 | 5 · 3.9 × 10⁻⁷ | 5 · 2.2 × 10⁻⁹ |
+| Adam 0.03, width 16 | 4 · 0.000022 | 5 · 0.0000022 | 5 · 1.4 × 10⁻⁷ | 5 · 9.9 × 10⁻¹⁰ |
+| SGD 1, width 32 | 0 · 0.10 | 3 · 0.0051 | 5 · 0.00090 | 5 · 0.00017 |
+| Adam 0.01, width 32 | 5 · 0.000036 | 5 · 0.0000033 | 5 · 1.9 × 10⁻⁷ | 5 · 1.0 × 10⁻⁹ |
+
+**The choice**, by the rule fixed before the runs: the fewest epochs that solve all five tuning
+seeds is 2,000, reached by three Adam candidates; the narrower and then the smaller rate wins:
+**Adam at 0.003, width 16, 2,000 epochs.** **Confirmation** on seeds 5–14: 10 of 10 solved,
+median loss 0.00028, every training point and every point between classified right on every
+seed. It is now the shipped two-spirals default (ADR-102); `nd train --config
+configs/toy_two_spirals.yaml` (seed 0) ends at a loss of 0.00028 after 2,000 epochs.
+
+![The output over the plane for seed 5: the old default (left) and the chosen setting (right)](figures/s2d_part4_spirals.png)
+
+### The hypotheses
+
+- **H28 (the default nearly works): holds.** 2 of 10 solved; median 98.3 % right.
+- **H29 (patience alone is enough): holds.** Plain gradient descent at 0.5 solves 4 of 5 by 10,000
+  epochs and 5 of 5 by 20,000: the old default was a budget too short, not a wrong method.
+- **H30 (Adam is faster): holds.** All four Adam candidates solve 5 of 5 by 5,000 epochs, three of
+  them by 2,000.
+- **H31 (the choice holds): holds.** 10 of 10 confirmation seeds.
+- **H32 (it learned the curves): holds.** Median 100 % of the points between.
+
+### Conclusion of part 4
+
+- Task 3.7's two-spirals config did not solve its task: 2 of 10 seeds, with most points right and a
+  few on the wrong side, and one seed lost. It needed four times the epochs (20,000) with the same
+  method.
+- Adam solves it ten times faster than plain gradient descent (2,000 against 20,000 epochs at the
+  rates tried), the same lesson as Study S3: an optimiser that scales each weight's step by its own
+  gradient history crosses long flat stretches faster.
+- The shipped config is now one known to work on 15 of 15 seeds (5 tuning, 10 confirmation).
+- Uncertain: eight candidates only; no minibatches; "solved" is about the training points and the
+  points between them, not about points off the arms.

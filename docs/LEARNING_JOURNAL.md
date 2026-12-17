@@ -3500,3 +3500,17 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   of 10 seeds die: the median rewards the six that did very well and hides the four that failed.
 - Open question: why do single-example steps stop deep sigmoid on XOR? Our guess is that the four
   gradients nearly cancel at the plateau, so one-at-a-time steps are mostly noise; B = 2 would test it.
+
+### 2026-12-18 — Limitation L3.4 — Find settings that solve two spirals
+- Concept: tuning and confirmation seeds, and "solved" versus "nearly solved". Settings chosen on
+  some seeds must be reported on others, or the report flatters the choice; a low loss can hide a
+  few points on the wrong side.
+- Key equation(s) in words: solved = every point on the right side of 0.5 and MSE below 0.01.
+  Outputs 0.02, 0.97, 0.45 for labels 0, 1, 1: accuracy 2/3, MSE (0.0004 + 0.0009 + 0.3025) / 3 =
+  0.101, not solved.
+- What we observed: task 3.7's default solved 2 of 10 seeds (median 98 % right, the worst 52 %);
+  the same method needs 20,000 epochs. Adam at 0.003 solved all 5 tuning seeds by 2,000 epochs and
+  all 10 confirmation seeds; it is now the shipped default (ADR-102).
+- Surprise or difficulty: how close the old default came: a median of 98 % right made it look
+  fine in the toy lab, while it solved only 2 seeds.
+- Open question: do the solved networks classify points off the arms sensibly, or only along them?

@@ -159,6 +159,15 @@ def test_spirals_solved_rule_and_choice(study):
     net = type(net)(spec, [np.array([[1.0, 0.0]])], [np.zeros(1)])
     score = s2d.spirals_score(net, x, np.array([[0.0], [1.0], [1.0]]))
     assert score["accuracy"] == pytest.approx(2 / 3) and not score["solved"]
+    # 99 points exactly right and one at 0.45 for label 1: MSE 0.3025 / 100 = 0.003, below 0.01,
+    # yet one point is on the wrong side, so still not solved.
+    outs = np.array([0.0] * 50 + [1.0] * 49 + [0.45])
+    labels = np.array([0.0] * 50 + [1.0] * 50).reshape(-1, 1)
+    with np.errstate(divide="ignore"):
+        logits = np.log(outs / (1 - outs))
+    x = np.stack([np.clip(logits, -40, 40), np.zeros(100)], axis=1)
+    score = s2d.spirals_score(net, x, labels)
+    assert score["loss"] < 0.01 and score["accuracy"] == 0.99 and not score["solved"]
 
     def option(opt, solved_by):
         summary = {str(e): {"solved": 5 if e >= solved_by else 0} for e in s2d.SPIRALS_CHECKPOINTS}
