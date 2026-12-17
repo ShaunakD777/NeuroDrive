@@ -277,3 +277,75 @@ sigmoid finishes some but not all 10 starts; ✗ if it finishes none.
 
 Command: `uv run python scripts/study_s1c.py --sigmoid`, then
 `uv run --with matplotlib python scripts/study_s1c.py --figures`. Nothing is random.
+
+### Results
+
+Run on 2026-12-17 from commit `limitation L1.2: study script`, about 3 minutes. Numbers under
+`parts.part2_stretched_sigmoid` of `S1c_results.json`; figure `figures/s1c_stretched_sigmoid.png`.
+
+**Maths check.** Over z from −30 to +30, 2σ(z) − 1 and tanh(z / 2) differ by at most
+3.3 × 10⁻¹⁶. S1's crash sum z = −5.364 gives σ = 0.0047 and a stretched −0.9907 = tanh(−2.682).
+
+**E1, the criterion** (`train_loop_01`, ten exam-like starts, throttle 0.24, 92 s):
+
+| Steering | Finished | Median 2-lap time | Most negative steer |
+|---|---|---|---|
+| plain sigmoid ±12 | **0** of 10 (10 crash) | – | 0.0 |
+| stretched sigmoid ±12 | **10** of 10 | 86.43 s | −0.668 |
+| tanh ±6 | 10 of 10 | 86.43 s | −0.668 |
+
+**E2 and E3, the pairs.** All 23 pairs (7 on the loop, 16 on Monza) gave the same counts and the
+same median time. On the loop, the stretched sigmoid crashes at |w| = 1, 2, 4 and finishes at 8, 12,
+16, 24 (86.63, 86.43, 86.33, 86.23 s), exactly like tanh at 0.5, 1, 2 and 4, 6, 8, 12, and ±24
+reproduces S1's 86.23 s. On Monza nothing finishes, in either direction, at either throttle, plain
+or stretched. Driven side by side for the 2,594 steps of E1, the stretched ±12 and tanh ±6 steering
+commands differ by at most 5.5 × 10⁻¹⁴: the same drive up to rounding.
+
+![The stretched sigmoid](figures/s1c_stretched_sigmoid.png)
+
+**E4, the exam** (throttle 0.24):
+
+| Driver | Training completion | Held-out completion | Held-out median progress | Best lap, loop |
+|---|---|---|---|---|
+| stretched sigmoid ±24 | 1.00 | 0.25 | 0.2336 | 38.23 s |
+| tanh ±12 (the old neuron) | 1.00 | 0.25 | 0.2336 | 38.23 s |
+| stretched sigmoid ±12 | 1.00 | 0.25 | 0.2115 | 38.35 s |
+| tanh ±6 | 1.00 | 0.25 | 0.2115 | 38.35 s |
+
+**Replay of S1's sigmoid crash.** From the loop's start line the plain sigmoid crashes after
+12.6 m, as in S1; at step 121 it reads d_right = 0.022 (the wall 1.1 m away) and steers +0.005. The
+stretched sigmoid finishes the 2 laps in 86.43 s; at step 121 it is in the middle of the road
+(0.141 and 0.136) and steers −0.035, a gentle left it could never give before.
+
+### Failure analysis
+
+The plain sigmoid fails as S1 explained: on a straight z ≈ 0 gives a steady right turn of +0.5,
+and when the right-hand wall comes close the neuron's sum turns strongly negative ("go left"), but
+the sigmoid squashes every negative sum into 0…0.5, which the car reads as "less right". The
+stretched sigmoid's only failures in this part are the ones tanh shares: weights too weak on the
+loop (|w| ≤ 4, the same crash as tanh ≤ 2), and Monza at a fixed throttle. There, with |w| ≥ 8 at
+0.17, the car survives but times out at about 0.83 of the 2 laps; at 0.19 only ±24 survives on
+`monza_cw` (0.924, S1b's best), and everything else crashes in a chicane, exactly as S1b found for
+tanh with the same halved weights.
+
+### Conclusion
+
+- **H1 supported.** Plain 0 of 10, stretched 10 of 10, in the same run.
+- **H2 supported.** The stretched sigmoid steers down to −0.668; the plain one never below 0.
+- **H3 supported.** 23 of 23 pairs match, and the steering of one pair agrees to 5.5 × 10⁻¹⁴.
+- **H4 supported.** No fixed-throttle setting finishes Monza, stretched or not.
+- **H5 supported.** The exam cards match to every reported digit.
+
+S1's conclusion "sigmoid fails as a steering output" is narrowed: it was the sigmoid's **range**
+that failed, not its S-shape. Stretched to −1…1 it is tanh with half the weights, so it adds
+nothing that tanh did not already give. This was certain on paper; the drives confirm that the
+simulator treats the two the same.
+
+### What this teaches about AI
+
+The range of an output layer decides what a network can say, before any weight is chosen. A
+sigmoid output suits a quantity that is never negative (a probability, a share of full throttle
+without braking); a signed command needs a signed output. Choosing an activation is therefore part
+of designing the action, not a matter of taste: two activations that look different (sigmoid and
+tanh) can be the same function once the range is matched, and then nothing about learning or
+driving can tell them apart.

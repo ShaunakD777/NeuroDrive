@@ -3268,3 +3268,19 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   the neighbour with bias 2 brakes, sees open road, goes to full throttle while still turning, and
   crashes. Would a side ray in the throttle neuron, or a larger w_c, fix that? And how do the
   learned methods compare with this 5-number baseline on S11's roads?
+
+### 2026-12-17 — Limitation L1.2 — Stretch sigmoid's output to −1…1
+- Concept: an output's range is part of what a network can express. Weights act before the
+  squashing, the range is fixed after it, so no weight can make a sigmoid say "left". Two
+  activations that look different can be the same function once their ranges match.
+- Key equation(s) in words: the stretched sigmoid is 2σ(z) − 1 with σ(z) = 1 / (1 + e^−z), and it
+  equals tanh(z / 2). Example: S1's crash sum z = −5.364 gives σ = 0.0047 ("straight on") but
+  2 × 0.0047 − 1 = −0.991 = tanh(−2.682), almost full left.
+- What we observed: with S1's settings the plain sigmoid finishes 0 of 10 on the loop and the
+  stretched one 10 of 10 (86.43 s, like tanh ±6). In 23 weight pairs on the loop and on Monza the
+  stretched sigmoid ±w and tanh ±w/2 gave the same outcomes, their steering differed by at most
+  5.5 × 10⁻¹⁴, and their exam cards were identical. Monza still finishes nothing at a fixed throttle.
+- Surprise or difficulty: none in the numbers, which was the point: the result was certain on paper,
+  and the drives only confirm the simulator agrees. The rounding gap never changed an outcome.
+- Open question: S1's "sigmoid fails" really meant "the output range was wrong". Are there other
+  places in the project where a choice was blamed on the function when it was the range?

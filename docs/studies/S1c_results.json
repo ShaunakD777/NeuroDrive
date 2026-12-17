@@ -8656,6 +8656,1075 @@
      "timeout": 0
     }
    }
+  },
+  "part2_stretched_sigmoid": {
+   "e1_loop": {
+    "plain_sigmoid_12": {
+     "crashed": 10,
+     "finished": 0,
+     "median_crash_time_s": 4.07,
+     "median_finish_time_s": null,
+     "min_steer": 0.0,
+     "n": 10,
+     "progress_frac_median": 0.0085,
+     "progress_frac_q1": 0.0084,
+     "progress_frac_q3": 0.0086,
+     "stalled": 0,
+     "timeout": 0
+    },
+    "stretched_sigmoid_12": {
+     "crashed": 0,
+     "finished": 10,
+     "median_crash_time_s": null,
+     "median_finish_time_s": 86.43,
+     "min_steer": -0.6682,
+     "n": 10,
+     "progress_frac_median": 1.0,
+     "progress_frac_q1": 1.0,
+     "progress_frac_q3": 1.0,
+     "stalled": 0,
+     "timeout": 0
+    },
+    "tanh_6": {
+     "crashed": 0,
+     "finished": 10,
+     "median_crash_time_s": null,
+     "median_finish_time_s": 86.43,
+     "min_steer": -0.6682,
+     "n": 10,
+     "progress_frac_median": 1.0,
+     "progress_frac_q1": 1.0,
+     "progress_frac_q3": 1.0,
+     "stalled": 0,
+     "timeout": 0
+    }
+   },
+   "e2_loop_sweep": [
+    {
+     "same_counts": true,
+     "same_time_within_0_1_s": true,
+     "stretched_sigmoid": {
+      "crashed": 10,
+      "finished": 0,
+      "median_crash_time_s": 13.33,
+      "median_finish_time_s": null,
+      "min_steer": -0.1875,
+      "n": 10,
+      "progress_frac_median": 0.0745,
+      "progress_frac_q1": 0.0392,
+      "progress_frac_q3": 0.1468,
+      "stalled": 0,
+      "timeout": 0
+     },
+     "tanh_half_w": {
+      "crashed": 10,
+      "finished": 0,
+      "median_crash_time_s": 13.33,
+      "median_finish_time_s": null,
+      "min_steer": -0.1875,
+      "n": 10,
+      "progress_frac_median": 0.0745,
+      "progress_frac_q1": 0.0392,
+      "progress_frac_q3": 0.1468,
+      "stalled": 0,
+      "timeout": 0
+     },
+     "throttle": 0.24,
+     "track": "train_loop_01",
+     "w": 1.0
+    },
+    {
+     "same_counts": true,
+     "same_time_within_0_1_s": true,
+     "stretched_sigmoid": {
+      "crashed": 10,
+      "finished": 0,
+      "median_crash_time_s": 30.8,
+      "median_finish_time_s": null,
+      "min_steer": -0.3109,
+      "n": 10,
+      "progress_frac_median": 0.2743,
+      "progress_frac_q1": 0.1771,
+      "progress_frac_q3": 0.3742,
+      "stalled": 0,
+      "timeout": 0
+     },
+     "tanh_half_w": {
+      "crashed": 10,
+      "finished": 0,
+      "median_crash_time_s": 30.8,
+      "median_finish_time_s": null,
+      "min_steer": -0.3109,
+      "n": 10,
+      "progress_frac_median": 0.2743,
+      "progress_frac_q1": 0.1771,
+      "progress_frac_q3": 0.3742,
+      "stalled": 0,
+      "timeout": 0
+     },
+     "throttle": 0.24,
+     "track": "train_loop_01",
+     "w": 2.0
+    },
+    {
+     "same_counts": true,
+     "same_time_within_0_1_s": true,
+     "stretched_sigmoid": {
+      "crashed": 10,
+      "finished": 0,
+      "median_crash_time_s": 46.83,
+      "median_finish_time_s": null,
+      "min_steer": -0.5598,
+      "n": 10,
+      "progress_frac_median": 0.4799,
+      "progress_frac_q1": 0.4414,
+      "progress_frac_q3": 0.5782,
+      "stalled": 0,
+      "timeout": 0
+     },
+     "tanh_half_w": {
+      "crashed": 10,
+      "finished": 0,
+      "median_crash_time_s": 46.83,
+      "median_finish_time_s": null,
+      "min_steer": -0.5598,
+      "n": 10,
+      "progress_frac_median": 0.4799,
+      "progress_frac_q1": 0.4414,
+      "progress_frac_q3": 0.5782,
+      "stalled": 0,
+      "timeout": 0
+     },
+     "throttle": 0.24,
+     "track": "train_loop_01",
+     "w": 4.0
+    },
+    {
+     "same_counts": true,
+     "same_time_within_0_1_s": true,
+     "stretched_sigmoid": {
+      "crashed": 0,
+      "finished": 10,
+      "median_crash_time_s": null,
+      "median_finish_time_s": 86.63,
+      "min_steer": -0.4988,
+      "n": 10,
+      "progress_frac_median": 1.0,
+      "progress_frac_q1": 1.0,
+      "progress_frac_q3": 1.0,
+      "stalled": 0,
+      "timeout": 0
+     },
+     "tanh_half_w": {
+      "crashed": 0,
+      "finished": 10,
+      "median_crash_time_s": null,
+      "median_finish_time_s": 86.63,
+      "min_steer": -0.4988,
+      "n": 10,
+      "progress_frac_median": 1.0,
+      "progress_frac_q1": 1.0,
+      "progress_frac_q3": 1.0,
+      "stalled": 0,
+      "timeout": 0
+     },
+     "throttle": 0.24,
+     "track": "train_loop_01",
+     "w": 8.0
+    },
+    {
+     "same_counts": true,
+     "same_time_within_0_1_s": true,
+     "stretched_sigmoid": {
+      "crashed": 0,
+      "finished": 10,
+      "median_crash_time_s": null,
+      "median_finish_time_s": 86.43,
+      "min_steer": -0.6682,
+      "n": 10,
+      "progress_frac_median": 1.0,
+      "progress_frac_q1": 1.0,
+      "progress_frac_q3": 1.0,
+      "stalled": 0,
+      "timeout": 0
+     },
+     "tanh_half_w": {
+      "crashed": 0,
+      "finished": 10,
+      "median_crash_time_s": null,
+      "median_finish_time_s": 86.43,
+      "min_steer": -0.6682,
+      "n": 10,
+      "progress_frac_median": 1.0,
+      "progress_frac_q1": 1.0,
+      "progress_frac_q3": 1.0,
+      "stalled": 0,
+      "timeout": 0
+     },
+     "throttle": 0.24,
+     "track": "train_loop_01",
+     "w": 12.0
+    },
+    {
+     "same_counts": true,
+     "same_time_within_0_1_s": true,
+     "stretched_sigmoid": {
+      "crashed": 0,
+      "finished": 10,
+      "median_crash_time_s": null,
+      "median_finish_time_s": 86.33,
+      "min_steer": -0.7583,
+      "n": 10,
+      "progress_frac_median": 1.0,
+      "progress_frac_q1": 1.0,
+      "progress_frac_q3": 1.0,
+      "stalled": 0,
+      "timeout": 0
+     },
+     "tanh_half_w": {
+      "crashed": 0,
+      "finished": 10,
+      "median_crash_time_s": null,
+      "median_finish_time_s": 86.33,
+      "min_steer": -0.7583,
+      "n": 10,
+      "progress_frac_median": 1.0,
+      "progress_frac_q1": 1.0,
+      "progress_frac_q3": 1.0,
+      "stalled": 0,
+      "timeout": 0
+     },
+     "throttle": 0.24,
+     "track": "train_loop_01",
+     "w": 16.0
+    },
+    {
+     "same_counts": true,
+     "same_time_within_0_1_s": true,
+     "stretched_sigmoid": {
+      "crashed": 0,
+      "finished": 10,
+      "median_crash_time_s": null,
+      "median_finish_time_s": 86.23,
+      "min_steer": -0.8728,
+      "n": 10,
+      "progress_frac_median": 1.0,
+      "progress_frac_q1": 1.0,
+      "progress_frac_q3": 1.0,
+      "stalled": 0,
+      "timeout": 0
+     },
+     "tanh_half_w": {
+      "crashed": 0,
+      "finished": 10,
+      "median_crash_time_s": null,
+      "median_finish_time_s": 86.23,
+      "min_steer": -0.8728,
+      "n": 10,
+      "progress_frac_median": 1.0,
+      "progress_frac_q1": 1.0,
+      "progress_frac_q3": 1.0,
+      "stalled": 0,
+      "timeout": 0
+     },
+     "throttle": 0.24,
+     "track": "train_loop_01",
+     "w": 24.0
+    }
+   ],
+   "e3_monza_sweep": [
+    {
+     "same_counts": true,
+     "same_time_within_0_1_s": true,
+     "stretched_sigmoid": {
+      "crashed": 10,
+      "finished": 0,
+      "median_crash_time_s": 137.18,
+      "median_finish_time_s": null,
+      "min_steer": -0.9435,
+      "n": 10,
+      "progress_frac_median": 0.2966,
+      "progress_frac_q1": 0.1967,
+      "progress_frac_q3": 0.3967,
+      "stalled": 0,
+      "timeout": 0
+     },
+     "tanh_half_w": {
+      "crashed": 10,
+      "finished": 0,
+      "median_crash_time_s": 137.18,
+      "median_finish_time_s": null,
+      "min_steer": -0.9435,
+      "n": 10,
+      "progress_frac_median": 0.2966,
+      "progress_frac_q1": 0.1967,
+      "progress_frac_q3": 0.3967,
+      "stalled": 0,
+      "timeout": 0
+     },
+     "throttle": 0.17,
+     "track": "monza_cw",
+     "w": 4.0
+    },
+    {
+     "same_counts": true,
+     "same_time_within_0_1_s": true,
+     "stretched_sigmoid": {
+      "crashed": 0,
+      "finished": 0,
+      "median_crash_time_s": null,
+      "median_finish_time_s": null,
+      "min_steer": -0.6381,
+      "n": 10,
+      "progress_frac_median": 0.8254,
+      "progress_frac_q1": 0.8254,
+      "progress_frac_q3": 0.8255,
+      "stalled": 0,
+      "timeout": 10
+     },
+     "tanh_half_w": {
+      "crashed": 0,
+      "finished": 0,
+      "median_crash_time_s": null,
+      "median_finish_time_s": null,
+      "min_steer": -0.6381,
+      "n": 10,
+      "progress_frac_median": 0.8254,
+      "progress_frac_q1": 0.8254,
+      "progress_frac_q3": 0.8255,
+      "stalled": 0,
+      "timeout": 10
+     },
+     "throttle": 0.17,
+     "track": "monza_cw",
+     "w": 8.0
+    },
+    {
+     "same_counts": true,
+     "same_time_within_0_1_s": true,
+     "stretched_sigmoid": {
+      "crashed": 0,
+      "finished": 0,
+      "median_crash_time_s": null,
+      "median_finish_time_s": null,
+      "min_steer": -0.658,
+      "n": 10,
+      "progress_frac_median": 0.8264,
+      "progress_frac_q1": 0.8264,
+      "progress_frac_q3": 0.8265,
+      "stalled": 0,
+      "timeout": 10
+     },
+     "tanh_half_w": {
+      "crashed": 0,
+      "finished": 0,
+      "median_crash_time_s": null,
+      "median_finish_time_s": null,
+      "min_steer": -0.658,
+      "n": 10,
+      "progress_frac_median": 0.8264,
+      "progress_frac_q1": 0.8264,
+      "progress_frac_q3": 0.8265,
+      "stalled": 0,
+      "timeout": 10
+     },
+     "throttle": 0.17,
+     "track": "monza_cw",
+     "w": 12.0
+    },
+    {
+     "same_counts": true,
+     "same_time_within_0_1_s": true,
+     "stretched_sigmoid": {
+      "crashed": 0,
+      "finished": 0,
+      "median_crash_time_s": null,
+      "median_finish_time_s": null,
+      "min_steer": -0.6386,
+      "n": 10,
+      "progress_frac_median": 0.8275,
+      "progress_frac_q1": 0.8275,
+      "progress_frac_q3": 0.8275,
+      "stalled": 0,
+      "timeout": 10
+     },
+     "tanh_half_w": {
+      "crashed": 0,
+      "finished": 0,
+      "median_crash_time_s": null,
+      "median_finish_time_s": null,
+      "min_steer": -0.6386,
+      "n": 10,
+      "progress_frac_median": 0.8275,
+      "progress_frac_q1": 0.8275,
+      "progress_frac_q3": 0.8275,
+      "stalled": 0,
+      "timeout": 10
+     },
+     "throttle": 0.17,
+     "track": "monza_cw",
+     "w": 24.0
+    },
+    {
+     "same_counts": true,
+     "same_time_within_0_1_s": true,
+     "stretched_sigmoid": {
+      "crashed": 10,
+      "finished": 0,
+      "median_crash_time_s": 85.1,
+      "median_finish_time_s": null,
+      "min_steer": -0.9475,
+      "n": 10,
+      "progress_frac_median": 0.1959,
+      "progress_frac_q1": 0.1027,
+      "progress_frac_q3": 0.2959,
+      "stalled": 0,
+      "timeout": 0
+     },
+     "tanh_half_w": {
+      "crashed": 10,
+      "finished": 0,
+      "median_crash_time_s": 85.1,
+      "median_finish_time_s": null,
+      "min_steer": -0.9475,
+      "n": 10,
+      "progress_frac_median": 0.1959,
+      "progress_frac_q1": 0.1027,
+      "progress_frac_q3": 0.2959,
+      "stalled": 0,
+      "timeout": 0
+     },
+     "throttle": 0.19,
+     "track": "monza_cw",
+     "w": 4.0
+    },
+    {
+     "same_counts": true,
+     "same_time_within_0_1_s": true,
+     "stretched_sigmoid": {
+      "crashed": 10,
+      "finished": 0,
+      "median_crash_time_s": 123.27,
+      "median_finish_time_s": null,
+      "min_steer": -0.9984,
+      "n": 10,
+      "progress_frac_median": 0.2959,
+      "progress_frac_q1": 0.196,
+      "progress_frac_q3": 0.396,
+      "stalled": 0,
+      "timeout": 0
+     },
+     "tanh_half_w": {
+      "crashed": 10,
+      "finished": 0,
+      "median_crash_time_s": 123.27,
+      "median_finish_time_s": null,
+      "min_steer": -0.9984,
+      "n": 10,
+      "progress_frac_median": 0.2959,
+      "progress_frac_q1": 0.196,
+      "progress_frac_q3": 0.396,
+      "stalled": 0,
+      "timeout": 0
+     },
+     "throttle": 0.19,
+     "track": "monza_cw",
+     "w": 8.0
+    },
+    {
+     "same_counts": true,
+     "same_time_within_0_1_s": true,
+     "stretched_sigmoid": {
+      "crashed": 10,
+      "finished": 0,
+      "median_crash_time_s": 123.3,
+      "median_finish_time_s": null,
+      "min_steer": -0.9591,
+      "n": 10,
+      "progress_frac_median": 0.2963,
+      "progress_frac_q1": 0.1963,
+      "progress_frac_q3": 0.3963,
+      "stalled": 0,
+      "timeout": 0
+     },
+     "tanh_half_w": {
+      "crashed": 10,
+      "finished": 0,
+      "median_crash_time_s": 123.3,
+      "median_finish_time_s": null,
+      "min_steer": -0.9591,
+      "n": 10,
+      "progress_frac_median": 0.2963,
+      "progress_frac_q1": 0.1963,
+      "progress_frac_q3": 0.3963,
+      "stalled": 0,
+      "timeout": 0
+     },
+     "throttle": 0.19,
+     "track": "monza_cw",
+     "w": 12.0
+    },
+    {
+     "same_counts": true,
+     "same_time_within_0_1_s": true,
+     "stretched_sigmoid": {
+      "crashed": 0,
+      "finished": 0,
+      "median_crash_time_s": null,
+      "median_finish_time_s": null,
+      "min_steer": -0.9874,
+      "n": 10,
+      "progress_frac_median": 0.9238,
+      "progress_frac_q1": 0.9237,
+      "progress_frac_q3": 0.9239,
+      "stalled": 0,
+      "timeout": 10
+     },
+     "tanh_half_w": {
+      "crashed": 0,
+      "finished": 0,
+      "median_crash_time_s": null,
+      "median_finish_time_s": null,
+      "min_steer": -0.9874,
+      "n": 10,
+      "progress_frac_median": 0.9238,
+      "progress_frac_q1": 0.9237,
+      "progress_frac_q3": 0.9239,
+      "stalled": 0,
+      "timeout": 10
+     },
+     "throttle": 0.19,
+     "track": "monza_cw",
+     "w": 24.0
+    },
+    {
+     "same_counts": true,
+     "same_time_within_0_1_s": true,
+     "stretched_sigmoid": {
+      "crashed": 0,
+      "finished": 0,
+      "median_crash_time_s": null,
+      "median_finish_time_s": null,
+      "min_steer": -0.9346,
+      "n": 10,
+      "progress_frac_median": 0.8226,
+      "progress_frac_q1": 0.8224,
+      "progress_frac_q3": 0.8232,
+      "stalled": 0,
+      "timeout": 10
+     },
+     "tanh_half_w": {
+      "crashed": 0,
+      "finished": 0,
+      "median_crash_time_s": null,
+      "median_finish_time_s": null,
+      "min_steer": -0.9346,
+      "n": 10,
+      "progress_frac_median": 0.8226,
+      "progress_frac_q1": 0.8224,
+      "progress_frac_q3": 0.8232,
+      "stalled": 0,
+      "timeout": 10
+     },
+     "throttle": 0.17,
+     "track": "monza_ccw",
+     "w": 4.0
+    },
+    {
+     "same_counts": true,
+     "same_time_within_0_1_s": true,
+     "stretched_sigmoid": {
+      "crashed": 0,
+      "finished": 0,
+      "median_crash_time_s": null,
+      "median_finish_time_s": null,
+      "min_steer": -0.6316,
+      "n": 10,
+      "progress_frac_median": 0.8252,
+      "progress_frac_q1": 0.825,
+      "progress_frac_q3": 0.8254,
+      "stalled": 0,
+      "timeout": 10
+     },
+     "tanh_half_w": {
+      "crashed": 0,
+      "finished": 0,
+      "median_crash_time_s": null,
+      "median_finish_time_s": null,
+      "min_steer": -0.6316,
+      "n": 10,
+      "progress_frac_median": 0.8252,
+      "progress_frac_q1": 0.825,
+      "progress_frac_q3": 0.8254,
+      "stalled": 0,
+      "timeout": 10
+     },
+     "throttle": 0.17,
+     "track": "monza_ccw",
+     "w": 8.0
+    },
+    {
+     "same_counts": true,
+     "same_time_within_0_1_s": true,
+     "stretched_sigmoid": {
+      "crashed": 0,
+      "finished": 0,
+      "median_crash_time_s": null,
+      "median_finish_time_s": null,
+      "min_steer": -0.6859,
+      "n": 10,
+      "progress_frac_median": 0.8262,
+      "progress_frac_q1": 0.826,
+      "progress_frac_q3": 0.8263,
+      "stalled": 0,
+      "timeout": 10
+     },
+     "tanh_half_w": {
+      "crashed": 0,
+      "finished": 0,
+      "median_crash_time_s": null,
+      "median_finish_time_s": null,
+      "min_steer": -0.6859,
+      "n": 10,
+      "progress_frac_median": 0.8262,
+      "progress_frac_q1": 0.826,
+      "progress_frac_q3": 0.8263,
+      "stalled": 0,
+      "timeout": 10
+     },
+     "throttle": 0.17,
+     "track": "monza_ccw",
+     "w": 12.0
+    },
+    {
+     "same_counts": true,
+     "same_time_within_0_1_s": true,
+     "stretched_sigmoid": {
+      "crashed": 0,
+      "finished": 0,
+      "median_crash_time_s": null,
+      "median_finish_time_s": null,
+      "min_steer": -0.583,
+      "n": 10,
+      "progress_frac_median": 0.8274,
+      "progress_frac_q1": 0.8273,
+      "progress_frac_q3": 0.8274,
+      "stalled": 0,
+      "timeout": 10
+     },
+     "tanh_half_w": {
+      "crashed": 0,
+      "finished": 0,
+      "median_crash_time_s": null,
+      "median_finish_time_s": null,
+      "min_steer": -0.583,
+      "n": 10,
+      "progress_frac_median": 0.8274,
+      "progress_frac_q1": 0.8273,
+      "progress_frac_q3": 0.8274,
+      "stalled": 0,
+      "timeout": 10
+     },
+     "throttle": 0.17,
+     "track": "monza_ccw",
+     "w": 24.0
+    },
+    {
+     "same_counts": true,
+     "same_time_within_0_1_s": true,
+     "stretched_sigmoid": {
+      "crashed": 10,
+      "finished": 0,
+      "median_crash_time_s": 89.53,
+      "median_finish_time_s": null,
+      "min_steer": -0.3031,
+      "n": 10,
+      "progress_frac_median": 0.2064,
+      "progress_frac_q1": 0.1077,
+      "progress_frac_q3": 0.3064,
+      "stalled": 0,
+      "timeout": 0
+     },
+     "tanh_half_w": {
+      "crashed": 10,
+      "finished": 0,
+      "median_crash_time_s": 89.53,
+      "median_finish_time_s": null,
+      "min_steer": -0.3031,
+      "n": 10,
+      "progress_frac_median": 0.2064,
+      "progress_frac_q1": 0.1077,
+      "progress_frac_q3": 0.3064,
+      "stalled": 0,
+      "timeout": 0
+     },
+     "throttle": 0.19,
+     "track": "monza_ccw",
+     "w": 4.0
+    },
+    {
+     "same_counts": true,
+     "same_time_within_0_1_s": true,
+     "stretched_sigmoid": {
+      "crashed": 10,
+      "finished": 0,
+      "median_crash_time_s": 128.22,
+      "median_finish_time_s": null,
+      "min_steer": -0.9974,
+      "n": 10,
+      "progress_frac_median": 0.3083,
+      "progress_frac_q1": 0.2083,
+      "progress_frac_q3": 0.4083,
+      "stalled": 0,
+      "timeout": 0
+     },
+     "tanh_half_w": {
+      "crashed": 10,
+      "finished": 0,
+      "median_crash_time_s": 128.22,
+      "median_finish_time_s": null,
+      "min_steer": -0.9974,
+      "n": 10,
+      "progress_frac_median": 0.3083,
+      "progress_frac_q1": 0.2083,
+      "progress_frac_q3": 0.4083,
+      "stalled": 0,
+      "timeout": 0
+     },
+     "throttle": 0.19,
+     "track": "monza_ccw",
+     "w": 8.0
+    },
+    {
+     "same_counts": true,
+     "same_time_within_0_1_s": true,
+     "stretched_sigmoid": {
+      "crashed": 10,
+      "finished": 0,
+      "median_crash_time_s": 129.57,
+      "median_finish_time_s": null,
+      "min_steer": -0.9999,
+      "n": 10,
+      "progress_frac_median": 0.3121,
+      "progress_frac_q1": 0.2121,
+      "progress_frac_q3": 0.4121,
+      "stalled": 0,
+      "timeout": 0
+     },
+     "tanh_half_w": {
+      "crashed": 10,
+      "finished": 0,
+      "median_crash_time_s": 129.57,
+      "median_finish_time_s": null,
+      "min_steer": -0.9999,
+      "n": 10,
+      "progress_frac_median": 0.3121,
+      "progress_frac_q1": 0.2121,
+      "progress_frac_q3": 0.4121,
+      "stalled": 0,
+      "timeout": 0
+     },
+     "throttle": 0.19,
+     "track": "monza_ccw",
+     "w": 12.0
+    },
+    {
+     "same_counts": true,
+     "same_time_within_0_1_s": true,
+     "stretched_sigmoid": {
+      "crashed": 10,
+      "finished": 0,
+      "median_crash_time_s": 129.37,
+      "median_finish_time_s": null,
+      "min_steer": -0.9987,
+      "n": 10,
+      "progress_frac_median": 0.3121,
+      "progress_frac_q1": 0.2121,
+      "progress_frac_q3": 0.4122,
+      "stalled": 0,
+      "timeout": 0
+     },
+     "tanh_half_w": {
+      "crashed": 10,
+      "finished": 0,
+      "median_crash_time_s": 129.37,
+      "median_finish_time_s": null,
+      "min_steer": -0.9987,
+      "n": 10,
+      "progress_frac_median": 0.3121,
+      "progress_frac_q1": 0.2121,
+      "progress_frac_q3": 0.4122,
+      "stalled": 0,
+      "timeout": 0
+     },
+     "throttle": 0.19,
+     "track": "monza_ccw",
+     "w": 24.0
+    }
+   ],
+   "e4_exam": {
+    "stretched_sigmoid_12": {
+     "heldout_completion": 0.25,
+     "heldout_progress_median": 0.2115,
+     "tracks": {
+      "hairpins_01": {
+       "completion_rate": 0.0,
+       "crashed": 10,
+       "finished": 0,
+       "median_best_lap_s": null,
+       "progress_frac_median": 0.1102,
+       "split": "heldout"
+      },
+      "monza_ccw": {
+       "completion_rate": 0.0,
+       "crashed": 10,
+       "finished": 0,
+       "median_best_lap_s": null,
+       "progress_frac_median": 0.1427,
+       "split": "heldout"
+      },
+      "sweeper_01": {
+       "completion_rate": 0.0,
+       "crashed": 10,
+       "finished": 0,
+       "median_best_lap_s": null,
+       "progress_frac_median": 0.3124,
+       "split": "heldout"
+      },
+      "train_loop_01": {
+       "completion_rate": 1.0,
+       "crashed": 0,
+       "finished": 10,
+       "median_best_lap_s": 38.35,
+       "progress_frac_median": 1.0,
+       "split": "train"
+      },
+      "train_loop_01_mirror": {
+       "completion_rate": 1.0,
+       "crashed": 0,
+       "finished": 10,
+       "median_best_lap_s": 38.35,
+       "progress_frac_median": 1.0,
+       "split": "heldout"
+      }
+     },
+     "training_completion": 1.0
+    },
+    "stretched_sigmoid_24": {
+     "heldout_completion": 0.25,
+     "heldout_progress_median": 0.2336,
+     "tracks": {
+      "hairpins_01": {
+       "completion_rate": 0.0,
+       "crashed": 10,
+       "finished": 0,
+       "median_best_lap_s": null,
+       "progress_frac_median": 0.1971,
+       "split": "heldout"
+      },
+      "monza_ccw": {
+       "completion_rate": 0.0,
+       "crashed": 10,
+       "finished": 0,
+       "median_best_lap_s": null,
+       "progress_frac_median": 0.143,
+       "split": "heldout"
+      },
+      "sweeper_01": {
+       "completion_rate": 0.0,
+       "crashed": 10,
+       "finished": 0,
+       "median_best_lap_s": null,
+       "progress_frac_median": 0.4128,
+       "split": "heldout"
+      },
+      "train_loop_01": {
+       "completion_rate": 1.0,
+       "crashed": 0,
+       "finished": 10,
+       "median_best_lap_s": 38.23,
+       "progress_frac_median": 1.0,
+       "split": "train"
+      },
+      "train_loop_01_mirror": {
+       "completion_rate": 1.0,
+       "crashed": 0,
+       "finished": 10,
+       "median_best_lap_s": 38.23,
+       "progress_frac_median": 1.0,
+       "split": "heldout"
+      }
+     },
+     "training_completion": 1.0
+    },
+    "tanh_12": {
+     "heldout_completion": 0.25,
+     "heldout_progress_median": 0.2336,
+     "tracks": {
+      "hairpins_01": {
+       "completion_rate": 0.0,
+       "crashed": 10,
+       "finished": 0,
+       "median_best_lap_s": null,
+       "progress_frac_median": 0.1971,
+       "split": "heldout"
+      },
+      "monza_ccw": {
+       "completion_rate": 0.0,
+       "crashed": 10,
+       "finished": 0,
+       "median_best_lap_s": null,
+       "progress_frac_median": 0.143,
+       "split": "heldout"
+      },
+      "sweeper_01": {
+       "completion_rate": 0.0,
+       "crashed": 10,
+       "finished": 0,
+       "median_best_lap_s": null,
+       "progress_frac_median": 0.4128,
+       "split": "heldout"
+      },
+      "train_loop_01": {
+       "completion_rate": 1.0,
+       "crashed": 0,
+       "finished": 10,
+       "median_best_lap_s": 38.23,
+       "progress_frac_median": 1.0,
+       "split": "train"
+      },
+      "train_loop_01_mirror": {
+       "completion_rate": 1.0,
+       "crashed": 0,
+       "finished": 10,
+       "median_best_lap_s": 38.23,
+       "progress_frac_median": 1.0,
+       "split": "heldout"
+      }
+     },
+     "training_completion": 1.0
+    },
+    "tanh_6": {
+     "heldout_completion": 0.25,
+     "heldout_progress_median": 0.2115,
+     "tracks": {
+      "hairpins_01": {
+       "completion_rate": 0.0,
+       "crashed": 10,
+       "finished": 0,
+       "median_best_lap_s": null,
+       "progress_frac_median": 0.1102,
+       "split": "heldout"
+      },
+      "monza_ccw": {
+       "completion_rate": 0.0,
+       "crashed": 10,
+       "finished": 0,
+       "median_best_lap_s": null,
+       "progress_frac_median": 0.1427,
+       "split": "heldout"
+      },
+      "sweeper_01": {
+       "completion_rate": 0.0,
+       "crashed": 10,
+       "finished": 0,
+       "median_best_lap_s": null,
+       "progress_frac_median": 0.3124,
+       "split": "heldout"
+      },
+      "train_loop_01": {
+       "completion_rate": 1.0,
+       "crashed": 0,
+       "finished": 10,
+       "median_best_lap_s": 38.35,
+       "progress_frac_median": 1.0,
+       "split": "train"
+      },
+      "train_loop_01_mirror": {
+       "completion_rate": 1.0,
+       "crashed": 0,
+       "finished": 10,
+       "median_best_lap_s": 38.35,
+       "progress_frac_median": 1.0,
+       "split": "heldout"
+      }
+     },
+     "training_completion": 1.0
+    }
+   },
+   "hypotheses": {
+    "H1": {
+     "plain_finished": 0,
+     "stretched_finished": 10,
+     "supported": true
+    },
+    "H2": {
+     "plain_min_steer": 0.0,
+     "stretched_min_steer": -0.6682,
+     "supported": true
+    },
+    "H3": {
+     "pairs": 23,
+     "pairs_same": 23,
+     "supported": true
+    },
+    "H4": {
+     "monza_cw_finishes_per_setting": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "supported": true
+    },
+    "H5": {
+     "stretched_12_vs_tanh_6": true,
+     "stretched_24_vs_tanh_12": true,
+     "supported": true
+    }
+   },
+   "identity": {
+    "max_abs_gap": 3.3306690738754696e-16,
+    "step": 0.01,
+    "worked_example": {
+     "sigmoid": 0.0047,
+     "stretched": -0.9907,
+     "tanh_half_z": -0.9907,
+     "z": -5.364
+    },
+    "z_range": [
+     -30.0,
+     30.0
+    ]
+   },
+   "replay_s1_sigmoid_crash": {
+    "plain_sigmoid": {
+     "median_finish_time_s": null,
+     "min_steer": 0.0051,
+     "outcome": "crashed",
+     "progress_m": 12.6,
+     "step_121": {
+      "far_left_ray": 0.462,
+      "far_right_ray": 0.022,
+      "steer": 0.0051
+     }
+    },
+    "stretched_sigmoid": {
+     "median_finish_time_s": 86.43,
+     "min_steer": -0.6668,
+     "outcome": "finished",
+     "progress_m": 1461.6,
+     "step_121": {
+      "far_left_ray": 0.141,
+      "far_right_ray": 0.136,
+      "steer": -0.0345
+     }
+    }
+   }
   }
  },
  "study": "S1c"
