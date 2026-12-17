@@ -355,3 +355,7 @@ limitation of the sensors that learning will have to cope with.
 > sigmoid hidden layers and with He and uniform starting weights (limitation L2.3). The coin flip at
 > the start, the absence of circling and crashers' coin-flip wiring hold for all nine kinds; how hard
 > the brains steer and how soon they crash depend on the kind.
+
+> **Follow-up, 2026-12-17:** [Study S2c part 2](S2c.md) read the wiring at every step of every moving
+> brain's drive (limitation L2.4). 82 % keep all four signs for the whole drive; H4 stands (crashers
+> average 1.957 rays right over the drive, as at the last decision; long drivers 13 of 14).

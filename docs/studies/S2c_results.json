@@ -2640,5 +2640,451 @@
     ]
    ]
   }
+ },
+ "part2_whole_drive_wiring": {
+  "track": "train_loop_01",
+  "movers": 1038,
+  "steps": 201979,
+  "steady": 856,
+  "rays_flipping": 206,
+  "ray_flips_per_car_histogram": [
+   856,
+   160,
+   20,
+   2,
+   0
+  ],
+  "flips_quartiles_of_flipping_rays": [
+   1.0,
+   1.0,
+   2.0
+  ],
+  "median_abs_s_flipping_rays": 0.02508,
+  "median_abs_s_steady_rays": 0.22238,
+  "share_right_histogram": [
+   1997,
+   20,
+   19,
+   16,
+   16,
+   19,
+   15,
+   19,
+   22,
+   2009
+  ],
+  "share_right_strictly_between": 206,
+  "ended": 567,
+  "last_equals_whole_drive": 504,
+  "crash_histogram_last_decision": [
+   45,
+   128,
+   214,
+   138,
+   28
+  ],
+  "crash_histogram_whole_drive": [
+   49,
+   129,
+   204,
+   139,
+   32
+  ],
+  "coin_flip_histogram": [
+   34.6,
+   138.2,
+   207.4,
+   138.2,
+   34.6
+  ],
+  "crash_mean_whole_drive": 1.957,
+  "long_drivers": [
+   {
+    "seed": 10,
+    "car": 11,
+    "status": "finished",
+    "steps": 2491,
+    "right_signs": 4,
+    "whole_drive_right": 4,
+    "share_right": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "flips": [
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "seed": 18,
+    "car": 5,
+    "status": "timeout",
+    "steps": 2760,
+    "right_signs": 4,
+    "whole_drive_right": 4,
+    "share_right": [
+     0.9551,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "flips": [
+     3,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "seed": 22,
+    "car": 17,
+    "status": "timeout",
+    "steps": 2760,
+    "right_signs": 3,
+    "whole_drive_right": 3,
+    "share_right": [
+     1.0,
+     1.0,
+     1.0,
+     0.0
+    ],
+    "flips": [
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "seed": 27,
+    "car": 13,
+    "status": "timeout",
+    "steps": 2760,
+    "right_signs": 3,
+    "whole_drive_right": 3,
+    "share_right": [
+     0.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "flips": [
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "seed": 40,
+    "car": 11,
+    "status": "timeout",
+    "steps": 2760,
+    "right_signs": 4,
+    "whole_drive_right": 4,
+    "share_right": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "flips": [
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "seed": 49,
+    "car": 18,
+    "status": "timeout",
+    "steps": 2760,
+    "right_signs": 4,
+    "whole_drive_right": 4,
+    "share_right": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "flips": [
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "seed": 51,
+    "car": 8,
+    "status": "timeout",
+    "steps": 2760,
+    "right_signs": 3,
+    "whole_drive_right": 3,
+    "share_right": [
+     0.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "flips": [
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "seed": 59,
+    "car": 8,
+    "status": "timeout",
+    "steps": 2760,
+    "right_signs": 4,
+    "whole_drive_right": 4,
+    "share_right": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "flips": [
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "seed": 75,
+    "car": 8,
+    "status": "timeout",
+    "steps": 2760,
+    "right_signs": 4,
+    "whole_drive_right": 4,
+    "share_right": [
+     1.0,
+     1.0,
+     1.0,
+     0.9721
+    ],
+    "flips": [
+     0,
+     0,
+     0,
+     13
+    ]
+   },
+   {
+    "seed": 79,
+    "car": 2,
+    "status": "timeout",
+    "steps": 2760,
+    "right_signs": 3,
+    "whole_drive_right": 3,
+    "share_right": [
+     1.0,
+     1.0,
+     1.0,
+     0.0
+    ],
+    "flips": [
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "seed": 79,
+    "car": 16,
+    "status": "timeout",
+    "steps": 2760,
+    "right_signs": 4,
+    "whole_drive_right": 4,
+    "share_right": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "flips": [
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "seed": 87,
+    "car": 8,
+    "status": "timeout",
+    "steps": 2760,
+    "right_signs": 4,
+    "whole_drive_right": 4,
+    "share_right": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "flips": [
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "seed": 90,
+    "car": 5,
+    "status": "timeout",
+    "steps": 2760,
+    "right_signs": 2,
+    "whole_drive_right": 2,
+    "share_right": [
+     0.0,
+     1.0,
+     0.0,
+     1.0
+    ],
+    "flips": [
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "seed": 92,
+    "car": 15,
+    "status": "timeout",
+    "steps": 2760,
+    "right_signs": 3,
+    "whole_drive_right": 3,
+    "share_right": [
+     1.0,
+     1.0,
+     1.0,
+     0.0
+    ],
+    "flips": [
+     0,
+     0,
+     0,
+     0
+    ]
+   }
+  ],
+  "long_whole_drive_three_or_more": 13,
+  "steady_by_status": {
+   "stalled": [
+    433,
+    471
+   ],
+   "crashed": [
+    411,
+    553
+   ],
+   "timeout": [
+    11,
+    13
+   ],
+   "finished": [
+    1,
+    1
+   ]
+  },
+  "hypotheses": {
+   "H8_signs_are_steady": true,
+   "H9_the_last_decision_is_typical": false,
+   "H10_s2a_h4_holds_over_the_drive": true,
+   "H11_flipping_rays_are_weak": true
+  },
+  "post_hoc": {
+   "mismatched": 63,
+   "mismatched_by_status": {
+    "crashed": 63,
+    "timeout": 0
+   },
+   "mismatched_with_a_flip_in_last_second": 42,
+   "crashers_with_a_flip_in_last_second": 73,
+   "crashers_with_any_flip": 142,
+   "crashers_last_second_share_of_steps": 0.1419,
+   "crashers_last_second_share_of_flips": 0.4036,
+   "case": {
+    "seed": 35,
+    "car": 12,
+    "status": "crashed",
+    "steps": 1982,
+    "flips": [
+     57,
+     0,
+     0,
+     0
+    ],
+    "share_right": [
+     0.9506,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "ray": "+60",
+    "s_min_median_max": [
+     -0.0416,
+     -0.0342,
+     0.0258
+    ],
+    "change_steps": [
+     1852,
+     1853,
+     1856,
+     1857,
+     1859,
+     1860,
+     1862,
+     1863,
+     1864,
+     1865,
+     1866,
+     1867,
+     1868,
+     1869,
+     1870,
+     1871,
+     1872,
+     1873,
+     1874,
+     1875
+    ],
+    "ray_m_at_changes": [
+     8.22,
+     8.28,
+     8.35,
+     8.41,
+     8.46,
+     8.52,
+     8.57,
+     8.63,
+     8.66,
+     8.72,
+     8.74,
+     8.8,
+     8.82,
+     8.89,
+     8.91,
+     8.97,
+     8.99,
+     9.06,
+     9.07,
+     9.14
+    ],
+    "ray_m_median_over_drive": 8.79
+   }
+  }
  }
 }

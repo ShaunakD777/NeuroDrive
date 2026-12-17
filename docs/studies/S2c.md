@@ -209,3 +209,60 @@ dominated by a few paths and should keep its sign.
 - Sensitivities by one batched forward and backward pass per brain, equal to the Network view's
   sensitivity row at every step (a test).
 - Run: `uv run python scripts/study_s2c.py --wiring`.
+
+### Results
+
+Run on 2026-12-17 (commit `limitation L2.4: study script, post hoc analysis of the sign changes`;
+7 s on 11 processes). 1,038 brains moved, 201,979 steps in all.
+
+![Crashers' wiring read once and over the drive; how often a ray is wired right](figures/s2c_part2_wiring.png)
+
+- **Signs are mostly a fixed trait of the brain.** 856 of the 1,038 moving brains (82 %) keep all
+  four signs at every step. 160 have one ray that changes sign, 20 two, 2 three, none all four.
+  Of the 4,152 rays of moving brains, 2,009 are wired right at every step, 1,997 at none, and only
+  206 (5 %) in between; a ray that changes sign usually does so once or twice (median 1, IQR 1–2).
+- **The rays that change are the weak ones.** Their median |s| over the drive is 0.025, against
+  0.222 for rays that never change: a ninth.
+- **Crashers' wiring is the same coin flip over the whole drive.** With the whole-drive count the
+  crasher histogram is 49, 129, 204, 139, 32 (0 to 4 rays right), against 45, 128, 214, 138, 28 at
+  the last decision and 34.6, 138.2, 207.4, 138.2, 34.6 for four fair coins; the mean is 1.957 in
+  both readings. Long drivers: 13 of 14 have 3 or 4 rays right over the drive, as at the last
+  decision; 12 of the 14 never change a sign.
+- **The last decision agrees with the whole drive for 504 of 567 brains (89 %).** All 63 that
+  disagree are crashers. 42 of them changed a sign in their last second.
+- **Signs change most near the end of a crash.** The last second is 14 % of the crashers' steps
+  but holds 40 % of their sign changes; 73 of the 142 crashers that ever change a sign do so in
+  their last second. (This and the next point are post hoc, added after the run to explain the 63.)
+
+### Failure analysis
+
+- **Rule (fixed in the Brief before the run):** the crasher or long driver with the most sign
+  changes. It is seed 35, car 12, a crasher that drove 66 s (1,982 steps).
+- **Its +60° ray changed sign 57 times**, its other three rays never. The ray was wired right at
+  95 % of the steps; its sensitivity ranged from −0.042 to +0.026 (median −0.034): the right sign
+  most of the time, but tiny all the time.
+- **The changes come in a burst.** They start at step 1,852, 4.3 s before the crash, and alternate
+  every one to three steps while the ray reads 8.2 to 9.1 m. A slope that sits on zero changes sign
+  with every small change of the inputs: it is chatter, not a change of the brain's rule.
+
+### Conclusion
+
+- **H8 supported:** 82 % of the moving brains keep all four signs for their whole drive (≥ 70 %
+  predicted).
+- **H9 not supported, narrowly:** the last decision matches the whole drive for 89 % of the brains
+  S2a read (≥ 90 % predicted). The misses are all crashers and mostly sign changes in the last
+  second, when the wall comes close and the inputs change fastest.
+- **H10 supported:** crashers average 1.957 rays right over the drive, exactly S2a's mean at the
+  last decision, and 13 of 14 long drivers are wired right over the drive.
+- **H11 supported:** rays that change sign have a ninth of the |s| of rays that do not.
+- **S2a's H4 stands.** Its reading at the last decision was slightly noisier for crashers, which
+  are read where their signs are least stable, but neither the crashers' coin flip nor the long
+  drivers' good wiring depends on the moment chosen.
+
+### What this teaches about AI
+
+A sensitivity is a local explanation: the slope at one point of a curved function. For random
+tanh brains it is also a good global one, because a ray's sign changes only when its slope is
+near zero, and then the ray hardly matters anyway. The moment the explanation is least reliable
+is the moment people look hardest: just before a crash, when the inputs change fastest. Reading
+the Network view at several steps, not one, is cheap insurance.

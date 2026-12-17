@@ -3419,3 +3419,19 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   4 decimals turned H3 into "partly". ReLU/He's few long drivers were less well wired than tanh's.
 - Open question: does the near-blindness of sigmoid brains explain S2b's slow sigmoid learning on
   the toys, and does He rescue ReLU there (L3.1)?
+
+### 2026-12-17 — Limitation L2.4 — Measure a brain's wiring over its whole drive
+- Concept: a sensitivity is a local explanation, the slope at one point of a curved function.
+  Reading it at every step of a drive tests whether it describes the brain or only the moment.
+- Key equation(s) in words: for one hidden layer, s_k = (1 − steer²) × Σ_j u_j (1 − h_j²) w_jk.
+  The first factor is always positive, so the sign comes from a sum whose terms change size with
+  the hidden outputs; it can change only when the sum is near zero. Example: with h1 = tanh(x),
+  h2 = tanh(10x − 5), steer = tanh(h1 − h2), the slope is +0.998 at x = 0 and −9.2 at x = 0.5.
+- What we observed: 82 % of 1,038 moving random brains keep all four signs for their whole
+  drive; the 5 % of rays that change sign have a ninth of the others' slope. Crashers' wiring is
+  the same coin flip over the drive (mean 1.957 rays right, as at the last decision). The worst
+  case, a +60° ray with a slope never larger than 0.042, changed sign 57 times in its last 4.3 s.
+- Surprise or difficulty: the last decision is the least typical moment: a crasher's last second
+  is 14 % of its steps but holds 40 % of its sign changes, so H9 missed (89 % against 90 %).
+- Open question: do trained networks, whose slopes are larger, keep their wiring even more
+  steadily, or does learning create rays that switch on purpose (for example in bends)?
