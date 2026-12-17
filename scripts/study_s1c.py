@@ -1154,6 +1154,98 @@ def judge_part3(out: dict) -> dict:
     }
 
 
+CEILING_THROTTLES = tuple(round(0.2325 + 0.0025 * i, 4) for i in range(68))  # 0.2325 .. 0.40
+
+
+def extend_part3(part: dict) -> dict:
+    """Post hoc, decided after the sweep: the additions whose fastest safe throttle reached the
+    sweep's top (0.23) are swept on from 0.2325 to 0.40, so that their limit is measured and not
+    only bounded. Every weight that was safe at 0.23 goes on, on ``monza_cw``; the best by the same
+    rule is confirmed in batches of 10, swept on ``monza_ccw`` (reported only), driven on the loop
+    at 0.24, and its first crash one step above its limit is replayed."""
+    out = {"note": "post hoc: the first sweep's top throttle censored these additions"}
+    top = SWEEP_THROTTLES[-1]
+    for addition, b in part["best"].items():
+        if addition == "reference" or b["fastest_safe"] != top:
+            continue
+        weights = tuple(
+            p["weight"] for p in part["per_weight"][addition] if p["fastest_safe"] == top
+        )
+        first = [r for r in part["sweeps"][addition] if r["weight"] in weights]
+        more = ceiling_rows(MONZA, addition, weights)
+        summary = best_of(first + more)
+        best = summary["best"]
+        entry = {
+            "weights": list(weights),
+            "rows": more,
+            "per_weight": summary["per_weight"],
+            "best": best,
+            "fastest_finish": min(
+                (r for r in first + more if r["finished"] == 10),
+                key=lambda r: r["median_finish_time_s"],
+                default=None,
+            ),
+        }
+        if best["fastest_safe"] < CEILING_THROTTLES[-1]:
+            entry["confirmation"] = confirm_ceiling(addition, best["weight"], best["fastest_safe"])
+            entry["failure"] = replay_part3(
+                addition, best["weight"], round(best["fastest_safe"] + 0.0025, 4)
+            )
+        ccw_first = sweep_rows("monza_ccw", addition, (best["weight"],))
+        ccw_more = ceiling_rows("monza_ccw", addition, (best["weight"],))
+        entry["heldout_monza_ccw"] = {
+            "weight": best["weight"],
+            "fastest_safe": fastest_safe_of(ccw_first + ccw_more),
+            "most_finished": max(r["finished"] for r in ccw_first + ccw_more),
+            "fastest_finish_s": min(
+                (r["median_finish_time_s"] for r in ccw_first + ccw_more if r["finished"] == 10),
+                default=None,
+            ),
+        }
+        got, _, _ = exam_run(
+            load(LOOP), MLPPolicy(steering_network(addition, best["weight"], OLD_THROTTLE))
+        )
+        entry["loop_at_0_24"] = {k: got[k] for k in (*COUNTS, "median_finish_time_s")}
+        print(
+            f"  ceiling  {addition}: best weight {best['weight']:g}, fastest safe "
+            f"{best['fastest_safe']}, monza_ccw {entry['heldout_monza_ccw']['fastest_safe']}"
+        )
+        out[addition] = entry
+    return out
+
+
+def ceiling_rows(track_name: str, addition: str, weights: tuple) -> list[dict]:
+    """Like :func:`sweep_rows`, at the throttles above the first sweep's top."""
+    settings = [(w, t) for w in weights for t in CEILING_THROTTLES]
+    networks = [steering_network(addition, w, t) for w, t in settings]
+    result = evaluate(networks, load(track_name), RandomSearchSettings(spec=SPEC))
+    return [
+        {
+            "weight": w,
+            "throttle": t,
+            **track_row(result.status[i], result.progress_frac[i], result.finish_time[i]),
+        }
+        for i, (w, t) in enumerate(settings)
+    ]
+
+
+def confirm_ceiling(addition: str, weight: float, safe: float) -> dict:
+    """The extension's best at its limit and one step above, in batches of 10 on monza_cw."""
+    track, out = load(MONZA), {}
+    for label, t in (("at_safe", safe), ("one_step_above", round(safe + 0.0025, 4))):
+        got, _, _ = exam_run(track, MLPPolicy(steering_network(addition, weight, t)))
+        out[label] = {
+            "throttle": t,
+            **{k: got[k] for k in (*COUNTS, "progress_frac_median", "median_finish_time_s")},
+        }
+    above = out["one_step_above"]
+    out["confirmed"] = (
+        out["at_safe"]["crashed"] + out["at_safe"]["stalled"] == 0
+        and above["crashed"] + above["stalled"] > 0
+    )
+    return out
+
+
 def figure_part3(part: dict) -> None:
     """Fastest safe throttle on monza_cw per weight, one panel per addition."""
     import matplotlib.pyplot as plt
@@ -1348,6 +1440,11 @@ def main() -> None:
     parser.add_argument(
         "--inputs", action="store_true", help="part 3's steering-input sweeps (L1.3, about 10 min)"
     )
+    parser.add_argument(
+        "--inputs-ceiling",
+        action="store_true",
+        help="part 3, post hoc: sweep on above 0.23 where the first sweep's top censored a limit",
+    )
     parser.add_argument("--figures", action="store_true", help="draw the figures (matplotlib)")
     args = parser.parse_args()
 
@@ -1372,6 +1469,11 @@ def main() -> None:
         write_results(results)
     if args.inputs:
         results["parts"][PART3] = drive_part3()
+        write_results(results)
+    if args.inputs_ceiling:
+        if PART3 not in results["parts"]:
+            raise SystemExit("run --inputs first: the extension reads its sweep")
+        results["parts"][PART3]["ceiling"] = extend_part3(results["parts"][PART3])
         write_results(results)
     if args.figures:
         if part.get("drive") and part.get("baselines"):

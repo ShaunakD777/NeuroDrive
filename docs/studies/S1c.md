@@ -407,3 +407,8 @@ the five additions has a measured fastest safe throttle (whatever it is), and th
 6. **Replay:** the best side-carrying addition one step above its safe throttle: its first crash.
 
 Command: `uv run python scripts/study_s1c.py --inputs`. Nothing is random.
+7. **Post hoc extension** (added 2026-12-17 after the sweep, before its runs): the ±30° rays were
+   still safe at the sweep's top throttle 0.23, so their limit was only bounded. Every weight safe
+   at 0.23 is swept on from 0.2325 to 0.40 on `monza_cw`; the best is confirmed in batches of 10,
+   swept the same way on `monza_ccw` (reported only), driven on the loop, and its first crash one
+   step above its limit is replayed. Command: `--inputs-ceiling`.
