@@ -353,7 +353,9 @@ class StoredRun:
     status: str
 
 
-BASELINE_METHODS: frozenset[str] = frozenset({"random_network", "hand_neuron", "scripted_expert"})
+BASELINE_METHODS: frozenset[str] = frozenset(
+    {"random_network", "hand_neuron", "scripted_expert", "two_neurons"}  # two_neurons: ADR-100
+)
 
 
 def study_arms(runs_dir: str | Path) -> dict[str, dict[str, list[StoredRun]]]:

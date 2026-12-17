@@ -456,7 +456,9 @@ def exam(
 @app.command()
 def baseline(
     name: str = typer.Option(
-        "all", help="random_network, hand_neuron, scripted_expert, or all three."
+        "all",
+        help="random_network, hand_neuron, scripted_expert, or all three; two_neurons (the "
+        "braking driver of study S1c) only by name.",
     ),
     seeds: str | None = typer.Option(
         None, help="Seeds of the random network, e.g. 0-4 or 0,2,7 (default 0-9)."
@@ -465,15 +467,22 @@ def baseline(
     study: str | None = typer.Option(None, help=_STUDY_HELP),
 ) -> None:
     """Examine the baselines and store each as a run folder with its exam card."""
-    from neurodrive.experiment.baselines import BASELINES, DEFAULT_SEEDS, make_baselines
+    from neurodrive.experiment.baselines import (
+        ALL_BASELINES,
+        BASELINES,
+        DEFAULT_SEEDS,
+        make_baselines,
+    )
     from neurodrive.experiment.runner import parse_seeds
     from neurodrive.experiment.stats import summarise
 
     try:
         _check_study_option(study)
         names = BASELINES if name == "all" else (name,)
-        if name != "all" and name not in BASELINES:
-            raise ValueError(f"unknown baseline {name!r}; choose from {', '.join(BASELINES)}, all")
+        if name != "all" and name not in ALL_BASELINES:
+            raise ValueError(
+                f"unknown baseline {name!r}; choose from {', '.join(ALL_BASELINES)}, all"
+            )
         if seeds is not None and "random_network" not in names:
             raise ValueError(f"--seeds is only for random_network; {name} has no seed")
         seed_list = tuple(parse_seeds(seeds)) if seeds is not None else DEFAULT_SEEDS

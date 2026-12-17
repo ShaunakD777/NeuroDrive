@@ -1,0 +1,773 @@
+"""Study S1c: the hand-wired Phase 1 driver with its stuck knobs freed, one part per limitation.
+
+S1c is shared by the Phase 1 limitation tasks (ADR-100): each task adds a part, with its own
+predictions written into ``docs/studies/S1c.md`` before its runs, and never changes an earlier
+part. Every part's numbers go under their own key of ``docs/studies/S1c_results.json``.
+
+**Part 1, braking (limitation L1.1).** Can a hand-wired driver finish half-size Monza once it can
+brake? Beside the S1 steering neuron, steer = tanh(-12 · d_left + 12 · d_right), a second neuron
+sets the throttle from the centre ray c (distance ahead / 50 m) and the speed v (speed / 30 m/s):
+
+    throttle = tanh(w_c · c + w_v · v + b)
+
+Together they are a 7 → 2 network (``experiment/baselines.two_neurons_network``). The throttle is
+zero at the *aim speed* 30 · (w_c · c + b) / (-w_v) m/s: below it the car accelerates, above it
+it brakes, and it falls with the free road ahead.
+
+Run from the repository root:
+
+    uv run python scripts/study_s1c.py --drive          # part 1's drives, about 10 minutes
+    uv run python scripts/study_s1c.py --baselines      # its two baseline runs and exam cards
+    uv run --with matplotlib python scripts/study_s1c.py --figures
+
+``--drive`` (1) checks that the old neuron's S1, S1b and exam numbers come back exactly, (2)
+drives a grid of 180 throttle neurons from the ten exam-like starts of ``train_loop_01`` and
+``monza_cw`` (the training tracks; nothing held out is driven), (3) chooses one by the rule of
+:func:`choose`, (4) confirms it in a batch of 10 cars as the exam drives, (5) drives it from ten
+seeded random starts and from the start line, (6) drives the controls, and writes
+``configs/baselines/two_neurons.yaml`` when it does not exist yet (and refuses to go on when it
+exists with other numbers). ``--baselines`` makes the baselines ``two_neurons`` and
+``hand_neuron`` with study tag S1c in ``--runs-dir`` (each with its Driving Exam card), judges
+the hypotheses and replays the new driver's first failed exam drive with the Network view's
+numbers. Without options the script prints what the results file holds. Everything is
+deterministic: the same code gives the same numbers.
+"""
+
+import argparse
+import json
+import math
+from pathlib import Path
+
+import numpy as np
+from study_s1 import STATUS_NAMES, load_baseline, summarise
+from study_s1b import (
+    bend_radius,
+    crash_report,
+    exam_run,
+    experiment_baseline,
+    load,
+    place_of,
+    rules,
+    sections,
+    single_run,
+)
+
+from neurodrive.core.nn.forward import forward
+from neurodrive.core.nn.network import Network
+from neurodrive.core.nn.spec import NetworkSpec
+from neurodrive.core.rng import make_rng
+from neurodrive.env.episode import run_episode
+from neurodrive.env.policies import MLPPolicy
+from neurodrive.env.world import World
+from neurodrive.experiment.baselines import (
+    TWO_NEURONS_FILE,
+    hand_neuron_network,
+    load_hand_neuron,
+    load_two_neurons,
+    make_baseline_run,
+    two_neurons_network,
+)
+from neurodrive.experiment.exam import exam_starts, run_exam
+from neurodrive.learn.evolution.random_search import RandomSearchSettings, evaluate
+
+ROOT = Path(__file__).resolve().parent.parent
+RESULTS_FILE = ROOT / "docs" / "studies" / "S1c_results.json"
+FIGURES_DIR = ROOT / "docs" / "studies" / "figures"
+S1_RESULTS = ROOT / "docs" / "studies" / "S1_results.json"
+S1B_RESULTS = ROOT / "docs" / "studies" / "S1b_results.json"
+S7_RESULTS = ROOT / "docs" / "studies" / "S7_results.json"
+STUDY = "S1c"
+PART = "part1_braking"
+
+TRAINING_TRACKS = ("train_loop_01", "monza_cw")  # the only tracks used for choosing
+LOOP, MONZA = TRAINING_TRACKS
+STEER = {"w_left": -12.0, "w_right": 12.0, "bias": 0.0, "activation": "tanh"}  # S1's neuron
+OLD_THROTTLE = 0.24
+W_CENTRE = (2.0, 4.0, 6.0, 8.0, 12.0, 16.0)
+W_SPEED = (-2.0, -4.0, -6.0, -8.0, -12.0, -16.0)
+BIASES = (-2.0, -1.0, 0.0, 1.0, 2.0)
+V_MAX = 30.0  # m/s; the speed reading is v / V_MAX
+OLD_FASTEST_SAFE_PROGRESS = 0.924  # S1b: throttle 0.19 on monza_cw, median of 10 exam-like starts
+OLD_BEST_LAP_S = 38.2  # the old neuron's median best lap on train_loop_01 (exam card)
+SEEDS = tuple(range(10))
+APPROACH_M = 100.0  # "before the chicane": the last 100 m of road before T1-T2 starts
+SPEC = NetworkSpec(layer_sizes=(7, 2), hidden_activation="tanh", output_activation="tanh")
+
+
+# ── the maths of the throttle neuron ────────────────────────────────────────────────────────
+
+
+def throttle_output(w_centre: float, w_speed: float, bias: float, c: float, v: float) -> float:
+    """tanh(w_c · c + w_v · v + b), the throttle neuron's output for readings c and v."""
+    return math.tanh(w_centre * c + w_speed * v + bias)
+
+
+def aim_speed(w_centre: float, w_speed: float, bias: float, c: float) -> float:
+    """The speed in m/s at which the throttle is zero for centre-ray reading c.
+
+    z = w_c · c + w_v · v + b = 0 at v = -(w_c · c + b) / w_v, a speed reading, so in m/s it is
+    30 · (w_c · c + b) / (-w_v). Example: w_c = 4, w_v = -4, b = 0 gives 30 · c, so 12 m/s with
+    a wall 20 m ahead (c = 0.4). Needs w_v < 0 (a neuron that slows down as it speeds up).
+    """
+    if w_speed >= 0:
+        raise ValueError("an aim speed needs a negative speed weight")
+    return V_MAX * (w_centre * c + bias) / -w_speed
+
+
+def grid_settings() -> list[dict[str, float]]:
+    """Every throttle neuron of the grid: w_c, then w_v, then b (180 settings)."""
+    return [
+        {"w_centre": wc, "w_speed": wv, "bias": b}
+        for wc in W_CENTRE
+        for wv in W_SPEED
+        for b in BIASES
+    ]
+
+
+def network(throttle_neuron: dict[str, float]) -> Network:
+    return two_neurons_network(STEER, throttle_neuron)
+
+
+def policy(throttle_neuron: dict[str, float]) -> MLPPolicy:
+    return MLPPolicy(network(throttle_neuron))
+
+
+def old_as_network() -> Network:
+    """The old neuron as the two-neuron network: throttle weights 0, bias atanh(0.24)."""
+    return network({"w_centre": 0.0, "w_speed": 0.0, "bias": float(np.arctanh(OLD_THROTTLE))})
+
+
+# ── choosing ────────────────────────────────────────────────────────────────────────────────
+
+
+def choose(rows: list[dict]) -> list[int]:
+    """The grid rows ranked by the rule of the L1.1 Brief; the first is the choice.
+
+    Each row holds, per training track, ``finished`` (of 10), ``median_finish_time_s`` (None
+    when nothing finished) and ``progress_frac_median``. Rows that finish all 10 starts on both
+    tracks come first, fastest median finish time on ``monza_cw`` first, ties broken by the
+    loop's time. The others follow: most finishes over both tracks, then the highest median
+    progress on ``monza_cw``. Remaining ties keep the grid order.
+    """
+
+    def key(i: int) -> tuple:
+        row = rows[i]
+        loop, monza = row[LOOP], row[MONZA]
+        if loop["finished"] == 10 and monza["finished"] == 10:
+            return (0, monza["median_finish_time_s"], loop["median_finish_time_s"], i)
+        total = loop["finished"] + monza["finished"]
+        return (1, -total, -monza["progress_frac_median"], i)
+
+    return sorted(range(len(rows)), key=key)
+
+
+# ── part 1: the drives ──────────────────────────────────────────────────────────────────────
+
+
+def as_json(value):
+    """The value as it reads back from a JSON file (tuples become lists, and so on)."""
+    return json.loads(json.dumps(value))
+
+
+def reproduce() -> dict:
+    """Step 1: the old neuron's numbers from S1, S1b and S7's exam card must come back exactly.
+
+    Also drives the old neuron written as the two-neuron network (throttle weights 0, bias
+    atanh(0.24)) and checks it gives the same summaries. Raises ``SystemExit`` on any difference.
+    """
+    s1 = json.loads(S1_RESULTS.read_text(encoding="utf-8"))
+    s1b = json.loads(S1B_RESULTS.read_text(encoding="utf-8"))
+    s7 = json.loads(S7_RESULTS.read_text(encoding="utf-8"))
+    old, as_net = load_baseline(), MLPPolicy(old_as_network())
+    loop = load(LOOP)
+    checks = {}
+
+    stored = s1["controls"]["baseline_tanh_-12_+12"]
+    exam90, _, _ = exam_run(loop, old, 90.0)
+    line90, _, _ = single_run(loop, old, 90.0)
+    checks["S1 loop, 90 s limit"] = (as_json(exam90), stored["exam_like"])
+    checks["S1 loop from the start line"] = (as_json(line90), stored["from_start_line"])
+    recheck = next(r for r in s1b["s1_recheck"]["rows"] if r["throttle"] == OLD_THROTTLE)
+    exam92, _, _ = exam_run(loop, old)
+    checks["S1b loop, 92 s limit"] = (as_json({"throttle": OLD_THROTTLE, **exam92}), recheck)
+    net92, _, _ = exam_run(loop, as_net)
+    checks["network form, loop"] = (as_json(net92), as_json(exam92))
+    for name in ("monza_cw", "monza_ccw"):
+        track = load(name)
+        checks[f"S1b {name} baseline"] = (
+            as_json(experiment_baseline(track)),
+            s1b[name]["baseline"],
+        )
+        old_exam, _, _ = exam_run(track, old)
+        net_exam, _, _ = exam_run(track, as_net)
+        checks[f"network form, {name}"] = (as_json(net_exam), as_json(old_exam))
+
+    card = run_exam(lambda world: MLPPolicy(hand_neuron_network(load_hand_neuron())))
+    stored_card = s7["baselines"]["hand_neuron"]
+    got_card = {
+        "C": card.heldout["completion_rate"],
+        "P": card.heldout["progress_frac_median"],
+        "T": card.training["completion_rate"],
+    }
+    same_card = all(abs(got_card[k] - stored_card[k]) < 1e-9 for k in stored_card)
+
+    report = {name: got == want for name, (got, want) in checks.items()}
+    report["exam card as in S7 (T, C, P)"] = same_card
+    differing = [name for name, ok in report.items() if not ok]
+    for name, ok in report.items():
+        print(f"  reproduce  {'same' if ok else 'DIFFERS'}  {name}")
+    if differing:
+        raise SystemExit(f"the old numbers did not come back: {', '.join(differing)}")
+    return {"all_same": True, "checks": report, "exam_card": got_card}
+
+
+def track_row(status: np.ndarray, progress: np.ndarray, finish_time: np.ndarray) -> dict:
+    """One setting's ten starts on one track, as counts and medians."""
+    names = [STATUS_NAMES[int(s)] for s in status]
+    done = finish_time[~np.isnan(finish_time)]
+    return {
+        "finished": names.count("finished"),
+        "crashed": names.count("crashed"),
+        "stalled": names.count("stalled"),
+        "timeout": names.count("timeout"),
+        "progress_frac_median": round(float(np.median(progress)), 4),
+        "median_finish_time_s": round(float(np.median(done)), 2) if len(done) else None,
+        "outcomes": names,
+    }
+
+
+def grid() -> list[dict]:
+    """Step 3: every grid setting from the ten exam-like starts of both training tracks.
+
+    One world per track holds all 180 × 10 cars (``random_search.evaluate``, the code that scores
+    every evolution method); car j is setting j // 10 on start j % 10.
+    """
+    settings = grid_settings()
+    networks = [network(s) for s in settings]
+    rows = [dict(s) for s in settings]
+    search = RandomSearchSettings(spec=SPEC)
+    for name in TRAINING_TRACKS:
+        result = evaluate(networks, load(name), search)
+        for i, row in enumerate(rows):
+            row[name] = track_row(result.status[i], result.progress_frac[i], result.finish_time[i])
+        finished = sum(r[name]["finished"] == 10 for r in rows)
+        print(f"  grid  {name}: {finished} of {len(rows)} settings finish all 10 starts")
+    return rows
+
+
+def confirm(throttle_neuron: dict[str, float], row: dict) -> tuple[bool, dict]:
+    """Step 5: drive one setting in a batch of exactly 10 cars, as the exam does, on both
+    training tracks; it is confirmed when the counts and the median finish time match the grid's."""
+    out, same = {}, True
+    for name in TRAINING_TRACKS:
+        summary, _, _ = exam_run(load(name), policy(throttle_neuron))
+        out[name] = summary
+        same &= all(
+            summary[k] == row[name][k]
+            for k in ("finished", "crashed", "stalled", "timeout", "median_finish_time_s")
+        )
+    return same, out
+
+
+def seeded_starts(throttle_neuron: dict[str, float]) -> dict:
+    """Step 5: the chosen setting from ten seeded random starts on each training track (as
+    S1b's E7: anywhere on the lap, up to 1.5 m sideways and 0.1 rad turned)."""
+    out = {}
+    for name in TRAINING_TRACKS:
+        track, outcomes, times = load(name), [], []
+        for seed in SEEDS:
+            world = World(track, rules(track))
+            world.reset(rng=make_rng(seed), random_s0=True, lateral_jitter=1.5, heading_jitter=0.1)
+            rec = run_episode(world, policy(throttle_neuron), seed=seed)
+            summary = summarise(track, world, rec)
+            outcomes.append(STATUS_NAMES[int(rec.status[0])])
+            times.append(summary["median_finish_time_s"])
+        done = [t for t in times if t is not None]
+        out[name] = {
+            "seeds": list(SEEDS),
+            "outcomes": outcomes,
+            "finished": outcomes.count("finished"),
+            "median_finish_time_s": round(float(np.median(done)), 2) if done else None,
+        }
+    return out
+
+
+def start_line_drive(throttle_neuron: dict[str, float]) -> dict:
+    """Step 5: one car from the start line of ``monza_cw``: how it drives into T1-T2.
+
+    Returns its outcome, the lowest throttle in the last ``APPROACH_M`` m before the T1-T2
+    chicane starts (lap 1) and inside it, its speed where the chicane starts, its lowest speed
+    inside, and the chicane's grip speed, sqrt(9 · r) for its tightest radius r.
+    """
+    track = load(MONZA)
+    summary, rec, world = single_run(track, policy(throttle_neuron))
+    t1_start, t1_length = sections(track)["T1-T2 chicane"]
+    progress = rec.progress[: rec.n_steps, 0]  # metres driven at the frame before each action
+    throttle = rec.action[:, 0, 1]
+    approach = (progress >= t1_start - APPROACH_M) & (progress < t1_start)
+    inside = (progress >= t1_start) & (progress < t1_start + t1_length)
+    entry = int(np.flatnonzero(progress >= t1_start)[0]) if inside.any() else None
+    radius = bend_radius(track, t1_start + t1_length, before=t1_length, after=0.0)
+    return {
+        **summary,
+        "end": crash_report(track, rec, world),
+        "t1_start_m": t1_start,
+        "t1_length_m": t1_length,
+        "min_throttle_approach": round(float(throttle[approach].min()), 3),
+        "min_throttle_inside": round(float(throttle[inside].min()), 3) if inside.any() else None,
+        "speed_at_entry_m_s": round(float(rec.v[entry, 0]), 1) if entry is not None else None,
+        "min_speed_inside_m_s": round(float(rec.v[: rec.n_steps, 0][inside].min()), 1)
+        if inside.any()
+        else None,
+        "t1_tightest_radius_m": radius,
+        "t1_grip_speed_m_s": round(float(np.sqrt(9.0 * radius)), 1),
+    }
+
+
+def controls(throttle_neuron: dict[str, float]) -> dict:
+    """Step 6 on ``monza_cw``, ten exam-like starts: the chosen setting with both throttle signs
+    flipped, and the old neuron as the network (throttle weights 0, bias atanh(0.24))."""
+    track = load(MONZA)
+    flipped = {
+        "w_centre": -throttle_neuron["w_centre"],
+        "w_speed": -throttle_neuron["w_speed"],
+        "bias": throttle_neuron["bias"],
+    }
+    flipped_summary, _, _ = exam_run(track, policy(flipped))
+    old_summary, _, _ = exam_run(track, MLPPolicy(old_as_network()))
+    return {
+        "flipped_signs": {"throttle_neuron": flipped, **flipped_summary},
+        "old_neuron_as_network": old_summary,
+    }
+
+
+def yaml_text(throttle_neuron: dict[str, float]) -> str:
+    """The text of ``configs/baselines/two_neurons.yaml`` for the chosen throttle neuron."""
+    wc, wv, b = throttle_neuron["w_centre"], throttle_neuron["w_speed"], throttle_neuron["bias"]
+    clear, wall = aim_speed(wc, wv, b, 1.0), aim_speed(wc, wv, b, 0.3)
+    return f"""# Two hand-wired neurons: the braking driver of S1c part 1 (L1.1, ADR-100).
+#
+# The steering neuron is the one of hand_neuron.yaml. With d_left and d_right the far-left
+# (+60 degrees) and far-right (-60 degrees) rays (observation entries 0 and 4):
+#     steer = tanh(w_left * d_left + w_right * d_right + bias)      (positive steers right)
+# The throttle neuron reads the centre ray c (distance ahead / 50 m, entry 2) and the speed
+# v (speed / 30 m/s, entry 5):
+#     throttle = tanh(w_centre * c + w_speed * v + bias)           (negative brakes)
+# It is zero at the aim speed 30 * (w_centre * c + bias) / (-w_speed) m/s: here {clear:.1f} m/s
+# on a clear road (c = 1) and {wall:.1f} m/s with a wall 15 m ahead (c = 0.3).
+#
+# Chosen by scripts/study_s1c.py on the training tracks train_loop_01 and monza_cw only (the
+# fastest of a 180-setting grid that finishes all 10 exam-like starts on both; see
+# docs/studies/S1c.md). Read and checked by experiment/baselines.py; `nd baseline --name
+# two_neurons` examines it. It is not one of the default baselines.
+name: two_neurons
+policy: two_neurons
+inputs: [far_left_ray, far_right_ray]
+neuron:
+  w_left: {STEER["w_left"]}
+  w_right: {STEER["w_right"]}
+  bias: {STEER["bias"]}
+  activation: tanh
+throttle_inputs: [centre_ray, speed]
+throttle_neuron:
+  w_centre: {wc}
+  w_speed: {wv}
+  bias: {b}
+"""
+
+
+def write_or_check_yaml(throttle_neuron: dict[str, float]) -> str:
+    """Write the baseline file for the chosen setting, or check the one that exists."""
+    if TWO_NEURONS_FILE.exists():
+        stored = load_two_neurons(TWO_NEURONS_FILE)
+        if stored["throttle_neuron"] != throttle_neuron or stored["neuron"] != STEER:
+            raise SystemExit(f"{TWO_NEURONS_FILE.name} holds another driver than the one chosen")
+        return "checked"
+    TWO_NEURONS_FILE.write_text(yaml_text(throttle_neuron), encoding="utf-8", newline="\n")
+    assert load_two_neurons(TWO_NEURONS_FILE)["throttle_neuron"] == throttle_neuron
+    return "written"
+
+
+def drive_part1() -> dict:
+    print("Step 1: the old numbers")
+    out = {"reproduce": reproduce()}
+    print("Step 3: the grid")
+    rows = grid()
+    ranking = choose(rows)
+    out["grid"] = {"w_centre": W_CENTRE, "w_speed": W_SPEED, "bias": BIASES, "rows": rows}
+    print("Step 4-5: choose and confirm")
+    attempts = []
+    for index in ranking[:5]:
+        candidate = {k: rows[index][k] for k in ("w_centre", "w_speed", "bias")}
+        same, summaries = confirm(candidate, rows[index])
+        attempts.append({"grid_index": index, **candidate, "confirmed": same, **summaries})
+        print(f"  candidate {candidate}: {'confirmed' if same else 'differs in a batch of 10'}")
+        if same:
+            break
+    else:
+        raise SystemExit("none of the first five candidates was confirmed in a batch of 10")
+    chosen = {k: attempts[-1][k] for k in ("w_centre", "w_speed", "bias")}
+    out["choice"] = {
+        "rule": "all 10 finished on both training tracks, fastest median finish on monza_cw, "
+        "then on the loop; else most finishes, then highest median progress on monza_cw",
+        "ranking_top10": ranking[:10],
+        "attempts": attempts,
+        "chosen": chosen,
+        "aim_speed_clear_road_m_s": round(aim_speed(**chosen, c=1.0), 2),
+        "aim_speed_wall_15m_m_s": round(aim_speed(**chosen, c=0.3), 2),
+    }
+    print("Step 5: seeded starts and the start line")
+    out["seeds"] = seeded_starts(chosen)
+    out["start_line"] = start_line_drive(chosen)
+    out["old_start_line"] = start_line_drive_old()
+    print("Step 6: controls")
+    out["controls"] = controls(chosen)
+    out["config_file"] = write_or_check_yaml(chosen)
+    return out
+
+
+def start_line_drive_old() -> dict:
+    """The old neuron from the start line of ``monza_cw``, for the figure: speed along the road."""
+    track = load(MONZA)
+    _, rec, world = single_run(track, load_baseline())
+    return {"end": crash_report(track, rec, world)}
+
+
+# ── part 1: baselines, exam cards, hypotheses, the failure ──────────────────────────────────
+
+
+def exam_summary(card: dict) -> dict:
+    """The numbers of one exam card that S1c reports: each track and the two splits."""
+    tracks = {}
+    for t in card["tracks"]:
+        a = t["aggregate"]
+        tracks[t["track"]] = {
+            "split": t["split"],
+            "finished": sum(e["completed"] for e in t["episodes"]),
+            "crashed": sum(e["crashed"] for e in t["episodes"]),
+            "completion_rate": a["completion_rate"],
+            "progress_frac_median": round(a["progress_frac_median"], 4),
+            "median_best_lap_s": round(a["median_best_lap_s"], 2)
+            if a.get("median_best_lap_s") is not None
+            else None,
+        }
+    return {
+        "tracks": tracks,
+        "training_completion": card["training"]["completion_rate"],
+        "heldout_completion": card["heldout"]["completion_rate"],
+        "heldout_progress_median": round(card["heldout"]["progress_frac_median"], 4),
+    }
+
+
+def first_failure(card: dict) -> tuple[str, int] | None:
+    """The first exam drive that did not finish, as (track, start index), in the card's order."""
+    for t in card["tracks"]:
+        for e in t["episodes"]:
+            if not e["completed"]:
+                return t["track"], e["start_index"]
+    return None
+
+
+def inspect_failure(net: Network, track_name: str, start: int) -> dict:
+    """Replay one exam drive (the track's 10 starts as one batch, as the exam drives them) and
+    read, at the last step the car was alive, what the Network view shows for it: the inputs,
+    each neuron's weighted sum z and output, and the aim speed for the centre ray it saw."""
+    track = load(track_name)
+    world = World(track, rules(track))
+    s0, lateral = exam_starts(track.length)
+    world.reset(s0=s0, lateral=lateral)
+    rec = run_episode(world, MLPPolicy(net))
+    report = crash_report(track, rec, world, start)
+    last = int(np.flatnonzero(rec.alive[:, start])[-1])  # the last frame it was still driving
+    obs = rec.observation[last, start]
+    trace = forward(net, obs)
+    weights = net.weights[0]
+    wc, wv = float(weights[1, 2]), float(weights[1, 5])
+    b = float(net.biases[0][1])
+    window = slice(max(0, last - 90), last + 1)  # the last 3 s
+    return {
+        "track": track_name,
+        "start_index": start,
+        "step": last,
+        "time_s": round(last * world.dt, 2),
+        **report,
+        "place": place_of(track, report["lap_position_m"])
+        if track_name.startswith("monza")
+        else None,
+        "inputs": {
+            "far_left_ray": round(float(obs[0]), 3),
+            "centre_ray": round(float(obs[2]), 3),
+            "far_right_ray": round(float(obs[4]), 3),
+            "speed": round(float(obs[5]), 3),
+        },
+        "steer_z": round(float(trace.weighted_sums[0][0]), 3),
+        "steer": round(float(trace.output[0]), 3),
+        "throttle_z": round(float(trace.weighted_sums[0][1]), 3),
+        "throttle": round(float(trace.output[1]), 3),
+        "aim_speed_m_s": round(aim_speed(wc, wv, b, float(obs[2])), 1) if wv < 0 else None,
+        "speed_m_s": round(float(rec.v[last, start]), 1),
+        "last_3s": {
+            "min_throttle": round(float(rec.action[window, start, 1].min()), 3),
+            "min_steer": round(float(rec.action[window, start, 0].min()), 3),
+            "max_steer": round(float(rec.action[window, start, 0].max()), 3),
+            "speed_from_to_m_s": [
+                round(float(rec.v[window.start, start]), 1),
+                round(float(rec.v[last, start]), 1),
+            ],
+        },
+    }
+
+
+def judge(drive: dict, new: dict, old: dict) -> dict:
+    """The hypotheses of part 1 against the numbers (rules written in S1c.md before the runs)."""
+    rows = drive["grid"]["rows"]
+    chosen = drive["choice"]["chosen"]
+    both = [r for r in rows if r[LOOP]["finished"] == 10 and r[MONZA]["finished"] == 10]
+    line = drive["start_line"]
+    flipped = drive["controls"]["flipped_signs"]
+    old_net = drive["controls"]["old_neuron_as_network"]
+    new_loop_lap = new["tracks"][LOOP]["median_best_lap_s"]
+    return {
+        "H1": {
+            "settings_finishing_both": len(both),
+            "chosen_monza_cw_finished": drive["choice"]["attempts"][-1][MONZA]["finished"],
+            "supported": len(both) > 0,
+        },
+        "H2": {
+            "aim_speed_clear_road_m_s": drive["choice"]["aim_speed_clear_road_m_s"],
+            "aim_speed_wall_15m_m_s": drive["choice"]["aim_speed_wall_15m_m_s"],
+            "min_throttle_before_t1": line["min_throttle_approach"],
+            "supported": drive["choice"]["aim_speed_clear_road_m_s"] > 19.0
+            and drive["choice"]["aim_speed_wall_15m_m_s"] < 13.0
+            and line["min_throttle_approach"] < 0.0,
+        },
+        "H3": {
+            "loop_finished": new["tracks"][LOOP]["finished"],
+            "median_best_lap_s": new_loop_lap,
+            "old_median_best_lap_s": old["tracks"][LOOP]["median_best_lap_s"],
+            "supported": new["tracks"][LOOP]["finished"] == 10
+            and new_loop_lap is not None
+            and new_loop_lap < old["tracks"][LOOP]["median_best_lap_s"],
+        },
+        "H4": {
+            "heldout_completion": new["heldout_completion"],
+            "old_heldout_completion": old["heldout_completion"],
+            "monza_ccw_finished": new["tracks"]["monza_ccw"]["finished"],
+            "supported": new["heldout_completion"] > old["heldout_completion"]
+            and new["tracks"]["monza_ccw"]["finished"] >= 5,
+        },
+        "H5": {
+            "flipped_finished": flipped["finished"],
+            "old_as_network_same_as_s1b": drive["reproduce"]["checks"]["network form, monza_cw"],
+            "old_as_network_finished": old_net["finished"],
+            "supported": flipped["finished"] == 0
+            and drive["reproduce"]["all_same"]
+            and old_net["finished"] == 0,
+        },
+        "chosen": chosen,
+    }
+
+
+def baselines_part1(drive: dict, runs_dir: str) -> dict:
+    """Step 7-8: the two baseline runs with study tag S1c, their cards, the hypotheses, and the
+    new driver's first failed exam drive replayed."""
+    made = {
+        name: make_baseline_run(name, runs_dir, study=STUDY)
+        for name in ("two_neurons", "hand_neuron")
+    }
+    for name, run in made.items():
+        print(f"  baseline {name}: {run.store.path.name}")
+    cards = {name: exam_summary(run.card.to_dict()) for name, run in made.items()}
+    new_net = made["two_neurons"].store.load_checkpoint(0)
+    failure = first_failure(made["two_neurons"].card.to_dict())
+    if failure is not None:
+        inspected = inspect_failure(new_net, *failure)
+    else:  # nothing failed: inspect the flipped-sign control on monza_cw instead
+        chosen = drive["choice"]["chosen"]
+        flipped = {
+            "w_centre": -chosen["w_centre"],
+            "w_speed": -chosen["w_speed"],
+            "bias": chosen["bias"],
+        }
+        inspected = {"note": "no exam drive failed; this is the flipped-sign control"}
+        inspected.update(inspect_failure(network(flipped), MONZA, 0))
+    return {
+        "runs": {name: run.store.path.name for name, run in made.items()},
+        "exam": cards,
+        "failure": inspected,
+        "hypotheses": judge(drive, cards["two_neurons"], cards["hand_neuron"]),
+    }
+
+
+# ── figures (need matplotlib) ───────────────────────────────────────────────────────────────
+
+
+def make_figures(part: dict) -> None:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    FIGURES_DIR.mkdir(parents=True, exist_ok=True)
+    drive = part["drive"]
+    rows = drive["grid"]["rows"]
+    chosen = drive["choice"]["chosen"]
+
+    # 1. the grid: finishes on monza_cw for each (w_c, w_v), one panel per bias
+    fig, axes = plt.subplots(1, len(BIASES), figsize=(3.1 * len(BIASES), 3.4), sharey=True)
+    for ax, b in zip(axes, BIASES, strict=True):
+        cells = np.full((len(W_SPEED), len(W_CENTRE)), np.nan)
+        for r in rows:
+            if r["bias"] == b:
+                i, j = W_SPEED.index(r["w_speed"]), W_CENTRE.index(r["w_centre"])
+                both = r[LOOP]["finished"] == 10
+                cells[i, j] = r[MONZA]["finished"] if both else -1
+        image = ax.imshow(cells, cmap="viridis", vmin=-1, vmax=10, origin="lower")
+        for i in range(len(W_SPEED)):
+            for j in range(len(W_CENTRE)):
+                value = int(cells[i, j])
+                ax.text(
+                    j,
+                    i,
+                    "x" if value < 0 else str(value),
+                    ha="center",
+                    va="center",
+                    color="white" if value < 6 else "black",
+                    fontsize=7,
+                )
+        if chosen["bias"] == b:
+            ax.add_patch(
+                plt.Rectangle(
+                    (
+                        W_CENTRE.index(chosen["w_centre"]) - 0.5,
+                        W_SPEED.index(chosen["w_speed"]) - 0.5,
+                    ),
+                    1,
+                    1,
+                    fill=False,
+                    edgecolor="red",
+                    linewidth=2,
+                )
+            )
+        ax.set_title(f"bias b = {b:g}")
+        ax.set_xticks(range(len(W_CENTRE)), [f"{w:g}" for w in W_CENTRE])
+        ax.set_xlabel("w_c (centre ray)")
+    axes[0].set_yticks(range(len(W_SPEED)), [f"{w:g}" for w in W_SPEED])
+    axes[0].set_ylabel("w_v (speed)")
+    fig.colorbar(
+        image, ax=axes, shrink=0.8, label="finishes on monza_cw (x: not 10/10 on the loop)"
+    )
+    fig.suptitle("S1c part 1: throttle neurons that finish (red: the one chosen)")
+    fig.savefig(FIGURES_DIR / "s1c_grid.png", dpi=130, bbox_inches="tight")
+    plt.close(fig)
+
+    # 2. speed and throttle from the start line of monza_cw, new driver against the old neuron
+    track = load(MONZA)
+    lines = {
+        "two neurons": MLPPolicy(network(chosen)),
+        "old neuron (throttle 0.24)": load_baseline(),
+    }
+    fig, (top, bottom) = plt.subplots(2, 1, figsize=(10, 5.5), sharex=True)
+    for label, pol in lines.items():
+        _, rec, _ = single_run(track, pol)
+        progress = rec.progress[: rec.n_steps, 0]
+        top.plot(progress, rec.v[: rec.n_steps, 0], label=label, linewidth=1)
+        bottom.plot(progress, rec.action[:, 0, 1], label=label, linewidth=1)
+    for name, (start, length) in sections(track).items():
+        if "chicane" in name:
+            for ax in (top, bottom):
+                ax.axvspan(start, start + length, color="grey", alpha=0.2)
+            top.text(start, 29, name.replace(" chicane", ""), fontsize=7)
+    top.set_ylabel("speed (m/s)")
+    bottom.set_ylabel("throttle (negative brakes)")
+    bottom.axhline(0, color="black", linewidth=0.5)
+    bottom.set_xlabel("metres driven from the start line (grey: chicanes, first lap)")
+    bottom.set_xlim(0, track.length * 1.05)
+    top.legend(loc="lower right")
+    fig.suptitle("S1c part 1: the braking driver on monza_cw, first lap")
+    fig.savefig(FIGURES_DIR / "s1c_speed_throttle.png", dpi=130, bbox_inches="tight")
+    plt.close(fig)
+
+    # 3. the exam: finishes per track, old neuron against two neurons
+    exam = part["baselines"]["exam"]
+    names = list(exam["hand_neuron"]["tracks"])
+    x = np.arange(len(names))
+    fig, ax = plt.subplots(figsize=(8, 3.2))
+    for k, (label, key) in enumerate(
+        (("old neuron", "hand_neuron"), ("two neurons", "two_neurons"))
+    ):
+        values = [exam[key]["tracks"][n]["finished"] for n in names]
+        ax.bar(x + (k - 0.5) * 0.38, values, width=0.38, label=label)
+    ax.set_xticks(x, [n.replace("_", " ") for n in names], fontsize=8)
+    ax.set_ylabel("finished (of 10)")
+    ax.set_ylim(0, 10.5)
+    ax.legend()
+    ax.set_title("Driving Exam v1: training track first, then the held-out tracks")
+    fig.savefig(FIGURES_DIR / "s1c_exam.png", dpi=130, bbox_inches="tight")
+    plt.close(fig)
+    print(f"figures written to {FIGURES_DIR.relative_to(ROOT)}")
+
+
+# ── main ────────────────────────────────────────────────────────────────────────────────────
+
+
+def read_results() -> dict:
+    if RESULTS_FILE.exists():
+        return json.loads(RESULTS_FILE.read_text(encoding="utf-8"))
+    return {"study": STUDY, "parts": {}}
+
+
+def write_results(results: dict) -> None:
+    RESULTS_FILE.write_text(
+        json.dumps(results, indent=1, sort_keys=True) + "\n", encoding="utf-8", newline="\n"
+    )
+
+
+def print_part1(part: dict) -> None:
+    drive = part.get("drive")
+    if drive:
+        choice = drive["choice"]
+        print(f"chosen throttle neuron: {choice['chosen']}")
+        for attempt in choice["attempts"]:
+            print(
+                f"  {LOOP}: {attempt[LOOP]['finished']}/10, "
+                f"{MONZA}: {attempt[MONZA]['finished']}/10, "
+                f"median {attempt[MONZA]['median_finish_time_s']} s"
+            )
+    if "baselines" in part:
+        for name, card in part["baselines"]["exam"].items():
+            print(
+                f"{name}: "
+                + ", ".join(f"{t} {v['finished']}/10" for t, v in card["tracks"].items())
+            )
+        for h, v in part["baselines"]["hypotheses"].items():
+            if h.startswith("H"):
+                print(f"  {h}: {'supported' if v['supported'] else 'not supported'}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--drive", action="store_true", help="part 1's drives (about 10 min)")
+    parser.add_argument("--baselines", action="store_true", help="part 1's baseline runs and cards")
+    parser.add_argument("--runs-dir", default="runs", help="where the baseline runs go")
+    parser.add_argument("--figures", action="store_true", help="draw the figures (matplotlib)")
+    args = parser.parse_args()
+
+    results = read_results()
+    part = results["parts"].setdefault(PART, {})
+    if args.drive:
+        part["drive"] = drive_part1()
+        part.pop("baselines", None)  # cards belong to a choice: make them again after new drives
+        write_results(results)
+    if args.baselines:
+        if "drive" not in part:
+            raise SystemExit("run --drive first: the baselines need the chosen driver")
+        part["baselines"] = baselines_part1(part["drive"], args.runs_dir)
+        write_results(results)
+    if args.figures:
+        make_figures(part)
+    print_part1(part)
+
+
+if __name__ == "__main__":
+    main()
