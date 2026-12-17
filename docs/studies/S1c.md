@@ -806,3 +806,57 @@ Starting speeds 0, 5, 10, 15, 20, 25 and 30 m/s; the ten exam-like starts as one
 driver, track and speed, every car pointing along the road. At speed 0 the batches must equal S1b's
 (the loop re-check at 0.24, the `monza_cw` baseline) and part 1's. Held fixed: the drivers, physics
 v1, the exam's rules. Command: `uv run python scripts/study_s1c.py --speeds`.
+
+### Results
+
+Run on 2026-12-17 from commit `limitation L1.6: study script` (about 3 minutes). Numbers under
+`parts.part6_start_speed` of `S1c_results.json`; figure `figures/s1c_start_speed.png`.
+
+**Reproduce.** At starting speed 0 all three batches equal S1b's and part 1's.
+
+**Finished of 10** (median 2-lap time):
+
+| Start speed (m/s) | Old neuron, loop | Braking driver, loop | Old neuron, `monza_cw` | Braking driver, `monza_cw` |
+|---|---|---|---|---|
+| 0 | 10 (86.23 s) | 10 (60.97 s) | 0 | 10 (219.27 s) |
+| 5 | 10 (83.63 s) | 10 (60.40 s) | 0 | 10 (218.67 s) |
+| 10 | 10 (81.03 s) | 10 (59.93 s) | 0 | 10 (218.17 s) |
+| 15 | 10 (78.47 s) | 10 (59.58 s) | 0 | 10 (217.73 s) |
+| 20 | 10 (75.97 s) | 10 (59.35 s) | 0 | 10 (217.40 s) |
+| 25 | **0** (10 crash) | 10 (59.18 s) | 0 | 10 (217.20 s) |
+| 30 | **0** (10 crash) | 10 (59.20 s) | 0 | 10 (217.13 s) |
+
+![Starting speed](figures/s1c_start_speed.png)
+
+**The old neuron's crashes at 25 m/s** come after 1.6 to 18.9 s and 38 to 410 m. Even the two cars
+that start 400 m before the loop's tightest bend crash there (at 402 to 410 m of the lap), at
+20.1 to 21.0 m/s, where the centre-line grip speed is 17.6 m/s. At 20 m/s all ten finish. The first
+crash (start 9, 25 m/s) comes after 1.6 s and 38 m, at 24.1 m/s, in a bend whose grip speed is
+18.0 m/s.
+
+### Failure analysis
+
+The old neuron's speed limit on the loop is not "bends allow 19 m/s" but "the tightest bend allows
+about 20 m/s": its own cruising speed, 19.2 m/s, sits just under it (the throttle window ends at
+0.25, 20 m/s). Started at 25 m/s, the extra 5.8 m/s must shrink to under 0.8 m/s before that bend,
+which takes ln(5.8 / 0.8) / 0.1 = 20 s, about 400 m, more than any start has. Drag is its only brake.
+
+### Conclusion
+
+- **H1 supported, more strongly than predicted.** 10 of 10 up to 20 m/s; at 25 and 30 m/s every
+  drive crashes, not only those just before a bend.
+- **H2 supported.** The braking driver finishes all 140 drives.
+- **H3 supported.** A flying start saves it at most 2.1 s on Monza (217.13 s from 30 m/s) and 1.8 s on
+  the loop; it never costs time.
+- **H4 supported.** The old neuron finishes nothing on `monza_cw`, whatever the starting speed.
+
+"10 of 10" for the old neuron holds for starting speeds up to 20 m/s and fails completely above, a
+cliff at its own cruising speed plus one: it cannot shed speed it did not choose.
+
+### What this teaches about AI
+
+A controller is tested only where its tests put it. The old neuron never leaves 19 m/s by itself,
+so starting from rest hid that it has no way back from a faster state. Testing from unusual initial
+conditions, as S5b did with shifted starts for learned drivers, finds this kind of cliff. A
+controller that reads the quantity it must keep in range (here the braking driver reading its
+speed) returns to its normal operating point from anywhere.

@@ -67738,6 +67738,1378 @@
      "C4": true
     }
    }
+  },
+  "part6_start_speed": {
+   "failure": {
+    "grip_speed_m_s": 18.0,
+    "lap_position_m": 622.8,
+    "place": null,
+    "progress_m": 38.2,
+    "speed_m_s": 24.1,
+    "start_index": 9,
+    "start_speed_m_s": 25.0,
+    "status": "crashed",
+    "tightest_radius_m": 36.1,
+    "time_s": 1.63
+   },
+   "hypotheses": {
+    "H1": {
+     "finished": {
+      "0": 10,
+      "10": 10,
+      "15": 10,
+      "20": 10,
+      "25": 0,
+      "30": 0,
+      "5": 10
+     },
+     "supported": true
+    },
+    "H2": {
+     "finished": {
+      "monza_cw 0": 10,
+      "monza_cw 10": 10,
+      "monza_cw 15": 10,
+      "monza_cw 20": 10,
+      "monza_cw 25": 10,
+      "monza_cw 30": 10,
+      "monza_cw 5": 10,
+      "train_loop_01 0": 10,
+      "train_loop_01 10": 10,
+      "train_loop_01 15": 10,
+      "train_loop_01 20": 10,
+      "train_loop_01 25": 10,
+      "train_loop_01 30": 10,
+      "train_loop_01 5": 10
+     },
+     "supported": true
+    },
+    "H3": {
+     "monza_times_s": {
+      "0": 219.27,
+      "10": 218.17,
+      "15": 217.73,
+      "20": 217.4,
+      "25": 217.2,
+      "30": 217.13,
+      "5": 218.67
+     },
+     "supported": true
+    },
+    "H4": {
+     "finished": {
+      "0": 0,
+      "10": 0,
+      "15": 0,
+      "20": 0,
+      "25": 0,
+      "30": 0,
+      "5": 0
+     },
+     "supported": true
+    }
+   },
+   "reproduce": {
+    "all_same": true,
+    "checks": {
+     "braking driver 10 / 10 on both, 219.27 s on monza_cw": true,
+     "old neuron, loop = S1b re-check at 0.24": true,
+     "old neuron, monza_cw = S1b baseline": true
+    }
+   },
+   "rows": {
+    "hand_neuron": {
+     "monza_cw": [
+      {
+       "crashed": 10,
+       "crashes": [
+        {
+         "grip_speed_m_s": 12.5,
+         "lap_position_m": 556.9,
+         "place": "T1-T2 chicane",
+         "progress_m": 556.9,
+         "speed_m_s": 18.8,
+         "start_index": 0,
+         "status": "crashed",
+         "tightest_radius_m": 17.5,
+         "time_s": 38.9
+        },
+        {
+         "grip_speed_m_s": 12.4,
+         "lap_position_m": 1173.2,
+         "place": "Roggia chicane",
+         "progress_m": 593.2,
+         "speed_m_s": 18.9,
+         "start_index": 1,
+         "status": "crashed",
+         "tightest_radius_m": 17.2,
+         "time_s": 40.8
+        },
+        {
+         "grip_speed_m_s": 14.7,
+         "lap_position_m": 2058.6,
+         "place": "Ascari chicane",
+         "progress_m": 898.5,
+         "speed_m_s": 19.1,
+         "start_index": 2,
+         "status": "crashed",
+         "tightest_radius_m": 24.1,
+         "time_s": 56.93
+        },
+        {
+         "grip_speed_m_s": 15.7,
+         "lap_position_m": 2092.4,
+         "place": "Ascari chicane",
+         "progress_m": 352.2,
+         "speed_m_s": 18.0,
+         "start_index": 3,
+         "status": "crashed",
+         "tightest_radius_m": 27.5,
+         "time_s": 27.87
+        },
+        {
+         "grip_speed_m_s": 12.5,
+         "lap_position_m": 557.9,
+         "place": "T1-T2 chicane",
+         "progress_m": 1138.0,
+         "speed_m_s": 19.2,
+         "start_index": 4,
+         "status": "crashed",
+         "tightest_radius_m": 17.5,
+         "time_s": 69.37
+        },
+        {
+         "grip_speed_m_s": 12.5,
+         "lap_position_m": 557.2,
+         "place": "T1-T2 chicane",
+         "progress_m": 557.2,
+         "speed_m_s": 18.8,
+         "start_index": 5,
+         "status": "crashed",
+         "tightest_radius_m": 17.5,
+         "time_s": 38.93
+        },
+        {
+         "grip_speed_m_s": 12.4,
+         "lap_position_m": 1173.1,
+         "place": "Roggia chicane",
+         "progress_m": 593.1,
+         "speed_m_s": 18.9,
+         "start_index": 6,
+         "status": "crashed",
+         "tightest_radius_m": 17.2,
+         "time_s": 40.8
+        },
+        {
+         "grip_speed_m_s": 14.7,
+         "lap_position_m": 2058.9,
+         "place": "Ascari chicane",
+         "progress_m": 898.8,
+         "speed_m_s": 19.1,
+         "start_index": 7,
+         "status": "crashed",
+         "tightest_radius_m": 24.1,
+         "time_s": 56.97
+        },
+        {
+         "grip_speed_m_s": 15.7,
+         "lap_position_m": 2092.3,
+         "place": "Ascari chicane",
+         "progress_m": 352.1,
+         "speed_m_s": 18.0,
+         "start_index": 8,
+         "status": "crashed",
+         "tightest_radius_m": 27.3,
+         "time_s": 27.87
+        },
+        {
+         "grip_speed_m_s": 12.5,
+         "lap_position_m": 557.9,
+         "place": "T1-T2 chicane",
+         "progress_m": 1137.9,
+         "speed_m_s": 19.2,
+         "start_index": 9,
+         "status": "crashed",
+         "tightest_radius_m": 17.5,
+         "time_s": 69.37
+        }
+       ],
+       "finished": 0,
+       "median_finish_time_s": null,
+       "progress_frac_median": 0.1022,
+       "stalled": 0,
+       "start_speed_m_s": 0.0,
+       "timeout": 0
+      },
+      {
+       "crashed": 10,
+       "crashes": [
+        {
+         "grip_speed_m_s": 12.5,
+         "lap_position_m": 557.2,
+         "place": "T1-T2 chicane",
+         "progress_m": 557.2,
+         "speed_m_s": 18.8,
+         "start_index": 0,
+         "status": "crashed",
+         "tightest_radius_m": 17.5,
+         "time_s": 36.33
+        },
+        {
+         "grip_speed_m_s": 12.4,
+         "lap_position_m": 1173.1,
+         "place": "Roggia chicane",
+         "progress_m": 593.0,
+         "speed_m_s": 18.9,
+         "start_index": 1,
+         "status": "crashed",
+         "tightest_radius_m": 17.2,
+         "time_s": 38.2
+        },
+        {
+         "grip_speed_m_s": 14.7,
+         "lap_position_m": 2058.9,
+         "place": "Ascari chicane",
+         "progress_m": 898.8,
+         "speed_m_s": 19.1,
+         "start_index": 2,
+         "status": "crashed",
+         "tightest_radius_m": 24.1,
+         "time_s": 54.37
+        },
+        {
+         "grip_speed_m_s": 15.5,
+         "lap_position_m": 2091.9,
+         "place": "Ascari chicane",
+         "progress_m": 351.7,
+         "speed_m_s": 18.1,
+         "start_index": 3,
+         "status": "crashed",
+         "tightest_radius_m": 26.8,
+         "time_s": 25.27
+        },
+        {
+         "grip_speed_m_s": 12.5,
+         "lap_position_m": 557.9,
+         "place": "T1-T2 chicane",
+         "progress_m": 1137.9,
+         "speed_m_s": 19.2,
+         "start_index": 4,
+         "status": "crashed",
+         "tightest_radius_m": 17.5,
+         "time_s": 66.77
+        },
+        {
+         "grip_speed_m_s": 12.6,
+         "lap_position_m": 557.7,
+         "place": "T1-T2 chicane",
+         "progress_m": 557.7,
+         "speed_m_s": 18.8,
+         "start_index": 5,
+         "status": "crashed",
+         "tightest_radius_m": 17.6,
+         "time_s": 36.37
+        },
+        {
+         "grip_speed_m_s": 12.4,
+         "lap_position_m": 1172.9,
+         "place": "Roggia chicane",
+         "progress_m": 592.8,
+         "speed_m_s": 18.9,
+         "start_index": 6,
+         "status": "crashed",
+         "tightest_radius_m": 17.2,
+         "time_s": 38.2
+        },
+        {
+         "grip_speed_m_s": 14.7,
+         "lap_position_m": 2058.6,
+         "place": "Ascari chicane",
+         "progress_m": 898.5,
+         "speed_m_s": 19.1,
+         "start_index": 7,
+         "status": "crashed",
+         "tightest_radius_m": 24.1,
+         "time_s": 54.37
+        },
+        {
+         "grip_speed_m_s": 15.4,
+         "lap_position_m": 2091.8,
+         "place": "Ascari chicane",
+         "progress_m": 351.6,
+         "speed_m_s": 18.1,
+         "start_index": 8,
+         "status": "crashed",
+         "tightest_radius_m": 26.5,
+         "time_s": 25.27
+        },
+        {
+         "grip_speed_m_s": 12.5,
+         "lap_position_m": 557.8,
+         "place": "T1-T2 chicane",
+         "progress_m": 1137.9,
+         "speed_m_s": 19.2,
+         "start_index": 9,
+         "status": "crashed",
+         "tightest_radius_m": 17.5,
+         "time_s": 66.77
+        }
+       ],
+       "finished": 0,
+       "median_finish_time_s": null,
+       "progress_frac_median": 0.1022,
+       "stalled": 0,
+       "start_speed_m_s": 5.0,
+       "timeout": 0
+      },
+      {
+       "crashed": 10,
+       "crashes": [
+        {
+         "grip_speed_m_s": 12.5,
+         "lap_position_m": 557.9,
+         "place": "T1-T2 chicane",
+         "progress_m": 557.9,
+         "speed_m_s": 18.9,
+         "start_index": 0,
+         "status": "crashed",
+         "tightest_radius_m": 17.5,
+         "time_s": 33.8
+        },
+        {
+         "grip_speed_m_s": 12.4,
+         "lap_position_m": 1173.1,
+         "place": "Roggia chicane",
+         "progress_m": 593.0,
+         "speed_m_s": 18.9,
+         "start_index": 1,
+         "status": "crashed",
+         "tightest_radius_m": 17.2,
+         "time_s": 35.63
+        },
+        {
+         "grip_speed_m_s": 14.7,
+         "lap_position_m": 2058.5,
+         "place": "Ascari chicane",
+         "progress_m": 898.3,
+         "speed_m_s": 19.1,
+         "start_index": 2,
+         "status": "crashed",
+         "tightest_radius_m": 24.0,
+         "time_s": 51.8
+        },
+        {
+         "grip_speed_m_s": 15.2,
+         "lap_position_m": 2091.1,
+         "place": "Ascari chicane",
+         "progress_m": 351.0,
+         "speed_m_s": 18.3,
+         "start_index": 3,
+         "status": "crashed",
+         "tightest_radius_m": 25.7,
+         "time_s": 22.73
+        },
+        {
+         "grip_speed_m_s": 12.5,
+         "lap_position_m": 558.2,
+         "place": "T1-T2 chicane",
+         "progress_m": 1138.2,
+         "speed_m_s": 19.2,
+         "start_index": 4,
+         "status": "crashed",
+         "tightest_radius_m": 17.5,
+         "time_s": 64.2
+        },
+        {
+         "grip_speed_m_s": 12.5,
+         "lap_position_m": 557.1,
+         "place": "T1-T2 chicane",
+         "progress_m": 557.1,
+         "speed_m_s": 18.9,
+         "start_index": 5,
+         "status": "crashed",
+         "tightest_radius_m": 17.5,
+         "time_s": 33.77
+        },
+        {
+         "grip_speed_m_s": 12.4,
+         "lap_position_m": 1173.0,
+         "place": "Roggia chicane",
+         "progress_m": 593.0,
+         "speed_m_s": 18.9,
+         "start_index": 6,
+         "status": "crashed",
+         "tightest_radius_m": 17.2,
+         "time_s": 35.63
+        },
+        {
+         "grip_speed_m_s": 14.7,
+         "lap_position_m": 2058.7,
+         "place": "Ascari chicane",
+         "progress_m": 898.6,
+         "speed_m_s": 19.1,
+         "start_index": 7,
+         "status": "crashed",
+         "tightest_radius_m": 24.1,
+         "time_s": 51.83
+        },
+        {
+         "grip_speed_m_s": 15.1,
+         "lap_position_m": 2091.0,
+         "place": "Ascari chicane",
+         "progress_m": 350.8,
+         "speed_m_s": 18.3,
+         "start_index": 8,
+         "status": "crashed",
+         "tightest_radius_m": 25.5,
+         "time_s": 22.73
+        },
+        {
+         "grip_speed_m_s": 12.5,
+         "lap_position_m": 558.1,
+         "place": "T1-T2 chicane",
+         "progress_m": 1138.2,
+         "speed_m_s": 19.2,
+         "start_index": 9,
+         "status": "crashed",
+         "tightest_radius_m": 17.5,
+         "time_s": 64.2
+        }
+       ],
+       "finished": 0,
+       "median_finish_time_s": null,
+       "progress_frac_median": 0.1022,
+       "stalled": 0,
+       "start_speed_m_s": 10.0,
+       "timeout": 0
+      },
+      {
+       "crashed": 10,
+       "crashes": [
+        {
+         "grip_speed_m_s": 12.5,
+         "lap_position_m": 557.8,
+         "place": "T1-T2 chicane",
+         "progress_m": 557.8,
+         "speed_m_s": 19.0,
+         "start_index": 0,
+         "status": "crashed",
+         "tightest_radius_m": 17.5,
+         "time_s": 31.27
+        },
+        {
+         "grip_speed_m_s": 12.4,
+         "lap_position_m": 1173.2,
+         "place": "Roggia chicane",
+         "progress_m": 593.2,
+         "speed_m_s": 19.0,
+         "start_index": 1,
+         "status": "crashed",
+         "tightest_radius_m": 17.2,
+         "time_s": 33.1
+        },
+        {
+         "grip_speed_m_s": 14.7,
+         "lap_position_m": 2058.9,
+         "place": "Ascari chicane",
+         "progress_m": 898.8,
+         "speed_m_s": 19.2,
+         "start_index": 2,
+         "status": "crashed",
+         "tightest_radius_m": 24.1,
+         "time_s": 49.37
+        },
+        {
+         "grip_speed_m_s": 15.1,
+         "lap_position_m": 2090.6,
+         "place": "Ascari chicane",
+         "progress_m": 350.4,
+         "speed_m_s": 18.7,
+         "start_index": 3,
+         "status": "crashed",
+         "tightest_radius_m": 25.2,
+         "time_s": 20.33
+        },
+        {
+         "grip_speed_m_s": 12.5,
+         "lap_position_m": 557.9,
+         "place": "T1-T2 chicane",
+         "progress_m": 1138.0,
+         "speed_m_s": 19.2,
+         "start_index": 4,
+         "status": "crashed",
+         "tightest_radius_m": 17.5,
+         "time_s": 61.6
+        },
+        {
+         "grip_speed_m_s": 12.5,
+         "lap_position_m": 557.8,
+         "place": "T1-T2 chicane",
+         "progress_m": 557.8,
+         "speed_m_s": 19.0,
+         "start_index": 5,
+         "status": "crashed",
+         "tightest_radius_m": 17.5,
+         "time_s": 31.27
+        },
+        {
+         "grip_speed_m_s": 12.4,
+         "lap_position_m": 1173.2,
+         "place": "Roggia chicane",
+         "progress_m": 593.1,
+         "speed_m_s": 19.0,
+         "start_index": 6,
+         "status": "crashed",
+         "tightest_radius_m": 17.2,
+         "time_s": 33.1
+        },
+        {
+         "grip_speed_m_s": 14.7,
+         "lap_position_m": 2058.9,
+         "place": "Ascari chicane",
+         "progress_m": 898.8,
+         "speed_m_s": 19.2,
+         "start_index": 7,
+         "status": "crashed",
+         "tightest_radius_m": 24.1,
+         "time_s": 49.4
+        },
+        {
+         "grip_speed_m_s": 15.0,
+         "lap_position_m": 2090.5,
+         "place": "Ascari chicane",
+         "progress_m": 350.3,
+         "speed_m_s": 18.7,
+         "start_index": 8,
+         "status": "crashed",
+         "tightest_radius_m": 25.0,
+         "time_s": 20.33
+        },
+        {
+         "grip_speed_m_s": 12.5,
+         "lap_position_m": 557.9,
+         "place": "T1-T2 chicane",
+         "progress_m": 1138.0,
+         "speed_m_s": 19.2,
+         "start_index": 9,
+         "status": "crashed",
+         "tightest_radius_m": 17.5,
+         "time_s": 61.6
+        }
+       ],
+       "finished": 0,
+       "median_finish_time_s": null,
+       "progress_frac_median": 0.1023,
+       "stalled": 0,
+       "start_speed_m_s": 15.0,
+       "timeout": 0
+      },
+      {
+       "crashed": 10,
+       "crashes": [
+        {
+         "grip_speed_m_s": 12.5,
+         "lap_position_m": 558.1,
+         "place": "T1-T2 chicane",
+         "progress_m": 558.1,
+         "speed_m_s": 19.2,
+         "start_index": 0,
+         "status": "crashed",
+         "tightest_radius_m": 17.5,
+         "time_s": 28.8
+        },
+        {
+         "grip_speed_m_s": 12.4,
+         "lap_position_m": 1173.8,
+         "place": "Roggia chicane",
+         "progress_m": 593.7,
+         "speed_m_s": 19.2,
+         "start_index": 1,
+         "status": "crashed",
+         "tightest_radius_m": 17.2,
+         "time_s": 30.63
+        },
+        {
+         "grip_speed_m_s": 15.0,
+         "lap_position_m": 1368.7,
+         "place": "Lesmo 1",
+         "progress_m": 208.5,
+         "speed_m_s": 19.5,
+         "start_index": 2,
+         "status": "crashed",
+         "tightest_radius_m": 24.9,
+         "time_s": 10.73
+        },
+        {
+         "grip_speed_m_s": 14.7,
+         "lap_position_m": 2058.1,
+         "place": "Ascari chicane",
+         "progress_m": 317.9,
+         "speed_m_s": 19.4,
+         "start_index": 3,
+         "status": "crashed",
+         "tightest_radius_m": 24.0,
+         "time_s": 16.33
+        },
+        {
+         "grip_speed_m_s": 12.5,
+         "lap_position_m": 558.2,
+         "place": "T1-T2 chicane",
+         "progress_m": 1138.2,
+         "speed_m_s": 19.2,
+         "start_index": 4,
+         "status": "crashed",
+         "tightest_radius_m": 17.5,
+         "time_s": 59.07
+        },
+        {
+         "grip_speed_m_s": 12.5,
+         "lap_position_m": 558.0,
+         "place": "T1-T2 chicane",
+         "progress_m": 558.0,
+         "speed_m_s": 19.2,
+         "start_index": 5,
+         "status": "crashed",
+         "tightest_radius_m": 17.5,
+         "time_s": 28.8
+        },
+        {
+         "grip_speed_m_s": 12.4,
+         "lap_position_m": 1173.7,
+         "place": "Roggia chicane",
+         "progress_m": 593.7,
+         "speed_m_s": 19.2,
+         "start_index": 6,
+         "status": "crashed",
+         "tightest_radius_m": 17.2,
+         "time_s": 30.63
+        },
+        {
+         "grip_speed_m_s": 15.0,
+         "lap_position_m": 1368.4,
+         "place": "Lesmo 1",
+         "progress_m": 208.2,
+         "speed_m_s": 19.5,
+         "start_index": 7,
+         "status": "crashed",
+         "tightest_radius_m": 24.9,
+         "time_s": 10.77
+        },
+        {
+         "grip_speed_m_s": 14.7,
+         "lap_position_m": 2058.0,
+         "place": "Ascari chicane",
+         "progress_m": 317.8,
+         "speed_m_s": 19.4,
+         "start_index": 8,
+         "status": "crashed",
+         "tightest_radius_m": 24.0,
+         "time_s": 16.33
+        },
+        {
+         "grip_speed_m_s": 12.5,
+         "lap_position_m": 557.9,
+         "place": "T1-T2 chicane",
+         "progress_m": 1138.0,
+         "speed_m_s": 19.2,
+         "start_index": 9,
+         "status": "crashed",
+         "tightest_radius_m": 17.5,
+         "time_s": 59.07
+        }
+       ],
+       "finished": 0,
+       "median_finish_time_s": null,
+       "progress_frac_median": 0.0962,
+       "stalled": 0,
+       "start_speed_m_s": 20.0,
+       "timeout": 0
+      },
+      {
+       "crashed": 10,
+       "crashes": [
+        {
+         "grip_speed_m_s": 12.5,
+         "lap_position_m": 559.0,
+         "place": "T1-T2 chicane",
+         "progress_m": 559.0,
+         "speed_m_s": 19.6,
+         "start_index": 0,
+         "status": "crashed",
+         "tightest_radius_m": 17.5,
+         "time_s": 26.43
+        },
+        {
+         "grip_speed_m_s": 12.4,
+         "lap_position_m": 1173.9,
+         "place": "Roggia chicane",
+         "progress_m": 593.8,
+         "speed_m_s": 19.5,
+         "start_index": 1,
+         "status": "crashed",
+         "tightest_radius_m": 17.2,
+         "time_s": 28.2
+        },
+        {
+         "grip_speed_m_s": 15.0,
+         "lap_position_m": 1355.2,
+         "place": "Lesmo 1",
+         "progress_m": 195.1,
+         "speed_m_s": 21.6,
+         "start_index": 2,
+         "status": "crashed",
+         "tightest_radius_m": 24.9,
+         "time_s": 8.63
+        },
+        {
+         "grip_speed_m_s": 14.7,
+         "lap_position_m": 2054.4,
+         "place": "Ascari chicane",
+         "progress_m": 314.2,
+         "speed_m_s": 20.6,
+         "start_index": 3,
+         "status": "crashed",
+         "tightest_radius_m": 24.0,
+         "time_s": 14.2
+        },
+        {
+         "grip_speed_m_s": 12.5,
+         "lap_position_m": 558.3,
+         "place": "T1-T2 chicane",
+         "progress_m": 1138.3,
+         "speed_m_s": 19.2,
+         "start_index": 4,
+         "status": "crashed",
+         "tightest_radius_m": 17.5,
+         "time_s": 56.7
+        },
+        {
+         "grip_speed_m_s": 12.5,
+         "lap_position_m": 558.9,
+         "place": "T1-T2 chicane",
+         "progress_m": 558.9,
+         "speed_m_s": 19.6,
+         "start_index": 5,
+         "status": "crashed",
+         "tightest_radius_m": 17.5,
+         "time_s": 26.43
+        },
+        {
+         "grip_speed_m_s": 12.4,
+         "lap_position_m": 1173.7,
+         "place": "Roggia chicane",
+         "progress_m": 593.7,
+         "speed_m_s": 19.5,
+         "start_index": 6,
+         "status": "crashed",
+         "tightest_radius_m": 17.2,
+         "time_s": 28.2
+        },
+        {
+         "grip_speed_m_s": 15.5,
+         "lap_position_m": 1182.7,
+         "place": "Roggia chicane",
+         "progress_m": 22.5,
+         "speed_m_s": 24.5,
+         "start_index": 7,
+         "status": "crashed",
+         "tightest_radius_m": 26.7,
+         "time_s": 0.97
+        },
+        {
+         "grip_speed_m_s": 14.7,
+         "lap_position_m": 2054.3,
+         "place": "Ascari chicane",
+         "progress_m": 314.1,
+         "speed_m_s": 20.6,
+         "start_index": 8,
+         "status": "crashed",
+         "tightest_radius_m": 24.0,
+         "time_s": 14.2
+        },
+        {
+         "grip_speed_m_s": 12.5,
+         "lap_position_m": 558.2,
+         "place": "T1-T2 chicane",
+         "progress_m": 1138.3,
+         "speed_m_s": 19.2,
+         "start_index": 9,
+         "status": "crashed",
+         "tightest_radius_m": 17.5,
+         "time_s": 56.7
+        }
+       ],
+       "finished": 0,
+       "median_finish_time_s": null,
+       "progress_frac_median": 0.0964,
+       "stalled": 0,
+       "start_speed_m_s": 25.0,
+       "timeout": 0
+      },
+      {
+       "crashed": 10,
+       "crashes": [
+        {
+         "grip_speed_m_s": 13.3,
+         "lap_position_m": 537.5,
+         "place": "T1-T2 chicane",
+         "progress_m": 537.5,
+         "speed_m_s": 20.3,
+         "start_index": 0,
+         "status": "crashed",
+         "tightest_radius_m": 19.7,
+         "time_s": 23.03
+        },
+        {
+         "grip_speed_m_s": 12.4,
+         "lap_position_m": 1174.4,
+         "place": "Roggia chicane",
+         "progress_m": 594.4,
+         "speed_m_s": 20.0,
+         "start_index": 1,
+         "status": "crashed",
+         "tightest_radius_m": 17.2,
+         "time_s": 25.87
+        },
+        {
+         "grip_speed_m_s": 15.8,
+         "lap_position_m": 1183.7,
+         "place": "Roggia chicane",
+         "progress_m": 23.6,
+         "speed_m_s": 29.1,
+         "start_index": 2,
+         "status": "crashed",
+         "tightest_radius_m": 27.9,
+         "time_s": 0.83
+        },
+        {
+         "grip_speed_m_s": 14.7,
+         "lap_position_m": 2051.9,
+         "place": "Ascari chicane",
+         "progress_m": 311.7,
+         "speed_m_s": 22.3,
+         "start_index": 3,
+         "status": "crashed",
+         "tightest_radius_m": 24.1,
+         "time_s": 12.37
+        },
+        {
+         "grip_speed_m_s": 16.7,
+         "lap_position_m": 2677.1,
+         "place": "Parabolica",
+         "progress_m": 356.8,
+         "speed_m_s": 21.8,
+         "start_index": 4,
+         "status": "crashed",
+         "tightest_radius_m": 31.1,
+         "time_s": 14.4
+        },
+        {
+         "grip_speed_m_s": 13.3,
+         "lap_position_m": 537.4,
+         "place": "T1-T2 chicane",
+         "progress_m": 537.4,
+         "speed_m_s": 20.3,
+         "start_index": 5,
+         "status": "crashed",
+         "tightest_radius_m": 19.7,
+         "time_s": 23.03
+        },
+        {
+         "grip_speed_m_s": 12.4,
+         "lap_position_m": 1174.7,
+         "place": "Roggia chicane",
+         "progress_m": 594.7,
+         "speed_m_s": 20.0,
+         "start_index": 6,
+         "status": "crashed",
+         "tightest_radius_m": 17.2,
+         "time_s": 25.9
+        },
+        {
+         "grip_speed_m_s": 12.4,
+         "lap_position_m": 1178.3,
+         "place": "Roggia chicane",
+         "progress_m": 18.1,
+         "speed_m_s": 29.3,
+         "start_index": 7,
+         "status": "crashed",
+         "tightest_radius_m": 17.2,
+         "time_s": 0.67
+        },
+        {
+         "grip_speed_m_s": 14.7,
+         "lap_position_m": 2051.8,
+         "place": "Ascari chicane",
+         "progress_m": 311.6,
+         "speed_m_s": 22.3,
+         "start_index": 8,
+         "status": "crashed",
+         "tightest_radius_m": 24.1,
+         "time_s": 12.37
+        },
+        {
+         "grip_speed_m_s": 16.8,
+         "lap_position_m": 2677.0,
+         "place": "Parabolica",
+         "progress_m": 356.7,
+         "speed_m_s": 21.8,
+         "start_index": 9,
+         "status": "crashed",
+         "tightest_radius_m": 31.2,
+         "time_s": 14.4
+        }
+       ],
+       "finished": 0,
+       "median_finish_time_s": null,
+       "progress_frac_median": 0.0615,
+       "stalled": 0,
+       "start_speed_m_s": 30.0,
+       "timeout": 0
+      }
+     ],
+     "train_loop_01": [
+      {
+       "crashed": 0,
+       "crashes": [],
+       "finished": 10,
+       "median_finish_time_s": 86.23,
+       "progress_frac_median": 1.0,
+       "stalled": 0,
+       "start_speed_m_s": 0.0,
+       "timeout": 0
+      },
+      {
+       "crashed": 0,
+       "crashes": [],
+       "finished": 10,
+       "median_finish_time_s": 83.63,
+       "progress_frac_median": 1.0,
+       "stalled": 0,
+       "start_speed_m_s": 5.0,
+       "timeout": 0
+      },
+      {
+       "crashed": 0,
+       "crashes": [],
+       "finished": 10,
+       "median_finish_time_s": 81.03,
+       "progress_frac_median": 1.0,
+       "stalled": 0,
+       "start_speed_m_s": 10.0,
+       "timeout": 0
+      },
+      {
+       "crashed": 0,
+       "crashes": [],
+       "finished": 10,
+       "median_finish_time_s": 78.47,
+       "progress_frac_median": 1.0,
+       "stalled": 0,
+       "start_speed_m_s": 15.0,
+       "timeout": 0
+      },
+      {
+       "crashed": 0,
+       "crashes": [],
+       "finished": 10,
+       "median_finish_time_s": 75.97,
+       "progress_frac_median": 1.0,
+       "stalled": 0,
+       "start_speed_m_s": 20.0,
+       "timeout": 0
+      },
+      {
+       "crashed": 10,
+       "crashes": [
+        {
+         "grip_speed_m_s": 17.6,
+         "lap_position_m": 410.0,
+         "place": null,
+         "progress_m": 410.0,
+         "speed_m_s": 20.1,
+         "start_index": 0,
+         "status": "crashed",
+         "tightest_radius_m": 34.3,
+         "time_s": 18.93
+        },
+        {
+         "grip_speed_m_s": 17.6,
+         "lap_position_m": 402.4,
+         "place": null,
+         "progress_m": 256.3,
+         "speed_m_s": 21.0,
+         "start_index": 1,
+         "status": "crashed",
+         "tightest_radius_m": 34.3,
+         "time_s": 11.53
+        },
+        {
+         "grip_speed_m_s": 17.6,
+         "lap_position_m": 405.5,
+         "place": null,
+         "progress_m": 113.2,
+         "speed_m_s": 22.8,
+         "start_index": 2,
+         "status": "crashed",
+         "tightest_radius_m": 34.3,
+         "time_s": 4.87
+        },
+        {
+         "grip_speed_m_s": 15.4,
+         "lap_position_m": 498.8,
+         "place": null,
+         "progress_m": 60.4,
+         "speed_m_s": 23.7,
+         "start_index": 3,
+         "status": "crashed",
+         "tightest_radius_m": 26.4,
+         "time_s": 2.57
+        },
+        {
+         "grip_speed_m_s": 18.0,
+         "lap_position_m": 649.4,
+         "place": null,
+         "progress_m": 64.8,
+         "speed_m_s": 23.6,
+         "start_index": 4,
+         "status": "crashed",
+         "tightest_radius_m": 36.1,
+         "time_s": 2.73
+        },
+        {
+         "grip_speed_m_s": 17.6,
+         "lap_position_m": 409.8,
+         "place": null,
+         "progress_m": 409.8,
+         "speed_m_s": 20.1,
+         "start_index": 5,
+         "status": "crashed",
+         "tightest_radius_m": 34.3,
+         "time_s": 18.93
+        },
+        {
+         "grip_speed_m_s": 17.6,
+         "lap_position_m": 402.7,
+         "place": null,
+         "progress_m": 256.6,
+         "speed_m_s": 21.0,
+         "start_index": 6,
+         "status": "crashed",
+         "tightest_radius_m": 34.3,
+         "time_s": 11.63
+        },
+        {
+         "grip_speed_m_s": 16.2,
+         "lap_position_m": 359.4,
+         "place": null,
+         "progress_m": 67.1,
+         "speed_m_s": 23.5,
+         "start_index": 7,
+         "status": "crashed",
+         "tightest_radius_m": 29.2,
+         "time_s": 2.9
+        },
+        {
+         "grip_speed_m_s": 15.4,
+         "lap_position_m": 494.3,
+         "place": null,
+         "progress_m": 55.8,
+         "speed_m_s": 23.8,
+         "start_index": 8,
+         "status": "crashed",
+         "tightest_radius_m": 26.5,
+         "time_s": 2.4
+        },
+        {
+         "grip_speed_m_s": 18.0,
+         "lap_position_m": 622.8,
+         "place": null,
+         "progress_m": 38.2,
+         "speed_m_s": 24.1,
+         "start_index": 9,
+         "status": "crashed",
+         "tightest_radius_m": 36.1,
+         "time_s": 1.63
+        }
+       ],
+       "finished": 0,
+       "median_finish_time_s": null,
+       "progress_frac_median": 0.0617,
+       "stalled": 0,
+       "start_speed_m_s": 25.0,
+       "timeout": 0
+      },
+      {
+       "crashed": 10,
+       "crashes": [
+        {
+         "grip_speed_m_s": 17.6,
+         "lap_position_m": 402.3,
+         "place": null,
+         "progress_m": 402.3,
+         "speed_m_s": 21.2,
+         "start_index": 0,
+         "status": "crashed",
+         "tightest_radius_m": 34.4,
+         "time_s": 16.7
+        },
+        {
+         "grip_speed_m_s": 19.0,
+         "lap_position_m": 240.9,
+         "place": null,
+         "progress_m": 94.8,
+         "speed_m_s": 26.9,
+         "start_index": 1,
+         "status": "crashed",
+         "tightest_radius_m": 40.0,
+         "time_s": 3.43
+        },
+        {
+         "grip_speed_m_s": 16.2,
+         "lap_position_m": 363.3,
+         "place": null,
+         "progress_m": 71.0,
+         "speed_m_s": 27.6,
+         "start_index": 2,
+         "status": "crashed",
+         "tightest_radius_m": 29.2,
+         "time_s": 2.53
+        },
+        {
+         "grip_speed_m_s": 15.4,
+         "lap_position_m": 493.3,
+         "place": null,
+         "progress_m": 54.9,
+         "speed_m_s": 28.1,
+         "start_index": 3,
+         "status": "crashed",
+         "tightest_radius_m": 26.5,
+         "time_s": 1.97
+        },
+        {
+         "grip_speed_m_s": 18.0,
+         "lap_position_m": 632.4,
+         "place": null,
+         "progress_m": 47.8,
+         "speed_m_s": 28.3,
+         "start_index": 4,
+         "status": "crashed",
+         "tightest_radius_m": 36.1,
+         "time_s": 1.7
+        },
+        {
+         "grip_speed_m_s": 17.6,
+         "lap_position_m": 402.6,
+         "place": null,
+         "progress_m": 402.6,
+         "speed_m_s": 21.2,
+         "start_index": 5,
+         "status": "crashed",
+         "tightest_radius_m": 34.3,
+         "time_s": 16.73
+        },
+        {
+         "grip_speed_m_s": 24.5,
+         "lap_position_m": 184.9,
+         "place": null,
+         "progress_m": 38.7,
+         "speed_m_s": 28.6,
+         "start_index": 6,
+         "status": "crashed",
+         "tightest_radius_m": 66.7,
+         "time_s": 1.37
+        },
+        {
+         "grip_speed_m_s": 22.4,
+         "lap_position_m": 332.1,
+         "place": null,
+         "progress_m": 39.8,
+         "speed_m_s": 28.6,
+         "start_index": 7,
+         "status": "crashed",
+         "tightest_radius_m": 55.6,
+         "time_s": 1.4
+        },
+        {
+         "grip_speed_m_s": 15.4,
+         "lap_position_m": 492.8,
+         "place": null,
+         "progress_m": 54.4,
+         "speed_m_s": 28.1,
+         "start_index": 8,
+         "status": "crashed",
+         "tightest_radius_m": 26.4,
+         "time_s": 1.97
+        },
+        {
+         "grip_speed_m_s": 18.0,
+         "lap_position_m": 618.3,
+         "place": null,
+         "progress_m": 33.7,
+         "speed_m_s": 28.8,
+         "start_index": 9,
+         "status": "crashed",
+         "tightest_radius_m": 36.1,
+         "time_s": 1.2
+        }
+       ],
+       "finished": 0,
+       "median_finish_time_s": null,
+       "progress_frac_median": 0.0374,
+       "stalled": 0,
+       "start_speed_m_s": 30.0,
+       "timeout": 0
+      }
+     ]
+    },
+    "two_neurons": {
+     "monza_cw": [
+      {
+       "crashed": 0,
+       "crashes": [],
+       "finished": 10,
+       "median_finish_time_s": 219.27,
+       "progress_frac_median": 1.0,
+       "stalled": 0,
+       "start_speed_m_s": 0.0,
+       "timeout": 0
+      },
+      {
+       "crashed": 0,
+       "crashes": [],
+       "finished": 10,
+       "median_finish_time_s": 218.67,
+       "progress_frac_median": 1.0,
+       "stalled": 0,
+       "start_speed_m_s": 5.0,
+       "timeout": 0
+      },
+      {
+       "crashed": 0,
+       "crashes": [],
+       "finished": 10,
+       "median_finish_time_s": 218.17,
+       "progress_frac_median": 1.0,
+       "stalled": 0,
+       "start_speed_m_s": 10.0,
+       "timeout": 0
+      },
+      {
+       "crashed": 0,
+       "crashes": [],
+       "finished": 10,
+       "median_finish_time_s": 217.73,
+       "progress_frac_median": 1.0,
+       "stalled": 0,
+       "start_speed_m_s": 15.0,
+       "timeout": 0
+      },
+      {
+       "crashed": 0,
+       "crashes": [],
+       "finished": 10,
+       "median_finish_time_s": 217.4,
+       "progress_frac_median": 1.0,
+       "stalled": 0,
+       "start_speed_m_s": 20.0,
+       "timeout": 0
+      },
+      {
+       "crashed": 0,
+       "crashes": [],
+       "finished": 10,
+       "median_finish_time_s": 217.2,
+       "progress_frac_median": 1.0,
+       "stalled": 0,
+       "start_speed_m_s": 25.0,
+       "timeout": 0
+      },
+      {
+       "crashed": 0,
+       "crashes": [],
+       "finished": 10,
+       "median_finish_time_s": 217.13,
+       "progress_frac_median": 1.0,
+       "stalled": 0,
+       "start_speed_m_s": 30.0,
+       "timeout": 0
+      }
+     ],
+     "train_loop_01": [
+      {
+       "crashed": 0,
+       "crashes": [],
+       "finished": 10,
+       "median_finish_time_s": 60.97,
+       "progress_frac_median": 1.0,
+       "stalled": 0,
+       "start_speed_m_s": 0.0,
+       "timeout": 0
+      },
+      {
+       "crashed": 0,
+       "crashes": [],
+       "finished": 10,
+       "median_finish_time_s": 60.4,
+       "progress_frac_median": 1.0,
+       "stalled": 0,
+       "start_speed_m_s": 5.0,
+       "timeout": 0
+      },
+      {
+       "crashed": 0,
+       "crashes": [],
+       "finished": 10,
+       "median_finish_time_s": 59.93,
+       "progress_frac_median": 1.0,
+       "stalled": 0,
+       "start_speed_m_s": 10.0,
+       "timeout": 0
+      },
+      {
+       "crashed": 0,
+       "crashes": [],
+       "finished": 10,
+       "median_finish_time_s": 59.58,
+       "progress_frac_median": 1.0,
+       "stalled": 0,
+       "start_speed_m_s": 15.0,
+       "timeout": 0
+      },
+      {
+       "crashed": 0,
+       "crashes": [],
+       "finished": 10,
+       "median_finish_time_s": 59.35,
+       "progress_frac_median": 1.0,
+       "stalled": 0,
+       "start_speed_m_s": 20.0,
+       "timeout": 0
+      },
+      {
+       "crashed": 0,
+       "crashes": [],
+       "finished": 10,
+       "median_finish_time_s": 59.18,
+       "progress_frac_median": 1.0,
+       "stalled": 0,
+       "start_speed_m_s": 25.0,
+       "timeout": 0
+      },
+      {
+       "crashed": 0,
+       "crashes": [],
+       "finished": 10,
+       "median_finish_time_s": 59.2,
+       "progress_frac_median": 1.0,
+       "stalled": 0,
+       "start_speed_m_s": 30.0,
+       "timeout": 0
+      }
+     ]
+    }
+   }
   }
  },
  "study": "S1c"

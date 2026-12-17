@@ -3334,3 +3334,18 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   from rest. A sweep capped at 0.40 also cut off drag × 2's windows until a post hoc extension.
 - Open question: should a stall rule give cars a longer run-up? And are physics v1's 9, 0.1 and 16
   realistic at all (the physics-v2 plans in `future/`)?
+
+### 2026-12-17 — Limitation L1.6 — Start at 0 to 30 m/s
+- Concept: initial conditions. A controller is only tested where its tests put it; one that never
+  leaves its operating point by itself may have no way back to it.
+- Key equation(s) in words: with a fixed throttle the extra speed above the cruising speed
+  u · 8 / 0.1 shrinks by e^(−0.1 · t): from 30 m/s at throttle 0.24, 28.97 m/s after 1 s and
+  25.75 m/s after 5 s. Shedding 5 m/s down to 0.8 m/s takes about 20 s, about 400 m.
+- What we observed: the old neuron finishes the loop from 0 to 20 m/s and crashes every drive from
+  25 and 30 m/s, even from 400 m before the tightest bend, which it reaches at 20 to 21 m/s. The
+  braking driver finishes all 140 drives and is at most 2 s faster from a flying start.
+- Surprise or difficulty: a cliff, not a slope: I expected only the starts just before a bend to
+  crash at 25 m/s. The old neuron's cruising speed sits about 1 m/s under what the tightest bend
+  allows, so any extra speed it cannot shed in time is fatal.
+- Open question: do learned drivers with a throttle output (S7 to S10) recover from a flying start
+  as the braking driver does, or did they also only ever see starts from rest?
