@@ -181,3 +181,129 @@ reproduced S3's run, ‖θ‖ 8.3 → 24.4):
   settings, the seeds, the statistics (paired bootstrap of the difference in medians of log₁₀,
   10,000 resamples, seed 2026). The validation set stays S3's 16 points (part 3 enlarges it).
 - **Reproduce:** `uv run python scripts/study_s3b.py --decay`.
+
+### Results (run 2026-12-18, 450 runs, about 1 minute on 11 processes)
+
+**Reproduction.** All 50 runs that S3 also made (the four best rates with a fixed rate on the test
+seeds, the big network with λ = 0) gave S3's stored numbers exactly.
+
+**Learning-rate decay on sine** (median final loss after 3,000 epochs, seeds 5–14; solved = final
+loss below 0.01, of 10; the interval is the paired bootstrap of h = 500 minus the fixed rate in
+log₁₀ final loss):
+
+| Optimiser, rate | Fixed rate | h = 1,000 | h = 500 | h = 250 | h = 500 − fixed (95 %) |
+|---|---|---|---|---|---|
+| RMSProp 0.1 (hovering) | 0.036 (3) | 0.00069 (10) | 0.000038 (10) | **0.000015** (10) | −2.9 [−3.44, −2.28] |
+| RMSProp 0.3 (hovering) | 2.09 (0) | 0.0033 (10) | 0.00037 (10) | **0.000080** (10) | −3.7 [−4.23, −3.08] |
+| RMSProp 1 (hovering) | 22.7 (0) | 0.36 (0) | 0.0081 (7) | **0.00015** (10) | −3.4 [−3.72, −3.05] |
+| RMSProp 3 (hovering) | 427 (0) | 6.2 (0) | 0.13 (0) | **0.052** (0) | −3.5 [−3.69, −3.34] |
+| Adam 1 (hovering) | 0.027 (4) | **0.000060** (8) | 0.00023 (7) | 0.00057 (7) | −2.0 [−2.73, +0.02] |
+| Adam 3 (hovering) | 0.056 (0) | 0.038 (1) | **0.036** (1) | 0.052 (1) | −0.2 [−1.26, +0.04] |
+| SGD 0.03 (best) | **0.0052** (10) | 0.0078 (10) | 0.0096 (6) | 0.013 (1) | +0.27 [+0.24, +0.30] |
+| Momentum 0.1 (best) | **0.000080** (9) | 0.00011 (10) | 0.00090 (10) | 0.0022 (10) | +1.0 [+0.44, +1.41] |
+| RMSProp 0.001 (best) | 0.0017 (10) | **0.0017** (10) | 0.0022 (10) | 0.0047 (9) | +0.14 [+0.07, +0.23] |
+| Adam 0.01 (best) | **0.0000090** (10) | 0.000015 (10) | 0.000073 (10) | 0.00090 (10) | +0.8 [+0.37, +1.21] |
+
+The median tail range (log₁₀ of max / min loss over the last 100 epochs) fell with h = 500 in all
+six hovering conditions: RMSProp 0.1 from 2.74 to 0.41, 0.3 from 2.51 to 0.40, 1 from 1.77 to
+0.81, 3 from 0.74 to 0.31; Adam 1 from 0.70 to 0.0032, Adam 3 from 0.57 to 0.0003. For Adam at 1
+the h = 1,000 interval does lie below 0 (−2.6 [−3.16, −0.56]), and so does h = 250's (−1.7
+[−2.22, −0.03]).
+
+![Median training loss with the rate halving every h steps, against a fixed rate](figures/s3b_part2_lr_decay.png)
+
+**Weight decay on S3's overfitting network** (noisy_sine, [1, 64, 64, 1], Adam 0.01, 5,000
+epochs, seeds 0–9; medians; ‖θ‖ was 8.2 at the start of every run; the interval is the paired
+bootstrap of λ minus λ = 0 in log₁₀ final validation loss):
+
+| λ | ‖θ‖ at the end | Final training loss | Best validation loss (epoch) | Final validation loss | Ratio final / best | Final validation − λ 0 (95 %) |
+|---|---|---|---|---|---|---|
+| 0 | 27.5 | 0.011 | 0.039 (520) | 0.097 | 2.49 | |
+| 0.001 | 27.1 | 0.011 | 0.039 (463) | 0.099 | 2.54 | +0.01 [−0.03, +0.03] |
+| 0.01 | 25.2 | 0.012 | 0.039 (466) | 0.091 | 2.63 | −0.03 [−0.09, +0.02] |
+| 0.1 | 14.8 | 0.028 | 0.039 (478) | 0.059 | 1.40 | −0.21 [−0.42, −0.04] |
+| 1 | 5.1 | 0.044 | 0.038 (2,760) | **0.050** | **1.21** | −0.29 [−0.49, −0.13] |
+
+![Weight decay: validation and training loss, final weight size and overfitting ratio](figures/s3b_part2_weight_decay.png)
+
+### The hypotheses
+
+- **H5 (reproduction): holds.** 50 of 50.
+- **H6 (decay lowers the loss where a fixed rate hovered, in at least 5 of 6): fails, 4 of 6.**
+  RMSProp's four hovering rates all fell by a factor 900 to 5,700 with h = 500, with intervals far
+  below 0. Adam at 1 fell from 0.027 to 0.00023 (a factor 120), but on two seeds it stayed near 0.03
+  and on one it got worse (0.0018 → 0.055), so the interval just touches 0 (upper end +0.02); with h = 1,000 or 250 it lies below 0. Adam at 3
+  did not improve: it ends near 0.04–0.05 whatever h.
+- **H7 (decay settles): holds.** The tail range fell in all six.
+- **H8 (10–100 times too large rates are rescued): holds,** and more than rescued. RMSProp at 0.1
+  with h = 250 ends at 0.000015, more than 100 times *below* RMSProp's best fixed rate (0.0017) and
+  near Adam's best (0.0000090). RMSProp at 0.3 ends at 0.000080 (h = 250), Adam at 1 at 0.000060
+  (h = 1,000), within a factor 7 of Adam's best.
+- **H9 (1,000–3,000 times too large rates are not rescued): fails** for RMSProp at 1, which with
+  h = 250 ends at 0.00015 and solves 10 of 10; RMSProp at 3 stays above 0.01 at every h (0.052 at
+  best), as predicted. The post hoc look below shows where the line falls.
+- **H10 (decay slows what was still descending): holds.** SGD, Momentum and RMSProp at their best
+  rates all end higher with h = 500, the more so the shorter h.
+- **H11 (Adam settles further at its best rate): fails.** h = 1,000 ends at 0.000015 against the
+  fixed rate's 0.0000090; the interval contains 0 (−0.17 to +0.62). Adam at its best rate is still
+  descending at epoch 3,000 (the figure's last panel), like the other three, so decay only slows it.
+- **H12 (smaller weights): holds.** 27.5, 27.1, 25.2, 14.8, 5.1.
+- **H13 (less overfitting): fails as written.** At λ = 0.1 the ratio is 1.40, below 1.5 as
+  predicted, but at λ = 0.01 it is 2.63, not below λ 0's 2.49: a pull of 0.01 changes the weights
+  by under 10 % and the overfitting not at all.
+- **H14 (better validation): holds** at λ = 0.1 and 1: the final validation loss falls from 0.097
+  to 0.059 and 0.050, with intervals below 0.
+- **H15 (too much underfits): holds, narrowly.** At λ = 1 the final training loss is 0.044, just
+  above the noise level 0.04, against 0.011 without decay: the network can no longer fit the noise,
+  and fits about the true curve.
+
+### Post hoc: why some too-large rates are rescued and others are not
+
+*Not planned before the runs; added after seeing H9 fail and Adam at 3 not improve.* Every run of
+the six hovering conditions with a fixed rate and with h = 250, and of the four best rates with a
+fixed rate, was made again (160 runs, every final loss equal to part 2's), counting at epochs 100,
+500 and 3,000 the *pinned* hidden units: those with |tanh(w·x + b)| > 0.99 at every training input,
+so stuck at +1 or −1 with a slope 1 − tanh² below 0.02 everywhere, which almost no gradient
+reaches. (A first version counted *flat* units, whose output changes by less than 0.1 over the
+inputs; it also counted units switched off by small weights, which can come back, and was
+replaced before any conclusion was drawn.) Medians over seeds 5–14, of 16 hidden units
+(`uv run python scripts/study_s3b.py --decay-posthoc`):
+
+| Condition | Pinned at epoch 100 | 500 | 3,000 | Final loss |
+|---|---|---|---|---|
+| The four best rates, fixed | 0 | 0 | 0 | 0.0000090–0.0052 |
+| RMSProp 0.1 and 0.3, fixed / h = 250 | 0 | 0 | 0–1 / 0 | 0.036, 2.09 / 0.000015, 0.000080 |
+| Adam 1, fixed / h = 250 | 2 / 2.5 | 2 / 2 | 5.5 / 2 | 0.027 / 0.00057 |
+| RMSProp 1, fixed / h = 250 | 8 / 7 | 7 / 2.5 | 5 / 2.5 | 22.7 / 0.00015 |
+| Adam 3, fixed / h = 250 | 7.5 / 7 | 7.5 / 7 | 7.5 / 6.5 | 0.056 / 0.052 |
+| RMSProp 3, fixed / h = 250 | 12 / 10 | 12.5 / 10.5 | 14 / 9.5 | 427 / 0.052 |
+
+At the rates of 1 and 3 the first hundred steps pin about half of the hidden units or more (their
+biases reach 20–40). With the rate decaying, RMSProp at 1 frees most of them again by epoch 500
+(7 → 2.5) and solves every seed; at 3, RMSProp and Adam keep 7 to 10 pinned to the end and fail.
+Over all 160 runs, 30 of the 76 that ended above 0.01 had 8 or more pinned units, against 1 of the
+84 that ended below it. So decay rescues a too-large rate when the early steps have not pinned too
+many units, and cannot revive units once they stay pinned; the other failures (RMSProp at 0.1 and
+0.3 with a fixed rate) are hovering, not pinning. Why RMSProp at 1 frees its units and Adam at 3
+does not was not examined; a likely reason is that RMSProp divides each step by the root mean square
+of recent gradients alone, so even a pinned unit's tiny gradients make steps of about η, while
+Adam's first moment averages them towards zero.
+
+### Conclusion of part 2
+
+- **Both settings do what they are for.** With the rate halving every 250–1,000 steps, RMSProp
+  and Adam stop hovering (the tail range falls in every hovering condition) and, at the best h,
+  end 400 to over 10,000 times lower, except Adam at 3; RMSProp started at 0.1 and decayed ends 100 times below RMSProp's best fixed rate,
+  near Adam's best. Weight decay shrinks the weights in order of λ and, at λ = 0.1 and 1, lowers
+  the final validation loss by a factor 1.6 to 1.9 and the overfitting ratio from 2.5 to 1.2–1.4.
+- **Neither is free.** Where the fixed rate was already the best and the run was still descending
+  at epoch 3,000 (all four optimisers here), decay only slows it, and the shorter h the more (SGD
+  0.0052 → 0.013 with h = 250). Weight decay does not find a better fit (the best validation loss
+  is 0.038–0.039 at every λ); it stops the fit from getting worse later, and at λ = 1 it keeps the
+  network from fitting even its training points below the noise level.
+- **Decay cannot repair everything a too-large rate breaks.** Steps of size 3 pin most hidden
+  units in the first hundred epochs; a decaying rate does not free them (post hoc).
+- So decay is a tool for runs whose rate is too large for the end of training, not a free
+  improvement of a well-chosen one; and λ must be large enough to change the weights noticeably
+  (here 0.1 and above with Adam at 0.01) before it changes overfitting. Both are now available to
+  every learner for L6.4 and L9.3; their best values there must be found there.

@@ -542,11 +542,20 @@ training:
 optimizer:                 # required; name and learning_rate (> 0) are required
   name: sgd                # sgd | momentum (beta) | rmsprop (rho, eps) | adam (beta1, beta2, eps)
   learning_rate: 0.05
+  lr_half_life: null       # any optimizer: null (constant) or h > 0 steps (L4.2, ADR-103)
+  weight_decay: 0.0        # any optimizer: λ >= 0, decoupled (L4.2, ADR-103)
 ```
 
 Only the named optimizer's own settings are allowed; their defaults are those of `core/optim`
-(momentum β 0.9; RMSProp ρ 0.9, ε 1e-8; Adam β₁ 0.9, β₂ 0.999, ε 1e-8). A run folder's
-`config.yaml` holds the *resolved* config (this format, every default written out), so
+(momentum β 0.9; RMSProp ρ 0.9, ε 1e-8; Adam β₁ 0.9, β₂ 0.999, ε 1e-8). Since limitation L4.2
+(ADR-103) every optimizer section, here and in every other method's config (imitation, DAgger, ES,
+REINFORCE, actor-critic, PPO and its critic), also takes `lr_half_life` h (the rate of step t is
+η · 2^(−(t − 1)/h); null, the default, keeps it constant) and `weight_decay` λ (after the
+optimizer's own update every weight and bias also moves by −η_t · λ · θ, θ its value before the
+step; 0, the default, is none); `core/optim/decay.py` applies both around any optimizer's step.
+A run folder's `config.yaml` holds the *resolved* config (this format, every default written out,
+except these two, which are written only when switched on, so a run without them stores what it
+stored before them), so
 `nd train --config runs/<id>/config.yaml` re-creates the run. Toy run folders written before task
 4.6b hold the learner's flat `ToyConfig` dictionary; they are still read (converted on load).
 `nd train --config FILE [--seed S] [--tag T] [--epochs E] [--runs-dir D]` overrides `seed`, `tag`

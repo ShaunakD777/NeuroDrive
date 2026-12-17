@@ -101,3 +101,15 @@ def test_no_weight_decay_is_s3s_overfitting_run(study):
     old = next(r for r in study.s3()["runs"]["overfit"] if r["network"] == "big" and r["seed"] == 0)
     for key in ("best_val_epoch", "best_val", "final_val", "final_train", "ratio"):
         assert study.sig(run[key]) == old[key]
+
+
+def test_pinned_units_worked_example(study):
+    """Inputs -1, 0, 1. Unit 1: w 0, b 5 → tanh 5 = 0.9999 everywhere: pinned. Unit 2: w 1, b 0
+    → −0.76, 0, 0.76: not pinned. Unit 3: w 0, b 0 → 0 everywhere: flat but not pinned."""
+
+    class Net:
+        weights = [np.array([[0.0], [1.0], [0.0]])]
+        biases = [np.array([5.0, 0.0, 0.0])]
+
+    x = np.array([[-1.0], [0.0], [1.0]])
+    assert study.pinned_units(Net(), x) == 1

@@ -4,6 +4,7 @@ Run from the repository root:
 
     uv run python scripts/study_s3b.py --rmsprop             # part 1 (L4.1): RMSProp's small rates
     uv run python scripts/study_s3b.py --decay               # part 2 (L4.2): both kinds of decay
+    uv run python scripts/study_s3b.py --decay-posthoc       # part 2, post hoc: pinned hidden units
     uv run --with matplotlib python scripts/study_s3b.py --figures   # redraw from the results
 
 S3 (task 4.8) trained the sine network [1, 16, 1] with SGD, Momentum, RMSProp and Adam at eight
@@ -539,6 +540,97 @@ def judge_part2(p: dict) -> dict:
     }
 
 
+PINNED = 0.99  # a hidden unit with |tanh| above this for every input is "pinned" at ±1
+
+
+def pinned_units(network, x) -> int:
+    """How many hidden units of a one-hidden-layer network sit at +1 or −1 for every training
+    input: |tanh(w·x + b)| > ``PINNED`` everywhere. Their slope 1 − tanh² is below 0.02 at every
+    input, so almost no gradient reaches their weights and they stay pinned. (A first version of
+    this post hoc look counted *flat* units, output range below 0.1; that also counted units
+    switched off by small weights, whose slope is near 1 and which can come back.)"""
+    out = np.tanh(np.asarray(x) @ network.weights[0].T + network.biases[0])
+    return int(np.sum(np.abs(out).min(axis=0) > PINNED))
+
+
+def posthoc_one(key: tuple[str, float, int | None, int]) -> dict:
+    """Post hoc (after part 2's results): one decay run again, with its pinned hidden units."""
+    optimizer, lr, half_life, seed = key
+    settings = {} if half_life is None else {"lr_half_life": half_life}
+    config = ToyConfig.for_task(
+        "sine",
+        optimizer=optimizer,
+        learning_rate=lr,
+        seed=seed,
+        epochs=EPOCHS,
+        optimizer_settings=settings,
+    )
+    learner = ToyLearner(config, make_rng(seed))
+    pinned_at = {}
+    for epoch in range(1, EPOCHS + 1):
+        learner.train_unit()
+        if epoch in (100, 500, EPOCHS):
+            pinned_at[epoch] = pinned_units(learner.network, learner.x_train)
+    return {
+        "optimizer": optimizer,
+        "lr": lr,
+        "half_life": half_life,
+        "seed": seed,
+        "final": learner.loss(),
+        "pinned": pinned_at,
+        "largest_bias": float(np.abs(learner.network.biases[0]).max()),
+    }
+
+
+def run_part2_posthoc(part2: dict, workers: int) -> dict:
+    """Post hoc: pinned hidden units at epochs 100, 500 and 3,000 in the hovering conditions, fixed
+    rate and h = 250, and at the best rates with a fixed rate, seeds 5-14."""
+    hovering = [tuple(c) for c in part2["design"]["hovering"]]
+    best = [tuple(c) for c in part2["design"]["best"]]
+    keys = [(o, lr, h, s) for o, lr in hovering for h in (None, 250) for s in TEST_SEEDS]
+    keys += [(o, lr, None, s) for o, lr in best for s in TEST_SEEDS]
+    runs = run_all(posthoc_one, keys, workers)
+    stored = {
+        (r["optimizer"], r["lr"], r["half_life"], r["seed"]): r for r in part2["runs"]["decay"]
+    }
+    same = sum(
+        sig(r["final"]) == stored[(r["optimizer"], r["lr"], r["half_life"], r["seed"])]["final"]
+        for r in runs
+    )
+    cells = {}
+    for o, lr in hovering + best:
+        for h in (None, 250):
+            rs = [r for r in runs if (r["optimizer"], r["lr"], r["half_life"]) == (o, lr, h)]
+            if not rs:
+                continue
+            cells[f"{o}|{lr}|{'fixed' if h is None else f'h{h}'}"] = {
+                "median_final": float(np.median([r["final"] for r in rs])),
+                "median_pinned": {
+                    e: float(np.median([r["pinned"][e] for r in rs])) for e in (100, 500, EPOCHS)
+                },
+                "median_largest_bias": float(np.median([r["largest_bias"] for r in rs])),
+            }
+    finals = np.array([r["final"] for r in runs])
+    pins = np.array([r["pinned"][EPOCHS] for r in runs])
+    return as_json(
+        {
+            "post_hoc": True,
+            "pinned_threshold": PINNED,
+            "hidden_units": 16,
+            "reproduced_final": {"same": same, "of": len(runs)},
+            "cells": cells,
+            "runs_above_0_01_with_8_or_more_pinned": int(
+                np.sum((finals > THRESHOLD) & (pins >= 8))
+            ),
+            "runs_above_0_01": int(np.sum(finals > THRESHOLD)),
+            "runs_below_0_01_with_8_or_more_pinned": int(
+                np.sum((finals < THRESHOLD) & (pins >= 8))
+            ),
+            "runs_below_0_01": int(np.sum(finals < THRESHOLD)),
+        }
+    )
+
+
 def num(x) -> float:
     """A JSON number back as a float ("inf" -> inf)."""
     return math.inf if x == "inf" else float(x)
@@ -632,7 +724,7 @@ def figure_part2(p: dict) -> None:
     x = np.arange(len(lams))
     for ax, key, label in (
         (axes[1], "final_norm", "‖θ‖ after 5,000 epochs"),
-        (axes[2], "ratio", "overfitting ratio: final / best validation loss"),
+        (axes[2], "ratio", "final / best validation loss"),
     ):
         med = [w[str(lam)][key]["median"] for lam in lams]
         lo = [w[str(lam)][key]["q1"] for lam in lams]
@@ -663,6 +755,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--rmsprop", action="store_true", help="part 1 (L4.1): RMSProp")
     parser.add_argument("--decay", action="store_true", help="part 2 (L4.2): both decays")
+    parser.add_argument("--decay-posthoc", action="store_true", help="part 2: pinned units")
     parser.add_argument("--figures", action="store_true", help="draw the figures")
     parser.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 1))
     args = parser.parse_args()
@@ -674,7 +767,10 @@ def main() -> None:
         results["part1_rmsprop_small_rates"] = run_part1(args.workers)
     if args.decay:
         results["part2_decay"] = run_part2(args.workers)
-    if args.rmsprop or args.decay:
+    if args.decay_posthoc:
+        results["part2_decay_posthoc"] = run_part2_posthoc(results["part2_decay"], args.workers)
+        print(json.dumps({k: v for k, v in results["part2_decay_posthoc"].items()}, indent=1))
+    if args.rmsprop or args.decay or args.decay_posthoc:
         text = json.dumps(results, indent=1) + "\n"
         RESULTS_FILE.write_text(text, encoding="utf-8", newline="\n")
     for key, part in results.items():

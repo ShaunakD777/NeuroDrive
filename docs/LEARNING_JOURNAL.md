@@ -3527,3 +3527,21 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Surprise or difficulty: I expected 0.0003 to win by hovering closer; it arrived (epoch 946) but
   improved too slowly afterwards. What keeps RMSProp behind Adam is direction, not step size.
 - Open question: would RMSProp with a decaying rate (L4.2) close the gap to Adam?
+
+### 2026-12-18 — Limitation L4.2 — Add learning-rate decay and weight decay
+- Concept: the learning rate as a schedule, and regularisation as a pull towards zero. A rate that
+  falls over time can take big steps early and still settle; weight decay shrinks every weight a
+  little each step, so only weights the data keeps pushing stay large.
+- Key equation(s) in words: η_t = η₀ · 2^(−(t − 1)/h): with η₀ 0.01 and h 1,000, steps 1, 1,001
+  and 2,001 use 0.01, 0.005 and 0.0025. Decoupled weight decay: θ ← θ − (the optimiser's step) −
+  η_t λ θ; θ = 2, gradient 0, η 0.1, λ 0.5 → 1.9, then 1.805 (a factor 0.95 a step).
+- What we observed: both now exist for every optimiser and every config (ADR-103), switched off by
+  default, so every old run and config is unchanged (S3 reproduced, 50 runs). On sine, decay turned
+  RMSProp's hovering at 0.1 (0.036) into 0.000015, 100 times below its best fixed rate and near
+  Adam's best; it rescued rates up to 1 but not 3. On S3's overfitting network, λ = 0.1 and 1 cut
+  the final validation loss from 0.097 to 0.059 and 0.050.
+- Surprise or difficulty: decay never helped at a rate that was already the best, not even Adam's:
+  all four were still descending at epoch 3,000, so a smaller rate only slowed them. And λ = 0.01
+  did nothing to overfitting: the pull must be big enough to change the weights noticeably.
+- Open question: why does RMSProp free its pinned units after a too-large start while Adam does not?
+  Our guess is Adam's first moment averaging the pinned units' tiny, noisy gradients to zero.
