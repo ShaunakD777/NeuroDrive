@@ -614,3 +614,67 @@ same warning (slow down when the wall comes closer) absorbed most of the harm. A
 way to correct its mistakes survives noise that a precise but rigid one does not. It also warns
 against blaming the most visible number: S12's explanation for the neuron's fragility was
 reasonable, and this part shows it was only part of the story.
+
+---
+
+## Part 5 — Physics values (limitation L1.5)
+
+### Question and hypotheses
+
+**Question.** Physics v1's grip (9 m/s²), drag (0.1 per second) and brakes (16 m/s²) were chosen
+once in task 1.3 and never checked. Which conclusions of Phase 1 and S1c are about driving, and
+which are about these three numbers?
+
+**The changes**, one at a time (`env/disturb.changed_car`, as in S12): grip × 0.75, 0.9, 1.1, 1.25;
+drag × 0.5, 0.75, 1.5, 2; brakes × 0.5, 0.25. Grip speed in a bend of radius r is
+√(a_lat_max · r), so it scales with √f: a 22.5 m bend allows 14.2 m/s, 12.3 m/s at grip × 0.75,
+15.9 m/s at × 1.25. A fixed throttle t cruises at t · 8 / k, so with drag × f the same speed needs
+f times the throttle. A fixed throttle never brakes, so the brake changes only touch the braking
+driver.
+
+**The four conclusions tested:**
+- **C1 (S1).** The old neuron (tanh ±12) at throttle 0.24 finishes `train_loop_01` from all ten
+  starts, and some window of fixed throttles does.
+- **C2 (S1b).** No fixed throttle lets the old neuron finish `monza_cw` from all ten starts within
+  363 s.
+- **C3 (S1c part 1).** The braking driver finishes `monza_cw` and `train_loop_01` from all ten starts.
+- **C4 (S1c part 3).** With the ±30° rays (w = 2), some fixed throttle finishes `monza_cw` from all
+  ten starts.
+
+**Hypotheses** (written 2026-12-17, before any run of this part; the L1.5 Brief states the same):
+
+- **H1 (C1's throttle, not its window).** The old neuron at 0.24 fails the loop with grip × 0.9 and
+  × 0.75 (as S12 found for 0.9) and with drag × 0.5 (it would cruise at 30 m/s), and with no other
+  change; for every changed car some fixed throttle still finishes the loop from all ten starts.
+- **H2 (C2 depends on grip only).** The old neuron finishes `monza_cw` at some fixed throttle with
+  grip × 1.25 (about 17 m/s safe, where 16.4 m/s is needed), and with no other change.
+- **H3 (C3 is robust).** The braking driver finishes both tracks 10 of 10 with every change except
+  possibly grip × 0.75 and brakes × 0.25.
+- **H4 (C4 is robust).** The ±30° driver finishes `monza_cw` at some fixed throttle with every change
+  except possibly grip × 0.75.
+- **H5 (drag moves the throttle, not the speed).** For each drag change the old neuron's fastest safe
+  throttle on `monza_cw` is within 15 % of 0.19 × f.
+
+**The verdict of L1.5** follows its Brief: ◑ partly cleared when the known numbers come back, every
+conclusion has a verdict for every change, and the tests pass. What would remain is whether physics
+v1's values are realistic, and the engine's acceleration, which is not varied.
+
+### What changed versus what was held fixed
+
+- **Changed:** one car constant at a time; for the fixed-throttle drivers also the throttle (loop
+  0.10 to 0.40 in steps of 0.01, `monza_cw` 0.10 to 0.40 in steps of 0.005).
+- **Held fixed:** the drivers (old neuron, the ±30° driver of part 3 with w = 2, the braking driver
+  of part 1), the engine (8 m/s²), the top speed, observation v1, the exam's rules and starts.
+
+### Setup
+
+1. **Reproduce** with physics v1: the old neuron's loop rows at 0.20 to 0.25 equal S1b's re-check;
+   fastest safe throttles 0.19 (old neuron) and 0.235 (±30° rays) on `monza_cw`; the braking driver
+   10 of 10 on both tracks, 219.27 s on Monza. And S12's mean progress of the old neuron on the loop
+   with grip × 0.9 and drag × 0.5, 0.75, 1.5, 2.
+2. **Per changed car:** the throttle sweeps of the old neuron (loop, `monza_cw`) and the ±30° driver
+   (`monza_cw`), all in one world per sweep (the evolution scorer's loop with a car argument); the
+   braking driver on both tracks.
+3. **Replay** the braking driver's first failure under the first change that breaks C3.
+
+Command: `uv run python scripts/study_s1c.py --physics`.

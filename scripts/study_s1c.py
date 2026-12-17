@@ -27,6 +27,10 @@ fixed throttle: ``--inputs`` finds each one's fastest safe throttle on ``monza_c
 noisy distance sensors of task 12.2 (``env/disturb.NoisySensors``), sigma 0.25 to 8 m, ten seeds a
 level, on both training tracks: ``--noise`` (about 15 min) first reproduces S12's numbers.
 
+**Part 5, physics values (limitation L1.5).** Four conclusions of Phase 1 and S1c driven again with
+the car's grip, drag or brakes changed one at a time (``env/disturb.changed_car``): ``--physics``
+(about 25 min) first reproduces the known numbers and S12's changed-car numbers.
+
 Run from the repository root:
 
     uv run python scripts/study_s1c.py --drive          # part 1's drives, about 3 minutes
@@ -69,12 +73,15 @@ from study_s1b import (
 from neurodrive.core.activations import sigmoid
 from neurodrive.core.nn.forward import forward
 from neurodrive.core.nn.network import Network
+from neurodrive.core.nn.population import Population
 from neurodrive.core.nn.spec import NetworkSpec
 from neurodrive.core.rng import child_rng, make_rng
-from neurodrive.env.disturb import NoisySensors
+from neurodrive.env.car import DEFAULT_PARAMS, CarParams
+from neurodrive.env.disturb import NoisySensors, changed_car
 from neurodrive.env.episode import run_episode
-from neurodrive.env.policies import MLPPolicy, NeuronPolicy
-from neurodrive.env.world import World
+from neurodrive.env.policies import MLPPolicy, NeuronPolicy, PopulationPolicy
+from neurodrive.env.sensors import OBSERVATION_SIZE, build_observation, edge_grid
+from neurodrive.env.world import Status, World, WorldConfig
 from neurodrive.experiment.baselines import (
     TWO_NEURONS_FILE,
     hand_neuron_network,
@@ -1551,6 +1558,310 @@ def print_part4(part: dict) -> None:
         print(f"  part 4 {h}: {'supported' if v['supported'] else 'not supported'}")
 
 
+# ── part 5: physics values (limitation L1.5) ────────────────────────────────────────────────
+
+PART5 = "part5_physics"
+CHANGES = (  # one car constant at a time: (name, factor)
+    ("grip", 0.75),
+    ("grip", 0.9),
+    ("grip", 1.1),
+    ("grip", 1.25),
+    ("drag", 0.5),
+    ("drag", 0.75),
+    ("drag", 1.5),
+    ("drag", 2.0),
+    ("brakes", 0.5),
+    ("brakes", 0.25),
+)
+LOOP_THROTTLES = tuple(round(0.10 + 0.01 * i, 2) for i in range(31))  # 0.10 .. 0.40
+MONZA_THROTTLES = tuple(round(0.10 + 0.005 * i, 3) for i in range(61))  # 0.10 .. 0.40
+RAYS_30_WEIGHT = 2.0  # part 3's best ±30° driver
+S1_RECHECK_THROTTLES = (0.2, 0.21, 0.22, 0.23, 0.24, 0.25)  # in both LOOP_THROTTLES and S1b
+CONCLUSIONS = ("C1", "C2", "C3", "C4")
+
+
+def car_of(change: tuple[str, float] | None) -> CarParams:
+    """Physics v1's car, or the car with one constant multiplied (``env/disturb.changed_car``)."""
+    return DEFAULT_PARAMS if change is None else changed_car({change[0]: change[1]})
+
+
+def drive_with(networks: list[Network], track_name: str, params: CarParams) -> list[dict]:
+    """Every network from the ten exam-like starts of ``track_name``, all in one world, with the
+    car ``params``: the loop of ``random_search.drive_population`` with a car argument.
+
+    Car j is network j // 10 on start j % 10. Returns one ``track_row`` per network.
+    """
+    track = load(track_name)
+    settings = RandomSearchSettings(spec=SPEC)
+    s0, lateral = settings.starts(track.length)
+    n, s = len(networks), len(s0)
+    genomes = np.stack([net.flatten() for net in networks])
+    policy = PopulationPolicy(Population.from_genomes(SPEC, np.repeat(genomes, s, 0)))
+    world = World(track, WorldConfig.for_track(track, settings.target_laps), params)
+    world.reset(s0=np.tile(s0, n), lateral=np.tile(lateral, n))
+    segments = edge_grid(track)
+    obs = np.zeros((world.n, OBSERVATION_SIZE))
+    finish_step = np.full(world.n, -1)
+    while not world.done:
+        run = world.running
+        cars = world.cars
+        obs[run] = build_observation(
+            segments,
+            cars.x[run],
+            cars.y[run],
+            cars.psi[run],
+            cars.v[run],
+            world.road_heading[run],
+            world.params.v_max,
+        )
+        action = np.clip(policy.act(obs), -1.0, 1.0)
+        world.step(action[:, 0], action[:, 1])
+        finished = (world.status == Status.FINISHED) & (finish_step < 0)
+        finish_step[finished] = world.step_count
+    progress = np.clip(world.progress / (settings.target_laps * track.length), 0.0, 1.0)
+    finish_time = np.where(world.status == Status.FINISHED, finish_step * world.dt, np.nan)
+    status = world.status.reshape(n, s)
+    return [
+        track_row(status[i], progress.reshape(n, s)[i], finish_time.reshape(n, s)[i])
+        for i in range(n)
+    ]
+
+
+def window_of(rows: list[dict]) -> dict:
+    """A throttle sweep summarised: the throttles that finish all ten starts, the fastest safe
+    throttle (S1b's rule) and the fastest median finish time."""
+    full = [r["throttle"] for r in rows if r["finished"] == 10]
+    times = [r["median_finish_time_s"] for r in rows if r["finished"] == 10]
+    return {
+        "full_finish_throttles": full,
+        "window": [min(full), max(full)] if full else None,
+        "fastest_safe": fastest_safe_of(rows),
+        "fastest_full_finish_s": min(times) if times else None,
+    }
+
+
+def sweep_with(driver: str, track_name: str, params: CarParams) -> list[dict]:
+    """The old neuron (``"old"``) or the ±30° driver (``"rays_30"``) at every throttle of the
+    track's sweep, with the car ``params``."""
+    throttles = LOOP_THROTTLES if track_name == LOOP else MONZA_THROTTLES
+    addition, weight = (None, 0.0) if driver == "old" else ("rays_30", RAYS_30_WEIGHT)
+    rows = drive_with(
+        [steering_network(addition, weight, t) for t in throttles], track_name, params
+    )
+    return [{"throttle": t, **row} for t, row in zip(throttles, rows, strict=True)]
+
+
+def braking_with(params: CarParams) -> dict:
+    """The braking driver on both training tracks, one exam-like batch each."""
+    net = driver_network("two_neurons")
+    return {name: drive_with([net], name, params)[0] for name in TRAINING_TRACKS}
+
+
+def car_results(change: tuple[str, float] | None) -> dict:
+    """Every drive of part 5 for one car: sweeps of the fixed-throttle drivers (not for a brake
+    change: a fixed throttle never brakes) and the braking driver."""
+    params = car_of(change)
+    out = {"braking": braking_with(params)}
+    if change is None or change[0] != "brakes":
+        out["old_loop"] = sweep_with("old", LOOP, params)
+        out["old_monza"] = sweep_with("old", MONZA, params)
+        out["rays_30_monza"] = sweep_with("rays_30", MONZA, params)
+        for key in ("old_loop", "old_monza", "rays_30_monza"):
+            out[f"{key}_summary"] = window_of(out[key])
+    return out
+
+
+def verdicts(car: dict) -> dict:
+    """C1 to C4 for one car: True when the conclusion holds, None when not driven."""
+    if "old_loop" not in car:
+        c1 = c2 = c4 = None
+    else:
+        at_024 = next(r for r in car["old_loop"] if r["throttle"] == OLD_THROTTLE)
+        c1 = at_024["finished"] == 10 and car["old_loop_summary"]["window"] is not None
+        c2 = car["old_monza_summary"]["window"] is None
+        c4 = car["rays_30_monza_summary"]["window"] is not None
+    c3 = all(car["braking"][name]["finished"] == 10 for name in TRAINING_TRACKS)
+    return {"C1": c1, "C2": c2, "C3": c3, "C4": c4}
+
+
+def reproduce_part5(reference: dict) -> dict:
+    """Step 2: factor 1 gives the known numbers; S12's changed-car numbers come back."""
+    s1b = json.loads(S1B_RESULTS.read_text(encoding="utf-8"))["s1_recheck"]["rows"]
+    checks = {}
+    for t in S1_RECHECK_THROTTLES:
+        want = next(r for r in s1b if abs(r["throttle"] - t) < 1e-9)
+        got = next(r for r in reference["old_loop"] if r["throttle"] == t)
+        keys = ("finished", "crashed", "stalled", "timeout", "progress_frac_median")
+        checks[f"S1b re-check, loop {t}"] = all(got[k] == want[k] for k in keys)
+    checks["old neuron, monza_cw fastest safe 0.19"] = (
+        reference["old_monza_summary"]["fastest_safe"] == 0.19
+    )
+    checks["±30° driver, monza_cw fastest safe 0.235"] = (
+        reference["rays_30_monza_summary"]["fastest_safe"] == 0.235
+    )
+    braking = reference["braking"]
+    checks["braking driver 10 / 10 on both, 219.27 s on monza_cw"] = (
+        braking[LOOP]["finished"] == 10
+        and braking[MONZA]["finished"] == 10
+        and braking[MONZA]["median_finish_time_s"] == 219.27
+    )
+    import study_s12 as s12
+
+    stored = json.loads((ROOT / "docs" / "studies" / "S12_results.json").read_text("utf-8"))
+    by_size = stored["baselines"]["hand_neuron"]["by_size"]
+    net = driver_network("hand_neuron")
+    for kind, factors in (("grip", (0.9,)), ("drag", (0.5, 0.75, 1.5, 2.0))):
+        for f in factors:
+            world = s12.world_for(s12.Condition(kind, f))
+            rec = run_episode(world, MLPPolicy(net))
+            got = float(np.mean([e["progress_frac"] for e in s12.kept_episodes(rec)]))
+            want = by_size[kind][s12.CAR[kind].index(f)]["median"]
+            checks[f"S12 {kind} x{f:g}"] = abs(got - want) < 1e-12
+    for name, ok in checks.items():
+        print(f"  reproduce  {'same' if ok else 'DIFFERS'}  {name}")
+    if not all(checks.values()):
+        raise SystemExit("the known numbers did not come back: stop (L1.5 escalation)")
+    return {"all_same": True, "checks": checks}
+
+
+def physics_failure(change: tuple[str, float]) -> dict:
+    """Step 7: the braking driver's first failed car under ``change``: where, how fast."""
+    params = car_of(change)
+    for name in TRAINING_TRACKS:
+        track = load(name)
+        world = World(track, rules(track), params)
+        s0, lateral = exam_starts(track.length)
+        world.reset(s0=s0, lateral=lateral)
+        rec = run_episode(world, MLPPolicy(driver_network("two_neurons")))
+        failed = [i for i in range(10) if STATUS_NAMES[int(rec.status[i])] != "finished"]
+        if failed:
+            last = {i: int(np.flatnonzero(rec.alive[:, i])[-1]) for i in failed}
+            car = min(failed, key=lambda i: last[i])
+            report = crash_report(track, rec, world, car)
+            report["grip_speed_m_s"] = round(
+                float(np.sqrt(params.a_lat_max * report["tightest_radius_m"])), 1
+            )
+            return {
+                "change": list(change),
+                "track": name,
+                "start_index": car,
+                **report,
+                "place": place_of(track, report["lap_position_m"])
+                if name.startswith("monza")
+                else None,
+                "throttle_last_second": [
+                    round(float(rec.action[s, car, 1]), 3)
+                    for s in range(last[car] - 29, last[car] + 1)
+                ],
+            }
+    return {"note": "nothing failed"}
+
+
+def drive_part5() -> dict:
+    """Steps 2 and 4 to 7 of the L1.5 Brief."""
+    reference = car_results(None)
+    out = {"reproduce": reproduce_part5(reference), "cars": {"physics v1": reference}}
+    out["verdicts"] = {"physics v1": verdicts(reference)}
+    for change in CHANGES:
+        key = f"{change[0]} x{change[1]:g}"
+        out["cars"][key] = car_results(change)
+        out["verdicts"][key] = verdicts(out["cars"][key])
+        print(f"  physics  {key}: {out['verdicts'][key]}")
+    first_fail = next(
+        (c for c in CHANGES if out["verdicts"][f"{c[0]} x{c[1]:g}"]["C3"] is False), None
+    )
+    if first_fail is not None:
+        out["failure"] = physics_failure(first_fail)
+    out["hypotheses"] = judge_part5(out)
+    return out
+
+
+def judge_part5(out: dict) -> dict:
+    """The part 5 hypotheses of S1c.md, judged against the numbers."""
+    v, cars = out["verdicts"], out["cars"]
+
+    def key(c: tuple[str, float]) -> str:
+        return f"{c[0]} x{c[1]:g}"
+
+    fixed = [c for c in CHANGES if c[0] != "brakes"]
+    expected_c1_fail = {("grip", 0.75), ("grip", 0.9), ("drag", 0.5)}
+    at_024_fails = {
+        c: next(r for r in cars[key(c)]["old_loop"] if r["throttle"] == OLD_THROTTLE)["finished"]
+        < 10
+        for c in fixed
+    }
+    some_window = {c: cars[key(c)]["old_loop_summary"]["window"] is not None for c in fixed}
+    c2_breaks = {c for c in fixed if v[key(c)]["C2"] is False}
+    c3_fails = {c for c in CHANGES if v[key(c)]["C3"] is False}
+    c4_fails = {c for c in fixed if v[key(c)]["C4"] is False}
+    drag_safe = {
+        key(c): cars[key(c)]["old_monza_summary"]["fastest_safe"] for c in fixed if c[0] == "drag"
+    }
+    return {
+        "H1": {
+            "fails_at_0_24": sorted(key(c) for c, f in at_024_fails.items() if f),
+            "loop_window_everywhere": all(some_window.values()),
+            "supported": {c for c, f in at_024_fails.items() if f} == expected_c1_fail
+            and all(some_window.values()),
+        },
+        "H2": {
+            "monza_finished_with": sorted(key(c) for c in c2_breaks),
+            "supported": c2_breaks == {("grip", 1.25)},
+        },
+        "H3": {
+            "fails_with": sorted(key(c) for c in c3_fails),
+            "supported": c3_fails <= {("grip", 0.75), ("brakes", 0.25)},
+        },
+        "H4": {
+            "fails_with": sorted(key(c) for c in c4_fails),
+            "supported": c4_fails <= {("grip", 0.75)},
+        },
+        "H5": {
+            "fastest_safe": drag_safe,
+            "supported": all(
+                s is not None
+                and abs(s - 0.19 * float(k.split("x")[1])) <= 0.15 * 0.19 * float(k.split("x")[1])
+                for k, s in drag_safe.items()
+            ),
+        },
+    }
+
+
+def figure_part5(part: dict) -> None:
+    """Conclusion × car: held (green), broke (red), not driven (grey)."""
+    import matplotlib.pyplot as plt
+    from matplotlib.colors import ListedColormap
+
+    cars = list(part["verdicts"])
+    grid = np.array(
+        [[{True: 2, False: 0, None: 1}[part["verdicts"][c][k]] for c in cars] for k in CONCLUSIONS]
+    )
+    fig, ax = plt.subplots(figsize=(11, 2.9))
+    ax.imshow(grid, cmap=ListedColormap(["#d9534f", "#cccccc", "#5cb85c"]), vmin=0, vmax=2)
+    words = {2: "holds", 0: "breaks", 1: "–"}
+    for i in range(len(CONCLUSIONS)):
+        for j in range(len(cars)):
+            ax.text(j, i, words[grid[i, j]], ha="center", va="center", fontsize=8)
+    labels = {
+        "C1": "C1 old neuron laps the loop at 0.24",
+        "C2": "C2 no fixed throttle finishes Monza",
+        "C3": "C3 braking driver finishes both",
+        "C4": "C4 ±30° rays finish Monza, fixed throttle",
+    }
+    ax.set_yticks(range(len(CONCLUSIONS)), [labels[k] for k in CONCLUSIONS], fontsize=8)
+    ax.set_xticks(range(len(cars)), cars, rotation=30, ha="right", fontsize=8)
+    ax.set_title("S1c part 5: which conclusions survive a changed car (one constant at a time)")
+    fig.savefig(FIGURES_DIR / "s1c_physics.png", dpi=130, bbox_inches="tight")
+    plt.close(fig)
+
+
+def print_part5(part: dict) -> None:
+    for car, v in part.get("verdicts", {}).items():
+        print(f"  part 5 {car}: {v}")
+    for h, v in part.get("hypotheses", {}).items():
+        print(f"  part 5 {h}: {'supported' if v['supported'] else 'not supported'}")
+
+
 # ── figures (need matplotlib) ───────────────────────────────────────────────────────────────
 
 
@@ -1722,6 +2033,9 @@ def main() -> None:
     parser.add_argument(
         "--noise-analyse", action="store_true", help="part 4's post-hoc analysis (seconds)"
     )
+    parser.add_argument(
+        "--physics", action="store_true", help="part 5's changed-car drives (L1.5, about 25 min)"
+    )
     parser.add_argument("--figures", action="store_true", help="draw the figures (matplotlib)")
     args = parser.parse_args()
 
@@ -1760,6 +2074,9 @@ def main() -> None:
             raise SystemExit("run --noise first")
         results["parts"][PART4]["analysis"] = analyse_part4()
         write_results(results)
+    if args.physics:
+        results["parts"][PART5] = drive_part5()
+        write_results(results)
     if args.figures:
         if part.get("drive") and part.get("baselines"):
             make_figures(part)
@@ -1778,10 +2095,16 @@ def main() -> None:
 
             matplotlib.use("Agg")
             figure_part4(results["parts"][PART4])
+        if PART5 in results["parts"]:
+            import matplotlib
+
+            matplotlib.use("Agg")
+            figure_part5(results["parts"][PART5])
     print_part1(part)
     print_part2(results["parts"].get(PART2, {}))
     print_part3(results["parts"].get(PART3, {}))
     print_part4(results["parts"].get(PART4, {}))
+    print_part5(results["parts"].get(PART5, {}))
 
 
 if __name__ == "__main__":

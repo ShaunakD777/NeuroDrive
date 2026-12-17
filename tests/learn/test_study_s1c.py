@@ -235,3 +235,48 @@ def test_the_worked_example_of_the_l14_brief():
     assert one_ray == pytest.approx(0.01)
     assert 12 * one_ray * math.sqrt(2) == pytest.approx(0.17, abs=5e-3)  # the steering sum
     assert 16 * one_ray == pytest.approx(0.16)  # the throttle sum
+
+
+# ── part 5: physics values (limitation L1.5) ────────────────────────────────────────────────
+
+
+@pytest.mark.slow
+def test_drive_with_the_default_car_is_the_evolution_scorer_and_a_changed_car_differs(study):
+    from neurodrive.learn.evolution.random_search import RandomSearchSettings, evaluate
+
+    nets = [study.steering_network(None, 0.0, t) for t in (0.24, 0.30)]
+    rows = study.drive_with(nets, "train_loop_01", study.car_of(None))
+    result = evaluate(nets, study.load("train_loop_01"), RandomSearchSettings(spec=study.SPEC))
+    for i, row in enumerate(rows):
+        same = study.track_row(result.status[i], result.progress_frac[i], result.finish_time[i])
+        assert row == same
+    assert rows[0]["finished"] == 10  # S1: the old neuron laps the loop at 0.24
+    slippery = study.drive_with(nets[:1], "train_loop_01", study.car_of(("grip", 0.75)))
+    assert slippery[0] != rows[0]
+
+
+def test_the_window_of_a_throttle_sweep(study):
+    def row(t, finished, crashed=0, time=None):
+        return {
+            "throttle": t,
+            "finished": finished,
+            "crashed": crashed,
+            "stalled": 0,
+            "median_finish_time_s": time,
+        }
+
+    rows = [row(0.20, 0), row(0.21, 10, time=90.0), row(0.22, 10, time=88.0), row(0.23, 4, 6)]
+    summary = study.window_of(rows)
+    assert summary["window"] == [0.21, 0.22] and summary["fastest_safe"] == 0.22
+    assert summary["fastest_full_finish_s"] == 88.0
+    assert study.window_of([row(0.2, 0, 10)])["window"] is None
+
+
+def test_the_worked_examples_of_the_l15_brief(study):
+    v1 = study.car_of(None)
+    assert math.sqrt(v1.a_lat_max * 22.5) == pytest.approx(14.2, abs=0.05)
+    assert math.sqrt(study.car_of(("grip", 0.75)).a_lat_max * 22.5) == pytest.approx(12.3, abs=0.05)
+    assert math.sqrt(study.car_of(("grip", 1.25)).a_lat_max * 22.5) == pytest.approx(15.9, abs=0.05)
+    assert 0.24 * v1.a_acc / v1.drag == pytest.approx(19.2)
+    assert 0.24 * v1.a_acc / study.car_of(("drag", 2.0)).drag == pytest.approx(9.6)
+    assert study.car_of(("brakes", 0.5)).a_brk == pytest.approx(8.0)
