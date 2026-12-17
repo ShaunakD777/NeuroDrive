@@ -349,3 +349,61 @@ without braking); a signed command needs a signed output. Choosing an activation
 of designing the action, not a matter of taste: two activations that look different (sigmoid and
 tanh) can be the same function once the range is matched, and then nothing about learning or
 driving can tell them apart.
+
+---
+
+## Part 3 — Steering inputs, one at a time (limitation L1.3)
+
+### Question and hypotheses
+
+**Question.** S1b's steering neuron reads only the ±60° rays. Its fastest safe throttle on
+`monza_cw` is 0.19, which needs 392 s for 2 laps against a 363 s limit; about
+0.19 × 392.1 / 363 = 0.205 would finish in time. S1b blamed the missing brake (part 1 showed a
+brake fixes it), but never ruled out the cheaper fix of better steering. Does one more steering
+input let the fixed-throttle neuron go faster safely?
+
+**The drivers.** steer = tanh(−12 · d1 + 12 · d5 + addition) at a fixed throttle t, with one
+addition at a time: a bias b; w · d3 (centre ray); w · v (speed); −w · d2 + w · d4 (the ±30° rays,
+the old rays' sign pattern); or w · h (heading error / π, positive when the car points left of the
+road). The **fastest safe throttle** is S1b's: the largest throttle of the sweep at which none of
+the ten exam-like starts crashes or stalls (time-outs count as safe). The bias, centre ray and
+speed read the same whichever side the wall is on; the ±30° rays and the heading error do not.
+
+**Hypotheses** (written 2026-12-17, before any run of this part; the L1.3 Brief states the same):
+
+- **H1 (side-less inputs do not help).** The best bias, centre-ray and speed neurons raise the
+  fastest safe throttle on `monza_cw` by at most one sweep step, to 0.1925 or less.
+- **H2 (side-carrying inputs help).** The ±30° rays or the heading error raise it to at least 0.195.
+- **H3 (steering is not enough).** No single addition finishes `monza_cw` from all ten starts within
+  363 s at any throttle of the sweep.
+- **H4 (the loop is kept).** The best neuron of each addition still finishes `train_loop_01` 10 of
+  10 at throttle 0.24.
+- **H5 (held out).** On `monza_ccw` (never used for choosing), the best side-carrying addition's
+  fastest safe throttle is at least S1b's 0.1825.
+
+**The verdict of L1.3** follows its Brief: ✅ when S1b's fine sweep comes back exactly and each of
+the five additions has a measured fastest safe throttle (whatever it is), and the tests pass.
+
+### What changed versus what was held fixed
+
+- **Changed:** one steering input or the bias, its weight, and the fixed throttle.
+- **Held fixed:** the ±60° weights (−12 / +12), tanh, physics v1, observation v1, the exam's rules
+  (2 laps, 363 s on Monza, the stall rule), the ten exam-like starts.
+
+### Setup
+
+1. **Reproduce:** S1b's fine sweep on `monza_cw` (throttle 0.180 to 0.200 in steps of 0.0025),
+   driven as the network form of the old neuron in batches of 10; every row must match.
+2. **Sweep** on `monza_cw` only: per addition eight weights (bias ±0.05, ±0.1, ±0.2, ±0.4; centre
+   ray, speed and heading error ±1, ±2, ±4, ±8; ±30° rays ±2, ±4, ±8, ±16) and the reference, each
+   at 21 throttles from 0.180 to 0.230, ten starts each, one world per addition
+   (`random_search.evaluate`).
+3. **Best per addition:** the weight with the highest fastest safe throttle; ties go to the higher
+   median progress there, then the smaller |weight|.
+4. **Confirm** each best in batches of exactly 10 cars, at its fastest safe throttle (no crash or
+   stall) and one step above (some crash or stall).
+5. **Held out and the loop:** each best swept the same way on `monza_ccw`, reported only; and driven
+   on `train_loop_01` at 0.24.
+6. **Replay:** the best side-carrying addition one step above its safe throttle: its first crash.
+
+Command: `uv run python scripts/study_s1c.py --inputs`. Nothing is random.

@@ -140,3 +140,63 @@ def test_the_stretched_policy_steers_both_ways_and_keeps_the_throttle(study):
     assert list(action[:, 1]) == [0.24, 0.24]
     plain = study.plain(12.0, "sigmoid").act(obs)
     assert plain[0, 0] > 0.0  # the plain sigmoid cannot say "left"
+
+
+# ── part 3: steering inputs, one at a time (limitation L1.3) ────────────────────────────────
+
+# the Brief's worked example: 0.1 rad pointing left (h = 0.1 / pi), rays 0.5, 0.8, 0.6, 0.4, 0.3
+EXAMPLE = [0.5, 0.8, 0.6, 0.4, 0.3, 0.6, 0.1 / math.pi]
+
+
+def steer_of(study, addition, weight):
+    from neurodrive.core.nn.forward import forward
+
+    return float(forward(study.steering_network(addition, weight, 0.19), EXAMPLE).output[0])
+
+
+def test_the_worked_example_of_the_l13_brief(study):
+    assert steer_of(study, None, 0.0) == pytest.approx(-0.984, abs=5e-4)  # tanh(-2.4)
+    assert steer_of(study, "rays_30", 4.0) == pytest.approx(-0.999, abs=5e-4)  # tanh(-4.0)
+    assert steer_of(study, "centre_ray", 2.0) == pytest.approx(-0.834, abs=5e-4)  # tanh(-1.2)
+    assert steer_of(study, "heading_error", 8.0) == pytest.approx(-0.973, abs=5e-4)
+    assert steer_of(study, "bias", 0.4) == pytest.approx(math.tanh(-2.0), abs=1e-12)
+    assert steer_of(study, "speed", -1.0) == pytest.approx(math.tanh(-3.0), abs=1e-12)
+
+
+def test_the_reference_network_is_s1s_neuron_at_a_fixed_throttle(study):
+    from neurodrive.core.nn.forward import forward
+
+    for t in (0.18, 0.19, 0.2275):
+        out = forward(study.steering_network(None, 0.0, t), EXAMPLE).output
+        assert out[1] == pytest.approx(t, abs=1e-15)
+        assert out[0] == pytest.approx(math.tanh(-12 * 0.5 + 12 * 0.3), abs=1e-15)
+    with pytest.raises(ValueError):
+        study.steering_network("no_such_input", 1.0, 0.19)
+
+
+def test_the_fastest_safe_throttle_ignores_time_outs_and_picks_the_best_weight(study):
+    def r(weight, throttle, crashed, stalled=0, progress=0.9, finished=0):
+        return {
+            "weight": weight,
+            "throttle": throttle,
+            "crashed": crashed,
+            "stalled": stalled,
+            "progress_frac_median": progress,
+            "finished": finished,
+        }
+
+    rows = [
+        r(1.0, 0.18, 0),
+        r(1.0, 0.19, 0),
+        r(1.0, 0.20, 3),  # safe up to 0.19
+        r(2.0, 0.18, 0),
+        r(2.0, 0.19, 0, stalled=1),
+        r(2.0, 0.20, 10),  # a stall is not safe
+        r(-4.0, 0.18, 0),
+        r(-4.0, 0.19, 0, progress=0.95),
+        r(-4.0, 0.20, 1),  # 0.19, more progress
+    ]
+    assert study.fastest_safe_of([x for x in rows if x["weight"] == 2.0]) == 0.18
+    assert study.fastest_safe_of([r(1.0, 0.2, 5)]) is None
+    best = study.best_of(rows)["best"]
+    assert best["weight"] == -4.0 and best["fastest_safe"] == 0.19

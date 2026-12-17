@@ -19,6 +19,10 @@ stretched from 0…1 to −1…1, steer = 2σ(z) − 1, which equals tanh(z / 2)
 beside the plain sigmoid and beside tanh with half its weights, on the loop and on Monza, and
 takes four Driving Exams (about 4 minutes).
 
+**Part 3, steering inputs (limitation L1.3).** S1's steering neuron with one more number at a
+time (a bias, or a weight on the centre ray, the speed, the ±30° rays or the heading error), at a
+fixed throttle: ``--inputs`` finds each one's fastest safe throttle on ``monza_cw`` (about 10 min).
+
 Run from the repository root:
 
     uv run python scripts/study_s1c.py --drive          # part 1's drives, about 3 minutes
@@ -909,6 +913,281 @@ def print_part2(part: dict) -> None:
         print(f"  part 2 {h}: {'supported' if v['supported'] else 'not supported'}")
 
 
+# ── part 3: steering inputs, one at a time (limitation L1.3) ────────────────────────────────
+
+PART3 = "part3_steering_inputs"
+ADDITIONS = {  # one more number for the steering neuron, and the weights tried for it
+    "bias": (-0.4, -0.2, -0.1, -0.05, 0.05, 0.1, 0.2, 0.4),
+    "centre_ray": (-8.0, -4.0, -2.0, -1.0, 1.0, 2.0, 4.0, 8.0),
+    "speed": (-8.0, -4.0, -2.0, -1.0, 1.0, 2.0, 4.0, 8.0),
+    "rays_30": (-16.0, -8.0, -4.0, -2.0, 2.0, 4.0, 8.0, 16.0),
+    "heading_error": (-8.0, -4.0, -2.0, -1.0, 1.0, 2.0, 4.0, 8.0),
+}
+SIDELESS = ("bias", "centre_ray", "speed")  # the same reading whichever side the wall is on
+SIDED = ("rays_30", "heading_error")
+SWEEP_THROTTLES = tuple(round(0.180 + 0.0025 * i, 4) for i in range(21))  # 0.180 .. 0.230
+S1B_FINE_THROTTLES = SWEEP_THROTTLES[:9]  # S1b's fine sweep, 0.180 .. 0.200
+S1B_FASTEST_SAFE = {"monza_cw": 0.19, "monza_ccw": 0.1825}
+NEEDED_THROTTLE = 0.205  # 0.19 * 392.1 / 363: about what finishes 2 laps of monza_cw in time
+INPUT_OF = {"centre_ray": 2, "speed": 5, "heading_error": 6}  # observation entries
+
+
+def steering_network(addition: str | None, weight: float, throttle: float) -> Network:
+    """S1's steering neuron with one addition, at a fixed throttle, as a 7 → 2 tanh network.
+
+    Row 0 (steer) = tanh(−12 · d1 + 12 · d5 + addition), where the addition is a bias b, w · d3
+    (centre ray), w · v (speed), −w · d2 + w · d4 (the ±30° rays, the old rays' sign pattern) or
+    w · h (heading error / π). Row 1 (throttle) is the constant tanh(atanh(t)) = t. ``addition``
+    None is the reference, the old neuron at throttle t.
+    """
+    weights = np.zeros((2, 7))
+    weights[0, 0], weights[0, 4] = STEER["w_left"], STEER["w_right"]
+    biases = np.array([0.0, float(np.arctanh(throttle))])
+    if addition == "bias":
+        biases[0] = weight
+    elif addition == "rays_30":
+        weights[0, 1], weights[0, 3] = -weight, weight
+    elif addition in INPUT_OF:
+        weights[0, INPUT_OF[addition]] = weight
+    elif addition is not None:
+        raise ValueError(f"unknown addition {addition!r}")
+    return Network(SPEC, [weights], [biases])
+
+
+def fastest_safe_of(rows: list[dict]) -> float | None:
+    """S1b's rule: the largest throttle at which none of the ten starts crashed or stalled."""
+    safe = [r["throttle"] for r in rows if r["crashed"] == 0 and r["stalled"] == 0]
+    return max(safe) if safe else None
+
+
+def reproduce_part3() -> dict:
+    """Step 1: S1b's fine sweep on monza_cw, driven as the network form of the old neuron."""
+    stored = json.loads(S1B_RESULTS.read_text(encoding="utf-8"))[MONZA]["fine"]
+    track, same = load(MONZA), {}
+    for row in stored:
+        t = row["throttle"]
+        got, _, _ = exam_run(track, MLPPolicy(steering_network(None, 0.0, t)))
+        keys = ("finished", "crashed", "stalled", "timeout", "progress_frac_median")
+        same[str(t)] = all(got[k] == row[k] for k in keys)
+        print(f"  reproduce  {'same' if same[str(t)] else 'DIFFERS'}  S1b fine sweep at {t}")
+    if not all(same.values()):
+        raise SystemExit("S1b's fine sweep did not come back: stop (L1.3 escalation)")
+    return {"all_same": True, "rows": same, "fastest_safe": fastest_safe_of(stored)}
+
+
+def sweep_rows(track_name: str, addition: str | None, weights: tuple) -> list[dict]:
+    """Every (weight, throttle) of one addition from the ten exam-like starts, in one world."""
+    settings = [(w, t) for w in weights for t in SWEEP_THROTTLES]
+    networks = [steering_network(addition, w, t) for w, t in settings]
+    result = evaluate(networks, load(track_name), RandomSearchSettings(spec=SPEC))
+    return [
+        {
+            "weight": w,
+            "throttle": t,
+            **track_row(result.status[i], result.progress_frac[i], result.finish_time[i]),
+        }
+        for i, (w, t) in enumerate(settings)
+    ]
+
+
+def best_of(rows: list[dict]) -> dict:
+    """Per weight its fastest safe throttle; the best weight has the highest one, ties going to
+    the higher median progress at that throttle, then to the smaller |weight|."""
+    per_weight = []
+    for w in sorted({r["weight"] for r in rows}):
+        mine = sorted((r for r in rows if r["weight"] == w), key=lambda r: r["throttle"])
+        safe = fastest_safe_of(mine)
+        at = next((r for r in mine if r["throttle"] == safe), None)
+        per_weight.append(
+            {
+                "weight": w,
+                "fastest_safe": safe,
+                "progress_at_safe": at["progress_frac_median"] if at else None,
+                "finished_at_safe": at["finished"] if at else None,
+                "most_finished_any_throttle": max(r["finished"] for r in mine),
+            }
+        )
+    ranked = sorted(
+        per_weight,
+        key=lambda p: (
+            -(p["fastest_safe"] or 0.0),
+            -(p["progress_at_safe"] or 0.0),
+            abs(p["weight"]),
+        ),
+    )
+    return {"per_weight": per_weight, "best": ranked[0]}
+
+
+def confirm_part3(track_name: str, addition: str | None, weight: float, safe: float) -> dict:
+    """Step 5: the best at its fastest safe throttle and one step above, in batches of 10."""
+    track, out = load(track_name), {}
+    above = round(safe + 0.0025, 4)
+    for label, t in (("at_safe", safe), ("one_step_above", above)):
+        if t > SWEEP_THROTTLES[-1]:
+            continue
+        got, _, _ = exam_run(track, MLPPolicy(steering_network(addition, weight, t)))
+        out[label] = {"throttle": t, **{k: got[k] for k in (*COUNTS, "progress_frac_median")}}
+    out["confirmed"] = out["at_safe"]["crashed"] == 0 and out["at_safe"]["stalled"] == 0
+    if "one_step_above" in out:
+        above_row = out["one_step_above"]
+        out["confirmed"] &= above_row["crashed"] + above_row["stalled"] > 0
+    return out
+
+
+def replay_part3(addition: str, weight: float, throttle: float) -> dict:
+    """Step 7: the first car that crashes at ``throttle``: where, and what the neuron saw."""
+    track = load(MONZA)
+    world = World(track, rules(track))
+    s0, lateral = exam_starts(track.length)
+    world.reset(s0=s0, lateral=lateral)
+    net = steering_network(addition, weight, throttle)
+    rec = run_episode(world, MLPPolicy(net))
+    crashed = [i for i in range(10) if STATUS_NAMES[int(rec.status[i])] == "crashed"]
+    if not crashed:
+        return {"note": "no car crashed"}
+    last_step = {i: int(np.flatnonzero(rec.alive[:, i])[-1]) for i in crashed}
+    car = min(crashed, key=lambda i: last_step[i])
+    last = last_step[car]
+    report = crash_report(track, rec, world, car)
+    obs = rec.observation[last, car]
+    trace = forward(net, obs)
+    return {
+        "addition": addition,
+        "weight": weight,
+        "throttle": throttle,
+        "start_index": car,
+        "time_s": round(last * world.dt, 2),
+        **report,
+        "place": place_of(track, report["lap_position_m"]),
+        "inputs": {name: round(float(obs[k]), 3) for k, name in enumerate(OBS_NAMES)},
+        "steer_sum_z": round(float(trace.weighted_sums[0][0]), 3),
+        "steer": round(float(trace.activations[-1][0]), 4),
+    }
+
+
+OBS_NAMES = ("d1_far_left", "d2_left_30", "d3_centre", "d4_right_30", "d5_far_right", "v", "h")
+
+
+def drive_part3() -> dict:
+    """Steps 1 and 3 to 7 of the L1.3 Brief."""
+    out = {"reproduce": reproduce_part3()}
+    sweeps, best, confirmations = {}, {}, {}
+    sweeps["reference"] = sweep_rows(MONZA, None, (0.0,))
+    best["reference"] = best_of(sweeps["reference"])["best"]
+    for addition, weights in ADDITIONS.items():
+        sweeps[addition] = sweep_rows(MONZA, addition, weights)
+        summary = best_of(sweeps[addition])
+        best[addition] = summary["best"]
+        b = summary["best"]
+        print(f"  sweep  {addition}: best weight {b['weight']:g}, fastest safe {b['fastest_safe']}")
+    for name, b in best.items():
+        addition = None if name == "reference" else name
+        if b["fastest_safe"] is not None:
+            confirmations[name] = confirm_part3(MONZA, addition, b["weight"], b["fastest_safe"])
+            print(f"  confirm  {name}: {confirmations[name]['confirmed']}")
+    out["sweeps"] = sweeps
+    out["per_weight"] = {name: best_of(rows)["per_weight"] for name, rows in sweeps.items()}
+    out["best"] = best
+    out["confirmations"] = confirmations
+
+    heldout, loop = {}, {}
+    for name, b in best.items():
+        addition = None if name == "reference" else name
+        rows = sweep_rows("monza_ccw", addition, (b["weight"],))
+        heldout[name] = {
+            "weight": b["weight"],
+            "fastest_safe": fastest_safe_of(rows),
+            "most_finished": max(r["finished"] for r in rows),
+        }
+        got, _, _ = exam_run(
+            load(LOOP), MLPPolicy(steering_network(addition, b["weight"], OLD_THROTTLE))
+        )
+        loop[name] = {k: got[k] for k in (*COUNTS, "median_finish_time_s")}
+        print(
+            f"  held out  {name}: monza_ccw fastest safe {heldout[name]['fastest_safe']}, "
+            f"loop {loop[name]['finished']}/10"
+        )
+    out["heldout_monza_ccw"] = heldout
+    out["loop_at_0_24"] = loop
+
+    sided = max(SIDED, key=lambda a: best[a]["fastest_safe"] or 0.0)
+    b = best[sided]
+    if b["fastest_safe"] is not None and b["fastest_safe"] < SWEEP_THROTTLES[-1]:
+        out["failure"] = replay_part3(sided, b["weight"], round(b["fastest_safe"] + 0.0025, 4))
+    out["hypotheses"] = judge_part3(out)
+    return out
+
+
+def judge_part3(out: dict) -> dict:
+    """The part 3 hypotheses of S1c.md, judged against the numbers."""
+    best = out["best"]
+    safe = {name: (b["fastest_safe"] or 0.0) for name, b in best.items()}
+    any_full_finish = {
+        name: any(r["finished"] == 10 for r in rows) for name, rows in out["sweeps"].items()
+    }
+    sided = max(SIDED, key=lambda a: safe[a])
+    return {
+        "H1": {
+            "fastest_safe": {a: safe[a] for a in SIDELESS},
+            "supported": max(safe[a] for a in SIDELESS) <= 0.1925 + 1e-9,
+        },
+        "H2": {
+            "fastest_safe": {a: safe[a] for a in SIDED},
+            "supported": max(safe[a] for a in SIDED) >= 0.195 - 1e-9,
+        },
+        "H3": {
+            "full_finish_in_sweep": any_full_finish,
+            "supported": not any(any_full_finish.values()),
+        },
+        "H4": {
+            "loop_finished": {n: v["finished"] for n, v in out["loop_at_0_24"].items()},
+            "supported": all(
+                v["finished"] == 10 for n, v in out["loop_at_0_24"].items() if n != "reference"
+            ),
+        },
+        "H5": {
+            "addition": sided,
+            "monza_ccw_fastest_safe": out["heldout_monza_ccw"][sided]["fastest_safe"],
+            "supported": (out["heldout_monza_ccw"][sided]["fastest_safe"] or 0.0)
+            >= S1B_FASTEST_SAFE["monza_ccw"] - 1e-9,
+        },
+    }
+
+
+def figure_part3(part: dict) -> None:
+    """Fastest safe throttle on monza_cw per weight, one panel per addition."""
+    import matplotlib.pyplot as plt
+
+    names = list(ADDITIONS)
+    fig, axes = plt.subplots(1, len(names), figsize=(3.2 * len(names), 3.4), sharey=True)
+    for ax, name in zip(axes, names, strict=True):
+        rows = part["per_weight"][name]
+        x = np.arange(len(rows))
+        y = [r["fastest_safe"] if r["fastest_safe"] is not None else np.nan for r in rows]
+        colours = [
+            "tab:green" if r["most_finished_any_throttle"] == 10 else "tab:blue" for r in rows
+        ]
+        ax.bar(x, np.array(y) - 0.17, bottom=0.17, color=colours)
+        ax.axhline(S1B_FASTEST_SAFE[MONZA], color="black", lw=1, label="S1b: 0.19")
+        ax.axhline(NEEDED_THROTTLE, color="red", ls="--", lw=1, label="needed: about 0.205")
+        ax.set_xticks(x, [f"{r['weight']:g}" for r in rows], fontsize=7)
+        ax.set_title(name.replace("_", " "))
+        ax.set_xlabel("weight")
+        ax.set_ylim(0.17, 0.235)
+    axes[0].set_ylabel("fastest safe throttle, monza_cw")
+    axes[0].legend(fontsize=7, loc="upper left")
+    fig.suptitle("S1c part 3: one more steering input at a time (green: some throttle finishes)")
+    fig.savefig(FIGURES_DIR / "s1c_steering_inputs.png", dpi=130, bbox_inches="tight")
+    plt.close(fig)
+
+
+def print_part3(part: dict) -> None:
+    for name, b in part.get("best", {}).items():
+        print(f"  part 3 {name}: weight {b['weight']:g}, fastest safe {b['fastest_safe']}")
+    for h, v in part.get("hypotheses", {}).items():
+        print(f"  part 3 {h}: {'supported' if v['supported'] else 'not supported'}")
+
+
 # ── figures (need matplotlib) ───────────────────────────────────────────────────────────────
 
 
@@ -1066,6 +1345,9 @@ def main() -> None:
     parser.add_argument(
         "--sigmoid", action="store_true", help="part 2's drives and exams (L1.2, about 4 min)"
     )
+    parser.add_argument(
+        "--inputs", action="store_true", help="part 3's steering-input sweeps (L1.3, about 10 min)"
+    )
     parser.add_argument("--figures", action="store_true", help="draw the figures (matplotlib)")
     args = parser.parse_args()
 
@@ -1088,6 +1370,9 @@ def main() -> None:
     if args.sigmoid:
         results["parts"][PART2] = drive_part2()
         write_results(results)
+    if args.inputs:
+        results["parts"][PART3] = drive_part3()
+        write_results(results)
     if args.figures:
         if part.get("drive") and part.get("baselines"):
             make_figures(part)
@@ -1096,8 +1381,14 @@ def main() -> None:
 
             matplotlib.use("Agg")
             figure_part2(results["parts"][PART2])
+        if PART3 in results["parts"]:
+            import matplotlib
+
+            matplotlib.use("Agg")
+            figure_part3(results["parts"][PART3])
     print_part1(part)
     print_part2(results["parts"].get(PART2, {}))
+    print_part3(results["parts"].get(PART3, {}))
 
 
 if __name__ == "__main__":
