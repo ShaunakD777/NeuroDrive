@@ -87,6 +87,9 @@ the evolved, the imitated and the reinforced networks alike.
 - a checkpoint is chosen on the training track only;
 - at least one failure is inspected in the linked views.
 
+**Made again:** every study's analysis, and a sample run from every arm, were made again from their
+configs and seeds and gave the same numbers, bit for bit ([REPRODUCIBILITY](REPRODUCIBILITY.md)).
+
 **Terms used below:**
 - **Experience X**: the car-steps a learner drove, plus the frames of driving it was shown.
 - **Average progress** (S11's Q, S12's R): the share of two laps completed, averaged over many drives;

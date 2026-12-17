@@ -142,7 +142,8 @@ neurodrive/
 │  │  ├─ exam.py                 the Driving Exam
 │  │  ├─ metrics.py              driving metric definitions
 │  │  ├─ stats.py                median, IQR, bootstrap confidence intervals
-│  │  └─ compare.py              aligned comparisons between runs
+│  │  ├─ compare.py              aligned comparisons between runs
+│  │  └─ reproduce.py            is a run made again the same, unit for unit (task 12.6, ADR-097)
 │  ├─ explain/
 │  │  ├─ contributions.py        weight × activation breakdowns, top paths
 │  │  ├─ sensitivity.py          d(output)/d(input): backprop (finite differences as test oracle)

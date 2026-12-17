@@ -60,7 +60,9 @@ study and polish", is under way on its branch: Studies S11 and S12 (new roads, a
 performance pass, a guided tour, and the final report (`docs/studies/FINAL.md`), which answers the
 central question: the kind of feedback, not the network, decided what each car learned; a teacher's
 labels gave the cheapest and most general drivers within what the teacher showed, while scores and
-rewards found what they paid for on the one training loop. Next: task 12.6, final validation (see
+rewards found what they paid for on the one training loop. The final validation
+(`docs/studies/REPRODUCIBILITY.md`) made every study's analysis and a sample run from every arm again
+from their configs and seeds, and got the same numbers, bit for bit. Next: finishing Phase 12 (see
 `docs/CHECKLIST.md`).
 
 ## Prerequisites

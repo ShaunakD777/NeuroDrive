@@ -3167,3 +3167,25 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   finds `S8B.md` for `S8b.md` and GitHub does not.
 - Open question: would everything here survive training on several roads? Most of the lessons come down
   to "one loop never asked for more", and no study tested what a wider question teaches.
+
+### 2026-12-17 — Task 12.6 Final validation
+- Concept: reproduction versus replication. Reproduction asks whether the same code, data, configs and
+  seeds give the same numbers; replication asks whether new seeds or a new setup give the same
+  conclusion. The studies replicate within themselves (5 or 10 seeds per arm); this task checked the
+  bookkeeping underneath them. The **prefix property** made it affordable: no learner looks at its total
+  budget, so the first quarter of a run, made again, must equal the stored run's first quarter.
+- Key equation(s) in words: none new. "The same" was bit-identical: two JSON numbers must read back to
+  the identical 64-bit float, two checkpoints must have the same SHA-256 fingerprint. Floating-point
+  addition is not associative: (0.1 + 0.2) + 0.3 is 0.6000000000000001 but 0.1 + (0.2 + 0.3) is 0.6.
+- What we observed: everything came back. All 20 analyses wrote the same numbers (S11 and S12 drove all
+  their test drives again), and all 79 retrained arms matched in 1,876,017 numbers and 5,388 files.
+- Surprise or difficulty: six imitation arms first came back different in the last digit of their
+  gradient norms and loss parts, never in a weight. The early studies had let OpenBLAS choose its thread
+  count, the later ones pinned one thread, and a long sum split over threads is added in another order.
+  Retrained with the thread setting they were made with, they matched exactly. The checker also raised
+  two false alarms of its own (Windows line endings seen by `git status`, and S5b's record of how long
+  its drives took), which showed that "same" needs an explicit list of what may differ.
+- Open question: how far would the numbers move on another machine? Last bits differ there the way they
+  differ between thread counts, and a GA amplifies a bit over hundreds of generations. The conclusions
+  should replicate; the numbers would not reproduce, and the run folder does not yet record the thread
+  setting that would say why.
