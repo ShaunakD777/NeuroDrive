@@ -104,3 +104,12 @@ def test_changed_settings_reach_the_learner(study):
         }
     )
     assert set(run["loss_at"]) == {"10", "20"} and run["loss_at"]["20"] == run["final_loss"]
+
+
+def test_kinks_worked_example(study):
+    """Neurons 2x + 1 and -x + 1 switch on at x = -0.5 and x = 1."""
+    s2d, _ = study
+    spec = ToyConfig("sine", (1, 2, 1), "relu", "linear").spec
+    net = init_network(spec, make_rng(0))
+    net = type(net)(spec, [np.array([[2.0], [-1.0]]), net.weights[1]], [np.ones(2), net.biases[1]])
+    np.testing.assert_allclose(s2d.kinks(net), [-0.5, 1.0])

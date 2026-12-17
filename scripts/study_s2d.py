@@ -433,6 +433,66 @@ def judge_part1(p: dict) -> dict:
     }
 
 
+def kinks(network) -> np.ndarray:
+    """Where each first-layer ReLU neuron of a 1-input network switches on: x* = -b / w.
+
+    With one input, neuron j's weighted sum is w_j x + b_j, which crosses 0 at x* = -b_j / w_j.
+    In a network with one hidden layer these are exactly the places where the output's slope
+    can change, so a piecewise-linear fit of sine on [-pi, pi] needs them spread over that range.
+    """
+    w, b = network.weights[0].ravel(), network.biases[0]
+    with np.errstate(divide="ignore"):
+        return -b / w
+
+
+def posthoc_one(key: dict) -> dict:
+    """One sine, depth-1 ReLU run: its starting loss and its kinks at the end (post hoc, L3.1)."""
+    learner = ToyLearner(make_config(key), make_rng(key["seed"]))
+    start_loss = learner.loss()
+    for _ in range(EPOCHS):
+        if learner.train_unit().diverged:
+            break
+    k = kinks(learner.network)
+    inside = k[np.abs(k) < math.pi]
+    return {
+        **key,
+        "start_loss": start_loss,
+        "final_loss": learner.loss(),
+        "kinks_inside": float(np.mean(np.abs(k) < math.pi)),
+        "kink_spread": float(np.std(inside)) if len(inside) > 1 else 0.0,
+        "mean_abs_w1": float(np.mean(np.abs(learner.network.weights[0]))),
+    }
+
+
+def run_part1_posthoc(workers: int, best: dict) -> dict:
+    """Why He is worse on sine (written after part 1's results): sine, depth 1, both schemes, at
+    each scheme's best rate and at the shared rate 0.03; starting loss and where the kinks end."""
+    rates = {"xavier": best["sine|1|xavier"], "he": best["sine|1|he"]}
+    keys = [
+        {"task": "sine", "depth": 1, "activation": "relu", "init": init, "lr": lr, "seed": seed}
+        for init in PART1_INITS
+        for lr in sorted({rates[init], 0.03})
+        for seed in SEEDS
+    ]
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        runs = list(pool.map(posthoc_one, keys))
+    out = {"uniform_spread": math.pi / math.sqrt(3)}
+    for init in PART1_INITS:
+        for lr in sorted({rates[init], 0.03}):
+            rows = [r for r in runs if r["init"] == init and r["lr"] == lr]
+            out[f"{init}|{lr}"] = {
+                name: quartiles([r[name] for r in rows])[0]
+                for name in (
+                    "start_loss",
+                    "final_loss",
+                    "kinks_inside",
+                    "kink_spread",
+                    "mean_abs_w1",
+                )
+            }
+    return out
+
+
 # ── figures ─────────────────────────────────────────────────────────────────────────────────
 
 # Categorical slots of the dataviz reference palette (light), as in S2b's figures.
@@ -486,6 +546,9 @@ def figure_part1(p: dict) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--he", action="store_true", help="part 1 (L3.1): ReLU with He")
+    parser.add_argument(
+        "--he-posthoc", action="store_true", help="part 1's post hoc look at the kinks (sine)"
+    )
     parser.add_argument("--figures", action="store_true", help="draw the figures")
     parser.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 1))
     args = parser.parse_args()
@@ -495,7 +558,10 @@ def main() -> None:
         results = json.loads(RESULTS_FILE.read_text(encoding="utf-8"))
     if args.he:
         results["part1_relu_he"] = run_part1(args.workers)
-    if args.he:
+    if args.he_posthoc:
+        part = results["part1_relu_he"]
+        part["post_hoc_kinks"] = as_json(run_part1_posthoc(args.workers, part["best_lr"]))
+    if args.he or args.he_posthoc:
         text = json.dumps(results, indent=1) + "\n"
         RESULTS_FILE.write_text(text, encoding="utf-8", newline="\n")
     for key, part in results.items():
