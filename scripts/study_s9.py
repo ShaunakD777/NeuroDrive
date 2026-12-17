@@ -75,7 +75,7 @@ from neurodrive.experiment.compare import (  # noqa: E402
 )
 from neurodrive.experiment.config import load_config, parse_config, resolved  # noqa: E402
 from neurodrive.experiment.db import DB_NAME, connect, run_folders, runs_of_study  # noqa: E402
-from neurodrive.experiment.exam import DEFAULT_TRACKS_DIR, EXAM_V1, exam_track  # noqa: E402
+from neurodrive.experiment.exam import DEFAULT_TRACKS_DIR, EXAM_V1, ExamSpec, exam_track  # noqa: E402
 from neurodrive.experiment.racing_line import (  # noqa: E402
     bend_offsets,
     bends,
@@ -748,16 +748,18 @@ def pick_failure(rows: list[dict[str, Any]]) -> dict[str, Any]:
     return {"rule": "held-out", "seed": worst["seed"], "gap": gap, "run_id": worst["run_id"]}
 
 
-def labelled_drive(policy: Policy, track: Track, car: int) -> dict[str, Any]:
+def labelled_drive(
+    policy: Policy, track: Track, car: int, spec: ExamSpec = EXAM_V1
+) -> dict[str, Any]:
     """Drive the exam's starts on ``track`` with ``policy``, the expert's label recorded at every
-    step (it never steers), and return car ``car``'s drive."""
+    step (it never steers), and return car ``car``'s drive. ``spec``: other starts (S11)."""
     made: list[ExpertLabelled] = []
 
     def policy_for(world):
         made.append(ExpertLabelled(policy, ScriptedExpert(world)))
         return made[0]
 
-    part, rec = exam_track(track, policy_for, EXAM_V1)
+    part, rec = exam_track(track, policy_for, spec)
     n = int(driven_steps(rec)[car])
     return {
         "episode": part.episodes[car],

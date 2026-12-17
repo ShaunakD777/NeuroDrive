@@ -15,6 +15,9 @@ export type ThemeChoice = "light" | "dark" | "auto";
 /** Which tab the Environment page's drawer shows: the compact network or the standings (task E3). */
 export type DrawerTab = "network" | "standings";
 
+/** The Experiment page's tool (ADR-069; in the store since task 12.4, so the guided tour can pick it). */
+export type ExperimentTab = "toylab" | "methods" | "compare" | "training" | "timeline" | "datasets";
+
 export interface LayoutState {
   mode: LayoutMode;
   /** The view shown next to the current one in Split mode. */
@@ -25,6 +28,11 @@ export interface LayoutState {
   theme: ThemeChoice;
   /** The Environment page's drawer tab (task E3). */
   drawerTab: DrawerTab;
+  /**
+   * The Experiment page's tool (task 12.4). Not remembered: every visit to the app starts at the
+   * toy lab, as before the tool moved into the store.
+   */
+  experimentTab: ExperimentTab;
 }
 
 export interface LayoutActions {
@@ -33,6 +41,7 @@ export interface LayoutActions {
   toggleDrawer: (view: ViewId) => void;
   setTheme: (theme: ThemeChoice) => void;
   setDrawerTab: (tab: DrawerTab) => void;
+  setExperimentTab: (tab: ExperimentTab) => void;
 }
 
 export const STORAGE_KEY = "neurodrive.layout.v1";
@@ -43,6 +52,7 @@ export const defaultLayout: LayoutState = {
   drawerOpen: { environment: true, network: true, experiment: true },
   theme: "auto",
   drawerTab: "network",
+  experimentTab: "toylab",
 };
 
 const LAYOUT_MODES: readonly LayoutMode[] = ["page", "split", "all"];
@@ -69,6 +79,7 @@ export function sanitizeLayout(raw: unknown): LayoutState {
     drawerTab: DRAWER_TABS.includes(saved.drawerTab as DrawerTab)
       ? (saved.drawerTab as DrawerTab)
       : defaultLayout.drawerTab,
+    experimentTab: defaultLayout.experimentTab,
   };
 }
 
@@ -136,6 +147,7 @@ export const useLayout = create<LayoutState & LayoutActions>()((set) => ({
     set((s) => ({ drawerOpen: { ...s.drawerOpen, [view]: !s.drawerOpen[view] } })),
   setTheme: (theme) => set({ theme }),
   setDrawerTab: (drawerTab) => set({ drawerTab }),
+  setExperimentTab: (experimentTab) => set({ experimentTab }),
 }));
 
 useLayout.subscribe(saveLayout);

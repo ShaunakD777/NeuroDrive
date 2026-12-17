@@ -1,0 +1,167 @@
+/* The guided tour (task 12.4, ADR-095): a card that floats over the workspace without blocking it,
+   and a ring over the control a stop talks about. Colours come from the theme tokens, so both
+   follow light and dark. */
+
+.tour-card {
+  position: fixed;
+  right: var(--sp-4);
+  bottom: var(--sp-4);
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  width: min(400px, calc(100vw - 2 * var(--sp-4)));
+  max-height: min(64vh, 600px);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-3);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-pop);
+}
+
+.tour-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-1);
+  padding: var(--sp-3) var(--sp-2) var(--sp-2) var(--sp-4);
+  border-bottom: 1px solid var(--border);
+}
+
+.tour-heading {
+  flex: 1;
+  min-width: 0;
+}
+
+.tour-title {
+  margin: 2px 0 0;
+  font-size: var(--fs-title);
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.tour-folded .tour-head {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.tour-folded .tour-title {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tour-body {
+  overflow-y: auto;
+  padding: var(--sp-3) var(--sp-4);
+  font-size: var(--fs-body);
+  line-height: 1.5;
+}
+
+.tour-body p {
+  margin: 0 0 var(--sp-2);
+}
+
+.tour-box {
+  margin-top: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r-2);
+  background: var(--surface-2);
+}
+
+.tour-box p {
+  margin: 2px 0 0;
+}
+
+.tour-try {
+  background: var(--accent-soft);
+}
+
+.tour-run {
+  min-height: 1em;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  overflow-wrap: anywhere;
+}
+
+.tour-run code {
+  display: block;
+  margin-top: 4px;
+  padding: 4px 6px;
+  border-radius: var(--r-1);
+  background: var(--surface-3);
+  font-family: var(--font-num);
+  font-size: var(--fs-micro);
+}
+
+.tour-why {
+  color: var(--text-3);
+}
+
+.tour-error {
+  color: var(--bad);
+}
+
+.tour-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3) var(--sp-3) var(--sp-4);
+  border-top: 1px solid var(--border);
+}
+
+.tour-folded .tour-foot {
+  border-top: 0;
+  justify-content: flex-end;
+}
+
+.tour-jump select {
+  max-width: 190px;
+}
+
+.tour-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--sp-1);
+  margin-left: auto;
+}
+
+/* The ring: drawn over the target, never in the way of a click. */
+.tour-spot {
+  position: fixed;
+  z-index: 49;
+  border: 2px solid var(--accent);
+  border-radius: var(--r-2);
+  box-shadow:
+    0 0 0 4px var(--accent-soft),
+    0 0 18px 2px var(--accent-soft);
+  pointer-events: none;
+  animation: tour-pulse 1.6s var(--ease) infinite;
+}
+
+@keyframes tour-pulse {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 4px var(--accent-soft),
+      0 0 18px 2px var(--accent-soft);
+  }
+  50% {
+    box-shadow:
+      0 0 0 8px var(--accent-soft),
+      0 0 26px 6px var(--accent-soft);
+  }
+}
+
+/* A narrow window: the card docks along the bottom at full width. */
+@media (width < 860px) {
+  .tour-card {
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: auto;
+    max-height: 55vh;
+    border-radius: var(--r-3) var(--r-3) 0 0;
+  }
+}

@@ -48,9 +48,9 @@ ray can hit is on its list (*conservative culling*), and every check that remain
 arithmetic as the full search, in the same order, so the readings are bit-for-bit those of the
 full search (tests compare the two on every track). ``bins=1`` gives one list per cell with no
 direction, the grid before task 7.0b (slightly tighter). A car outside the grid is more than 50 m
-from every wall and sees nothing. Each ray then tests exactly the walls on its own list: all the
-(ray, wall) tests of a step are laid out as one flat array (no padding to the longest list), and
-each ray keeps its smallest t.
+from every wall and sees nothing. Each ray then tests exactly the walls on its own list, and keeps
+its smallest t. The rays are taken in blocks whose (ray, wall) tests form one flat array (no
+padding to the longest list), and t is worked out only where u says the wall is hit (task 12.3).
 """
 
 import hashlib
@@ -75,6 +75,7 @@ GRID_CELL = 10.0  # metres: side of a WallGrid cell (25 m before task 7.0b)
 GRID_BINS = 16  # ray-direction bins of a WallGrid, 22.5 degrees each (task 7.0b)
 _GRID_MARGIN = 1e-6  # metres: the smallest gap that lets a wall be left off a list
 _BIN_SLACK = 1e-9  # radians added to both edges of every bin, against rounding of the angle
+_RAY_BLOCK = 128  # rays tested together: small enough for the processor's fast cache (task 12.3)
 _EDGE_GRID_CACHE_SIZE = 32  # tracks whose edge grids edge_grid() keeps per process
 
 
@@ -105,8 +106,9 @@ class WallGrid:
     ny: int
     bins: int
     offsets: NDArray[np.intp]
-    walls: NDArray[np.int32]
+    walls: NDArray[np.intp]
     reach: float
+    columns: Array  # (4, S + 1): a_x, a_y, e_x, e_y of every wall, each row contiguous in memory
 
     @property
     def n_walls(self) -> int:
@@ -138,22 +140,54 @@ class WallGrid:
         outside = self.nx * self.ny * self.bins
         return np.where(inside[:, None], cell[:, None] * self.bins + b, outside)
 
-    def pairs(
-        self, x: Array, y: Array, heading: Array
-    ) -> tuple[NDArray[np.intp], NDArray[np.int32], NDArray[np.intp], NDArray[np.intp]]:
-        """Every (ray, wall) test the rays need, as flat arrays: no ray tests a wall twice or pads.
+    def nearest(self, x: Array, y: Array, heading: Array) -> Array:
+        """Distance from every car along every ray to the nearest listed wall, shape (N, R).
 
-        Rays are numbered row by row over (N, R): ray i * R + j is car i's ray j. Returns
-        ``ray`` and ``wall`` (one entry per test, grouped by ray in ray order), and per ray the
-        position ``first`` of its first test and its number of tests ``count``.
+        Infinity where a ray hits no wall of its list. Rays are numbered row by row over (N, R)
+        and taken ``_RAY_BLOCK`` at a time; a block's (ray, wall) tests form one flat array,
+        grouped by ray. For each test, with d the ray's unit direction, o the car's position and
+        a and e the wall's start and vector:
+
+        1. u = cross(a - o, d) / cross(d, e): where along the wall the ray's line passes.
+        2. Only the few tests with u on the wall (about 1 in 20) go on: parallel walls are
+           dropped, and t = cross(a - o, e) / cross(d, e) is the distance.
+        3. Each ray keeps its smallest t >= 0.
+
+        The numbers come from the same operations in the same order as :func:`_hit_distance`, so
+        every reading equals the full search's bit for bit; only the order of the tests differs
+        (task 12.3: computing t for every test and masking afterwards took 2-3 times as long).
         """
         key = self.lists(x, y, heading).ravel()
         begin = self.offsets[key]
         count = self.offsets[key + 1] - begin
-        first = np.cumsum(count) - count
-        ray = np.repeat(np.arange(len(key)), count)
-        wall = self.walls[np.repeat(begin - first, count) + np.arange(int(count.sum()))]
-        return ray, wall, first, count
+        d_x, d_y = np.cos(heading).ravel(), np.sin(heading).ravel()
+        o_x, o_y = np.repeat(x, heading.shape[1]), np.repeat(y, heading.shape[1])
+        a_x, a_y, e_x, e_y = self.columns
+        nearest = np.full(len(key), np.inf)
+        for at in range(0, len(key), _RAY_BLOCK):
+            rays = slice(at, at + _RAY_BLOCK)
+            n = count[rays]  # walls on each ray's list
+            end = np.cumsum(n)  # one past each ray's last test
+            if end[-1] == 0:
+                continue
+            wall = np.repeat(begin[rays] - (end - n), n)
+            wall += np.arange(end[-1])
+            wall = self.walls.take(wall)
+            dx, dy = np.repeat(d_x[rays], n), np.repeat(d_y[rays], n)
+            wx, wy = a_x.take(wall), a_y.take(wall)
+            wx -= np.repeat(o_x[rays], n)  # w = a - o
+            wy -= np.repeat(o_y[rays], n)
+            ex, ey = e_x.take(wall), e_y.take(wall)
+            denom = dx * ey - dy * ex
+            with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+                u = (wx * dy - wy * dx) / denom  # inf or nan for a parallel wall
+            hit = np.flatnonzero((u >= -U_SLACK) & (u <= 1.0 + U_SLACK))
+            hit = hit[np.abs(denom[hit]) >= PARALLEL_EPS]
+            t = (wx[hit] * ey[hit] - wy[hit] * ex[hit]) / denom[hit]
+            ahead = t >= 0.0
+            ray = at + np.searchsorted(end, hit[ahead], side="right")
+            np.minimum.at(nearest, ray, t[ahead])
+        return nearest.reshape(heading.shape)
 
 
 def _cross(p: Array, q: Array) -> float:
@@ -219,7 +253,8 @@ def wall_grid(
     3. For every bin, take the region polygon of a cell at (0, 0) (:func:`_region`); the region
        of any other cell is the same polygon moved by that cell's corner.
     4. Keep a (wall, cell) pair in the bin's list unless a separating axis shows a gap of more
-       than ``_GRID_MARGIN``: the polygon's edge directions, then the wall's own direction.
+       than ``_GRID_MARGIN``: the wall's own direction, then each of the polygon's edge
+       directions. Each test looks only at the pairs the earlier ones left (task 12.3).
     5. Sort the kept pairs by list number and wall number into one ragged list.
 
     ``bins`` is 1 (no directions) or at least 4 (a wedge of 90 degrees or less).
@@ -259,27 +294,28 @@ def wall_grid(
     ex, ey = seg[:, 1, 0] - seg[:, 0, 0], seg[:, 1, 1] - seg[:, 0, 1]
     length = np.hypot(ex, ey)
     safe = np.where(length > 0, length, 1.0)
-    wall_nx, wall_ny = (-ey / safe)[wall], (ex / safe)[wall]  # the wall's unit normal
-    wall_proj = ax * wall_nx + ay * wall_ny
+    wall_nx, wall_ny = -ey / safe, ex / safe  # each wall's unit normal
+    wall_proj = ax * wall_nx[wall] + ay * wall_ny[wall]
     has_axis = (length > 0)[wall]  # a zero-length wall has no direction of its own
 
     keys, kept = [], []
     for h in range(bins):
         poly = _region(cell, reach, bins, h)
-        separated = np.zeros(len(wall), dtype=bool)
-        for e_x, e_y in np.roll(poly, -1, axis=0) - poly:  # 4a. the polygon's edge normals
+        p = np.outer(wall_nx, poly[:, 0]) + np.outer(wall_ny, poly[:, 1])  # 4a. the wall's normal
+        separated = has_axis & (p.min(axis=1)[wall] > wall_proj + _GRID_MARGIN)
+        separated |= has_axis & (p.max(axis=1)[wall] < wall_proj - _GRID_MARGIN)
+        left = np.flatnonzero(~separated)
+        for e_x, e_y in np.roll(poly, -1, axis=0) - poly:  # 4b. the polygon's edge normals
             norm = np.hypot(e_x, e_y)
             n_x, n_y = e_y / norm, -e_x / norm
             p = poly @ np.array([n_x, n_y])
-            pa, pb = ax * n_x + ay * n_y, bx * n_x + by * n_y
-            separated |= np.minimum(pa, pb) > p.max() + _GRID_MARGIN
+            pa = ax[left] * n_x + ay[left] * n_y
+            pb = bx[left] * n_x + by[left] * n_y
+            separated = np.minimum(pa, pb) > p.max() + _GRID_MARGIN
             separated |= np.maximum(pa, pb) < p.min() - _GRID_MARGIN
-        p = np.outer(wall_nx, poly[:, 0]) + np.outer(wall_ny, poly[:, 1])  # 4b. the wall's normal
-        separated |= has_axis & (p.min(axis=1) > wall_proj + _GRID_MARGIN)
-        separated |= has_axis & (p.max(axis=1) < wall_proj - _GRID_MARGIN)
-        keep = ~separated
-        keys.append((col[keep] * ny + row[keep]) * bins + h)
-        kept.append(wall[keep])
+            left = left[~separated]
+        keys.append((col[left] * ny + row[left]) * bins + h)
+        kept.append(wall[left])
     key = np.concatenate(keys).astype(np.intp)
     walls = np.concatenate(kept).astype(np.intp)
     order = np.lexsort((walls, key))  # 5. by list, then by wall number
@@ -287,17 +323,20 @@ def wall_grid(
     offsets = np.concatenate([[0], np.cumsum(counts)]).astype(np.intp)
 
     dummy = np.zeros((1, 2))
+    starts = np.concatenate([seg[:, 0, :], dummy])
+    vectors = np.concatenate([seg[:, 1, :] - seg[:, 0, :], dummy])
     return WallGrid(
-        starts=_read_only(np.concatenate([seg[:, 0, :], dummy])),
-        vectors=_read_only(np.concatenate([seg[:, 1, :] - seg[:, 0, :], dummy])),
+        starts=_read_only(starts),
+        vectors=_read_only(vectors),
         origin=_read_only(origin),
         cell=float(cell),
         nx=nx,
         ny=ny,
         bins=bins,
         offsets=_read_only(offsets),
-        walls=_read_only(walls[order].astype(np.int32)),
+        walls=_read_only(walls[order]),
         reach=float(reach),
+        columns=_read_only(np.ascontiguousarray(np.concatenate([starts, vectors], axis=1).T)),
     )
 
 
@@ -367,17 +406,8 @@ def ray_distances(
         w_x, w_y = a_x - x_[:, None, None], a_y - y_[:, None, None]  # a - o, shape (N, 1, S)
         t = _hit_distance(d_x, d_y, w_x, w_y, e_x, e_y)  # (N, R, S)
         nearest = t.min(axis=2) if t.shape[2] else np.full(heading.shape, np.inf)
-    else:  # each ray tests its own list only: one flat entry per (ray, wall) test
-        ray, wall, first, count = grid.pairs(x_, y_, heading)
-        nearest = np.full(heading.size, np.inf)
-        if len(wall):
-            car = ray // heading.shape[1]
-            d_x, d_y = np.cos(heading).ravel()[ray], np.sin(heading).ravel()[ray]
-            a, e = grid.starts[wall], grid.vectors[wall]
-            t = _hit_distance(d_x, d_y, a[:, 0] - x_[car], a[:, 1] - y_[car], e[:, 0], e[:, 1])
-            tested = count > 0
-            nearest[tested] = np.minimum.reduceat(t, first[tested])  # each ray's smallest t
-        nearest = nearest.reshape(heading.shape)
+    else:  # each ray tests its own list only
+        nearest = grid.nearest(x_, y_, heading)
     return np.minimum(nearest, max_range)
 
 
@@ -385,8 +415,9 @@ def _hit_distance(d_x: Array, d_y: Array, w_x: Array, w_y: Array, e_x: Array, e_
     """t for every ray-wall pair that hits, infinity for every miss (any matching shapes).
 
     d is the ray's unit direction, w = a - o the wall's start seen from the ray's origin, e the
-    wall's vector. Both the full search and the grid call this one function, so their numbers
-    come from the same operations in the same order.
+    wall's vector. The full search calls it; :meth:`WallGrid.nearest` does the same operations in
+    the same order, but computes t only for the walls whose u fits, so their numbers are equal
+    (the tests compare them bit for bit).
     """
     denom = d_x * e_y - d_y * e_x  # cross(d, e)
     parallel = np.abs(denom) < PARALLEL_EPS

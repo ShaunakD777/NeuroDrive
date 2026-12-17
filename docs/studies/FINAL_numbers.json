@@ -1,0 +1,1306 @@
+{
+ "cost": [
+  {
+   "budget": "40 M car-steps; imitation 300 epochs, DAgger 10 rounds",
+   "file": "S7_results.json",
+   "measure": "first lap",
+   "rows": [
+    {
+     "median": {
+      "file": "S7_results.json",
+      "path": "arms.imitation.x_lap.median",
+      "value": 39338.0
+     },
+     "method": "imitation",
+     "name": "imitation",
+     "seeds_there": {
+      "file": "S7_results.json",
+      "path": "arms.imitation.x_lap.seeds_lapping",
+      "value": 10
+     }
+    },
+    {
+     "median": {
+      "file": "S7_results.json",
+      "path": "arms.dagger.x_lap.median",
+      "value": 39338.0
+     },
+     "method": "dagger",
+     "name": "DAgger",
+     "seeds_there": {
+      "file": "S7_results.json",
+      "path": "arms.dagger.x_lap.seeds_lapping",
+      "value": 10
+     }
+    },
+    {
+     "median": {
+      "file": "S7_results.json",
+      "path": "arms.random_search.x_lap.median",
+      "value": 2332617.5
+     },
+     "method": "random_search",
+     "name": "random search",
+     "seeds_there": {
+      "file": "S7_results.json",
+      "path": "arms.random_search.x_lap.seeds_lapping",
+      "value": 10
+     }
+    },
+    {
+     "median": {
+      "file": "S7_results.json",
+      "path": "arms.ga.x_lap.median",
+      "value": 6646283.0
+     },
+     "method": "ga",
+     "name": "GA",
+     "seeds_there": {
+      "file": "S7_results.json",
+      "path": "arms.ga.x_lap.seeds_lapping",
+      "value": 9
+     }
+    }
+   ],
+   "seeds": "10–19",
+   "study": "S7"
+  },
+  {
+   "budget": "40 M car-steps",
+   "file": "S8a_results.json",
+   "measure": "first lap",
+   "rows": [
+    {
+     "median": {
+      "file": "S8a_results.json",
+      "path": "arms.ga.e_lap.median",
+      "value": 4262289.5
+     },
+     "method": "ga",
+     "name": "GA",
+     "seeds_there": {
+      "file": "S8a_results.json",
+      "path": "arms.ga.e_lap.seeds_lapping",
+      "value": 10
+     }
+    },
+    {
+     "median": {
+      "file": "S8a_results.json",
+      "path": "arms.es.e_lap.median",
+      "value": 7493638.0
+     },
+     "method": "es",
+     "name": "ES",
+     "seeds_there": {
+      "file": "S8a_results.json",
+      "path": "arms.es.e_lap.seeds_lapping",
+      "value": 10
+     }
+    }
+   ],
+   "seeds": "20–29",
+   "study": "S8a"
+  },
+  {
+   "budget": "40 M car-steps; its GA arm is S8a's runs",
+   "file": "S8b_results.json",
+   "measure": "first lap",
+   "rows": [
+    {
+     "median": {
+      "file": "S8b_results.json",
+      "path": "arms.neat.e_lap.median",
+      "value": 740045.0
+     },
+     "method": "neat",
+     "name": "NEAT",
+     "seeds_there": {
+      "file": "S8b_results.json",
+      "path": "arms.neat.e_lap.seeds_lapping",
+      "value": 10
+     }
+    },
+    {
+     "median": {
+      "file": "S8b_results.json",
+      "path": "arms.ga_small.e_lap.median",
+      "value": 1179452.0
+     },
+     "method": "ga_small",
+     "name": "GA, small network [7, 2]",
+     "seeds_there": {
+      "file": "S8b_results.json",
+      "path": "arms.ga_small.e_lap.seeds_lapping",
+      "value": 10
+     }
+    }
+   ],
+   "seeds": "20–29",
+   "study": "S8b"
+  },
+  {
+   "budget": "10 M car-steps",
+   "file": "S9_results.json",
+   "measure": "first lap",
+   "rows": [
+    {
+     "median": {
+      "file": "S9_results.json",
+      "path": "arms.default.x_lap.median",
+      "value": 1012074.0
+     },
+     "method": "ppo",
+     "name": "PPO",
+     "seeds_there": {
+      "file": "S9_results.json",
+      "path": "arms.default.x_lap.seeds",
+      "value": 7
+     }
+    }
+   ],
+   "seeds": "10–19",
+   "study": "S9"
+  },
+  {
+   "budget": "10 M experience over both stages",
+   "file": "S10_results.json",
+   "measure": "30 s lap",
+   "rows": [
+    {
+     "median": {
+      "file": "S10_results.json",
+      "path": "arms.ppo.x30.median",
+      "value": 802040.5
+     },
+     "method": "ppo",
+     "name": "PPO",
+     "seeds_there": {
+      "file": "S10_results.json",
+      "path": "arms.ppo.x30.seeds",
+      "value": 10
+     }
+    },
+    {
+     "median": {
+      "file": "S10_results.json",
+      "path": "arms.imitation_ppo.x30.median",
+      "value": 194284.0
+     },
+     "method": "imitation_ppo",
+     "name": "imitation → PPO",
+     "seeds_there": {
+      "file": "S10_results.json",
+      "path": "arms.imitation_ppo.x30.seeds",
+      "value": 10
+     }
+    },
+    {
+     "median": {
+      "file": "S10_results.json",
+      "path": "arms.ga_ppo.x30.median",
+      "value": 5446153.0
+     },
+     "method": "ga_ppo",
+     "name": "GA → PPO",
+     "seeds_there": {
+      "file": "S10_results.json",
+      "path": "arms.ga_ppo.x30.seeds",
+      "value": 10
+     }
+    },
+    {
+     "median": {
+      "file": "S10_results.json",
+      "path": "arms.imitation_ga.x30.median",
+      "value": 7337739.0
+     },
+     "method": "imitation_ga",
+     "name": "imitation → GA",
+     "seeds_there": {
+      "file": "S10_results.json",
+      "path": "arms.imitation_ga.x30.seeds",
+      "value": 9
+     }
+    },
+    {
+     "median": {
+      "file": "S10_results.json",
+      "path": "arms.imitation.x30.median",
+      "value": null
+     },
+     "method": "imitation",
+     "name": "imitation",
+     "seeds_there": {
+      "file": "S10_results.json",
+      "path": "arms.imitation.x30.seeds",
+      "value": 0
+     }
+    },
+    {
+     "median": {
+      "file": "S10_results.json",
+      "path": "arms.ga.x30.median",
+      "value": null
+     },
+     "method": "ga",
+     "name": "GA",
+     "seeds_there": {
+      "file": "S10_results.json",
+      "path": "arms.ga.x30.seeds",
+      "value": 0
+     }
+    },
+    {
+     "median": {
+      "file": "S10_results.json",
+      "path": "arms.ga_student.x30.median",
+      "value": null
+     },
+     "method": "ga_student",
+     "name": "GA → student",
+     "seeds_there": {
+      "file": "S10_results.json",
+      "path": "arms.ga_student.x30.seeds",
+      "value": 0
+     }
+    }
+   ],
+   "seeds": "20–29",
+   "study": "S10"
+  }
+ ],
+ "made_from": [
+  "S10_results.json",
+  "S11_results.json",
+  "S12_results.json",
+  "S7_results.json",
+  "S8a_results.json",
+  "S8b_results.json",
+  "S9_results.json"
+ ],
+ "quotes": [
+  {
+   "excerpt": "1 brain in 2,000 finished the loop",
+   "study": "S2a",
+   "value": "2,000"
+  },
+  {
+   "excerpt": "1,000 times weaker at the first of 5 layers",
+   "study": "S2b",
+   "value": "1,000"
+  },
+  {
+   "excerpt": "median curve peaked at 0.813, against 0.354 for all ten",
+   "study": "S4",
+   "value": "0.813"
+  },
+  {
+   "excerpt": "median curve peaked at 0.813, against 0.354 for all ten",
+   "study": "S4",
+   "value": "0.354"
+  },
+  {
+   "excerpt": "collapsed to about 0.10 median progress",
+   "study": "S5a",
+   "value": "0.10"
+  },
+  {
+   "excerpt": "below the hand-wired neuron's 0.234",
+   "study": "S5a",
+   "value": "0.234"
+  },
+  {
+   "excerpt": "finish a median **0.70** of the recoverable shifted starts",
+   "study": "S5b",
+   "value": "0.70"
+  },
+  {
+   "excerpt": "A wide clone scores 0.119 or 0.753",
+   "study": "S5c",
+   "value": "0.119"
+  },
+  {
+   "excerpt": "A wide clone scores 0.119 or 0.753",
+   "study": "S5c",
+   "value": "0.753"
+  },
+  {
+   "excerpt": "2.1 s per lap",
+   "study": "S6",
+   "value": "2.1"
+  },
+  {
+   "excerpt": "median X_lap: imitation 39,338",
+   "study": "S7",
+   "value": "39,338"
+  },
+  {
+   "excerpt": "GA 6.65 M",
+   "study": "S7",
+   "value": "6.65"
+  },
+  {
+   "excerpt": "Ratios 0.0059 (1/169)",
+   "study": "S7",
+   "value": "0.0059"
+  },
+  {
+   "excerpt": "d steer / d ray is +0.73 for the −30° ray but −0.56 for the −60° ray",
+   "study": "S7",
+   "value": "0.73"
+  },
+  {
+   "excerpt": "d steer / d ray is +0.73 for the −30° ray but −0.56 for the −60° ray",
+   "study": "S7",
+   "value": "0.56"
+  },
+  {
+   "excerpt": "Their largest |steer| is **0.29**",
+   "study": "S7",
+   "value": "0.29"
+  },
+  {
+   "excerpt": "For imitation by a wide margin (+0.40)",
+   "study": "S7",
+   "value": "0.40"
+  },
+  {
+   "excerpt": "small but clear (+0.09)",
+   "study": "S7",
+   "value": "0.09"
+  },
+  {
+   "excerpt": "after a median of 4.26 M steps",
+   "study": "S8a",
+   "value": "4.26"
+  },
+  {
+   "excerpt": "1.76 times as many",
+   "study": "S8a",
+   "value": "1.76"
+  },
+  {
+   "excerpt": "held-out P 0.254 against 0.147",
+   "study": "S8a",
+   "value": "0.254"
+  },
+  {
+   "excerpt": "held-out P 0.254 against 0.147",
+   "study": "S8a",
+   "value": "0.147"
+  },
+  {
+   "excerpt": "5.8× fewer",
+   "study": "S8b",
+   "value": "5.8"
+  },
+  {
+   "excerpt": "every arm ends at P ≈ 0.11",
+   "study": "S8b",
+   "value": "0.11"
+  },
+  {
+   "excerpt": "about 1.8 m closer to the middle",
+   "study": "S9",
+   "value": "1.8"
+  },
+  {
+   "excerpt": "It expects 6.9 more reward on the last step before the crash.",
+   "study": "S9",
+   "value": "6.9"
+  },
+  {
+   "excerpt": "PPO is faster still (28.0 against 29.6 s)",
+   "study": "S10",
+   "value": "28.0"
+  },
+  {
+   "excerpt": "The scripted expert laps in 32.0 s",
+   "study": "S10",
+   "value": "32.0"
+  },
+  {
+   "excerpt": "handed networks with a median P of 0.72 and ended near the 0.13",
+   "study": "S10",
+   "value": "0.72"
+  },
+  {
+   "excerpt": "handed networks with a median P of 0.72 and ended near the 0.13",
+   "study": "S10",
+   "value": "0.13"
+  },
+  {
+   "excerpt": "Training went down to 22.5 m.",
+   "study": "S11",
+   "value": "22.5"
+  },
+  {
+   "excerpt": "| new roads, familiar bends | **1.00** | 0.94 |",
+   "study": "S11",
+   "value": "1.00"
+  },
+  {
+   "excerpt": "| 0.60 to 0.74 | 0.33 to 0.56 | 0.94 |",
+   "study": "S11",
+   "value": "0.33"
+  },
+  {
+   "excerpt": "| 0.60 to 0.74 | 0.33 to 0.56 | 0.94 |",
+   "study": "S11",
+   "value": "0.56"
+  },
+  {
+   "excerpt": "| new roads, sharper bends | **0.46** |",
+   "study": "S11",
+   "value": "0.46"
+  },
+  {
+   "excerpt": "The wall 1.2 m away on the far-right ray (−60°) has a sensitivity of 0.02",
+   "study": "S11",
+   "value": "1.2"
+  },
+  {
+   "excerpt": "The wall 1.2 m away on the far-right ray (−60°) has a sensitivity of 0.02",
+   "study": "S11",
+   "value": "0.02"
+  },
+  {
+   "excerpt": "The GA's takes off 0.02.",
+   "study": "S12",
+   "value": "0.02"
+  },
+  {
+   "excerpt": "imitation network takes 0.20 off the throttle",
+   "study": "S12",
+   "value": "0.20"
+  },
+  {
+   "excerpt": "| **1.00** [1.00, 1.00] | 0.62 [0.56, 0.77] | 1.00 [0.84, 1.00] | 0.30 |",
+   "study": "S12",
+   "value": "0.30"
+  },
+  {
+   "excerpt": "| 0.76 [0.60, 0.86] | 1.00 [1.00, 1.00] | 0.01 |",
+   "study": "S12",
+   "value": "0.01"
+  },
+  {
+   "excerpt": "| **0.97** [0.83, 1.00] | 0.63 [0.21, 1.00] | 0.07 |",
+   "study": "S12",
+   "value": "0.07"
+  },
+  {
+   "excerpt": "(rank correlation +0.48)",
+   "study": "S12",
+   "value": "0.48"
+  }
+ ],
+ "scorecard": {
+  "columns": [
+   {
+    "heading": "Finish all 10 training starts",
+    "key": "T"
+   },
+   {
+    "heading": "Experience X",
+    "key": "X"
+   },
+   {
+    "heading": "New roads, familiar bends",
+    "key": "Q_gentle"
+   },
+   {
+    "heading": "New roads, sharper bends",
+    "key": "Q_tight"
+   },
+   {
+    "heading": "Noisy sensors",
+    "key": "R_noise"
+   },
+   {
+    "heading": "Less grip",
+    "key": "R_grip"
+   },
+   {
+    "heading": "Other drag",
+    "key": "R_drag"
+   },
+   {
+    "heading": "Weaker brakes",
+    "key": "R_brakes"
+   },
+   {
+    "heading": "Odd starts",
+    "key": "R_starts"
+   },
+   {
+    "heading": "Eases off B",
+    "key": "B"
+   },
+   {
+    "heading": "Networks in S12",
+    "key": "n_S12"
+   }
+  ],
+  "networks_from": "S11, the normal network of every run",
+  "rows": [
+   {
+    "cells": {
+     "B": {
+      "file": "S12_results.json",
+      "path": "arms.imitation.B.median",
+      "value": 0.19747168006713106
+     },
+     "Q_gentle": {
+      "file": "S11_results.json",
+      "path": "arms.imitation.normal.Q_gentle.median",
+      "value": 1.0
+     },
+     "Q_tight": {
+      "file": "S11_results.json",
+      "path": "arms.imitation.normal.Q_tight.median",
+      "value": 0.46006147983330015
+     },
+     "R_brakes": {
+      "file": "S12_results.json",
+      "path": "arms.imitation.R_brakes.median",
+      "value": 0.9742710247383473
+     },
+     "R_drag": {
+      "file": "S12_results.json",
+      "path": "arms.imitation.R_drag.median",
+      "value": 1.0
+     },
+     "R_grip": {
+      "file": "S12_results.json",
+      "path": "arms.imitation.R_grip.median",
+      "value": 0.8638761778905537
+     },
+     "R_noise": {
+      "file": "S12_results.json",
+      "path": "arms.imitation.R_noise.median",
+      "value": 0.9566803097933418
+     },
+     "R_starts": {
+      "file": "S12_results.json",
+      "path": "arms.imitation.R_starts.median",
+      "value": 0.7485666558139474
+     },
+     "T": {
+      "file": "S11_results.json",
+      "path": "arms.imitation.normal.finish_all_training_starts",
+      "value": 10
+     },
+     "X": {
+      "file": "S11_results.json",
+      "path": "arms.imitation.normal.X.median",
+      "value": 39338.0
+     },
+     "n_S12": {
+      "file": "S12_results.json",
+      "path": "arms.imitation.R_all.n",
+      "value": 10
+     }
+    },
+    "feedback": "teacher label",
+    "method": "imitation",
+    "name": "imitation"
+   },
+   {
+    "cells": {
+     "B": {
+      "file": "S12_results.json",
+      "path": "arms.dagger.B.median",
+      "value": 0.3023083329136288
+     },
+     "Q_gentle": {
+      "file": "S11_results.json",
+      "path": "arms.dagger.normal.Q_gentle.median",
+      "value": 0.9394457061892139
+     },
+     "Q_tight": {
+      "file": "S11_results.json",
+      "path": "arms.dagger.normal.Q_tight.median",
+      "value": 0.4157254985325808
+     },
+     "R_brakes": {
+      "file": "S12_results.json",
+      "path": "arms.dagger.R_brakes.median",
+      "value": 1.0
+     },
+     "R_drag": {
+      "file": "S12_results.json",
+      "path": "arms.dagger.R_drag.median",
+      "value": 1.0
+     },
+     "R_grip": {
+      "file": "S12_results.json",
+      "path": "arms.dagger.R_grip.median",
+      "value": 0.9254880433038597
+     },
+     "R_noise": {
+      "file": "S12_results.json",
+      "path": "arms.dagger.R_noise.median",
+      "value": 0.7740540556449081
+     },
+     "R_starts": {
+      "file": "S12_results.json",
+      "path": "arms.dagger.R_starts.median",
+      "value": 0.6228295252186211
+     },
+     "T": {
+      "file": "S11_results.json",
+      "path": "arms.dagger.normal.finish_all_training_starts",
+      "value": 10
+     },
+     "X": {
+      "file": "S11_results.json",
+      "path": "arms.dagger.normal.X.median",
+      "value": 39338.0
+     },
+     "n_S12": {
+      "file": "S12_results.json",
+      "path": "arms.dagger.R_all.n",
+      "value": 10
+     }
+    },
+    "feedback": "teacher label",
+    "method": "dagger",
+    "name": "DAgger"
+   },
+   {
+    "cells": {
+     "B": {
+      "file": "S12_results.json",
+      "path": "arms.random_search.B.median",
+      "value": 0.005374876073269489
+     },
+     "Q_gentle": {
+      "file": "S11_results.json",
+      "path": "arms.random_search.normal.Q_gentle.median",
+      "value": 0.6011078582205306
+     },
+     "Q_tight": {
+      "file": "S11_results.json",
+      "path": "arms.random_search.normal.Q_tight.median",
+      "value": 0.2755571463877663
+     },
+     "R_brakes": {
+      "file": "S12_results.json",
+      "path": "arms.random_search.R_brakes.median",
+      "value": 1.0
+     },
+     "R_drag": {
+      "file": "S12_results.json",
+      "path": "arms.random_search.R_drag.median",
+      "value": 0.5262816476097898
+     },
+     "R_grip": {
+      "file": "S12_results.json",
+      "path": "arms.random_search.R_grip.median",
+      "value": 0.6184317262969707
+     },
+     "R_noise": {
+      "file": "S12_results.json",
+      "path": "arms.random_search.R_noise.median",
+      "value": 0.8051603107544103
+     },
+     "R_starts": {
+      "file": "S12_results.json",
+      "path": "arms.random_search.R_starts.median",
+      "value": 0.7550368384931478
+     },
+     "T": {
+      "file": "S11_results.json",
+      "path": "arms.random_search.normal.finish_all_training_starts",
+      "value": 9
+     },
+     "X": {
+      "file": "S11_results.json",
+      "path": "arms.random_search.normal.X.median",
+      "value": 4221219.0
+     },
+     "n_S12": {
+      "file": "S12_results.json",
+      "path": "arms.random_search.R_all.n",
+      "value": 9
+     }
+    },
+    "feedback": "episode score",
+    "method": "random_search",
+    "name": "random search"
+   },
+   {
+    "cells": {
+     "B": {
+      "file": "S12_results.json",
+      "path": "arms.ga.B.median",
+      "value": 0.016122481296978172
+     },
+     "Q_gentle": {
+      "file": "S11_results.json",
+      "path": "arms.ga.normal.Q_gentle.median",
+      "value": 0.6264839240380194
+     },
+     "Q_tight": {
+      "file": "S11_results.json",
+      "path": "arms.ga.normal.Q_tight.median",
+      "value": 0.2945289531024545
+     },
+     "R_brakes": {
+      "file": "S12_results.json",
+      "path": "arms.ga.R_brakes.median",
+      "value": 1.0
+     },
+     "R_drag": {
+      "file": "S12_results.json",
+      "path": "arms.ga.R_drag.median",
+      "value": 0.5498446645623299
+     },
+     "R_grip": {
+      "file": "S12_results.json",
+      "path": "arms.ga.R_grip.median",
+      "value": 0.48461495536585486
+     },
+     "R_noise": {
+      "file": "S12_results.json",
+      "path": "arms.ga.R_noise.median",
+      "value": 0.7964474522498836
+     },
+     "R_starts": {
+      "file": "S12_results.json",
+      "path": "arms.ga.R_starts.median",
+      "value": 0.7529661244191401
+     },
+     "T": {
+      "file": "S11_results.json",
+      "path": "arms.ga.normal.finish_all_training_starts",
+      "value": 10
+     },
+     "X": {
+      "file": "S11_results.json",
+      "path": "arms.ga.normal.X.median",
+      "value": 4262289.5
+     },
+     "n_S12": {
+      "file": "S12_results.json",
+      "path": "arms.ga.R_all.n",
+      "value": 10
+     }
+    },
+    "feedback": "episode score",
+    "method": "ga",
+    "name": "GA"
+   },
+   {
+    "cells": {
+     "B": {
+      "file": "S12_results.json",
+      "path": "arms.es.B.median",
+      "value": 0.04456968194427941
+     },
+     "Q_gentle": {
+      "file": "S11_results.json",
+      "path": "arms.es.normal.Q_gentle.median",
+      "value": 0.7369288725169927
+     },
+     "Q_tight": {
+      "file": "S11_results.json",
+      "path": "arms.es.normal.Q_tight.median",
+      "value": 0.3220835120366077
+     },
+     "R_brakes": {
+      "file": "S12_results.json",
+      "path": "arms.es.R_brakes.median",
+      "value": 1.0
+     },
+     "R_drag": {
+      "file": "S12_results.json",
+      "path": "arms.es.R_drag.median",
+      "value": 0.8062548629667221
+     },
+     "R_grip": {
+      "file": "S12_results.json",
+      "path": "arms.es.R_grip.median",
+      "value": 0.598488972159416
+     },
+     "R_noise": {
+      "file": "S12_results.json",
+      "path": "arms.es.R_noise.median",
+      "value": 0.8273596929445262
+     },
+     "R_starts": {
+      "file": "S12_results.json",
+      "path": "arms.es.R_starts.median",
+      "value": 0.9678657879337884
+     },
+     "T": {
+      "file": "S11_results.json",
+      "path": "arms.es.normal.finish_all_training_starts",
+      "value": 6
+     },
+     "X": {
+      "file": "S11_results.json",
+      "path": "arms.es.normal.X.median",
+      "value": 7368355.5
+     },
+     "n_S12": {
+      "file": "S12_results.json",
+      "path": "arms.es.R_all.n",
+      "value": 6
+     }
+    },
+    "feedback": "episode score",
+    "method": "es",
+    "name": "ES"
+   },
+   {
+    "cells": {
+     "B": {
+      "file": "S12_results.json",
+      "path": "arms.neat.B.median",
+      "value": 0.02871779998216769
+     },
+     "Q_gentle": {
+      "file": "S11_results.json",
+      "path": "arms.neat.normal.Q_gentle.median",
+      "value": 0.6759439554355227
+     },
+     "Q_tight": {
+      "file": "S11_results.json",
+      "path": "arms.neat.normal.Q_tight.median",
+      "value": 0.3616007959106129
+     },
+     "R_brakes": {
+      "file": "S12_results.json",
+      "path": "arms.neat.R_brakes.median",
+      "value": 1.0
+     },
+     "R_drag": {
+      "file": "S12_results.json",
+      "path": "arms.neat.R_drag.median",
+      "value": 0.6402493971696318
+     },
+     "R_grip": {
+      "file": "S12_results.json",
+      "path": "arms.neat.R_grip.median",
+      "value": 0.5276392949390692
+     },
+     "R_noise": {
+      "file": "S12_results.json",
+      "path": "arms.neat.R_noise.median",
+      "value": 0.8536014028487906
+     },
+     "R_starts": {
+      "file": "S12_results.json",
+      "path": "arms.neat.R_starts.median",
+      "value": 0.8036049559688195
+     },
+     "T": {
+      "file": "S11_results.json",
+      "path": "arms.neat.normal.finish_all_training_starts",
+      "value": 10
+     },
+     "X": {
+      "file": "S11_results.json",
+      "path": "arms.neat.normal.X.median",
+      "value": 740045.0
+     },
+     "n_S12": {
+      "file": "S12_results.json",
+      "path": "arms.neat.R_all.n",
+      "value": 10
+     }
+    },
+    "feedback": "episode score",
+    "method": "neat",
+    "name": "NEAT"
+   },
+   {
+    "cells": {
+     "B": {
+      "file": "S12_results.json",
+      "path": "arms.reinforce.B.median",
+      "value": 0.029205351988642627
+     },
+     "Q_gentle": {
+      "file": "S11_results.json",
+      "path": "arms.reinforce.normal.Q_gentle.median",
+      "value": 0.35969849880259336
+     },
+     "Q_tight": {
+      "file": "S11_results.json",
+      "path": "arms.reinforce.normal.Q_tight.median",
+      "value": 0.17232959045063584
+     },
+     "R_brakes": {
+      "file": "S12_results.json",
+      "path": "arms.reinforce.R_brakes.median",
+      "value": 1.0
+     },
+     "R_drag": {
+      "file": "S12_results.json",
+      "path": "arms.reinforce.R_drag.median",
+      "value": 0.6442812868952725
+     },
+     "R_grip": {
+      "file": "S12_results.json",
+      "path": "arms.reinforce.R_grip.median",
+      "value": 0.27389294137961856
+     },
+     "R_noise": {
+      "file": "S12_results.json",
+      "path": "arms.reinforce.R_noise.median",
+      "value": 0.759191027594137
+     },
+     "R_starts": {
+      "file": "S12_results.json",
+      "path": "arms.reinforce.R_starts.median",
+      "value": 0.9484227471472972
+     },
+     "T": {
+      "file": "S11_results.json",
+      "path": "arms.reinforce.normal.finish_all_training_starts",
+      "value": 7
+     },
+     "X": {
+      "file": "S11_results.json",
+      "path": "arms.reinforce.normal.X.median",
+      "value": 1898364.0
+     },
+     "n_S12": {
+      "file": "S12_results.json",
+      "path": "arms.reinforce.R_all.n",
+      "value": 7
+     }
+    },
+    "feedback": "step reward",
+    "method": "reinforce",
+    "name": "REINFORCE"
+   },
+   {
+    "cells": {
+     "B": {
+      "file": "S12_results.json",
+      "path": "arms.actor_critic.B.median",
+      "value": 0.04134435256096536
+     },
+     "Q_gentle": {
+      "file": "S11_results.json",
+      "path": "arms.actor_critic.normal.Q_gentle.median",
+      "value": 0.3304131373799471
+     },
+     "Q_tight": {
+      "file": "S11_results.json",
+      "path": "arms.actor_critic.normal.Q_tight.median",
+      "value": 0.15848356753677675
+     },
+     "R_brakes": {
+      "file": "S12_results.json",
+      "path": "arms.actor_critic.R_brakes.median",
+      "value": 0.22232275756929276
+     },
+     "R_drag": {
+      "file": "S12_results.json",
+      "path": "arms.actor_critic.R_drag.median",
+      "value": 0.6932530171589605
+     },
+     "R_grip": {
+      "file": "S12_results.json",
+      "path": "arms.actor_critic.R_grip.median",
+      "value": 0.4896701342435466
+     },
+     "R_noise": {
+      "file": "S12_results.json",
+      "path": "arms.actor_critic.R_noise.median",
+      "value": 0.7982681112340181
+     },
+     "R_starts": {
+      "file": "S12_results.json",
+      "path": "arms.actor_critic.R_starts.median",
+      "value": 0.7419811026465309
+     },
+     "T": {
+      "file": "S11_results.json",
+      "path": "arms.actor_critic.normal.finish_all_training_starts",
+      "value": 7
+     },
+     "X": {
+      "file": "S11_results.json",
+      "path": "arms.actor_critic.normal.X.median",
+      "value": 3921696.5
+     },
+     "n_S12": {
+      "file": "S12_results.json",
+      "path": "arms.actor_critic.R_all.n",
+      "value": 7
+     }
+    },
+    "feedback": "step reward",
+    "method": "actor_critic",
+    "name": "actor-critic"
+   },
+   {
+    "cells": {
+     "B": {
+      "file": "S12_results.json",
+      "path": "arms.ppo.B.median",
+      "value": 0.07486331428967058
+     },
+     "Q_gentle": {
+      "file": "S11_results.json",
+      "path": "arms.ppo.normal.Q_gentle.median",
+      "value": 0.5575749368466751
+     },
+     "Q_tight": {
+      "file": "S11_results.json",
+      "path": "arms.ppo.normal.Q_tight.median",
+      "value": 0.18247032364801186
+     },
+     "R_brakes": {
+      "file": "S12_results.json",
+      "path": "arms.ppo.R_brakes.median",
+      "value": 0.631886895858522
+     },
+     "R_drag": {
+      "file": "S12_results.json",
+      "path": "arms.ppo.R_drag.median",
+      "value": 0.7921606949517951
+     },
+     "R_grip": {
+      "file": "S12_results.json",
+      "path": "arms.ppo.R_grip.median",
+      "value": 0.4677279953777262
+     },
+     "R_noise": {
+      "file": "S12_results.json",
+      "path": "arms.ppo.R_noise.median",
+      "value": 0.9231693509425211
+     },
+     "R_starts": {
+      "file": "S12_results.json",
+      "path": "arms.ppo.R_starts.median",
+      "value": 0.9678075031890431
+     },
+     "T": {
+      "file": "S11_results.json",
+      "path": "arms.ppo.normal.finish_all_training_starts",
+      "value": 10
+     },
+     "X": {
+      "file": "S11_results.json",
+      "path": "arms.ppo.normal.X.median",
+      "value": 452628.5
+     },
+     "n_S12": {
+      "file": "S12_results.json",
+      "path": "arms.ppo.R_all.n",
+      "value": 10
+     }
+    },
+    "feedback": "step reward",
+    "method": "ppo",
+    "name": "PPO"
+   },
+   {
+    "cells": {
+     "B": {
+      "file": "S12_results.json",
+      "path": "baselines.hand_neuron.B.median",
+      "value": 0.0
+     },
+     "Q_gentle": {
+      "file": "S11_results.json",
+      "path": "baselines.hand_neuron.Q_gentle.median",
+      "value": 0.9439292270517232
+     },
+     "Q_tight": {
+      "file": "S11_results.json",
+      "path": "baselines.hand_neuron.Q_tight.median",
+      "value": 0.2907746281582023
+     },
+     "R_brakes": {
+      "file": "S12_results.json",
+      "path": "baselines.hand_neuron.R_brakes.median",
+      "value": 1.0
+     },
+     "R_drag": {
+      "file": "S12_results.json",
+      "path": "baselines.hand_neuron.R_drag.median",
+      "value": 0.4826098299670264
+     },
+     "R_grip": {
+      "file": "S12_results.json",
+      "path": "baselines.hand_neuron.R_grip.median",
+      "value": 0.46038513705148115
+     },
+     "R_noise": {
+      "file": "S12_results.json",
+      "path": "baselines.hand_neuron.R_noise.median",
+      "value": 0.3146276205288555
+     },
+     "R_starts": {
+      "file": "S12_results.json",
+      "path": "baselines.hand_neuron.R_starts.median",
+      "value": 1.0
+     },
+     "T": {
+      "file": null,
+      "path": null,
+      "value": null
+     },
+     "X": {
+      "file": null,
+      "path": null,
+      "value": null
+     },
+     "n_S12": {
+      "file": null,
+      "path": null,
+      "value": null
+     }
+    },
+    "feedback": "fixed driver",
+    "method": "hand_neuron",
+    "name": "hand-wired neuron"
+   },
+   {
+    "cells": {
+     "B": {
+      "file": null,
+      "path": null,
+      "value": null
+     },
+     "Q_gentle": {
+      "file": "S11_results.json",
+      "path": "baselines.scripted_expert.Q_gentle.median",
+      "value": 1.0
+     },
+     "Q_tight": {
+      "file": "S11_results.json",
+      "path": "baselines.scripted_expert.Q_tight.median",
+      "value": 1.0
+     },
+     "R_brakes": {
+      "file": "S12_results.json",
+      "path": "baselines.expert_not_told.R_brakes.median",
+      "value": 1.0
+     },
+     "R_drag": {
+      "file": "S12_results.json",
+      "path": "baselines.expert_not_told.R_drag.median",
+      "value": 1.0
+     },
+     "R_grip": {
+      "file": "S12_results.json",
+      "path": "baselines.expert_not_told.R_grip.median",
+      "value": 0.4708935044913323
+     },
+     "R_noise": {
+      "file": "S12_results.json",
+      "path": "baselines.expert_not_told.R_noise.median",
+      "value": 1.0
+     },
+     "R_starts": {
+      "file": "S12_results.json",
+      "path": "baselines.expert_not_told.R_starts.median",
+      "value": 1.0
+     },
+     "T": {
+      "file": null,
+      "path": null,
+      "value": null
+     },
+     "X": {
+      "file": null,
+      "path": null,
+      "value": null
+     },
+     "n_S12": {
+      "file": null,
+      "path": null,
+      "value": null
+     }
+    },
+    "feedback": "fixed driver",
+    "method": "scripted_expert",
+    "name": "scripted expert"
+   },
+   {
+    "cells": {
+     "B": {
+      "file": "S12_results.json",
+      "path": "baselines.random_network.B.median",
+      "value": -0.028340961322763893
+     },
+     "Q_gentle": {
+      "file": "S11_results.json",
+      "path": "baselines.random_network.Q_gentle.median",
+      "value": 0.0008572676304452886
+     },
+     "Q_tight": {
+      "file": "S11_results.json",
+      "path": "baselines.random_network.Q_tight.median",
+      "value": 0.0009159640339120781
+     },
+     "R_brakes": {
+      "file": "S12_results.json",
+      "path": "baselines.random_network.R_brakes.median",
+      "value": 0.00019450155982125443
+     },
+     "R_drag": {
+      "file": "S12_results.json",
+      "path": "baselines.random_network.R_drag.median",
+      "value": 0.00019241346875882538
+     },
+     "R_grip": {
+      "file": "S12_results.json",
+      "path": "baselines.random_network.R_grip.median",
+      "value": 0.00019450155982125446
+     },
+     "R_noise": {
+      "file": "S12_results.json",
+      "path": "baselines.random_network.R_noise.median",
+      "value": 0.00015541170785858869
+     },
+     "R_starts": {
+      "file": "S12_results.json",
+      "path": "baselines.random_network.R_starts.median",
+      "value": 0.0018039279549323063
+     },
+     "T": {
+      "file": null,
+      "path": null,
+      "value": null
+     },
+     "X": {
+      "file": null,
+      "path": null,
+      "value": null
+     },
+     "n_S12": {
+      "file": null,
+      "path": null,
+      "value": null
+     }
+    },
+    "feedback": "fixed driver",
+    "method": "random_network",
+    "name": "random network"
+   }
+  ],
+  "seeds": [
+   20,
+   21,
+   22,
+   23,
+   24,
+   25,
+   26,
+   27,
+   28,
+   29
+  ]
+ }
+}

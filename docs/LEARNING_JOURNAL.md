@@ -3074,3 +3074,144 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Open questions: would fine-tuning on several tracks, or keeping the expert's frames in the second
   stage, save the generality? Why does PPO keep the skill of an imitated network and lose that of an
   evolved one? Would a good start matter more on a track where PPO alone often fails?
+
+### 2026-12-16 — Task 12.1 Study S11: which methods drive roads they have never seen?
+- Concept: generalisation, and how far from home it is tested. New roads with familiar bends and new
+  roads with sharper bends ask different questions, so they are scored apart.
+- Key equation(s) in words: the radius of a bend is 1 divided by how fast the road turns: 1 / 0.0444 =
+  22.5 m, the sharpest metre of the training loop. Q is the average progress over all drives (1.0 and
+  0.4 give 0.70); the mirror gap M is the difference between a road and its mirror image (0.60).
+- What we observed: 79 of 90 networks finish every start on the training loop. On new roads with
+  familiar bends, imitation's median is 1.00, DAgger's 0.94, the others' 0.33 to 0.74, and one
+  hand-wired neuron gets 0.94. On roads with sharper bends imitation falls to 0.46: it finishes more than
+  half its drives down to bends of about 15 m and almost none at 12 m.
+- Surprise or difficulty: two of five predictions failed. The fastest imitation network was not less
+  general than the first one that laps, although four exam tracks had suggested so in S10. And most networks
+  do prefer one direction, but which one is luck of the seed, not the direction of the training loop.
+- Open questions: would training on several roads, some sharp, give the GA and PPO the general rule too?
+  Why are imitation's fastest network and imitation then GA better on right-turning roads, after a
+  loop that turns left?
+
+### 2026-12-16 — Task 12.2 Study S12: which methods still drive when the world changes?
+- Concept: robustness. The road stays the same and one other thing changes: the sensors, the car or the
+  start. Generalisation (S11) was the opposite: the same car on a new road.
+- Key equation(s) in words: the top speed in a bend is the square root of grip times radius: √(9 · 22.5) =
+  14.2 m/s, with half the grip 10.1 m/s. A constant throttle settles at throttle · 8 / drag: 0.24 · 8 /
+  0.1 = 19.2 m/s, at three quarters of the drag 25.6 m/s. R is the average progress over all sizes of a
+  change (1, 1, 0.5, 0.25, 0.25 give 0.60).
+- What we observed: imitation keeps 0.96 of its driving with noisy sensors, 0.86 with less grip and all of
+  it with other drag. It takes 0.20 off the throttle when told it is 3 m/s too fast; the GA 0.02. The
+  hand-wired neuron falls to 0.31 with noise but finishes from all 155 odd starts. Within a method, sturdier
+  networks also did better on S11's new roads (+0.48, still +0.39 at equal lap times).
+- Surprise or difficulty: weak brakes looked harmless in the pilot and ruin half of the PPO networks, the
+  fast ones that have learned to brake. And H4 held for the wrong reason: PPO copes with odd starts, but so
+  does ES, which never practised with noise, and the actor-critic practised and does not.
+- Open questions: would training with a little noise and a slightly different car every time teach the GA
+  and PPO to watch their speed, and would that help on new roads too? What do PPO, ES and REINFORCE share
+  that makes them good from odd starts?
+
+### 2026-12-17 — Task 12.3 Performance pass
+- Concept: profile first, then fix the largest share. Amdahl's law says how much a local speed-up is
+  worth for the whole.
+- Key equation(s) in words: speed-up = 1 / (the share left alone + the improved share / how many times
+  faster it got). The sensors were 69 % of a generation and got 1.8 times faster: 1 / (0.31 + 0.38) =
+  1.44 times for the whole. With the world step (25 %, 1.7 times) it is 1.69; measured 1.73.
+- What we observed: the generation target had long been met, the live one had never been measured where
+  it counts. 30 frames a second reached the browser, but in the All layout it mostly drew under 30. Now it
+  never falls below 75. Real generations take less than half the time, with every number unchanged: 53
+  saved exam cards of all nine methods came out the same.
+- Surprise or difficulty: in the All layout the thinking was not the problem but the painting. The 434
+  lines of the network never change while driving, and the browser painted them again with every frame
+  because they shared a drawing with the neurons. Hiding one part at a time found it in a minute.
+- Open question: is a race smoother to the eye if the server sends its frames evenly (31 ms apart, not
+  31 and now and then 62)?
+
+### 2026-12-17 — Task 12.4 Guided tour mode
+- Concept: a guided tour, a fixed path through a tool. It sets each scene up, says where to look and
+  suggests one thing to try, like an audio guide that walks you to the paintings without moving them.
+  Twelve stops follow the learning stages: one neuron, random networks, the inspector, backprop on XOR,
+  the expert, imitation, DAgger, a GA generation, NEAT, PPO, and the comparison.
+- Key equation(s) in words: none new. The tour repeats the project's ideas in words: weighted sum and
+  activation, the loss and its gradient, fitness for a whole drive, the return as the discounted sum of
+  rewards, the advantage as return minus value. The one rule it adds is the run picker: the study's own
+  run by tag, else the newest finished run of the method not made by a browser test, else any run,
+  else the command that trains one.
+- What we observed: every stop found its study run on this machine (`s7-imitation-s11`, `s7-dagger-s17`,
+  `s7-ga-s10`, `s8b-neat-s28`, `s9-default-s16`, an XOR run), with no console errors in light or dark.
+  Four planted bugs were all caught. Writing the stops meant re-reading every study's conclusion, and the
+  twelve paragraphs put side by side tell one story: a teacher makes learning cheap and general, and a
+  score finds whatever the score rewards on the track it is given.
+- Surprise or difficulty: selecting the steer output for the inspector stop had to wait for the
+  server's answer, because the shared selection forgets the output whenever a new scenario arrives. On a
+  phone, three controls the tour points at do not exist (the narrow views show smaller versions), and the
+  docked card hid the control it pointed at. Both were found only by walking the tour at 390 px.
+- Open question: does someone new to the project understand the stops in this order, or should the
+  expert come before backprop, so that the teacher appears before the first thing it teaches?
+
+### 2026-12-17 — Task 12.5 Final report
+- Concept: synthesis under the rule of comparable evidence. Seventeen studies each answered a narrow
+  question under their own seeds and budgets. A final answer may compare only numbers measured under the
+  same conditions, like times from one race. So one scorecard (S11's and S12's same 90 networks) puts
+  all nine methods side by side; every other number keeps its study's label.
+- Key equation(s) in words: none new. The cost of a teacher in S7: 39,338 frames divided by the GA's
+  median 6,646,283 car-steps is 0.0059, about 1/170. "Clear" stays a study's own verdict: its bootstrap
+  interval for a difference excludes 0.
+- What we observed: read side by side, the rows sort by feedback, not by method. Labels give the most
+  general drivers and the ones that watch their speed; scores and rewards find what they pay for on the
+  one loop (the inside line, a throttle for one car). The training score never told a good driver from a
+  lucky one, and when to stop mattered as much as which method.
+- Surprise or difficulty: writing the one-page answer pulled every sentence towards a stronger claim than
+  its study made. Checking each against its conclusion corrected about 20 of them. For example, PPO's
+  robustness from odd starts is not explained by practising with noise, and one inspected failure did
+  have a saturated neuron. And a planted wrong-case link passed the first link check, because Windows
+  finds `S8B.md` for `S8b.md` and GitHub does not.
+- Open question: would everything here survive training on several roads? Most of the lessons come down
+  to "one loop never asked for more", and no study tested what a wider question teaches.
+
+### 2026-12-17 — Task 12.6 Final validation
+- Concept: reproduction versus replication. Reproduction asks whether the same code, data, configs and
+  seeds give the same numbers; replication asks whether new seeds or a new setup give the same
+  conclusion. The studies replicate within themselves (5 or 10 seeds per arm); this task checked the
+  bookkeeping underneath them. The **prefix property** made it affordable: no learner looks at its total
+  budget, so the first quarter of a run, made again, must equal the stored run's first quarter.
+- Key equation(s) in words: none new. "The same" was bit-identical: two JSON numbers must read back to
+  the identical 64-bit float, two checkpoints must have the same SHA-256 fingerprint. Floating-point
+  addition is not associative: (0.1 + 0.2) + 0.3 is 0.6000000000000001 but 0.1 + (0.2 + 0.3) is 0.6.
+- What we observed: everything came back. All 20 analyses wrote the same numbers (S11 and S12 drove all
+  their test drives again), and all 79 retrained arms matched in 1,876,017 numbers and 5,388 files.
+- Surprise or difficulty: six imitation arms first came back different in the last digit of their
+  gradient norms and loss parts, never in a weight. The early studies had let OpenBLAS choose its thread
+  count, the later ones pinned one thread, and a long sum split over threads is added in another order.
+  Retrained with the thread setting they were made with, they matched exactly. The checker also raised
+  two false alarms of its own (Windows line endings seen by `git status`, and S5b's record of how long
+  its drives took), which showed that "same" needs an explicit list of what may differ.
+- Open question: how far would the numbers move on another machine? Last bits differ there the way they
+  differ between thread counts, and a GA amplifies a bit over hundreds of generations. The conclusions
+  should replicate; the numbers would not reproduce, and the run folder does not yet record the thread
+  setting that would say why.
+
+### 2026-12-17 — Phase 12 complete (tag `phase-12`)
+- What was built: the closing studies and the finish. Study S11 tested every method on 40 generated
+  roads (12.1), and Study S12 under noisy sensors, another car and odd starts (12.2). A performance
+  pass made real generations two to three times faster with every number unchanged, and let the live view
+  keep up with 50 cars (12.3). A guided tour walks from one neuron to PPO in 12 stops that set the app
+  up themselves (12.4). The final report `docs/studies/FINAL.md` answers the central question from all
+  seventeen studies (12.5). The final validation made every study's analysis and a sample run of every
+  arm again from their configs and seeds (12.6). At the closing check 2,888 Python tests (one skipped
+  without PyTorch), 394 web unit tests and all 111 browser tests passed, and so did every pre-commit
+  hook.
+- What was learned: the kind of feedback, not the network, decided what each car learned. A teacher's
+  labels gave the cheapest and most general drivers, within what the teacher showed; scores and
+  rewards found what they paid for on the one training loop. Imitation drove new roads best, sharper
+  bends than in training stopped every method, and drivers that watch their speed survived a changed
+  car. Underneath it all, the results are computations anyone can redo: 1,876,017 numbers came back
+  bit for bit, once each run used the thread count it was made with.
+- Decisions: ADR-092 to ADR-097, all chosen by the user (S11's roads and methods, S12's changes, the
+  performance targets and what may change, the tour's stops, the final report's form, and the final
+  validation's sample and meaning of "the same").
+- Fixed along the way: a wrong-case link that Windows found and GitHub would not (the link check now
+  compares names exactly), and two false alarms of the reproduction checker (Windows line endings, and
+  S5b's record of how long its drives took).
+- Open questions: would the lessons survive training on several roads instead of one loop? How far
+  would the numbers move on another machine, where only replication, not reproduction, can be
+  expected? Should the run folder record its thread setting?

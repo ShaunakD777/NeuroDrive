@@ -94,7 +94,8 @@ neurodrive/
 ├─ .claude/                      project slash commands + settings (committed); settings.local.json ignored
 ├─ pyproject.toml                Python package + deps (uv)
 ├─ configs/                      YAML experiment configs (one per method/study)
-├─ tracks/                       track definition JSON files
+├─ tracks/                       track definition JSON files (the exam and the app read this folder)
+│  └─ generated/                 40 generated held-out roads of Study S11 (`scripts/make_generated_tracks.py`, ADR-092); read by the study, and by the app only with `nd serve --tracks-dir tracks/generated`
 ├─ runs/                         run folders (git-ignored)
 ├─ src/neurodrive/
 │  ├─ core/                      maths with no knowledge of driving
@@ -120,6 +121,8 @@ neurodrive/
 │  │  ├─ world.py                World: reset/step for N cars, termination
 │  │  ├─ feedback.py             the step-reward tap: reward v1 and the terminated / truncated flags per car per step (task 10.1); the teacher label is `experts.py`, the episode summary `experiment/metrics.py`
 │  │  ├─ experts.py              scripted expert driver (privileged state)
+│  │  ├─ generate.py             random closed roads sorted by their sharpest bend, each with its mirror image (task 12.1)
+│  │  ├─ disturb.py              changed conditions for robustness tests: noisy distance sensors, a car with other grip, drag or brakes (task 12.2, ADR-093)
 │  │  ├─ policies.py             Policy protocol + Keyboard/Neuron/MLP/Population/Expert/Stochastic policies; DagPolicy, DagPopulationPolicy, network_policy (9B.4a)
 │  │  └─ episode.py              episode runner + EpisodeRecording
 │  ├─ learn/
@@ -139,7 +142,8 @@ neurodrive/
 │  │  ├─ exam.py                 the Driving Exam
 │  │  ├─ metrics.py              driving metric definitions
 │  │  ├─ stats.py                median, IQR, bootstrap confidence intervals
-│  │  └─ compare.py              aligned comparisons between runs
+│  │  ├─ compare.py              aligned comparisons between runs
+│  │  └─ reproduce.py            is a run made again the same, unit for unit (task 12.6, ADR-097)
 │  ├─ explain/
 │  │  ├─ contributions.py        weight × activation breakdowns, top paths
 │  │  ├─ sensitivity.py          d(output)/d(input): backprop (finite differences as test oracle)
@@ -158,10 +162,10 @@ neurodrive/
 ├─ scripts/                      one-off scripts: schema export for type generation, track generation, study figure export
 ├─ web/
 │  ├─ e2e/                       Playwright smoke tests (playwright.config.ts starts both servers)
-│  ├─ scripts/                   gen-types.mjs: Pydantic JSON Schema → TypeScript (`npm run gen:types`)
+│  ├─ scripts/                   gen-types.mjs: Pydantic JSON Schema → TypeScript (`npm run gen:types`); live-fps.mjs: measures the live view in a real browser (task 12.3)
 │  ├─ src/api/                   REST client, WebSocket client, generated types (committed)
 │  ├─ src/nav/                   the views table and hash routing (#/environment, #/network, #/experiment)
-│  ├─ src/state/                 selection store, layout store (Page/Split/All, drawers, theme), playback clock, runs watch + `/ws/runs` hook, world selector (task S2)
+│  ├─ src/state/                 selection store, layout store (Page/Split/All, drawers, theme), playback clock, runs watch + `/ws/runs` hook, world selector (task S2), calm copy of the live store (task 12.3)
 │  ├─ src/views/environment/     canvas renderer, trails, HUD, population mode
 │  ├─ src/views/network/         SVG diagram, output inspector, what-if panel, diff
 │  ├─ src/views/experiment/      toy lab (ToyLab, LossChart, ...), Compare methods (Compare, ExamStrip, MethodChart; task 8.1), Compare runs (CompareRuns, RunList, CompareChart), Training (TrainingRuns, LiveChart; task 5.8), Timeline (task 5.9), Datasets (DatasetView; task 6.2)
@@ -216,6 +220,8 @@ Each step, in this order (semi-implicit Euler):
    radius of 100 m; at 10 m/s, about 11 m. Asking for more makes the car run wide.)
 4. Position: x ← x + v·cos ψ·dt, y ← y + v·sin ψ·dt.
 5. Only cars that are alive update. Dead cars freeze.
+
+*Robustness tests (task 12.2, ADR-093):* `env/disturb.py: changed_car` gives a World other values of grip, drag or brakes, and `NoisySensors` puts errors on the ray readings a policy is shown. Both are test conditions, not a new physics or observation version: training, the exam and the app always use the values above, and a recording stores the car it was driven with.
 
 ### 6.4 Sensors and Observation (observation v1, 7 numbers)
 - 5 rays at angles relative to heading: +60°, +30°, 0°, −30°, −60° (order: far-left → far-right).
@@ -1098,11 +1104,28 @@ them (`npm run gen:types`), so the two sides cannot drift apart.
   pre-redesign plain road, `drawMap`, is gone).
 - The selection store (§8.1) and the live connection belong to the app, not to a page, so they
   survive page changes; the linking rules in §8.2 apply in every layout.
+- **Guided tour (task 12.4, ADR-095):** the top bar's **Tour** button (`tour-open`) opens a card
+  (`tour/TourCard.tsx`, `tour-card`) that floats over the workspace at the bottom right (docked
+  along the bottom under 860 px) and never blocks the app. It walks 12 stops from one neuron to
+  PPO (`tour/stops.ts`: chapter, title, text, "Look at", "Try", setup, the control to ring), with
+  Back, Next, a stop list, Set up again, fold and close; only the stop number is remembered
+  (`neurodrive.tour.v1`). Arriving at a stop (`tour/tour.ts`) sets the layout, the Experiment tool
+  (`experimentTab` in the layout store, not saved) and the view, picks the stop's run
+  (`tour/pickRun.ts`: the study's run by tag, else the newest completed one of the method not
+  made by a browser test, else any, else the command that trains one) into the selection's
+  `runId`, loads and plays its driver (the neuron with Study S1's settings, random networks, the
+  expert, a replay of the run's newest checkpoint or a race of its newest generation), and once
+  the server has answered selects the output and trail colour the stop names. A ring
+  (`TourSpotlight.tsx`, `tour-spot`, `data-target`) goes round the first visible element with the
+  stop's test id (or its narrow-view fallback), is scrolled into view once, and steps aside at the
+  first click or changed control outside the card ("Show me where" brings it back).
 
 ### 8.1 Selection store (single source of UI truth)
 `mode` (live | replay), `runId`, `unit` (checkpoint), `carId`, `neuron` {layer, index},
 `connection` {layer, from, to}, `step` (time index), `output` (steer | throttle), `whatIf` (input overrides),
 `trailColour` (decision | reward | value, task 10.8; kept when another scenario loads).
+Since task 12.4 the Timeline and the Toy lab keep their run in `runId` (each uses it only when it
+names one of its own runs, a driving run or a toy run), so the guided tour can open them on a run.
 
 *As built (task 2.11, `web/src/state/playback.ts`):* the time index lives in the playback
 store as `viewStep` (null = now). `view(step)` (paused only) sends `inspect_step` and clears the
@@ -1381,6 +1404,22 @@ efficiency core (best 3.86 s)**: the **target is met** on both, at 0.34x and 0.7
 3.86 s. Each track's lists are built once per process: 1.3 s for the training loop, about 5 s
 for Monza (unpinned), then kept (`edge_grid`). Next in line, if needed, is the world step
 (projection onto the centreline), now a quarter of the time.
+
+*As built (task 12.3, ADR-094, 2026-12-17):* both targets measured, the live one in a browser for
+the first time. **Generation** (pinned, the same day before → after): worst case 2.15 → **1.24 s** on a
+performance core, 4.11 → **3.15 s** on an efficiency core. Real generations of 500 cars (S8a's GA,
+seed 20): generation 1, 10 and 45 took 1.96, 11.6 and 20.8 s and take 0.70, 5.2 and 9.5 s; the wall
+lists of the six tracks in `tracks/` 12.1 → 3.0 s per process. The sensors are still the largest
+part (66 %), then the world step (26 %). Every result is bit-identical. **Live view** (51 cars, 30 s
+into a race, `web/scripts/live-fps.mjs`, medians of 4-6 runs; this laptop's timings drift by 2x):
+30 frames per second arrive from the server, before and after. Screen updates per second and how
+busy the browser's drawing thread is: Environment with the network in the drawer 41 at 84 % → 86 at
+57 %; with the standings 39 at 85 % → 87 at 45 %; All layout 27 at 86 % (under 30 in 4 of 6 runs)
+→ 112 at 58 % (never under 75). What made the difference: components listen only to the values they
+show, the look-back strip and the standings follow 5 times a second (`web/src/state/calm.ts`), and
+the network's lines have a drawing of their own that is not repainted. The server's frames are not
+perfectly even: about two waits per second last 62 ms instead of 31, because Windows' clock moves in
+15.6 ms steps.
 
 ## 10. Testing layers
 See `EXPERIMENT_PROTOCOL.md` §1 for the component verification table.

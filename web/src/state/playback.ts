@@ -53,10 +53,8 @@ export function activeMoment(
 
 /** The moment being looked at, as a React value (null while showing the present). */
 export function useMoment(): MomentMessage | null {
-  const moment = useLive((s) => s.moment);
-  const frame = useLive((s) => s.frame);
   const viewStep = usePlayback((s) => s.viewStep);
-  return activeMoment({ moment, frame }, viewStep);
+  return useLive((s) => activeMoment(s, viewStep)); // not the frame itself: it changes 30 times a second
 }
 
 // Back to the present whenever the simulation moves on, another car is chosen or a new scenario

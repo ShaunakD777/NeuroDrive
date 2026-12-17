@@ -295,6 +295,26 @@
   max-height: max(320px, calc(100vh - 300px));
 }
 
+/* Two drawings on top of each other, exactly the same size (task 12.3): the lines underneath, as a
+   picture the browser keeps (will-change), and the neurons, labels and pointer targets above. */
+.net-stack {
+  position: relative;
+  max-width: 1080px;
+}
+
+.net-stack .net-svg {
+  position: relative;
+}
+
+.net-stack .net-svg-lines {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  max-height: none;
+  pointer-events: none;
+  will-change: transform;
+}
+
 .net-colhead {
   font-family: var(--font-label);
   font-size: 13.5px;

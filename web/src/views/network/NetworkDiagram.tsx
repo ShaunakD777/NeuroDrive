@@ -285,7 +285,7 @@ function Item({ swatch, children }: { swatch: ReactNode; children: ReactNode }) 
  * before it did: `network-legend` (weights), `network-change-legend`, `network-mutation-legend`;
  * Flow's is `network-flow-legend` (F1).
  */
-function Legend({
+const Legend = memo(function Legend({
   mode,
   change,
   mutation,
@@ -371,7 +371,7 @@ function Legend({
       {circles}
     </div>
   );
-}
+});
 
 /** A floating card's rows: a label and a number (or a word). */
 type Rows = [string, string][];
@@ -553,6 +553,23 @@ export function NetworkDiagram({
         The network of car {car + 1}: {sizes.join(" → ")} neurons, {parameters} numbers. Each line is one weight, each
         circle one neuron; a circle shows its value {atStep === null ? "right now" : `at step ${atStep}`}.
       </p>
+      <div className="net-stack">
+      {/* The lines lie in a drawing of their own, under the neurons (task 12.3): they rarely change,
+          and in one shared drawing the browser painted all 434 again for every new frame. */}
+      <svg viewBox={`0 0 ${FRAME.width} ${FRAME.height}`} className="net-svg net-svg-lines" aria-hidden="true">
+        <Edges
+          network={network}
+          nodes={nodes}
+          gap={gap}
+          mode={mode}
+          change={change}
+          mutation={mutation}
+          flow={flow}
+          focus={focus}
+          selected={selected}
+          paths={paths}
+        />
+      </svg>
       <svg
         viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
         className="net-svg"
@@ -591,18 +608,6 @@ export function NetworkDiagram({
           );
         })}
 
-        <Edges
-          network={network}
-          nodes={nodes}
-          gap={gap}
-          mode={mode}
-          change={change}
-          mutation={mutation}
-          flow={flow}
-          focus={focus}
-          selected={selected}
-          paths={paths}
-        />
         <EdgeHits network={network} nodes={nodes} gap={gap} onHover={onHover} />
 
         {nodes.map((column, layer) =>
@@ -717,6 +722,7 @@ export function NetworkDiagram({
           );
         })}
       </svg>
+      </div>
 
       {shown !== null && tip !== null && (
         <div

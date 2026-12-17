@@ -13,6 +13,7 @@ from neurodrive.env.sensors import (
     GRID_CELL,
     RAY_ANGLES,
     RAY_RANGE,
+    _region,
     edge_grid,
     edge_segments,
     ray_distances,
@@ -273,6 +274,14 @@ def test_wall_grid_handles_cars_on_cell_edges_and_outside_the_grid():
     assert np.all(ray_readings(grid, 1000.0, 0.0, 0.0) == 1.0)
 
 
+def test_wall_grid_ignores_almost_parallel_walls_like_the_full_search():
+    # cross(d, e) = 1e-14: not zero, but under PARALLEL_EPS. Dividing by it would "hit" at 10 m.
+    segments = wall(10, 0, 20, 1e-14)
+    grid = wall_grid(segments)
+    for walls in (segments, grid):
+        assert ray_distances(walls, 0.0, 0.0, 0.0, angles=[0.0])[0, 0] == RAY_RANGE
+
+
 def test_wall_grid_rejects_longer_rays_and_works_without_walls():
     grid = wall_grid(wall(10, -20, 10, 20), reach=20.0)
     with pytest.raises(ValueError, match="built for rays up to"):
@@ -375,6 +384,37 @@ def test_the_briefs_worked_example_one_cell_one_wedge_two_walls():
     assert set(behind.walls[behind.offsets[key1] : behind.offsets[key1 + 1]].tolist()) == {0, 1}
 
 
+def test_lists_hold_exactly_the_walls_no_axis_separates():
+    # Task 12.3: the builder drops a wall at the first axis that shows a gap. Every list must hold
+    # what testing all axes for every wall gives: no wall missing, none kept that could go.
+    rng = make_rng(13)
+    start = rng.uniform(-60.0, 60.0, (40, 2))
+    segments = np.stack([start, start + rng.uniform(-8.0, 8.0, (40, 2))], axis=1)
+    segments[7, 1] = segments[7, 0]  # a wall of zero length has no direction of its own
+    grid = wall_grid(segments, cell=20.0, bins=8)
+    for col in range(grid.nx):
+        for row in range(grid.ny):
+            corner = grid.origin + np.array([col, row]) * grid.cell
+            for h in range(grid.bins):
+                poly = _region(grid.cell, grid.reach, grid.bins, h) + corner
+                want = []
+                for i, ends in enumerate(segments):
+                    axes = [(e[1], -e[0]) for e in np.roll(poly, -1, axis=0) - poly]
+                    v = ends[1] - ends[0]
+                    axes += [(-v[1], v[0])] if v.any() else []
+                    unit = [np.array(a) / np.hypot(*a) for a in axes]
+                    gap = max(
+                        max(
+                            (ends @ a).min() - (poly @ a).max(), (poly @ a).min() - (ends @ a).max()
+                        )
+                        for a in unit
+                    )
+                    if gap <= 1e-6:
+                        want.append(i)
+                key = (col * grid.ny + row) * grid.bins + h
+                assert grid.walls[grid.offsets[key] : grid.offsets[key + 1]].tolist() == want
+
+
 def test_directions_shorten_the_lists_and_bins_one_is_still_exact():
     segments = edge_segments(TRACK)
     plain, binned = wall_grid(segments, bins=1), edge_grid(TRACK)
@@ -397,7 +437,7 @@ def test_edge_grid_is_built_once_per_track_and_cannot_be_changed():
     grid = edge_grid(TRACK)
     assert edge_grid(Track.from_json(TRACK_FILE)) is grid  # same edges, same grid object
     assert edge_grid(MONZA) is not grid
-    for array in (grid.starts, grid.vectors, grid.origin, grid.offsets, grid.walls):
+    for array in (grid.starts, grid.vectors, grid.origin, grid.offsets, grid.walls, grid.columns):
         with pytest.raises(ValueError):
             array[0] = 0
 

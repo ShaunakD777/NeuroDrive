@@ -16,6 +16,7 @@ import { PredictionPlot } from "./PredictionPlot";
 import { methodLabel, statusKind } from "./runSummary";
 import { ToyNetwork } from "./ToyNetwork";
 import { ViewQuestion } from "../../components/ViewQuestion";
+import { useSelection } from "../../state/selection";
 
 interface RunData {
   runId: string;
@@ -35,7 +36,11 @@ interface RunData {
  */
 export function ToyLab({ headerExtra }: { headerExtra?: ReactNode }) {
   const [runs, setRuns] = useState<RunSummary[] | null>(null);
-  const [runId, setRunId] = useState<string | null>(null);
+  // The run is the shared selection's (§8.1, task 12.4), so the guided tour can open a toy run;
+  // the selection may hold a driving run (the timeline's), which this page does not show.
+  const selectedRun = useSelection((s) => s.runId);
+  const runId = selectedRun !== null && runs?.some((r) => r.run_id === selectedRun) ? selectedRun : null;
+  const setRunId = (id: string | null) => useSelection.getState().select({ runId: id });
   const [run, setRun] = useState<RunData | null>(null);
   const [index, setIndex] = useState(0);
   const [toy, setToy] = useState<ToyCheckpointResponse | null>(null);
@@ -46,11 +51,20 @@ export function ToyLab({ headerExtra }: { headerExtra?: ReactNode }) {
     fetchRuns()
       .then((r) => {
         const toys = r.runs.filter((s) => s.method.startsWith("toy_"));
+        if (!mounted.current) return; // the tour may have moved on to another tool meanwhile
         setRuns(toys);
-        setRunId((current) => (current && toys.some((s) => s.run_id === current) ? current : (toys[0]?.run_id ?? null)));
+        const current = useSelection.getState().runId;
+        if (!(current && toys.some((s) => s.run_id === current))) setRunId(toys[0]?.run_id ?? null);
       })
-      .catch((e: Error) => setError(e.message));
+      .catch((e: Error) => mounted.current && setError(e.message));
   }
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   useEffect(loadRuns, []);
 
   // A new run: drop the old one at once (so its slider cannot be moved while the new one loads),

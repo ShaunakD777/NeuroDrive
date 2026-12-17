@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { memo, useMemo, useState, type ReactNode } from "react";
 
 import { Button, Segmented } from "../../components/ui/controls";
 import { Icon } from "../../components/ui/Icon";
@@ -45,9 +45,10 @@ export function NetworkView({
 /**
  * Choose the car from the Network page: previous / next (wrapping round) or straight to any car
  * from the drop-down. It changes the shared selection, so the Environment view follows (the
- * selected car's rays, the HUD and its own car picker).
+ * selected car's rays, the HUD and its own car picker). `memo`: its 51 options are not rebuilt
+ * with every frame (task 12.3).
  */
-function CarStepper({ index: shown, count, compact }: { index: number; count: number; compact: boolean }) {
+const CarStepper = memo(function CarStepper({ index: shown, count, compact }: { index: number; count: number; compact: boolean }) {
   const selectCar = useSelection((s) => s.selectCar);
   // Count from the car last asked for, not the one the server last confirmed, so two quick
   // clicks on › move two cars even before the first answer arrives.
@@ -91,7 +92,7 @@ function CarStepper({ index: shown, count, compact }: { index: number; count: nu
       </button>
     </span>
   );
-}
+});
 
 /**
  * What the lines show (N11), kept while scrubbing from checkpoint to checkpoint and from car to

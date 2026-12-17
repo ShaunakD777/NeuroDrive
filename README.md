@@ -55,8 +55,15 @@ GA against random search, its settings, fitness ablations and a documented fitne
 ("Supervised imitation") is tagged `phase-6`, Phase 5 ("The Driving Exam, baselines and training
 infrastructure") `phase-5`, Phase 4 ("Optimisers and experiment basics") `phase-4`, Phase 3
 ("Backpropagation (toy lab)") `phase-3`, Phase 2 ("Multilayer network and Network view") `phase-2`,
-Phase 1 ("One neuron can drive") `phase-1` and Phase 0 (foundations) `phase-0`. Next: Phase 12,
-"Final study and polish", starting with task 12.1 (see `docs/CHECKLIST.md`).
+Phase 1 ("One neuron can drive") `phase-1` and Phase 0 (foundations) `phase-0`. Phase 12, "Final
+study and polish", is complete, tagged `phase-12`: Studies S11 and S12 (new roads, a changed world), a
+performance pass, a guided tour, and the final report (`docs/studies/FINAL.md`), which answers the
+central question: the kind of feedback, not the network, decided what each car learned; a teacher's
+labels gave the cheapest and most general drivers within what the teacher showed, while scores and
+rewards found what they paid for on the one training loop. The final validation
+(`docs/studies/REPRODUCIBILITY.md`) made every study's analysis and a sample run from every arm again
+from their configs and seeds, and got the same numbers, bit for bit. Every phase of the roadmap is
+complete (see `docs/CHECKLIST.md`).
 
 ## Prerequisites
 - [uv](https://docs.astral.sh/uv/) for Python. It downloads Python 3.12 by itself; your system

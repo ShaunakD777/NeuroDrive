@@ -2,15 +2,16 @@ import type { ConnectionStatus } from "../api/ws";
 import { hashFor } from "../nav/route";
 import { VIEWS, type ViewId } from "../nav/views";
 import { type LayoutMode, type ThemeChoice, useLayout } from "../state/layout";
+import { useTour } from "../tour/tour";
 import { Breadcrumb } from "./Breadcrumb";
 import { ConnectionBadge } from "./ConnectionBadge";
 import { Icon } from "./ui/Icon";
-import { Segmented } from "./ui/controls";
+import { Button, Segmented } from "./ui/controls";
 
 /**
  * The top bar (task S1, DESIGN_SPEC.md §5.1): dark in both themes, like an instrument's bezel.
- * Brand mark, view tabs, the selection breadcrumb, then the layout switch, the theme switch and
- * the connection badge.
+ * Brand mark, view tabs, the selection breadcrumb, then the guided tour's button (task 12.4), the
+ * layout switch, the theme switch and the connection badge.
  */
 export function TopBar({
   current,
@@ -25,6 +26,7 @@ export function TopBar({
 }) {
   const theme = useLayout((s) => s.theme);
   const setTheme = useLayout((s) => s.setTheme);
+  const tourOpen = useTour((s) => s.open);
   return (
     <header className="topbar">
       <h1 className="brand">
@@ -39,7 +41,7 @@ export function TopBar({
         </span>
       </h1>
       {/* Tabs are real links, so back/forward, middle-click and bookmarks all work. */}
-      <nav className="viewtabs" aria-label="Views">
+      <nav className="viewtabs" aria-label="Views" data-testid="viewtabs">
         {VIEWS.map((v) => (
           <a
             key={v.id}
@@ -55,6 +57,16 @@ export function TopBar({
       </nav>
       <Breadcrumb />
       <div className="topbar-right">
+        <Button
+          variant="hud"
+          icon="flag"
+          pressed={tourOpen}
+          title="A guided tour from one neuron to PPO"
+          onClick={() => (tourOpen ? useTour.getState().close() : useTour.getState().start())}
+          testId="tour-open"
+        >
+          Tour
+        </Button>
         <Segmented
           variant="hud"
           label="Layout"

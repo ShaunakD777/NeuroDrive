@@ -93,6 +93,13 @@ def _wrap_ds(ds: Array, length: float) -> Array:
     return ds - length * np.ceil((ds - length / 2.0) / length)
 
 
+def _updated(old: NDArray, at: NDArray[np.intp], new: NDArray) -> NDArray:
+    """A copy of ``old`` with ``new`` written at the positions ``at`` (``old`` is untouched)."""
+    out = old.copy()
+    out[at] = new
+    return out
+
+
 class World:
     """N cars on a track. Call :meth:`reset`, then :meth:`step` repeatedly.
 
@@ -252,17 +259,20 @@ class World:
         self.cars = step_cars(self.cars, steer, throttle, self.params, self.dt)
         self.step_count += 1
 
-        proj = self.track.project_window(
-            np.stack([self.cars.x, self.cars.y], axis=1), self._index, WINDOW_HALF_SEGMENTS
-        )
-        ds = np.where(was_running, _wrap_ds(proj.s - self._s_prev, self.track.length), 0.0)
+        # Only the cars that were running moved: the rest keep their last place on the road, so
+        # searching for it again would cost time and change nothing (task 12.3).
+        moving = np.flatnonzero(was_running)
+        here = np.stack([self.cars.x[moving], self.cars.y[moving]], axis=1)
+        proj = self.track.project_window(here, self._index[moving], WINDOW_HALF_SEGMENTS)
+        ds = np.zeros(self.n)
+        ds[moving] = _wrap_ds(proj.s - self._s_prev[moving], self.track.length)
         self.progress = self.progress + ds
         self.last_ds = ds
-        self._index = np.where(was_running, proj.index, self._index)
-        self._s_prev = np.where(was_running, proj.s, self._s_prev)
+        self._index = _updated(self._index, moving, proj.index)
+        self._s_prev = _updated(self._s_prev, moving, proj.s)
         self.s = self._s_prev
-        self.lateral_offset = np.where(was_running, proj.e, self.lateral_offset)
-        self.road_heading = np.where(was_running, proj.heading, self.road_heading)
+        self.lateral_offset = _updated(self.lateral_offset, moving, proj.e)
+        self.road_heading = _updated(self.road_heading, moving, proj.heading)
 
         self._history[self.step_count % len(self._history)] = self.progress
         reference = self._history[

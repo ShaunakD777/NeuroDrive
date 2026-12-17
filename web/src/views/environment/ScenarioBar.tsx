@@ -93,11 +93,12 @@ export function ScenarioBar() {
   const loadScenario = useLive((s) => s.loadScenario);
   const tracks = useLive((s) => s.tracks);
   const scenario = useLive((s) => s.scenario);
-  const frame = useLive((s) => s.frame);
+  const hasFrame = useLive((s) => s.frame !== null); // not the frame: the bar changes only with these two
+  const selected = useLive((s) => s.frame?.selected?.index ?? 0);
   const connected = useLive((s) => s.status === "connected");
   const isRecording = useLive((s) => s.recording !== null);
 
-  const ready = connected && scenario !== null && frame !== null;
+  const ready = connected && scenario !== null && hasFrame;
   const nCars = scenario?.n_cars ?? 1;
   const seed = scenario?.seed ?? null;
   // A replayed checkpoint (task 5.9) always drives the exam's 10 starts: cars and start are fixed.
@@ -106,7 +107,6 @@ export function ScenarioBar() {
   const race = scenario?.population ?? null;
   const fixedCars = replay !== null || race !== null;
   const startShift = scenario?.start_shift ?? null;
-  const selected = frame?.selected?.index ?? 0;
 
   return (
     <div className="scenario-bar" role="toolbar" aria-label="Scenario" data-testid="scenario-bar">

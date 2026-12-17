@@ -13,6 +13,7 @@ import { useLive } from "./state/live";
 import { EnvironmentView } from "./views/environment/EnvironmentView";
 import { ExperimentView } from "./views/experiment/ExperimentView";
 import { NetworkView } from "./views/network/NetworkView";
+import { TourCard } from "./tour/TourCard";
 
 export function App() {
   // The connection belongs to the app, not to a page, so it survives page changes.
@@ -37,6 +38,7 @@ export function App() {
         {mode === "split" && <SplitLayout current={current} />}
         {mode === "all" && <AllLayout current={current} />}
       </main>
+      <TourCard />
     </div>
   );
 }
