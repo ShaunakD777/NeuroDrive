@@ -3147,3 +3147,23 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   docked card hid the control it pointed at. Both were found only by walking the tour at 390 px.
 - Open question: does someone new to the project understand the stops in this order, or should the
   expert come before backprop, so that the teacher appears before the first thing it teaches?
+
+### 2026-12-17 — Task 12.5 Final report
+- Concept: synthesis under the rule of comparable evidence. Seventeen studies each answered a narrow
+  question under their own seeds and budgets. A final answer may compare only numbers measured under the
+  same conditions, like times from one race. So one scorecard (S11's and S12's same 90 networks) puts
+  all nine methods side by side; every other number keeps its study's label.
+- Key equation(s) in words: none new. The cost of a teacher in S7: 39,338 frames divided by the GA's
+  median 6,646,283 car-steps is 0.0059, about 1/170. "Clear" stays a study's own verdict: its bootstrap
+  interval for a difference excludes 0.
+- What we observed: read side by side, the rows sort by feedback, not by method. Labels give the most
+  general drivers and the ones that watch their speed; scores and rewards find what they pay for on the
+  one loop (the inside line, a throttle for one car). The training score never told a good driver from a
+  lucky one, and when to stop mattered as much as which method.
+- Surprise or difficulty: writing the one-page answer pulled every sentence towards a stronger claim than
+  its study made. Checking each against its conclusion corrected about 20 of them. For example, PPO's
+  robustness from odd starts is not explained by practising with noise, and one inspected failure did
+  have a saturated neuron. And a planted wrong-case link passed the first link check, because Windows
+  finds `S8B.md` for `S8b.md` and GitHub does not.
+- Open question: would everything here survive training on several roads? Most of the lessons come down
+  to "one loop never asked for more", and no study tested what a wider question teaches.
