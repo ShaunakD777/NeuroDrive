@@ -70,3 +70,96 @@ outputs stay tanh, because steer and throttle must lie in −1…1.
   of steer over the drive.
 - Run: `uv run python scripts/study_s2c.py --grid` (11 worker processes; the numbers do not
   depend on how many).
+
+### Results
+
+Run on 2026-12-17 (commit `limitation L2.3: study script, failure case chosen by a fixed rule`;
+34 s on 11 processes). **Tanh with Xavier reproduced S2a's summary exactly**, every number.
+
+| Hidden / starting weights | Stalled | Crashed | Timeout | Finished | Median \|steer\| at step 0 | Median side-ray sensitivity at step 0 | Median crash time |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| tanh / Xavier (S2a) | 1,433 | 553 | 13 | 1 | 0.192 | 0.229 | 4.57 s |
+| tanh / He | 1,342 | 644 | 7 | 7 | 0.399 | 0.390 | 3.23 s |
+| tanh / uniform 0.5 | 1,439 | 547 | 13 | 1 | 0.187 | 0.223 | 4.63 s |
+| ReLU / Xavier | 1,647 | 352 | 1 | 0 | 0.099 | 0.133 | 5.62 s |
+| ReLU / He | 1,344 | 651 | 5 | 0 | 0.263 | 0.303 | 3.70 s |
+| ReLU / uniform 0.5 | 1,657 | 342 | 1 | 0 | 0.097 | 0.130 | 5.65 s |
+| sigmoid / Xavier | 1,145 | 855 | 0 | 0 | 0.436 | 0.012 | 2.63 s |
+| sigmoid / He | 1,135 | 865 | 0 | 0 | 0.458 | 0.029 | 2.53 s |
+| sigmoid / uniform 0.5 | 1,170 | 830 | 0 | 0 | 0.385 | 0.012 | 2.87 s |
+
+![Outcomes, starting steer and side-ray sensitivity for the nine kinds](figures/s2c_part1_grid.png)
+
+- **The coin flip at the start is the same for every kind.** The first throttle is positive for
+  1,009 to 1,045 brains (50–52 %), and 958 to 995 never move (48–50 %).
+- **What else stalls depends on the kind.** ReLU with Xavier or uniform weights gives weak
+  throttles (median |throttle| at step 0 is 0.09, against 0.20 for tanh/Xavier), so 641 and 651
+  brains are "too slow at 2 s", nearly twice tanh/Xavier's 339. Sigmoid brains never stop
+  themselves and never crawl (0 of each): their throttle hardly changes during a drive, so a brain
+  that starts moving keeps going until it crashes.
+- **He brains act harder.** With tanh, He doubles the median starting steer (0.399 against 0.192),
+  turns 237 brains into self-stoppers (118 with Xavier), and gives the most finishers of the study:
+  7 of 2,000, against 1. ReLU/He is the only ReLU kind that steers as hard as tanh/Xavier.
+- **Sigmoid brains steer hard but blindly.** Their median starting steer is the largest (0.39 to
+  0.46), but steer reacts to the side rays 14 to 19 times less than tanh's with the same weights
+  (0.012 against 0.229 for Xavier). Over a moving brain's drive the median spread of its steer is
+  at most 0.01 (tanh/Xavier 0.05): it holds one steering angle. They crash soonest (median 2.5 to
+  2.9 s) and none lasts 92 s.
+- **Uniform 0.5 drives like Xavier.** Its weight variance (0.083 in every layer) is close to
+  Xavier's in this shape (0.087, 0.0625, 0.111), and its numbers are within a few brains of
+  Xavier's for tanh and for ReLU.
+- **No circling anywhere.** The largest turn relative to the road is 104° (sigmoid / He).
+- **Crashers stay coin flips.** Their average number of side-ray signs right is 1.87 to 2.02 in
+  every kind (four fair coins: 2). Long drivers are well wired where there are enough of them:
+  13 of 14 (tanh/Xavier and tanh/uniform) and 12 of 14 (tanh/He) have 3 or 4 right, but only
+  3 of ReLU/He's 5.
+
+### Failure analysis
+
+- **Rule, fixed before looking:** the first sigmoid / Xavier brain, in seed and car order, that
+  crashes. It is seed 0, car 2.
+- **What it did:** it drove 9.5 m and hit the left wall after 2.77 s at 6.6 m/s.
+- **Its steer was almost a constant:** −0.766 at the start, −0.754 at the crash, never outside
+  −0.773 to −0.754, a fixed left turn. Its left rays shrank from 8.1 m and 17.2 m to 2.0 m and
+  1.3 m, and the steering did not move: it was steering towards the wall it hit.
+- **The sensitivity row explains it.** Steer's largest slope to a side ray at any step was 0.012
+  (tanh/Xavier's median brain: 0.229). The +60° and +30° slopes at the crash are −0.006 and
+  −0.013: the right sign, but about 50 times too weak to matter.
+- **Why the slope is so small:** each of the second hidden layer's 16 sigmoid neurons stayed
+  within 0.023 of its own average over the whole drive (the averages lie between 0.47 and 0.65).
+  The output layer sees an almost fixed list of 16 numbers, so it gives an almost fixed answer.
+  That answer is far from 0 only because the 16 averages are not all 0.5 and the output weights
+  add them up.
+
+### Conclusion
+
+- **H1 supported:** tanh with Xavier gave S2a's summary exactly.
+- **H2 supported:** the first throttle is a coin flip for every kind (50–52 % positive, 48–50 %
+  never move).
+- **H3 partly supported:** He gives the hardest steering within tanh (0.399) and within ReLU
+  (0.263), as predicted. But the softest kind is ReLU with uniform 0.5 (0.0968), just below
+  ReLU with Xavier (0.0988); the two are practically tied. (A first judge, which read S2a's
+  2-decimal quartiles, tied them at 0.10 and would have called H3 supported by the order of the
+  list; the judge was changed to 4 decimals before the numbers above were judged.)
+- **H4 supported:** tanh/He crashes 32 % of its brains at a median 3.23 s, ReLU/He 33 % at 3.70 s,
+  against 28 % at 4.57 s for tanh/Xavier.
+- **H5 supported:** sigmoid's side-ray sensitivity is 1/19 (Xavier), 1/14 (He) and 1/18
+  (uniform) of tanh's, close to the predicted 1/16, and no sigmoid brain finishes.
+- **H6 supported:** no brain turns more than 104°.
+- **H7 not supported as stated:** crashers average 2 ± 0.13 signs right in every kind, but
+  ReLU/He's long drivers have 3 or more right in only 3 of 5 (60 %, the prediction said at least
+  80 %). Five brains are too few to say whether ReLU survives by other means; the tanh kinds
+  (14 long drivers each) are 86–93 %.
+- **Which of S2a's findings are general:** the coin flip at the start, the absence of circling, and
+  crashers wired like coin flips hold for all nine kinds. How hard the brains steer, how soon they
+  crash and how many get far are properties of the activation and the weights' scale.
+
+### What this teaches about AI
+
+"A random network" is a sample from a distribution that we choose. The activation and the
+starting-weight rule decide how big a random brain's decisions are and, separately, how much they
+depend on what it sees. A sigmoid hidden layer gives large but nearly constant outputs: a brain
+that has made up its mind before looking. A learner starting there must first make the network
+sensitive to its inputs at all, which is part of why sigmoid networks learned slowly in S2b. He
+initialisation does what it was made for: it gives ReLU brains the input-sensitivity tanh brains
+have with Xavier.

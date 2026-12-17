@@ -3400,3 +3400,22 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   as its made-up name and had to change.
 - Open question: does He change what random ReLU brains do on the road (L2.3), and does it rescue
   ReLU's learning on the toys (L3.1)?
+
+### 2026-12-17 — Limitation L2.3 — Repeat the random-brain study with other activations and starting weights
+- Concept: a random network is a sample from an initial distribution we choose. The activation
+  and the weight scale decide how big its random decisions are and, separately, how much they
+  depend on what it sees.
+- Key equation(s) in words: the first layer's sum has variance n_in × Var(w) × (mean square of the
+  inputs): with 7 inputs of mean square 0.25, Xavier's 2/23 gives 0.15 and He's 2/7 gives 0.50. A
+  sigmoid layer passes on a constant 0.5 plus a quarter of the wobble (slope 1/4), so two of them
+  leave about 1/16 of tanh's input-sensitivity.
+- What we observed: tanh/Xavier gave S2a's numbers exactly. In all nine kinds about half the brains
+  never move (the first throttle's sign is a coin flip), none circles, and crashers are wired like
+  coin flips. He doubled tanh's starting steer and gave 7 finishers against 1. Sigmoid brains steer
+  hard (median 0.44) but react 14–19 times less to the walls; the inspected one held −0.76 for its
+  whole 2.8 s drive into the left wall.
+- Surprise or difficulty: a judge that read 2-decimal medians would have called a tie (ReLU with
+  Xavier or uniform weights, 0.0988 and 0.0968) in the prediction's favour by list order; reading
+  4 decimals turned H3 into "partly". ReLU/He's few long drivers were less well wired than tanh's.
+- Open question: does the near-blindness of sigmoid brains explain S2b's slow sigmoid learning on
+  the toys, and does He rescue ReLU there (L3.1)?

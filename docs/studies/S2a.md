@@ -350,3 +350,8 @@ these untrained networks: they turn "it crashed" into "its steer has almost no c
 left rays". That is exactly what learning will have to change, and what later studies can check it
 changed. A smooth network fed a jumpy input (a ray grazing a corner) gives a jumpy decision, a
 limitation of the sensors that learning will have to cope with.
+
+> **Follow-up, 2026-12-17:** [Study S2c part 1](S2c.md) drove the same 2,000 brains with ReLU and
+> sigmoid hidden layers and with He and uniform starting weights (limitation L2.3). The coin flip at
+> the start, the absence of circling and crashers' coin-flip wiring hold for all nine kinds; how hard
+> the brains steer and how soon they crash depend on the kind.
