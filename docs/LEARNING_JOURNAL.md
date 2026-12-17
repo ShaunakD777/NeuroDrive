@@ -3435,3 +3435,20 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   is 14 % of its steps but holds 40 % of its sign changes, so H9 missed (89 % against 90 %).
 - Open question: do trained networks, whose slopes are larger, keep their wiring even more
   steadily, or does learning create rays that switch on purpose (for example in bends)?
+
+### 2026-12-17 — Limitation L2.5 — Check the straight-line breakdown on many drives
+- Concept: a linear approximation and its error. A smooth network looks flat over a short
+  stretch; the end-slope breakdown's error grows with the square of the input change, and averaging
+  the slopes at both ends (the trapezoid rule) cancels most of it.
+- Key equation(s) in words: predicted change = Σ_k s_k(b) × (o_k(b) − o_k(a)); trapezoid
+  Σ_k ½ (s_k(a) + s_k(b)) × (o_k(b) − o_k(a)). For tanh from 0 to 0.5 the true change is 0.4621,
+  the end slope gives 0.3932 (error 0.069), the trapezoid 0.4466 (error 0.016).
+- What we observed: on S2a's 1,038 moving brains the breakdown is within S2a's 0.06 for 99.9 % of
+  one-step and 97.8 % of one-second windows; a window with a ray jump is missed about 15 times as
+  often as one without. The trapezoid is within 0.06 for 99.7–99.9 %. The worst miss (0.57) came
+  from a ray jumping 26 m while steer left tanh's flat top for its steep middle.
+- Surprise or difficulty: the plain "within 0.06" share flatters the breakdown, because most
+  windows hardly change at all; the share within a quarter of a real change (86 %) is the honest
+  number. 21 % of steer misses had no jump, so H14 missed narrowly.
+- Open question: should the what-if panel's backward reading use the slopes at both ends? It
+  needs one more table per step and would remove most of the error.

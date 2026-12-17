@@ -3086,5 +3086,229 @@
     "ray_m_median_over_drive": 8.79
    }
   }
+ },
+ "part3_straight_line_breakdown": {
+  "track": "train_loop_01",
+  "tolerance": 0.06,
+  "jump_m": 10.0,
+  "windows": {
+   "1": {
+    "steps": 1,
+    "seconds": 0.033,
+    "count": 200941,
+    "steer": {
+     "actual_abs_median": 0.0005,
+     "end_slope": {
+      "median": 0.0,
+      "p75": 0.0,
+      "p95": 0.00013,
+      "max": 0.2686,
+      "within_tolerance": 0.99943,
+      "moved_windows": 6266,
+      "moved_within_quarter": 0.9698
+     },
+     "trapezoid": {
+      "median": 0.0,
+      "p75": 0.0,
+      "p95": 0.0,
+      "max": 0.0626,
+      "within_tolerance": 1.0,
+      "moved_windows": 6266,
+      "moved_within_quarter": 1.0
+     },
+     "misses": 114,
+     "misses_with_ray_jump": 114
+    },
+    "throttle": {
+     "actual_abs_median": 0.00056,
+     "end_slope": {
+      "median": 0.0,
+      "p75": 0.0,
+      "p95": 0.00013,
+      "max": 0.251,
+      "within_tolerance": 0.99838,
+      "moved_windows": 4448,
+      "moved_within_quarter": 0.8345
+     },
+     "trapezoid": {
+      "median": 0.0,
+      "p75": 0.0,
+      "p95": 0.0,
+      "max": 0.0426,
+      "within_tolerance": 1.0,
+      "moved_windows": 4448,
+      "moved_within_quarter": 1.0
+     },
+     "misses": 325,
+     "misses_with_ray_jump": 325
+    },
+    "windows_with_ray_jump": 6561
+   },
+   "10": {
+    "steps": 10,
+    "seconds": 0.333,
+    "count": 191599,
+    "steer": {
+     "actual_abs_median": 0.00491,
+     "end_slope": {
+      "median": 2e-05,
+      "p75": 0.00021,
+      "p95": 0.01057,
+      "max": 0.3198,
+      "within_tolerance": 0.99363,
+      "moved_windows": 18741,
+      "moved_within_quarter": 0.8773
+     },
+     "trapezoid": {
+      "median": 0.0,
+      "p75": 0.0,
+      "p95": 0.00079,
+      "max": 0.0738,
+      "within_tolerance": 0.99998,
+      "moved_windows": 18741,
+      "moved_within_quarter": 1.0
+     },
+     "misses": 1221,
+     "misses_with_ray_jump": 996
+    },
+    "throttle": {
+     "actual_abs_median": 0.00541,
+     "end_slope": {
+      "median": 4e-05,
+      "p75": 0.00029,
+      "p95": 0.01011,
+      "max": 0.3389,
+      "within_tolerance": 0.99442,
+      "moved_windows": 17259,
+      "moved_within_quarter": 0.8652
+     },
+     "trapezoid": {
+      "median": 0.0,
+      "p75": 0.0,
+      "p95": 0.0007,
+      "max": 0.0933,
+      "within_tolerance": 0.99997,
+      "moved_windows": 17259,
+      "moved_within_quarter": 1.0
+     },
+     "misses": 1069,
+     "misses_with_ray_jump": 946
+    },
+    "windows_with_ray_jump": 18049
+   },
+   "30": {
+    "steps": 30,
+    "seconds": 1.0,
+    "count": 170839,
+    "steer": {
+     "actual_abs_median": 0.01497,
+     "end_slope": {
+      "median": 0.00022,
+      "p75": 0.00232,
+      "p95": 0.03311,
+      "max": 0.5723,
+      "within_tolerance": 0.97793,
+      "moved_windows": 41546,
+      "moved_within_quarter": 0.8654
+     },
+     "trapezoid": {
+      "median": 1e-05,
+      "p75": 0.00016,
+      "p95": 0.00505,
+      "max": 0.1382,
+      "within_tolerance": 0.99925,
+      "moved_windows": 41546,
+      "moved_within_quarter": 0.9981
+     },
+     "misses": 3771,
+     "misses_with_ray_jump": 2959
+    },
+    "throttle": {
+     "actual_abs_median": 0.01633,
+     "end_slope": {
+      "median": 0.00034,
+      "p75": 0.00298,
+      "p95": 0.03515,
+      "max": 0.508,
+      "within_tolerance": 0.97825,
+      "moved_windows": 41688,
+      "moved_within_quarter": 0.8569
+     },
+     "trapezoid": {
+      "median": 1e-05,
+      "p75": 0.00014,
+      "p95": 0.00564,
+      "max": 0.2284,
+      "within_tolerance": 0.99651,
+      "moved_windows": 41688,
+      "moved_within_quarter": 0.9986
+     },
+     "misses": 3716,
+     "misses_with_ray_jump": 3074
+    },
+    "windows_with_ray_jump": 32907
+   }
+  },
+  "worst_case": {
+   "seed": 6,
+   "car": 3,
+   "from_step": 20,
+   "to_step": 50,
+   "steer_actual_change": -0.7572,
+   "steer_predicted_end": -1.3295,
+   "steer_predicted_trapezoid": -0.7844,
+   "steer_at_a_b": [
+    0.815,
+    0.0578
+   ],
+   "shares_end": {
+    "ray_far_left": 0.0545,
+    "ray_left": -1.1575,
+    "ray_centre": -0.0714,
+    "ray_right": 0.0495,
+    "ray_far_right": -0.024,
+    "speed": -0.073,
+    "heading_error": -0.1076
+   },
+   "steer_sensitivity_a": [
+    0.2144,
+    0.2217,
+    0.0428,
+    -0.1398,
+    0.0487,
+    -0.115,
+    0.1053
+   ],
+   "steer_sensitivity_b": [
+    1.0602,
+    1.2149,
+    0.2821,
+    -0.4383,
+    0.3115,
+    -0.5762,
+    0.4423
+   ],
+   "rays_m_a": [
+    10.61,
+    50.0,
+    14.06,
+    6.88,
+    5.28
+   ],
+   "rays_m_b": [
+    13.18,
+    2.36,
+    1.41,
+    1.23,
+    1.43
+   ],
+   "largest_one_step_ray_change_m": 25.94
+  },
+  "hypotheses": {
+   "H12_one_step_is_within_tolerance": true,
+   "H13_one_second_is_within_tolerance": true,
+   "H14_big_misses_come_with_ray_jumps": false,
+   "H15_trapezoid_halves_the_error": true
+  }
  }
 }

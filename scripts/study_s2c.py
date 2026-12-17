@@ -745,22 +745,24 @@ def figure_part3(part: dict) -> None:
     import matplotlib.pyplot as plt
 
     fig, axes = plt.subplots(1, 2, figsize=(12, 4.2), sharey=True)
-    gaps = [part["windows"][str(g)] for g in WINDOWS]
-    x = np.arange(len(WINDOWS))
-    for ax, name in zip(axes, OUTPUTS, strict=True):
+    groups = [(g, o) for g in WINDOWS for o in OUTPUTS]
+    x = np.arange(len(groups))
+    labels = [f"{o}\n{g} step{'s' if g > 1 else ''}" for g, o in groups]
+    for ax, measure, title in (
+        (axes[0], "within_tolerance", "Within 0.06 of the actual change"),
+        (axes[1], "moved_within_quarter", "Within ¼ of a real change (|actual| ≥ 0.05)"),
+    ):
         for key, colour, dx, label in (
             ("end_slope", "#1f77b4", -0.2, "slope at the end (S2a, what-if panel)"),
             ("trapezoid", "#2e7d32", 0.2, "mean of the slopes at both ends"),
         ):
-            med = [g[name][key]["median"] for g in gaps]
-            p95 = [g[name][key]["p95"] for g in gaps]
-            ax.bar(x + dx, p95, 0.36, color=colour, alpha=0.35)
-            ax.bar(x + dx, med, 0.36, color=colour, label=f"{label}: median (dark), 95th pct")
-        ax.axhline(TOLERANCE, color="#d9534f", lw=1, ls="--", label="S2a's tolerance 0.06")
-        ax.set_yscale("log")
-        ax.set_xticks(x, [f"{g['steps']} step{'s' if g['steps'] > 1 else ''}" for g in gaps])
-        ax.set_title(f"{name}: |predicted − actual change|")
-        ax.legend(fontsize=7, loc="upper left")
+            v = [100 * part["windows"][str(g)][o][key][measure] for g, o in groups]
+            ax.bar(x + dx, v, 0.38, color=colour, label=label)
+        ax.set_xticks(x, labels, fontsize=8)
+        ax.set_ylim(75, 100.5)
+        ax.set_title(title)
+        ax.set_ylabel("share of windows (%)")
+        ax.legend(fontsize=7, loc="lower left")
     fig.tight_layout()
     FIGURES_DIR.mkdir(parents=True, exist_ok=True)
     fig.savefig(FIGURES_DIR / "s2c_part3_breakdown.png", dpi=130)

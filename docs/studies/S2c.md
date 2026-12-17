@@ -315,3 +315,75 @@ straight line.
   never change). The recorded actions are exactly the brains' outputs at the recorded
   observations, and the slopes are the Network view's (both checked by tests).
 - Run: `uv run python scripts/study_s2c.py --breakdown`.
+
+### Results
+
+Run on 2026-12-17 (commit `limitation L2.5: study script`; 10 s on 11 processes). The 1,038
+moving brains give 200,941 one-step windows, 191,599 of 10 steps and 170,839 of 30 steps.
+
+| Window | Output | Median \|actual change\| | End slope: within 0.06 | End slope: 95th pct \|error\| | End slope: within ¼ of a real change | Trapezoid: within 0.06 | Trapezoid: within ¼ of a real change |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 1 step | steer | 0.0005 | 99.94 % | 0.0001 | 97.0 % | 100 % | 100 % |
+| 1 step | throttle | 0.0006 | 99.84 % | 0.0001 | 83.5 % | 100 % | 100 % |
+| 10 steps | steer | 0.0049 | 99.36 % | 0.0106 | 87.7 % | 99.998 % | 100 % |
+| 10 steps | throttle | 0.0054 | 99.44 % | 0.0101 | 86.5 % | 99.997 % | 100 % |
+| 30 steps | steer | 0.0150 | 97.79 % | 0.0331 | 86.5 % | 99.93 % | 99.8 % |
+| 30 steps | throttle | 0.0163 | 97.83 % | 0.0352 | 85.7 % | 99.65 % | 99.9 % |
+
+"A real change" is a window whose output moved by at least 0.05 (6,266 to 41,688 windows per row).
+
+![How often the breakdown is right, by window length and rule](figures/s2c_part3_breakdown.png)
+
+- **Most of the time little changes, and the breakdown gets it right.** A random brain's outputs
+  move by a median 0.015 in a second, and the end-slope breakdown is within S2a's 0.06 for 97.8 %
+  of all one-second windows.
+- **Where the output really moves, it is right about six times in seven.** Of the one-second
+  windows whose output changed by at least 0.05, the breakdown is within a quarter of the change
+  for 86.5 % (steer) and 85.7 % (throttle).
+- **Its misses are mostly ray jumps.** A ray reading jumps by more than 10 m in one step in 19 % of
+  the one-second windows, yet 78.5 % of the steer misses (more than 0.06 off) and 82.7 % of the
+  throttle misses are such windows. A window with a jump is missed 9.0 % (steer) and 9.3 %
+  (throttle) of the time, one without 0.6 % and 0.5 %. Over one step every miss (114 steer, 325
+  throttle) is a jump.
+- **Using the slopes at both ends almost removes the error.** The trapezoid rule is within 0.06
+  for 99.9 % (steer) and 99.7 % (throttle) of the one-second windows and within a quarter of a
+  real change for 99.8–99.9 %; its 95th percentile error is a sixth of the end slope's.
+
+### Failure analysis
+
+- **Rule (fixed before the run):** the one-second window whose steer change the end-slope
+  breakdown missed by most. It is seed 6, car 3, steps 20 to 50.
+- **What happened:** steer fell from 0.815 to 0.058 (−0.757). The breakdown predicted −1.330, an
+  error of 0.57, nearly all of it from the +30° ray's share (−1.16). The trapezoid predicted
+  −0.784, an error of 0.03.
+- **Why:** the +30° ray dropped from 50 m (nothing in sight) to 2.4 m, at one step by 25.9 m (a
+  jump: the ray swung past a corner of the wall). At step 20 steer was 0.815, near the flat top of
+  tanh, and its slope to that ray was 0.22; at step 50 steer was near 0, on tanh's steep middle,
+  and the slope was 1.21, five times larger. The end-slope rule charges the whole change at the
+  steep slope; the trapezoid averages the flat and the steep one.
+
+### Conclusion
+
+- **H12 supported:** over one step the breakdown is within 0.06 for 99.94 % (steer) and 99.84 %
+  (throttle) of the windows.
+- **H13 supported:** over one second it is within 0.06 for 97.8 % of the windows for both outputs,
+  and its median error grows with the window (steer: 0.00000, 0.00002, 0.00022).
+- **H14 not supported, narrowly:** 78.5 % of the one-second steer misses contain a ray jump (80 %
+  predicted), 82.7 % of the throttle misses; jumps are in 19 % of all windows, and a window with a
+  jump is missed about 15 times as often as one without (9.0 % against 0.6 % for steer). The rest are smooth but large input changes that carry the
+  output across tanh's bend, as in the failure case's second half.
+- **H15 supported:** the trapezoid's median error over one second is under a twentieth of the end
+  slope's for both outputs.
+- **S2a's H5 holds beyond its four cars,** with two warnings for reading the breakdown: it can be
+  far off across a ray jump, and over a stretch where an output leaves or enters tanh's flat ends.
+  Using the slope at both ends would remove most of that error. The app's what-if panel was not
+  changed (this part measures; changing the panel is a design choice for a later task).
+
+### What this teaches about AI
+
+A linear explanation of a non-linear network is an approximation whose error we can measure. Here
+it is good almost everywhere, and its failures have causes we can name: an input that jumps, and
+an output that moves between a flat and a steep part of its activation. Averaging the slopes at
+the two ends costs one more sensitivity table and removes most of the error, the same idea as the
+trapezoid rule in numerical integration, and the first step of path-based attribution methods
+(integrated gradients), which average the slopes along the whole path.

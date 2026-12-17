@@ -359,3 +359,7 @@ limitation of the sensors that learning will have to cope with.
 > **Follow-up, 2026-12-17:** [Study S2c part 2](S2c.md) read the wiring at every step of every moving
 > brain's drive (limitation L2.4). 82 % keep all four signs for the whole drive; H4 stands (crashers
 > average 1.957 rays right over the drive, as at the last decision; long drivers 13 of 14).
+
+> **Follow-up, 2026-12-17:** [Study S2c part 3](S2c.md) checked the straight-line breakdown on every
+> window of every moving brain (limitation L2.5): within 0.06 for 97.8 % of one-second windows; its
+> misses are mostly ray jumps; the mean of the slopes at both ends is within 0.06 for 99.7–99.9 %.
