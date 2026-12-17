@@ -133,6 +133,12 @@ def summarise_part1(cars: list[dict]) -> dict:
     long = [c for c in cars if c["status"] in ("timeout", "finished")]
     movers = [c for c in cars if c["moved"]]
     s["start_side_sensitivity_quartiles"] = quartiles([c["start_side_sensitivity"] for c in cars])
+    # S2a's quartiles keep 2 decimals; the hypotheses read these medians to 4 (ReLU/Xavier and
+    # ReLU/uniform tie at 0.10 in 2 decimals, and a tie must not be judged by dictionary order).
+    s["first_abs_steer_median"] = round(float(np.median([c["first_abs_steer"] for c in cars])), 4)
+    s["start_side_sensitivity_median"] = round(
+        float(np.median([c["start_side_sensitivity"] for c in cars])), 4
+    )
     s["first_abs_throttle_quartiles"] = quartiles([c["first_abs_throttle"] for c in cars])
     s["mover_steer_std_quartiles"] = quartiles([c["steer_std"] for c in movers])
     s["crash_mean_right_signs"] = (
@@ -190,8 +196,8 @@ def line(name: str, s: dict) -> str:
     return (
         f"{name:18s} stalled {st.get('stalled', 0):5d} crashed {st.get('crashed', 0):5d} "
         f"timeout {st.get('timeout', 0):3d} finished {st.get('finished', 0):2d} | "
-        f"|steer0| {s['first_abs_steer_quartiles'][0]:.3f} "
-        f"side sens {s['start_side_sensitivity_quartiles'][0]:.4f} "
+        f"|steer0| {s['first_abs_steer_median']:.4f} "
+        f"side sens {s['start_side_sensitivity_median']:.4f} "
         f"crash t {(s['crash_seconds_quartiles'] or [None])[0]} s"
     )
 
@@ -205,14 +211,14 @@ def judge_part1(configs: dict, reproduced: bool) -> dict:
         return s["status"].get(key, 0) / s["brains"]
 
     def steer0(h: str, sch: str) -> float:
-        return c[config_name(h, sch)]["first_abs_steer_quartiles"][0]
+        return c[config_name(h, sch)]["first_abs_steer_median"]
 
     h2 = all(
         0.45 <= s["first_throttle_positive"] / s["brains"] <= 0.55
         and 0.40 <= s["stall_kinds"].get("never_moved", 0) / s["brains"] <= 0.55
         for s in c.values()
     )
-    all_steer0 = {name: s["first_abs_steer_quartiles"][0] for name, s in c.items()}
+    all_steer0 = {name: s["first_abs_steer_median"] for name, s in c.items()}
     h3 = (
         steer0("tanh", "he") > max(steer0("tanh", "xavier"), steer0("tanh", "uniform"))
         and steer0("relu", "he") > max(steer0("relu", "xavier"), steer0("relu", "uniform"))
@@ -225,8 +231,8 @@ def judge_part1(configs: dict, reproduced: bool) -> dict:
         for h in ("tanh", "relu")
     )
     h5 = all(
-        c[config_name("sigmoid", sch)]["start_side_sensitivity_quartiles"][0]
-        < 0.25 * c[config_name("tanh", sch)]["start_side_sensitivity_quartiles"][0]
+        c[config_name("sigmoid", sch)]["start_side_sensitivity_median"]
+        < 0.25 * c[config_name("tanh", sch)]["start_side_sensitivity_median"]
         and c[config_name("sigmoid", sch)]["status"].get("finished", 0) == 0
         for sch in INITS
     )
@@ -275,8 +281,8 @@ def figure_part1(part: dict) -> None:
     ax1.set_ylabel("share of 2,000 brains")
     ax1.set_title("What random brains do, by hidden activation / starting weights")
     ax1.legend(loc="lower right", fontsize=8)
-    steer = [s["first_abs_steer_quartiles"][0] for s in configs]
-    sens = [s["start_side_sensitivity_quartiles"][0] for s in configs]
+    steer = [s["first_abs_steer_median"] for s in configs]
+    sens = [s["start_side_sensitivity_median"] for s in configs]
     ax2.bar(x - 0.18, steer, width=0.36, color="#1f77b4", label="median |steer| at step 0")
     ax2.bar(x + 0.18, sens, width=0.36, color="#7f7f7f", label="median side-ray sensitivity")
     ax2.set_xticks(x, names, rotation=35, ha="right")
