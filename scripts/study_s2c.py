@@ -42,12 +42,14 @@ from study_s2a import (
     summarise,
 )
 
+from neurodrive.core.nn.forward import forward
 from neurodrive.core.nn.init import init_population
 from neurodrive.core.nn.population import Population
 from neurodrive.core.nn.spec import NetworkSpec
 from neurodrive.core.rng import child_rng, make_rng
 from neurodrive.env.episode import EpisodeRecording, run_episode
 from neurodrive.env.policies import PopulationPolicy
+from neurodrive.env.sensors import RAY_RANGE
 from neurodrive.env.track import Track
 from neurodrive.env.world import World, WorldConfig
 from neurodrive.explain.sensitivity import sensitivity
@@ -188,7 +190,38 @@ def run_part1(workers: int) -> dict:
         "reproduces_s2a": reproduced,
         "configs": configs,
         "hypotheses": judge_part1(configs, reproduced),
+        "sigmoid_case": as_json(sigmoid_case(load_track(TRACK))),
     }
+
+
+def sigmoid_case(track: Track) -> dict:
+    """Failure analysis of part 1, by a rule fixed before looking: the first sigmoid/Xavier brain,
+    in seed and car order, that crashes. Its steer over the drive, the side-ray sensitivity, and
+    what its second hidden layer passes on (the mean and spread of each neuron over the drive)."""
+    for seed in SEEDS:
+        rec, population, dt = drive(track, seed, "sigmoid", "xavier")
+        for i in range(N_CARS):
+            car = describe_car(rec, population, dt, seed, i)
+            if car["status"] != "crashed":
+                continue
+            n, network = car["steps"], population.network(i)
+            obs, steer = rec.observation[:n, i], rec.action[:n, i, 0]
+            hidden2 = forward(network, obs).activations[2]  # (n, 16), sigmoid outputs
+            side = [side_sensitivity(population, i, o) for o in obs]
+            return {
+                **car,
+                "steer_first_last_min_max": [
+                    round(float(v), 4) for v in (steer[0], steer[-1], steer.min(), steer.max())
+                ],
+                "side_sensitivity_max_over_drive": round(float(np.max(side)), 4),
+                "hidden2_mean_quartiles": quartiles(hidden2.mean(axis=0)),
+                "hidden2_spread_max": round(float(hidden2.std(axis=0).max()), 4),
+                "rays_m_first_last": [
+                    np.round(obs[0, list(SIDE_RAYS)] * RAY_RANGE, 2).tolist(),
+                    np.round(obs[-1, list(SIDE_RAYS)] * RAY_RANGE, 2).tolist(),
+                ],
+            }
+    raise RuntimeError("no sigmoid/xavier brain crashed")
 
 
 def line(name: str, s: dict) -> str:
