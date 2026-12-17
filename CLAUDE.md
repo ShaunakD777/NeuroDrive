@@ -34,6 +34,7 @@ Explanation style (mandatory):
 | `docs/ARCHITECTURE.md` | Stack, module layout, **contracts** (observation, action, network file, run folder, API) |
 | `docs/ROADMAP.md` | Every phase and task, in order, with files, concept and verification |
 | `docs/CHECKLIST.md` | Status of every task — the single source of truth for progress |
+| `docs/LIMITATIONS_CHECKLIST.md` | Limitations the phases' Reports left open, as tasks `L<phase>.<n>`, cleared one phase at a time on branches `limitations-phase-<N>` |
 | `docs/WORKFLOW.md` | The per-task loop and the Brief / Report / Experiment templates |
 | `docs/EXPERIMENT_PROTOCOL.md` | The Driving Exam, fair-comparison rules, statistics, planned studies |
 | `docs/DECISIONS.md` | Architecture Decision Records (ADRs). Add one before any new architectural choice |
