@@ -3578,3 +3578,18 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   development machine at all (Smart App Control blocks its DLLs), so the container is the only way
   to run the check here.
 - Open question: none.
+
+### 2026-12-18 — Limitation L4.5 — Extend the cross-check to minibatches and the explanation maths
+- Concept: an independent oracle. Our own tests check backprop against our own forward pass, so a
+  mistake shared by both could hide; PyTorch's autograd is a second, separately written
+  implementation of the same derivatives, and agreement to 15 digits rules that out.
+- Key equation(s) in words: the what-if prediction f(x) + J (x' − x) is the output plus a
+  Jacobian-vector product, which PyTorch computes directly (`jvp`); PyTorch's ExponentialLR with
+  γ = 2^(−1/h) gives η₀ γ^(t−1), our half-life.
+- What we observed: every new case matched to 1.8·10⁻¹⁵ (decay 1.2·10⁻¹⁴): 8 minibatch runs fed
+  our loader's very batches, 96 random layered networks and 20 random DAGs (813 wires) for the
+  explanations, 8 decay cases. Feeding the same batches backwards misses by 0.06, and decaying
+  Adam's new instead of its old weights by 0.00014: the check sees both.
+- Surprise or difficulty: Momentum's and RMSProp's weight decay cannot be compared: PyTorch adds
+  λθ to the gradient for them (coupled), which their momentum and scaling then reshape.
+- Open question: none.
