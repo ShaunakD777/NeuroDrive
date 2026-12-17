@@ -235,3 +235,9 @@ why the driving networks of the later phases use tanh, whose slope is 1 at the c
 > epochs (limitation L3.2). S2b's numbers were reproduced at epoch 3,000. Sine's best rate was S2b's
 > top (0.3); XOR's is 10–30. With ten times the epochs every depth solves both tasks: deep sigmoid
 > networks are not stuck for good, they need 20 to 120 times as many epochs as tanh.
+
+> **Follow-up, 2026-12-18:** [Study S2d part 3](S2d.md) re-judged this study on 30 fresh seeds,
+> widths 4 to 64 and minibatches (limitation L3.3). The table held on the fresh seeds, and the
+> vanishing factor (4.1 to 5.1 per sigmoid layer) at every width. Width protects ReLU from dead
+> layers at a given rate. Minibatches speed learning up 4 to 14 times on sine and let deep sigmoid
+> escape there, but stop deep sigmoid on XOR when each step uses one example.

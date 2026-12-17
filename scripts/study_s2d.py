@@ -962,6 +962,59 @@ def figure_part2(p: dict) -> None:
     plt.close(fig)
 
 
+ACT_COLOURS = {"sigmoid": "#2a78d6", "tanh": "#eb6834", "relu": "#1baf7a"}
+
+
+def figure_part3(p: dict) -> None:
+    """Median final loss at the best rate against the width and against the batch size."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    for which, field in (("widths", "width"), ("batches", "batch size")):
+        if which not in p:
+            continue
+        part = p[which]
+        fig, axes = plt.subplots(2, 3, figsize=(13, 6.5), sharey="row")
+        for row, t in enumerate(TASKS):
+            full = S2B[t]["width"] if which == "widths" else (128 if t == "sine" else 4)
+            xs = sorted({*part["values"][t], full})
+            for col, d in enumerate(DEPTHS):
+                ax = axes[row, col]
+                for a in NONLINEAR:
+                    ys = []
+                    for v in xs:
+                        if v == full:
+                            c = s2b_condition(t, d, a, s2b_best_lr(t, d, a))
+                        else:
+                            k = f"{t}|{v}|{d}|{a}"
+                            c = part["conditions"][f"{k}|{part['best_lr'][k]}"]
+                        m = num(c["final_loss"]["median"])
+                        ys.append(m if math.isfinite(m) else np.nan)
+                    ax.plot(xs, ys, color=ACT_COLOURS[a], marker="o", lw=2, label=a)
+                ax.axvline(full, color="#bbb", lw=1, ls=":")
+                ax.axhline(THRESHOLD, color="#888", lw=1, ls="--")
+                ax.set_xscale("log", base=2)
+                ax.set_yscale("log")
+                ax.set_xticks(xs, [str(x) for x in xs])
+                ax.set_title(f"{t}, {d} hidden layer{'s' if d > 1 else ''}")
+                ax.grid(True, which="major", color="#e5e5e5", lw=0.8)
+                if col == 0:
+                    ax.set_ylabel("median final loss at the best rate (log)")
+                if row == 1:
+                    ax.set_xlabel(f"{field} (dotted: S2b's)")
+                if row == 0 and col == 0:
+                    ax.legend(frameon=False, fontsize=8)
+        fig.suptitle(
+            f"S2d part 3: each activation at its best rate against the {field}, "
+            "3,000 epochs, 10 seeds"
+        )
+        fig.tight_layout()
+        fig.savefig(FIGURES_DIR / f"s2d_part3_{which}.png", dpi=130)
+        plt.close(fig)
+
+
 # ── main ────────────────────────────────────────────────────────────────────────────────────
 
 
@@ -1013,6 +1066,8 @@ def main() -> None:
             figure_part1(results["part1_relu_he"])
         if "part2_sigmoid_rates" in results:
             figure_part2(results["part2_sigmoid_rates"])
+        if "part3_seeds_widths_batches" in results:
+            figure_part3(results["part3_seeds_widths_batches"])
         print(f"figures written to {FIGURES_DIR}")
 
 

@@ -342,3 +342,105 @@ findings survive 30 fresh seeds, narrower and wider networks, and minibatch grad
   the measures and statistics. A minibatch epoch shuffles the examples from the seed's "batches"
   stream; ρ is still measured on the full batch before the first step.
 - **Reproduce:** `uv run python scripts/study_s2d.py --fresh-seeds --widths --batches`.
+
+### Results (run 2026-12-17/18, 3,960 runs, about 20 min on 11 processes)
+
+**(a) Fresh seeds 10–39, at S2b's best rates.** S2b's table survives almost line for line:
+
+| Task | Depth | Solved of 30 (S2b of 10): sigmoid · tanh · ReLU · linear | Median final loss, fresh (S2b): sigmoid · tanh · ReLU |
+|---|---|---|---|
+| sine | 1 | 21 (7) · 30 (10) · 30 (10) · 0 (0) | 0.0032 (0.0032) · 0.0050 (0.0051) · 0.00036 (0.00064) |
+| sine | 3 | 0 (0) · 30 (10) · 30 (10) · 0 (0) | 0.023 (0.023) · 0.0018 (0.0013) · 0.00013 (0.00011) |
+| sine | 5 | 0 (0) · 30 (10) · 30 (10) · 0 (0) | 0.064 (0.065) · 0.0017 (0.0017) · 0.00013 (0.00010) |
+| XOR | 1 | 30 (10) · 30 (10) · 29 (10) · 0 (0) | 0.00025 (0.00024) · 0.000047 (0.000044) · 0.000048 (0.000048) |
+| XOR | 3 | 30 (10) · 30 (10) · 29 (10) · 0 (0) | 0.000067 (0.000073) · 0.0000088 (0.0000089) · 0.000010 (0.000011) |
+| XOR | 5 | 0 (0) · 25 (8) · 25 (8) · 0 (0) | 0.25 (0.25) · 0.0000064 (0.0000048) · 0.0000044 (0.0000084) |
+
+The paired bootstrap on the fresh seeds gives the same verdicts as S2b's: ReLU − tanh on sine
+−1.15, −1.13, −1.12 (every interval below 0); tanh − sigmoid below 0 at depths 3 and 5 on both
+tasks and at XOR depth 1 (−0.73), no clear difference at sine depth 1 (+0.20 [−0.13, +0.34]);
+ReLU − tanh on XOR no clear difference at any depth. At XOR depth 5, 5 of 30 ReLU runs and 5 of
+30 tanh runs end stuck at losses of 0.167 to 0.5, and no run ends between 0.01 and 0.1: all-or-nothing, 17 %
+(S2b: 2 of 10 each).
+
+**(b) Widths** (each activation at its best of S2b's four rates; 10 seeds):
+
+| Task | Width | Sigmoid's per-layer factor (ρ₁/ρ₅)^¼ | Depth 5 solved: sigmoid · tanh · ReLU | Depth 1 median loss: sigmoid · tanh · ReLU |
+|---|---|---|---|---|
+| sine | 8 | 4.3 | 0 · 10 · 9 | 0.0062 · 0.0083 · 0.0010 |
+| sine | 16 (S2b) | 4.7 | 0 · 10 · 10 | 0.0032 · 0.0051 · 0.00064 |
+| sine | 32 | 4.2 | 0 · 10 · 10 | 0.0050 · 0.0031 · 0.00016 |
+| sine | 64 | 4.3 | 0 · 10 · 10 | 0.012 · 0.0018 · 0.00027 |
+| XOR | 4 | 5.1 | 0 · 6 · 5 | 0.00029 · 0.000062 · 0.125 |
+| XOR | 8 (S2b) | 4.4 | 0 · 8 · 8 | 0.00024 · 0.000044 · 0.000048 |
+| XOR | 16 | 4.1 | 0 · 10 · 10 | 0.00024 · 0.000039 · 0.000048 |
+| XOR | 32 | 4.5 | 0 · 10 · 6 | 0.00022 · 0.000039 · 0.000022 |
+
+ReLU at XOR depth 5, stuck seeds by rate and width (S2b's width 8 from S2b):
+
+| Rate | Width 4 | Width 8 | Width 16 | Width 32 |
+|---|---|---|---|---|
+| 0.1 | 5 | 0 | 0 | 0 |
+| 1 | 8 | 2 | 0 | 0 |
+| 3 | 10 | 10 | 6 | 4 |
+
+![Median final loss at the best rate against the width](figures/s2d_part3_widths.png)
+
+**(c) Minibatches** (each activation at its best rate; 3,000 epochs, so 16 (sine B = 8), 4
+(sine B = 32) or 4 (XOR B = 1) times as many steps as the full batch):
+
+| Task, batch | Depth 1 epochs to 0.01: tanh · ReLU (full batch) | Depth 5 solved: sigmoid · tanh · ReLU (full batch) | Depth 5 median loss: sigmoid · tanh · ReLU |
+|---|---|---|---|
+| sine, 8 | 40 · 55 (569 · 249) | 9 · 10 · 10 (0 · 10 · 10) | 0.000028 · 0.0000039 · 0.0000072 |
+| sine, 32 | 145 · 65 (569 · 249) | 6 · 10 · 10 (0 · 10 · 10) | 0.0082 · 0.000051 · 0.000015 |
+| XOR, 1 | 46 · 32 (55 · 47) | 0 · 10 · 10 (0 · 8 · 8) | 0.25 · 0.000013 · 0.000032 |
+
+With single examples, deep sigmoid on XOR does worse than with the full batch: at depth 3 it
+solves 0 of 10 at every rate (full batch: 10 of 10 at rate 3) and stays at 0.25. At each task's
+largest rate small batches end stuck more often: 40 against 33 runs (sine B = 8) and 69 against
+27 (XOR B = 1), out of 90.
+
+![Median final loss at the best rate against the batch size](figures/s2d_part3_batches.png)
+
+### The hypotheses
+
+- **H16 (S2b's extremes hold): holds.** All 21 conditions S2b solved 10/10 or 0/10 keep that
+  pattern on the fresh seeds (lowest: 25 of 30 at XOR depth 5).
+- **H17 (ReLU fits sine best): holds** at every depth.
+- **H18 (sigmoid is worse deep): holds** at depths 3 and 5 on both tasks.
+- **H19 (ReLU's XOR failures rare and all-or-nothing): holds.** 5 of 30 (17 %), none in between.
+- **H20 (vanishing does not depend on width): holds.** Factor 4.1 to 5.1 at every width.
+- **H21 (deep sigmoid fails at every width): holds.** 0 of 10 everywhere.
+- **H22 (tanh and ReLU learn when wider): fails in one case.** ReLU at XOR width 32 solves 6 of
+  10 at its best rate (3); at rate 1 it solves 10 of 10. The other seven cases solve 10 of 10.
+- **H23 (width protects ReLU): fails as written.** At each width's best rate the stuck counts are
+  5 (width 4), 2 (8), 4 (32): the median picks rate 3 for width 32, where 4 seeds die while the
+  other 6 reach the lowest losses. At the same rate, width does protect: rate 1 gives 8, 2, 0, 0
+  stuck seeds from width 4 to 32; rate 3 gives 10, 10, 6, 4.
+- **H24 (more steps, faster): holds.** Every minibatch case reaches 0.01 in fewer epochs at depth 1
+  (sine B = 8: tanh 40 against 569).
+- **H25 (more steps shorten the plateau): half.** Sine B = 8 solves 9 of 10 at depth 5 within
+  3,000 epochs (median epoch 771; full batch 0). XOR B = 1 solves 0 at every rate.
+- **H26 (the ranking holds at depth 5): holds.** Sigmoid stays worst with every batch size.
+- **H27 (small batches make the top rate riskier): holds.** 40 against 33 and 69 against 27.
+
+### Conclusion of part 3
+
+- **S2b's table is not a 10-seed accident.** On 30 seeds it never saw, every activation's solved
+  pattern, ranking and paired comparison came out the same, at the rates S2b chose.
+- **Vanishing does not depend on width.** Sigmoid's signal falls by a factor of 4.1 to 5.1 per
+  layer at every width from 4 to 64, and deep sigmoid networks fail within 3,000 full-batch epochs
+  at all of them. Width changes losses by a few times, not the ranking.
+- **Width protects ReLU from dead layers at a given rate,** as the "all n neurons must switch off"
+  argument says (rate 1: 8, 2, 0, 0 stuck seeds from width 4 to 32). But wider ReLU networks also
+  tolerate larger rates for most seeds, so choosing the rate by the median can pick a rate that
+  kills a large minority: a median hides a 40 % failure rate.
+- **Minibatches are many cheaper steps, and they change the speed, not the ranking.** On sine
+  (128 points) 16 steps per epoch make everything 4 to 14 times faster and let deep sigmoid escape
+  within 3,000 epochs. On XOR (4 points) single-example steps help tanh and ReLU but stop deep
+  sigmoid altogether, even at depth 3, which the full batch solves. Our guess, not tested: near
+  the "predict 0.5" plateau the four examples' gradients nearly cancel, so the full batch follows
+  the small sum that remains, while single-example steps are dominated by the large parts that
+  cancel; the deep sigmoid's weak signal at the first layers is lost in that noise.
+- Uncertain: widths and batches each used seeds 0–9 and S2b's four rates; the XOR minibatch
+  explanation is a guess; no width × batch combinations.

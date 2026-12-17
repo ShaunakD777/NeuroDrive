@@ -3485,3 +3485,18 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   sigmoid to stay stuck. S2b's "cannot learn" was "has not learned yet": 20 to 120 times slower.
 - Open question: would tanh, given the same 30,000 epochs and larger rates, pull ahead again by
   the same factor, or do both end at the same floor?
+
+### 2026-12-18 — Limitation L3.3 — Add widths, minibatches and more seeds
+- Concept: robustness of a finding, and minibatch gradient descent. A result is a claim about the
+  conditions it was found under until it survives fresh seeds and other set-ups; a minibatch step
+  uses the average gradient of B examples, so an epoch of N examples is N / B noisy steps.
+- Key equation(s) in words: the per-layer vanishing factor is (ρ₁ / ρ₅)^¼; S2b's sine gives
+  (0.39 / 0.00078)^¼ = 500^¼ = 4.73. Sine with B = 8: 128 / 8 = 16 steps per epoch.
+- What we observed: S2b's table held on 30 fresh seeds; the factor stayed 4.1–5.1 at widths 4 to
+  64; at rate 1, XOR depth-5 ReLU lost 8, 2, 0, 0 seeds to dead layers from width 4 to 32.
+  Sine with B = 8 learned 4–14 times faster and deep sigmoid escaped (9 of 10); XOR with B = 1
+  stopped deep sigmoid even at depth 3.
+- Surprise or difficulty: choosing the rate by the median picked, for width 32, a rate at which 4
+  of 10 seeds die: the median rewards the six that did very well and hides the four that failed.
+- Open question: why do single-example steps stop deep sigmoid on XOR? Our guess is that the four
+  gradients nearly cancel at the plateau, so one-at-a-time steps are mostly noise; B = 2 would test it.
