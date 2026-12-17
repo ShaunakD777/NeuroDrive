@@ -860,3 +860,42 @@ so starting from rest hid that it has no way back from a faster state. Testing f
 conditions, as S5b did with shifted starts for learned drivers, finds this kind of cliff. A
 controller that reads the quantity it must keep in range (here the braking driver reading its
 speed) returns to its normal operating point from anywhere.
+
+---
+
+## Part 7 — The radius the car really drove (limitation L1.7)
+
+### Question and hypotheses
+
+**Question.** S1b explains each crash of the baseline by its speed against the bend's grip speed
+√(9 · r), with r the tightest radius of the road's *centre line* in the 40 m before the crash
+(heading change across 10 m). A car can cut across the 12 m road on a wider arc, so S1b called that
+grip speed a cautious estimate. What radius did the cars really drive?
+
+**The measure.** The **driven radius** is S1b's measure taken along the car's own path: at each
+metre of its last 40 m, the change of its heading across 10 m of its path, radius 10 / |change|, the
+smallest. Physics v1 caps the curvature at a_lat_max / v², so a car turning as hard as it can
+follows exactly v² / 9 m: at S1b's first crash (T1-T2, 18.8 m/s) that is 39.3 m, against the road's
+17.5 m (grip speed 12.5 m/s).
+
+**Hypotheses** (written 2026-12-17, before any run of this part; the L1.7 Brief states the same):
+
+- **H1 (wider than the road).** At every one of the 22 crashes (10 exam-like and 1 start-line drive
+  on each of `monza_cw` and `monza_ccw`) the driven radius is larger than the centre-line radius.
+- **H2 (at the grip limit).** At every crash the car asked for more turn than grip allows in at
+  least 90 % of its last second, and its radius over its last 10 m is within 10 % of v² / 9.
+- **H3 (the proxy is cautious).** The braking driver, which finishes, drives through the same places
+  on a radius at least as large as the centre-line radius at 80 % of them or more.
+- **H4 (the measure is sound).** At no point of any crashed drive is the driven radius below 98 % of
+  v² / 9 for the slowest speed in those 10 m.
+
+**The verdict of L1.7:** ✅ when S1b's 22 crash reports come back exactly, both radii are reported
+for each, and the tests pass.
+
+### Setup
+
+S1b's baseline batches driven again (old neuron, throttle 0.24, ten exam-like starts and the start
+line, both directions); every crash report must equal S1b's. Per crash: the driven radius, the radius
+of the last 10 m, v² / 9 and the share of the last 30 steps at the grip limit. The braking driver
+from the start line of each track: its speed and driven radius at each crash place, on its first
+pass. Command: `uv run python scripts/study_s1c.py --radius`.

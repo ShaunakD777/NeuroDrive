@@ -7,6 +7,7 @@ import math
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from neurodrive.experiment.baselines import load_two_neurons
@@ -301,3 +302,28 @@ def test_starting_speed_zero_is_the_usual_start(study):
     summary, rec, _ = study.speed_run(net, "train_loop_01", 0.0)
     usual, _, _ = study.exam_run(study.load("train_loop_01"), study.MLPPolicy(net))
     assert summary == usual and rec.v[0, 0] == 0.0
+
+
+# ── part 7: the radius the car really drove (limitation L1.7) ───────────────────────────────
+
+
+def test_the_driven_radius_of_a_circle_is_its_radius(study):
+    s = np.arange(0.0, 120.0, 0.6)  # metres driven, one point every 0.6 m
+    for radius in (20.0, 39.3):
+        psi = -s / radius  # a right-hand circle: the heading turns 1 / r radians per metre
+        assert study.driven_radius(s, psi) == pytest.approx(radius, abs=0.1)
+        assert study.last_metres_radius(s, psi) == pytest.approx(radius, abs=0.1)
+    assert study.driven_radius(s, np.zeros_like(s)) > 1e6  # a straight
+
+
+def test_the_worked_example_of_the_l17_brief():
+    assert math.sqrt(9 * 17.5) == pytest.approx(12.5, abs=0.05)  # S1b's grip speed at T1-T2
+    assert 18.8**2 / 9 == pytest.approx(39.3, abs=0.05)  # the widest-turning radius at 18.8 m/s
+
+
+def test_the_measure_floor_holds_on_a_circle_at_its_grip_speed_and_not_above(study):
+    s = np.arange(0.0, 100.0, 0.5)
+    psi = -s / 20.0
+    at_limit = np.full_like(s, math.sqrt(9 * 20.0))  # 13.4 m/s on 20 m: exactly the grip limit
+    assert study.measure_floor_ok(s, psi, at_limit)
+    assert not study.measure_floor_ok(s, psi, at_limit * 1.1)  # impossible in physics v1

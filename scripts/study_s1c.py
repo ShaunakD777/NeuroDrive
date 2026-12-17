@@ -34,6 +34,10 @@ the car's grip, drag or brakes changed one at a time (``env/disturb.changed_car`
 **Part 6, starting speed (limitation L1.6).** The old neuron and the braking driver started at 0 to
 30 m/s instead of from rest: ``--speeds`` (about 3 min).
 
+**Part 7, the driven radius (limitation L1.7).** For every crash of S1b's baseline on Monza, the
+radius of the path the car really drove beside S1b's centre-line radius, and the braking driver's
+path through the same places: ``--radius`` (about 2 min).
+
 Run from the repository root:
 
     uv run python scripts/study_s1c.py --drive          # part 1's drives, about 3 minutes
@@ -2084,6 +2088,222 @@ def print_part6(part: dict) -> None:
         print(f"  part 6 {h}: {'supported' if v['supported'] else 'not supported'}")
 
 
+# ── part 7: the radius the car really drove (limitation L1.7) ───────────────────────────────
+
+PART7 = "part7_driven_radius"
+BEFORE_M, HALF_SPAN_M = 40.0, 5.0  # S1b's measure: the last 40 m, heading change across 10 m
+
+
+def path_of(rec, car: int, end: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The car's own path up to frame ``end`` (inclusive): distance driven (m), heading (rad,
+    unwrapped) and speed at every frame."""
+    x, y = rec.x[: end + 1, car], rec.y[: end + 1, car]
+    s = np.concatenate([[0.0], np.cumsum(np.hypot(np.diff(x), np.diff(y)))])
+    return s, np.unwrap(rec.psi[: end + 1, car]), rec.v[: end + 1, car]
+
+
+def driven_radius(s: np.ndarray, psi: np.ndarray, before: float = BEFORE_M) -> float:
+    """The tightest radius of the driven path over its last ``before`` metres, measured as S1b
+    measures the road: at every metre, the heading change across 10 m (5 m either side), radius
+    10 / |change|. Points closer than 5 m to either end of the path are left out."""
+    end = s[-1]
+    probe = np.arange(max(end - before, HALF_SPAN_M), end - HALF_SPAN_M + 1e-9, 1.0)
+    if len(probe) == 0:
+        return float("inf")
+    turn = np.abs(np.interp(probe + HALF_SPAN_M, s, psi) - np.interp(probe - HALF_SPAN_M, s, psi))
+    return round(float(2.0 * HALF_SPAN_M / max(turn.max(), 1e-9)), 1)
+
+
+def last_metres_radius(s: np.ndarray, psi: np.ndarray, metres: float = 10.0) -> float:
+    """The radius of the path's last ``metres`` m: metres / |heading change over them|."""
+    turn = abs(float(psi[-1] - np.interp(s[-1] - metres, s, psi)))
+    return round(metres / max(turn, 1e-9), 1)
+
+
+def grip_limited_share(rec, car: int, end: int, steps: int = 30) -> float:
+    """The share of the car's last ``steps`` steps in which its steering asked for more curvature
+    than grip allows: |tan(steer · delta_max) / wheelbase| > a_lat_max / max(v², 1)."""
+    p = DEFAULT_PARAMS
+    idx = np.arange(max(0, end - steps), end)
+    asked = np.abs(np.tan(rec.action[idx, car, 0] * p.delta_max) / p.wheelbase)
+    allowed = p.a_lat_max / np.maximum(rec.v[idx + 1, car] ** 2, 1.0)
+    return round(float(np.mean(asked > allowed)), 3)
+
+
+def measure_floor_ok(s: np.ndarray, psi: np.ndarray, v: np.ndarray) -> bool:
+    """H4's check on the measure: at every point the driven radius over 10 m is at least 98 % of
+    v² / a_lat_max for the slowest speed in those 10 m (physics v1 caps the curvature there)."""
+    if s[-1] < 2 * HALF_SPAN_M + 1:
+        return True
+    probe = np.arange(HALF_SPAN_M, s[-1] - HALF_SPAN_M, 1.0)
+    turn = np.abs(np.interp(probe + HALF_SPAN_M, s, psi) - np.interp(probe - HALF_SPAN_M, s, psi))
+    radius = 2.0 * HALF_SPAN_M / np.maximum(turn, 1e-12)
+    lo = np.searchsorted(s, probe - HALF_SPAN_M)
+    hi = np.searchsorted(s, probe + HALF_SPAN_M, side="right")
+    v_min = np.array([v[a:b].min() if b > a else v[a] for a, b in zip(lo, hi, strict=True)])
+    floor = DEFAULT_PARAMS.a_lat_max / np.maximum(v_min**2, 1.0)
+    return bool(np.all(radius >= 0.98 / floor))
+
+
+def crash_frame(rec, car: int) -> int:
+    """The first frozen frame of a crashed car (where ``crash_report`` reads its place)."""
+    return int(np.flatnonzero(rec.alive[:, car])[-1]) + 1
+
+
+def radius_row(track, rec, world, car: int) -> dict:
+    """One crash: S1b's report, the driven radius and the grip checks."""
+    report = crash_report(track, rec, world, car)
+    end = crash_frame(rec, car)
+    s, psi, v = path_of(rec, car, end)
+    driven = driven_radius(s, psi)
+    return {
+        "start_index": car,
+        **report,
+        "driven_radius_m": driven,
+        "driven_grip_speed_m_s": round(float(np.sqrt(DEFAULT_PARAMS.a_lat_max * driven)), 1),
+        "last_10m_radius_m": last_metres_radius(s, psi),
+        "v2_over_grip_m": round(float(v[-1] ** 2 / DEFAULT_PARAMS.a_lat_max), 1),
+        "grip_limited_share_last_second": grip_limited_share(rec, car, end),
+        "measure_floor_ok": measure_floor_ok(s, psi, v),
+    }
+
+
+def reproduce_part7() -> tuple[dict, dict]:
+    """Step 1: S1b's baseline crash reports come back exactly; returns the checks and the
+    recordings (track name -> list of (label, track, rec, world, cars))."""
+    s1b = json.loads(S1B_RESULTS.read_text(encoding="utf-8"))
+    baseline = load_baseline()
+    checks, drives = {}, {}
+    for name in MONZAS:
+        track = load(name)
+        _, rec, world = exam_run(track, baseline)
+        got = [crash_report(track, rec, world, i) for i in range(rec.n_cars)]
+        checks[f"{name} exam-like"] = (
+            as_json(got) == s1b[name]["baseline"]["baseline_exam_like_cars"]
+        )
+        _, rec1, world1 = single_run(track, baseline)
+        got1 = crash_report(track, rec1, world1)
+        checks[f"{name} start line"] = (
+            as_json(got1) == s1b[name]["baseline"]["baseline_from_start_line"]
+        )
+        drives[name] = [
+            ("exam-like", track, rec, world, range(rec.n_cars)),
+            ("start line", track, rec1, world1, [0]),
+        ]
+    for name, ok in checks.items():
+        print(f"  reproduce  {'same' if ok else 'DIFFERS'}  S1b baseline crashes, {name}")
+    if not all(checks.values()):
+        raise SystemExit("S1b's crash reports did not come back: stop (L1.7 escalation)")
+    return {"all_same": True, "checks": checks}, drives
+
+
+def braking_through(track_name: str, places: list[float]) -> list[dict]:
+    """The braking driver from the start line: at each lap position of ``places`` (first pass),
+    its speed and its driven radius over the 40 m before."""
+    track = load(track_name)
+    _, rec, _ = single_run(track, MLPPolicy(driver_network("two_neurons")))
+    n = rec.n_steps
+    lap = track.project(np.column_stack([rec.x[:n, 0], rec.y[:n, 0]])).s
+    out = []
+    for place in places:
+        gap = np.abs(lap - place)
+        gap = np.minimum(gap, track.length - gap)
+        step = int(np.flatnonzero(gap < 1.0)[0])
+        s, psi, v = path_of(rec, 0, step)
+        out.append(
+            {
+                "lap_position_m": place,
+                "speed_m_s": round(float(v[-1]), 1),
+                "driven_radius_m": driven_radius(s, psi),
+            }
+        )
+    return out
+
+
+def drive_part7() -> dict:
+    """Steps 1, 3 and 4 of the L1.7 Brief."""
+    reproduce, drives = reproduce_part7()
+    out = {"reproduce": reproduce, "crashes": {}, "braking_driver": {}}
+    for name, batches in drives.items():
+        rows = []
+        for label, track, rec, world, cars in batches:
+            for car in cars:
+                if STATUS_NAMES[int(rec.status[car])] == "crashed":
+                    rows.append({"drive": label, **radius_row(track, rec, world, car)})
+        out["crashes"][name] = rows
+        braking = braking_through(name, [r["lap_position_m"] for r in rows])
+        for row, b in zip(rows, braking, strict=True):
+            row["braking_driver"] = b
+        print(
+            f"  radius  {name}: {len(rows)} crashes, centre-line median "
+            f"{np.median([r['tightest_radius_m'] for r in rows]):.1f} m, driven median "
+            f"{np.median([r['driven_radius_m'] for r in rows]):.1f} m"
+        )
+    out["hypotheses"] = judge_part7(out)
+    return out
+
+
+def judge_part7(out: dict) -> dict:
+    """The part 7 hypotheses of S1c.md, judged against the numbers."""
+    rows = [r for name in MONZAS for r in out["crashes"][name]]
+    h2_rows = [
+        r["grip_limited_share_last_second"] >= 0.9
+        and abs(r["last_10m_radius_m"] - r["v2_over_grip_m"]) <= 0.1 * r["v2_over_grip_m"]
+        for r in rows
+    ]
+    wider = [r["braking_driver"]["driven_radius_m"] >= r["tightest_radius_m"] for r in rows]
+    return {
+        "H1": {
+            "crashes": len(rows),
+            "driven_wider": sum(r["driven_radius_m"] > r["tightest_radius_m"] for r in rows),
+            "supported": all(r["driven_radius_m"] > r["tightest_radius_m"] for r in rows),
+        },
+        "H2": {"at_grip_limit": sum(h2_rows), "supported": all(h2_rows)},
+        "H3": {
+            "braking_driver_wider_or_equal": sum(wider),
+            "of": len(wider),
+            "supported": sum(wider) >= 0.8 * len(wider),
+        },
+        "H4": {
+            "measure_ok": sum(r["measure_floor_ok"] for r in rows),
+            "supported": all(r["measure_floor_ok"] for r in rows),
+        },
+    }
+
+
+def figure_part7(part: dict) -> None:
+    """Centre-line radius against driven radius per crash, and the braking driver there."""
+    import matplotlib.pyplot as plt
+
+    fig, axes = plt.subplots(1, 2, figsize=(11, 3.8), sharey=True)
+    for ax, name in zip(axes, MONZAS, strict=True):
+        rows = sorted(part["crashes"][name], key=lambda r: r["lap_position_m"])
+        x = np.arange(len(rows))
+        ax.scatter(x, [r["tightest_radius_m"] for r in rows], label="centre line (S1b)", marker="s")
+        ax.scatter(x, [r["driven_radius_m"] for r in rows], label="old neuron's path (crashed)")
+        ax.scatter(
+            x,
+            [r["braking_driver"]["driven_radius_m"] for r in rows],
+            label="braking driver's path (finished)",
+            marker="^",
+        )
+        ax.set_xticks(
+            x, [r["place"].replace(" chicane", "") for r in rows], rotation=60, fontsize=7
+        )
+        ax.set_yscale("log")
+        ax.set_title(name)
+    axes[0].set_ylabel("tightest radius in the last 40 m (m)")
+    axes[0].legend(fontsize=7)
+    fig.suptitle("S1c part 7: the road's radius against the radius really driven, per crash")
+    fig.savefig(FIGURES_DIR / "s1c_driven_radius.png", dpi=130, bbox_inches="tight")
+    plt.close(fig)
+
+
+def print_part7(part: dict) -> None:
+    for h, v in part.get("hypotheses", {}).items():
+        print(f"  part 7 {h}: {'supported' if v['supported'] else 'not supported'}")
+
+
 # ── figures (need matplotlib) ───────────────────────────────────────────────────────────────
 
 
@@ -2266,6 +2486,9 @@ def main() -> None:
     parser.add_argument(
         "--speeds", action="store_true", help="part 6's starting-speed drives (L1.6, about 3 min)"
     )
+    parser.add_argument(
+        "--radius", action="store_true", help="part 7's driven radius per crash (L1.7, about 2 min)"
+    )
     parser.add_argument("--figures", action="store_true", help="draw the figures (matplotlib)")
     args = parser.parse_args()
 
@@ -2315,6 +2538,9 @@ def main() -> None:
     if args.speeds:
         results["parts"][PART6] = drive_part6()
         write_results(results)
+    if args.radius:
+        results["parts"][PART7] = drive_part7()
+        write_results(results)
     if args.figures:
         if part.get("drive") and part.get("baselines"):
             make_figures(part)
@@ -2343,12 +2569,18 @@ def main() -> None:
 
             matplotlib.use("Agg")
             figure_part6(results["parts"][PART6])
+        if PART7 in results["parts"]:
+            import matplotlib
+
+            matplotlib.use("Agg")
+            figure_part7(results["parts"][PART7])
     print_part1(part)
     print_part2(results["parts"].get(PART2, {}))
     print_part3(results["parts"].get(PART3, {}))
     print_part4(results["parts"].get(PART4, {}))
     print_part5(results["parts"].get(PART5, {}))
     print_part6(results["parts"].get(PART6, {}))
+    print_part7(results["parts"].get(PART7, {}))
 
 
 if __name__ == "__main__":
