@@ -113,3 +113,45 @@ def test_pinned_units_worked_example(study):
 
     x = np.array([[-1.0], [0.0], [1.0]])
     assert study.pinned_units(Net(), x) == 1
+
+
+# ── part 3 (L4.3) ──────────────────────────────────────────────────────────────────────────
+
+
+def test_spirals_between_points(study):
+    """99 midpoints per arm, label 0 on one arm and 1 on the other, the second arm turned 180°."""
+    x, y = study.spirals_between()
+    assert x.shape == (198, 2) and y.shape == (198, 1)
+    assert y[:99].sum() == 0 and y[99:].sum() == 99
+    assert x[99:] == pytest.approx(-x[:99])
+
+
+def test_spirals_score_worked_example(study):
+    """Outputs 0.02, 0.97, 0.45 for labels 0, 1, 1: 2 of 3 right, MSE 0.101, not solved."""
+
+    class Net:
+        pass
+
+    y = np.array([[0.0], [1.0], [1.0]])
+    out = np.array([[0.02], [0.97], [0.45]])
+    original = study.forward
+    study.forward = lambda net, x: type("T", (), {"output": out})()
+    try:
+        score = study.spirals_score(Net(), np.zeros((3, 2)), y)
+    finally:
+        study.forward = original
+    assert score["accuracy"] == pytest.approx(2 / 3)
+    assert score["loss"] == pytest.approx((0.0004 + 0.0009 + 0.3025) / 3)
+    assert not score["solved"]
+
+
+@pytest.mark.slow
+def test_extra_validation_leaves_s3s_training_unchanged(study):
+    """Measuring on 192 extra points changes nothing S3 recorded (small network, seed 1)."""
+    run = study.run_overfit_extra(("small", 1))
+    old = next(
+        r for r in study.s3()["runs"]["overfit"] if (r["network"], r["seed"]) == ("small", 1)
+    )
+    for key in ("best_val_epoch", "best_val", "final_val", "final_train", "ratio"):
+        assert study.sig(run[key]) == old[key]
+    assert len(run["val192_curve"]) == len(run["val_curve"])

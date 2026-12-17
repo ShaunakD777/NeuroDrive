@@ -5,6 +5,8 @@ Run from the repository root:
     uv run python scripts/study_s3b.py --rmsprop             # part 1 (L4.1): RMSProp's small rates
     uv run python scripts/study_s3b.py --decay               # part 2 (L4.2): both kinds of decay
     uv run python scripts/study_s3b.py --decay-posthoc       # part 2, post hoc: pinned hidden units
+    uv run python scripts/study_s3b.py --spirals --validation # part 3 (L4.3): a second task, more
+                                                              # validation points
     uv run --with matplotlib python scripts/study_s3b.py --figures   # redraw from the results
 
 S3 (task 4.8) trained the sine network [1, 16, 1] with SGD, Momentum, RMSProp and Adam at eight
@@ -17,6 +19,9 @@ with one thing changed at a time, one part per limitation of Phase 4:
 * part 2 (L4.2): learning-rate decay (the rate halves every h steps) on S3's sine runs where a
   fixed rate hovered, and at each optimiser's best rate; weight decay λ on S3's overfitting
   network (noisy_sine, [1, 64, 64, 1], Adam 0.01, 5,000 epochs).
+* part 3 (L4.3): S3's parts A and B on a second task and network, two spirals [2, 16, 16, 1]
+  (``--spirals``); S3's overfitting runs measured on 192 fresh validation points besides S3's 16
+  (``--validation``).
 
 Every run is S3's ``run_sine`` (imported), so with S3's settings S3b's numbers are S3's; each part
 checks that before it trusts anything new. Results go to ``docs/studies/S3b_results.json`` (one key
@@ -55,13 +60,16 @@ from study_s3 import (  # noqa: E402  (the S3 script sits beside this one)
     summary_dict,
 )
 
-from neurodrive.core.rng import make_rng  # noqa: E402
+from neurodrive.core.nn.forward import forward  # noqa: E402
+from neurodrive.core.rng import child_rng, make_rng  # noqa: E402
 from neurodrive.experiment.stats import bootstrap_median_difference  # noqa: E402
+from neurodrive.learn.supervised.toy_tasks import NOISY_SINE_NOISE  # noqa: E402
 from neurodrive.learn.supervised.train_toy import ToyConfig, ToyLearner  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 RESULTS_FILE = ROOT / "docs" / "studies" / "S3b_results.json"
 S3_RESULTS = ROOT / "docs" / "studies" / "S3_results.json"
+S2D_RESULTS = ROOT / "docs" / "studies" / "S2d_results.json"
 FIGURES_DIR = ROOT / "docs" / "studies" / "figures"
 
 
@@ -631,6 +639,377 @@ def run_part2_posthoc(part2: dict, workers: int) -> dict:
     )
 
 
+# ── part 3 (L4.3): a second task, and a larger validation set ───────────────────────────────
+
+SPIRALS_RATES = (0.0001, 0.0003, *LEARNING_RATES)
+SPIRALS_EPOCHS = 2000  # the shipped two-spirals length (ADR-102)
+SPIRALS_CURVE_EPOCHS = tuple(e for e in CURVE_EPOCHS if e <= SPIRALS_EPOCHS) + (SPIRALS_EPOCHS,)
+ADAM = {"beta1": 0.9, "beta2": 0.999, "eps": 1e-8}
+EXTRA_VALIDATION = 192  # 12 times S3's 16 validation points
+
+
+def spirals_between() -> tuple[np.ndarray, np.ndarray]:
+    """S2d part 4's held-out points: on each arm, the 99 midpoints between training points."""
+    t = np.linspace(0.05, 1.0, 100)
+    t = (t[:-1] + t[1:]) / 2
+    arm = np.stack([t * np.cos(3 * np.pi * t), t * np.sin(3 * np.pi * t)], axis=1)
+    x = np.concatenate([arm, -arm])
+    y = np.concatenate([np.zeros(len(t)), np.ones(len(t))]).reshape(-1, 1)
+    return x, y
+
+
+def spirals_score(network, x: np.ndarray, y: np.ndarray) -> dict:
+    """S2d part 4's score: MSE, accuracy (right side of 0.5), solved = all right and MSE < 0.01."""
+    out = forward(network, x).output
+    mse = float(np.mean((out - y) ** 2))
+    accuracy = float(np.mean((out > 0.5) == (y > 0.5)))
+    return {"loss": mse, "accuracy": accuracy, "solved": accuracy == 1.0 and mse < THRESHOLD}
+
+
+def run_spirals(key: tuple[str, float, int]) -> dict:
+    """One two-spirals run of S3's kind: the shipped network and length, one optimiser and rate."""
+    optimizer, lr, seed = key
+    config = ToyConfig.for_task(
+        "two_spirals",
+        optimizer=optimizer,
+        learning_rate=lr,
+        seed=seed,
+        epochs=SPIRALS_EPOCHS,
+        optimizer_settings=ADAM if optimizer == "adam" else {},
+    )
+    learner = ToyLearner(config, make_rng(seed))
+    curve = [learner.loss()]
+    diverged_at = None
+    for epoch in range(1, SPIRALS_EPOCHS + 1):
+        result = learner.train_unit()
+        if result.diverged:
+            diverged_at = epoch
+            break
+        curve.append(result.metrics["loss"])
+    below = next((e for e, loss in enumerate(curve) if loss < THRESHOLD), None)
+    if diverged_at is None:
+        score = spirals_score(learner.network, learner.x_train, learner.y_train)
+        between = spirals_score(learner.network, *spirals_between())["accuracy"]
+    else:
+        score, between = {"loss": math.inf, "accuracy": 0.0, "solved": False}, 0.0
+    return {
+        "optimizer": optimizer,
+        "lr": lr,
+        "seed": seed,
+        "final": math.inf if diverged_at is not None else curve[-1],
+        "diverged_at": diverged_at,
+        "first_below": below,
+        "accuracy": score["accuracy"],
+        "solved": score["solved"],
+        "between_accuracy": between,
+        "curve": [curve[e] for e in SPIRALS_CURVE_EPOCHS if e < len(curve)],
+    }
+
+
+def spirals_cell(rows: list[dict]) -> dict:
+    return {
+        **cell(rows),
+        "task_solved": sum(r["solved"] for r in rows),
+        "accuracy": summary_dict([r["accuracy"] for r in rows]),
+        "between_accuracy": summary_dict([r["between_accuracy"] for r in rows]),
+    }
+
+
+def s2d_spirals() -> dict:
+    return json.loads(S2D_RESULTS.read_text(encoding="utf-8"))["part4_two_spirals"]
+
+
+def run_part3_spirals(workers: int) -> dict:
+    """S3 parts A and B on two spirals: ten rates per optimiser on seeds 0-4, each optimiser's
+    best on seeds 5-14, paired comparisons; S2d part 4's runs as the reproduction check."""
+    sweep_keys = [(o, lr, s) for o in OPTIMIZERS for lr in SPIRALS_RATES for s in TUNE_SEEDS]
+    sweep = run_all(run_spirals, sweep_keys, workers)
+
+    def rows(runs, o, lr):
+        return sorted(
+            (r for r in runs if r["optimizer"] == o and r["lr"] == lr), key=lambda r: r["seed"]
+        )
+
+    cells = {
+        f"{o}|{lr}": spirals_cell(rows(sweep, o, lr)) for o in OPTIMIZERS for lr in SPIRALS_RATES
+    }
+    best = {
+        o: min(SPIRALS_RATES, key=lambda lr: (cells[f"{o}|{lr}"]["final"]["median"], lr))
+        for o in OPTIMIZERS
+    }
+    test_keys = [(o, best[o], s) for o in OPTIMIZERS for s in TEST_SEEDS]
+    if best["adam"] != 0.003:
+        test_keys += [("adam", 0.003, s) for s in TEST_SEEDS]  # S2d's confirmation, reproduced
+    test = run_all(run_spirals, test_keys, workers)
+
+    # Reproduction: S2d part 4 stored, at epoch 2,000 and per setting, the solved count and the
+    # median loss on its tuning seeds 0-4 (Adam 0.003, 0.01, 0.03; SGD 1.0 at width 16) and on
+    # its confirmation seeds 5-14 (Adam 0.003).
+    old = s2d_spirals()
+    checks = []
+    for name, entry in old["tuning"].items():
+        o, lr, width = name.split("|")
+        if width != "16" or float(lr) not in SPIRALS_RATES:
+            continue
+        rs = rows(sweep, o, float(lr))
+        mine = {
+            "solved": sum(r["solved"] for r in rs),
+            "median_loss": sig(float(np.median([r["final"] for r in rs]))),
+        }
+        theirs = {k: entry["summary"]["2000"][k] for k in ("solved", "median_loss")}
+        checks.append(
+            {"setting": name, "seeds": "0-4", "ours": mine, "s2d": theirs, "same": mine == theirs}
+        )
+    rs = rows(test, "adam", 0.003)
+    mine = {
+        "solved": sum(r["solved"] for r in rs),
+        "median_loss": sig(float(np.median([r["final"] for r in rs]))),
+    }
+    theirs = {k: old["confirmation"]["2000"][k] for k in ("solved", "median_loss")}
+    checks.append(
+        {
+            "setting": "adam|0.003|16",
+            "seeds": "5-14",
+            "ours": mine,
+            "s2d": theirs,
+            "same": mine == theirs,
+        }
+    )
+
+    at_best = {o: rows(test, o, best[o]) for o in OPTIMIZERS}
+    test_cells = {o: {"lr": best[o], **spirals_cell(at_best[o])} for o in OPTIMIZERS}
+    ranking = sorted(OPTIMIZERS, key=lambda o: test_cells[o]["final"]["median"])
+    comparisons = {}
+    for a, b in zip(ranking, ranking[1:], strict=False):
+        comparisons[f"{a}-{b}"] = paired(at_best[a], at_best[b])
+    for o in OPTIMIZERS:
+        if o != "sgd":
+            comparisons.setdefault(f"{o}-sgd", paired(at_best[o], at_best["sgd"]))
+        if o != "adam":
+            comparisons.setdefault(f"adam-{o}", paired(at_best["adam"], at_best[o]))
+    usable = {
+        o: [lr for lr in SPIRALS_RATES if cells[f"{o}|{lr}"]["final"]["median"] < THRESHOLD]
+        for o in OPTIMIZERS
+    }
+    part = {
+        "design": {
+            "task": "two_spirals",
+            "layer_sizes": [2, 16, 16, 1],
+            "rates": list(SPIRALS_RATES),
+            "tune_seeds": list(TUNE_SEEDS),
+            "test_seeds": list(TEST_SEEDS),
+            "epochs": SPIRALS_EPOCHS,
+            "curve_epochs": list(SPIRALS_CURVE_EPOCHS),
+        },
+        "reproduction": {
+            "compared": len(checks),
+            "mismatched": sum(not c["same"] for c in checks),
+            "checks": checks,
+        },
+        "sweep": cells,
+        "best_lr": best,
+        "usable": usable,
+        "s3_usable": s3()["analysis"]["edges"],
+        "test": {o: {**c, "median_curve": median_curve(at_best[o])} for o, c in test_cells.items()},
+        "ranking": ranking,
+        "comparisons": comparisons,
+        "runs": {
+            "sweep": [{k: v for k, v in r.items() if k != "curve"} for r in sweep],
+            "test": [{k: v for k, v in r.items() if k != "curve"} for r in test],
+        },
+    }
+    part["hypotheses"] = judge_part3_spirals(as_json(part))
+    return as_json(part)
+
+
+def judge_part3_spirals(p: dict) -> dict:
+    t, comp = p["test"], p["comparisons"]
+    s3_usable = {o: [float(x) for x in v["usable"]] for o, v in p["s3_usable"].items()}
+    best = {o: float(v) for o, v in p["best_lr"].items()}
+    rates = [float(r) for r in p["design"]["rates"]]
+    others = [o for o in OPTIMIZERS if o != "adam"]
+    adam_beats = {
+        o: (comp.get(f"adam-{o}") or {"ci95": [None, math.inf]})["ci95"][1] < 0 for o in others
+    }
+    return {
+        "H16_reproduction": {
+            "holds": p["reproduction"]["mismatched"] == 0,
+            "compared": p["reproduction"]["compared"],
+            "mismatched": p["reproduction"]["mismatched"],
+        },
+        "H17_same_ranking": {
+            "holds": p["ranking"] == ["adam", "momentum", "rmsprop", "sgd"],
+            "ranking": p["ranking"],
+            "median_final": {o: t[o]["final"]["median"] for o in OPTIMIZERS},
+        },
+        "H18_adam_beats_every_other": {
+            "holds": p["ranking"][0] == "adam" and all(adam_beats.values()),
+            "interval_below_zero": adam_beats,
+        },
+        "H19_sgd_solves_fewer_than_adam": {
+            "holds": t["sgd"]["task_solved"] < t["adam"]["task_solved"],
+            "task_solved": {o: t[o]["task_solved"] for o in OPTIMIZERS},
+        },
+        "H20_best_inside_grid_except_sgd": {
+            "holds": all(rates[0] < best[o] < rates[-1] for o in others + ["adam"] if o != "sgd")
+            and best["sgd"] == rates[-1],
+            "best_lr": best,
+        },
+        "H21_fewer_usable_rates": {
+            "holds": all(len(p["usable"][o]) < len(s3_usable[o]) for o in OPTIMIZERS),
+            "usable_spirals": p["usable"],
+            "usable_sine": s3_usable,
+        },
+        "H22_adam_best_is_0_03": {
+            "holds": best["adam"] == 0.03,
+            "best_lr": best["adam"],
+            "median_final": {
+                lr: p["sweep"][f"adam|{lr}"]["final"]["median"] for lr in (0.003, 0.01, 0.03, 0.1)
+            },
+        },
+    }
+
+
+def run_overfit_extra(key: tuple[str, int]) -> dict:
+    """S3's overfitting run (``run_overfit``), also measured on ``EXTRA_VALIDATION`` fresh points
+    of the same distribution: x uniform on [-pi, pi], y = sin(x) + Gaussian noise of std 0.2,
+    from the generator ``child_rng(make_rng(seed), "s3b_validation")``, which training never
+    touches, so the training is S3's exactly."""
+    network, seed = key
+    learner = ToyLearner(
+        ToyConfig.for_task(
+            "noisy_sine", layer_sizes=OVERFIT_NETWORKS[network], seed=seed, epochs=OVERFIT_EPOCHS
+        ),
+        make_rng(seed),
+    )
+    rng = child_rng(make_rng(seed), "s3b_validation")
+    x = rng.uniform(-math.pi, math.pi, size=(EXTRA_VALIDATION, 1))
+    y = np.sin(x) + NOISY_SINE_NOISE * rng.standard_normal((EXTRA_VALIDATION, 1))
+    perfect = float(np.mean((np.sin(x) - y) ** 2))  # the loss of the true curve on these points
+
+    def extra() -> float:
+        return float(np.mean((forward(learner.network, x).output - y) ** 2))
+
+    train, val, big = [learner.loss()], [learner.val_loss()], [extra()]
+    for _ in range(OVERFIT_EPOCHS):
+        metrics = learner.train_unit().metrics
+        train.append(metrics["loss"])
+        val.append(metrics["val_loss"])
+        big.append(extra())
+    best16, best192 = int(np.argmin(val)), int(np.argmin(big))
+    return {
+        "network": network,
+        "seed": seed,
+        "final_train": train[-1],
+        "best_val_epoch": best16,
+        "best_val": val[best16],
+        "final_val": val[-1],
+        "ratio": val[-1] / val[best16],
+        "best_val192_epoch": best192,
+        "best_val192": big[best192],
+        "final_val192": big[-1],
+        "ratio192": big[-1] / big[best192],
+        "val192_at_best16": big[best16],
+        "perfect192": perfect,
+        "val_curve": [val[e] for e in OVERFIT_CURVE_EPOCHS],
+        "val192_curve": [big[e] for e in OVERFIT_CURVE_EPOCHS],
+        "train_curve": [train[e] for e in OVERFIT_CURVE_EPOCHS],
+    }
+
+
+def run_part3_validation(workers: int) -> dict:
+    keys = [(n, s) for n in OVERFIT_NETWORKS for s in OVERFIT_SEEDS]
+    runs = run_all(run_overfit_extra, keys, workers)
+    s3_over = {(r["network"], r["seed"]): r for r in s3()["runs"]["overfit"]}
+    over_keys = ("best_val_epoch", "best_val", "final_val", "final_train", "ratio")
+    mismatched = sum(
+        any(sig(r[k]) != s3_over[(r["network"], r["seed"])][k] for k in over_keys) for r in runs
+    )
+    nets = {}
+    for n in OVERFIT_NETWORKS:
+        rs = sorted((r for r in runs if r["network"] == n), key=lambda r: r["seed"])
+        rel = [abs(r["final_val"] / r["final_val192"] - 1) for r in rs]
+        epoch_factor = [max(r["best_val_epoch"], 1) / max(r["best_val192_epoch"], 1) for r in rs]
+        nets[n] = {
+            "layer_sizes": list(OVERFIT_NETWORKS[n]),
+            **{
+                k: summary_dict([r[k] for r in rs])
+                for k in (
+                    "final_train",
+                    "best_val_epoch",
+                    "best_val",
+                    "final_val",
+                    "ratio",
+                    "best_val192_epoch",
+                    "best_val192",
+                    "final_val192",
+                    "ratio192",
+                    "val192_at_best16",
+                    "perfect192",
+                )
+            },
+            "ratio_at_least_1_5": sum(r["ratio"] >= 1.5 for r in rs),
+            "ratio192_at_least_1_5": sum(r["ratio192"] >= 1.5 for r in rs),
+            "ratio_within_1_2": sum(r["ratio"] <= 1.2 for r in rs),
+            "ratio192_within_1_2": sum(r["ratio192"] <= 1.2 for r in rs),
+            "relative_gap_16_vs_192": summary_dict(rel),
+            "best_epoch_factor_16_over_192": summary_dict(epoch_factor),
+            "best_epoch_off_by_1_5": sum(f > 1.5 or f < 1 / 1.5 for f in epoch_factor),
+            "median_val_curve": median_curve(rs, "val_curve"),
+            "median_val192_curve": median_curve(rs, "val192_curve"),
+            "median_train_curve": median_curve(rs, "train_curve"),
+        }
+    big = sorted((r for r in runs if r["network"] == "big"), key=lambda r: r["seed"])
+    small = sorted((r for r in runs if r["network"] == "small"), key=lambda r: r["seed"])
+    part = {
+        "design": {
+            "extra_validation_points": EXTRA_VALIDATION,
+            "s3_validation_points": 16,
+            "training_points": 48,
+            "seeds": list(OVERFIT_SEEDS),
+            "epochs": OVERFIT_EPOCHS,
+            "curve_epochs": list(OVERFIT_CURVE_EPOCHS),
+            "generator": "child_rng(make_rng(seed), 's3b_validation')",
+            "noise_level": NOISE_LEVEL,
+        },
+        "reproduction": {"compared": len(runs), "mismatched": mismatched},
+        "networks": nets,
+        "big_minus_small_final_val192": paired(big, small, "final_val192"),
+        "big_minus_small_final_val16": paired(big, small, "final_val"),
+        "runs": [{k: v for k, v in r.items() if not k.endswith("_curve")} for r in runs],
+    }
+    part["hypotheses"] = judge_part3_validation(as_json(part))
+    return as_json(part)
+
+
+def judge_part3_validation(p: dict) -> dict:
+    b, s = p["networks"]["big"], p["networks"]["small"]
+    return {
+        "H23_reproduction": {"holds": p["reproduction"]["mismatched"] == 0, **p["reproduction"]},
+        "H24_big_still_overfits": {
+            "holds": b["ratio192_at_least_1_5"] >= 8 and b["ratio192"]["median"] >= 2,
+            "ratio192_at_least_1_5": b["ratio192_at_least_1_5"],
+            "median_ratio192": b["ratio192"]["median"],
+            "median_ratio16": b["ratio"]["median"],
+        },
+        "H25_small_does_not": {
+            "holds": s["ratio192_within_1_2"] >= 6,
+            "ratio192_within_1_2": s["ratio192_within_1_2"],
+            "median_ratio192": s["ratio192"]["median"],
+        },
+        "H26_sixteen_points_are_noisy": {
+            "holds": b["relative_gap_16_vs_192"]["median"] > 0.2
+            and b["best_epoch_off_by_1_5"] >= 3,
+            "median_relative_gap": b["relative_gap_16_vs_192"]["median"],
+            "best_epoch_off_by_1_5": b["best_epoch_off_by_1_5"],
+        },
+        "H27_big_worse_than_small": {
+            "holds": p["big_minus_small_final_val192"]["ci95"][0] > 0,
+            **p["big_minus_small_final_val192"],
+        },
+    }
+
+
 def num(x) -> float:
     """A JSON number back as a float ("inf" -> inf)."""
     return math.inf if x == "inf" else float(x)
@@ -748,6 +1127,79 @@ def figure_part2(p: dict) -> None:
     plt.close(fig)
 
 
+def figure_part3(spirals: dict | None, validation: dict | None) -> None:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    if spirals is not None:
+        fig, axes = plt.subplots(1, 2, figsize=(13, 4.6))
+        rates = spirals["design"]["rates"]
+        old = s3()["analysis"]["sweep"]
+        for o in OPTIMIZERS:
+            med = [num(spirals["sweep"][f"{o}|{lr}"]["final"]["median"]) for lr in rates]
+            med = [m if m < 1e6 else np.nan for m in med]
+            axes[0].plot(rates, med, color=COLOURS[o], marker="o", lw=2, label=f"{o} (spirals)")
+            sine = [num(old[f"{o}|{lr}"]["final"]["median"]) for lr in LEARNING_RATES]
+            sine = [m if m < 1e6 else np.nan for m in sine]
+            axes[0].plot(LEARNING_RATES, sine, color=COLOURS[o], lw=1, ls=":", alpha=0.8)
+        axes[0].axhline(THRESHOLD, color="#888", lw=1, ls="--")
+        axes[0].set_xscale("log")
+        axes[0].set_yscale("log")
+        axes[0].set_xlabel("learning rate (log); dotted: S3's sine sweep")
+        axes[0].set_ylabel("median final loss, seeds 0-4 (log)")
+        axes[0].legend(frameon=False, fontsize=8)
+        epochs = spirals["design"]["curve_epochs"]
+        for o in OPTIMIZERS:
+            curve = [num(v) for v in spirals["test"][o]["median_curve"]]
+            lr = spirals["best_lr"][o]
+            axes[1].plot(epochs[: len(curve)], curve, color=COLOURS[o], lw=2, label=f"{o} {lr}")
+        axes[1].axhline(THRESHOLD, color="#888", lw=1, ls="--")
+        axes[1].set_xscale("log")
+        axes[1].set_yscale("log")
+        axes[1].set_xlabel("epoch (log)")
+        axes[1].set_ylabel("median training loss at the best rate, seeds 5-14 (log)")
+        axes[1].legend(frameon=False, fontsize=8)
+        fig.suptitle("S3b part 3: S3's optimiser comparison on two spirals [2, 16, 16, 1]")
+        fig.tight_layout()
+        fig.savefig(FIGURES_DIR / "s3b_part3_spirals.png", dpi=130)
+        plt.close(fig)
+    if validation is not None:
+        fig, axes = plt.subplots(1, 2, figsize=(13, 4.4), sharey=True)
+        epochs = validation["design"]["curve_epochs"]
+        for ax, n in zip(axes, ("big", "small"), strict=True):
+            net = validation["networks"][n]
+            ax.plot(
+                epochs, net["median_train_curve"], color="#999", lw=1, ls=":", label="training (48)"
+            )
+            ax.plot(
+                epochs,
+                net["median_val_curve"],
+                color="#eb6834",
+                lw=1.4,
+                label="S3's validation (16)",
+            )
+            ax.plot(
+                epochs,
+                net["median_val192_curve"],
+                color="#2a78d6",
+                lw=2,
+                label="fresh validation (192)",
+            )
+            ax.axhline(NOISE_LEVEL, color="#bbb", lw=0.8, ls="--")
+            ax.set_xscale("log")
+            ax.set_yscale("log")
+            ax.set_xlabel("epoch (log)")
+            ax.set_title(f"{n} network {net['layer_sizes']}", fontsize=10)
+        axes[0].set_ylabel("median loss over seeds 0-9 (log)")
+        axes[0].legend(frameon=False, fontsize=8)
+        fig.suptitle("S3b part 3: S3's overfitting runs measured on 192 fresh points")
+        fig.tight_layout()
+        fig.savefig(FIGURES_DIR / "s3b_part3_validation.png", dpi=130)
+        plt.close(fig)
+
+
 # ── main ────────────────────────────────────────────────────────────────────────────────────
 
 
@@ -756,6 +1208,8 @@ def main() -> None:
     parser.add_argument("--rmsprop", action="store_true", help="part 1 (L4.1): RMSProp")
     parser.add_argument("--decay", action="store_true", help="part 2 (L4.2): both decays")
     parser.add_argument("--decay-posthoc", action="store_true", help="part 2: pinned units")
+    parser.add_argument("--spirals", action="store_true", help="part 3 (L4.3): two spirals")
+    parser.add_argument("--validation", action="store_true", help="part 3 (L4.3): 192 points")
     parser.add_argument("--figures", action="store_true", help="draw the figures")
     parser.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 1))
     args = parser.parse_args()
@@ -770,7 +1224,11 @@ def main() -> None:
     if args.decay_posthoc:
         results["part2_decay_posthoc"] = run_part2_posthoc(results["part2_decay"], args.workers)
         print(json.dumps({k: v for k, v in results["part2_decay_posthoc"].items()}, indent=1))
-    if args.rmsprop or args.decay or args.decay_posthoc:
+    if args.spirals:
+        results["part3_spirals"] = run_part3_spirals(args.workers)
+    if args.validation:
+        results["part3_validation"] = run_part3_validation(args.workers)
+    if args.rmsprop or args.decay or args.decay_posthoc or args.spirals or args.validation:
         text = json.dumps(results, indent=1) + "\n"
         RESULTS_FILE.write_text(text, encoding="utf-8", newline="\n")
     for key, part in results.items():
@@ -782,6 +1240,8 @@ def main() -> None:
             figure_part1(results["part1_rmsprop_small_rates"])
         if "part2_decay" in results:
             figure_part2(results["part2_decay"])
+        if "part3_spirals" in results or "part3_validation" in results:
+            figure_part3(results.get("part3_spirals"), results.get("part3_validation"))
         print(f"figures written to {FIGURES_DIR}")
 
 

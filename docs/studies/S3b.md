@@ -307,3 +307,80 @@ Adam's first moment averages them towards zero.
   improvement of a well-chosen one; and λ must be large enough to change the weights noticeably
   (here 0.1 and above with Adam at 0.01) before it changes overfitting. Both are now available to
   every learner for L6.4 and L9.3; their best values there must be found there.
+
+---
+
+## Part 3 — A second task, and a larger validation set (limitation L4.3)
+
+### Question and hypotheses
+
+**Question.** S3 compared the four optimisers on one small network on one smooth task, and
+measured overfitting with 16 validation points. Does its ranking (Adam, Momentum, RMSProp, SGD)
+and its picture of which rates are usable hold on a harder task with a deeper network, and do its
+overfitting measures hold when the validation set is 12 times larger?
+
+**What theory says.** Two spirals ([2, 16, 16, 1], tanh hidden, sigmoid output, MSE, 200 points)
+needs two hidden layers to bend a boundary around interleaved arms; its loss surface has long flat
+stretches (S2d part 4: plain gradient descent needs 10,000 epochs). Optimisers that adapt each
+weight's step (RMSProp, Adam) should cross flat stretches faster than SGD, and Adam's averaged
+direction should keep its lead. With a sigmoid output the loss cannot exceed 1, so very large rates
+should stall rather than diverge, but the range of rates that reaches 0.01 should be narrower than
+on sine. *Validation.* With 16 points the measured validation loss has a standard error of about
+35 % of its value (each point's squared error, noise variance σ² = 0.04, has a standard deviation
+of about √2 · σ² = 0.057; divided by √16 that is 0.014 against a mean near 0.04); with 192 points it
+is about 10 %. So S3's overfitting ratio and best epoch should move, but its conclusion, that the
+big network overfits and the small one does not, should stay.
+
+**Which runs.** *Two spirals*: S3 parts A and B: each optimiser at ten rates (S3's eight, 0.001 to
+3, plus 0.0001 and 0.0003, as part 1 taught) on seeds 0–4 for 2,000 epochs (the shipped length,
+ADR-102), full batch, each optimiser's best rate by S3's rule (lowest median final loss, ties to
+the smaller rate) on seeds 5–14, paired bootstrap comparisons. Also recorded: *solved* (S2d part 4:
+every point on the right side of 0.5 and MSE below 0.01) and the accuracy on S2d's 198 points
+between the training points. 200 + 40 runs. *Validation*: S3's overfitting runs (noisy_sine, big
+[1, 64, 64, 1] and small [1, 4, 1], Adam 0.01, 5,000 epochs, seeds 0–9) again, unchanged, measured
+at every epoch also on 192 fresh points of the same distribution from a generator training never
+uses (`child_rng(make_rng(seed), "s3b_validation")`). 20 runs.
+
+**Hypotheses** (written before part 3's runs. Prior knowledge used: S2d part 4's stored two-spirals
+numbers at 2,000 epochs, e.g. Adam's median losses 0.00047 (0.003), 0.000077 (0.01), 0.000022
+(0.03) and SGD at 2: 0.014, 1 of 5 solved. Before writing them two smoke runs were made on seed 0,
+a tuning seed, to check the code, and are disclosed: Adam 0.003 ended at 0.00028, solved; SGD 3 at
+0.0024, solved):
+
+- **H16 (reproduction).** Every S2d part 4 two-spirals setting on S3b's grid (Adam 0.003, 0.01,
+  0.03 and SGD 1 on seeds 0–4; Adam 0.003 on seeds 5–14) gives S2d's stored solved count and median
+  loss at epoch 2,000 exactly.
+- **H17 (S3's ranking holds).** On the test seeds, at each optimiser's best rate, the median final
+  losses are in S3's order: Adam, Momentum, RMSProp, SGD.
+- **H18 (Adam beats every other).** Adam is first, and the paired intervals of Adam minus each
+  other optimiser (log₁₀ final loss) all lie below 0.
+- **H19 (SGD solves fewer).** At its best rate SGD solves fewer of the 10 test seeds than Adam at
+  its best.
+- **H20 (grid edges).** Momentum's, RMSProp's and Adam's best rates lie strictly inside the grid;
+  SGD's is at its top, 3 (S2d: SGD improves up to 2; the smoke run at 3 solved), so SGD's
+  comparison is limited by the grid.
+- **H21 (fewer usable rates).** Each optimiser has fewer usable rates (median final loss below
+  0.01 on the tuning seeds) on spirals than on sine (S3: SGD 3, Momentum 5, RMSProp 4, Adam 6).
+- **H22 (S3's rule picks a larger rate than the shipped one).** Adam's best rate by S3's rule is
+  0.03, not the shipped 0.003 (which S2d chose by a different rule: the fewest epochs that solve
+  every tuning seed).
+- **H23 (reproduction).** With the extra points measured, every one of the 20 runs gives S3's
+  stored best validation epoch, best and final validation loss, final training loss and ratio.
+- **H24 (the big network still overfits).** On the 192 points its ratio (final / best validation
+  loss) is at least 1.5 in at least 8 of 10 seeds (S3 on 16 points: 8), with a median of at least 2.
+- **H25 (the small one does not).** On the 192 points its ratio is at most 1.2 in at least 6 of 10
+  seeds (S3: 6).
+- **H26 (16 points are noisy).** For the big network the median over seeds of |final validation
+  loss on 16 points / on 192 points − 1| is above 0.2, and in at least 3 of 10 seeds the best epoch
+  found on 16 points differs from that found on 192 by more than a factor 1.5.
+- **H27 (big worse than small).** On the 192 points the big network's final validation loss is
+  above the small one's: the paired interval of big minus small (log₁₀) lies above 0.
+
+### What changed versus what was held fixed
+
+- **Changed:** the task and network (two spirals [2, 16, 16, 1], 2,000 epochs, ten rates); the
+  validation measurement (192 more points).
+- **Held fixed:** S3's optimisers and their settings, full batch, Xavier, MSE, the best-rate rule,
+  the seeds, the statistics; S3's overfitting runs themselves (the extra points do not change the
+  training).
+- **Reproduce:** `uv run python scripts/study_s3b.py --spirals --validation`.
