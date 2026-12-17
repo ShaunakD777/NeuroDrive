@@ -92,7 +92,7 @@ Proposed study: S2c (random brains, continued).
 | ID | Task | Limitation it clears | From | Effect | Size | Status | Verified on / notes |
 |---|---|---|---|---|---|---|---|
 | L2.1 | Train with and without the heading-error input | Nobody checked whether being told the road's direction is a fair input, or how much it helps | 2.5 | High | L | ⏸ | 2026-12-17: deferred by the user's decision to limitations Phase 5, after L5.2 (the checkpoint rule it needs); nothing built. The input is set to 0, so the contract stays |
-| L2.2 | Add He initialisation | Only Xavier and uniform starting weights exist | 2.4, S2b | Low | S | ☐ | L2.3 and L3.1 need it |
+| L2.2 | Add He initialisation | Only Xavier and uniform starting weights exist | 2.4, S2b | Low | S | ✅ | 2026-12-17, commit `limitation L2.2: add He initialisation` on `limitations-phase-2`. Scheme `he` (ADR-101): weights evenly from ±√(6 / n_in), variance 2 / n_in; every config's `init_scheme` accepts it, every default stays `xavier`. Tests: the worked example (a = 0.9258 for 7 inputs), the variance, and a 3-layer ReLU stack whose signal keeps its size under He and falls to 0.25 under Xavier. A planted bug (Xavier's formula under `he`) failed 3 tests. L2.3 and L3.1 can use it |
 | L2.3 | Repeat the random-brain study with other activations and starting weights | Only tanh with Xavier was tried | S2a | Medium | M | ☐ | Needs L2.2 |
 | L2.4 | Measure a brain's wiring over its whole drive | Wiring was read at one moment, the last decision | 2.12, S2a | Medium | S | ☐ | |
 | L2.5 | Check the straight-line breakdown on many drives | It was checked on four cars only | 2.12, S2a | Medium | S | ☐ | |

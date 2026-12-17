@@ -3385,3 +3385,18 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Open questions: how realistic physics v1's values are; the engine's acceleration was never
   varied; the braking driver was chosen with one steering setting and never driven on S11's
   generated roads.
+
+### 2026-12-17 — Limitation L2.2 — Add He initialisation
+- Concept: a starting-weight rule is a promise that a layer's output is about as big as its input.
+  The promise depends on the activation: tanh passes both signs, ReLU only the positive half, so
+  ReLU needs twice the weight variance to keep the signal's size.
+- Key equation(s) in words: He draws every weight evenly from [−a, a] with a = √(6 / n_in), so its
+  variance is a² / 3 = 2 / n_in; Xavier's is 2 / (n_in + n_out). For the app's first layer
+  (7 inputs, 16 neurons): He a = 0.926 and variance 0.286, Xavier 0.511 and 0.087.
+- What we observed: through three square ReLU layers of 256, the mean square of the weighted sums
+  stays at its first value under He and falls to a quarter under Xavier, as the formula says
+  (16 × 2/16 × 0.5 = 1 against 16 × 1/16 × 0.5 = 0.5 per layer).
+- Surprise or difficulty: none; the work is one formula. The "unknown scheme" test had used `he`
+  as its made-up name and had to change.
+- Open question: does He change what random ReLU brains do on the road (L2.3), and does it rescue
+  ReLU's learning on the toys (L3.1)?

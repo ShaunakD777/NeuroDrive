@@ -24,7 +24,7 @@ def test_weight_limit_matches_hand_values():
 
 def test_unknown_scheme_and_negative_scale_rejected():
     with pytest.raises(ValueError, match="unknown init scheme"):
-        weight_limit("he", 3, 3)
+        weight_limit("kaiming", 3, 3)
     with pytest.raises(ValueError, match="scale"):
         weight_limit("uniform", 3, 3, scale=-1)
 
@@ -40,6 +40,39 @@ def test_xavier_variance_matches_the_formula():
         assert np.abs(w).max() <= weight_limit("xavier", n_in, n_out)
 
 
+def test_he_limit_matches_the_worked_example():
+    # L2.2's Brief: the app's first layer (7 -> 16) and second layer (16 -> 16).
+    assert weight_limit("he", 7, 16) == pytest.approx(0.9258, abs=1e-4)
+    assert weight_limit("he", 16, 16) == pytest.approx(0.6124, abs=1e-4)
+    assert weight_limit("he", 7, 16) ** 2 / 3 == pytest.approx(2 / 7, abs=1e-12)
+    # only n_in matters: a wider layer does not shrink He's weights, unlike Xavier's
+    assert weight_limit("he", 7, 400) == weight_limit("he", 7, 16)
+
+
+def test_he_variance_is_two_over_n_in():
+    spec = NetworkSpec((300, 400, 200))
+    net = init_network(spec, make_rng(8), "he")
+    for layer in range(spec.n_layers):
+        n_out, n_in = spec.weight_shape(layer)
+        w = net.weights[layer]
+        assert w.var() == pytest.approx(2 / n_in, rel=0.03)
+        assert w.mean() == pytest.approx(0.0, abs=0.01)
+        assert np.abs(w).max() <= weight_limit("he", n_in, n_out)
+
+
+def test_he_keeps_a_relu_signal_size_where_xavier_halves_it():
+    # The reason for 2 / n_in: through square ReLU layers He keeps the mean square of the sums,
+    # Xavier (2 / (n_in + n_out) = 1 / n here) halves it at every layer.
+    spec = NetworkSpec((256, 256, 256, 256), hidden_activation="relu", output_activation="relu")
+    x = make_rng(9).standard_normal((2000, 256))
+    sizes = {}
+    for scheme in ("he", "xavier"):
+        trace = forward(init_network(spec, make_rng(10), scheme), x)
+        sizes[scheme] = [float(np.mean(z**2)) for z in trace.weighted_sums]
+    assert sizes["he"][-1] / sizes["he"][0] == pytest.approx(1.0, abs=0.25)
+    assert sizes["xavier"][-1] / sizes["xavier"][0] == pytest.approx(0.25, abs=0.08)
+
+
 def test_uniform_variance_is_scale_squared_over_three():
     net = init_network(NetworkSpec((300, 400)), make_rng(1), "uniform", scale=0.6)
     assert net.weights[0].var() == pytest.approx(0.6**2 / 3, rel=0.03)
@@ -52,7 +85,7 @@ def test_wide_layers_get_smaller_weights_under_xavier():
 
 
 def test_biases_are_zero_for_every_scheme():
-    for scheme in ("zeros", "uniform", "xavier"):
+    for scheme in ("zeros", "uniform", "xavier", "he"):
         net = init_network(DEFAULT, make_rng(3), scheme)
         assert all(not b.any() for b in net.biases)
 
