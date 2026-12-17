@@ -37,7 +37,7 @@ Three project commands carry this out (`.claude/commands/`):
 | Phase | Tasks | High effect | Status |
 |---|---|---|---|
 | 0 Foundations | 1 | 0 | ✅ 1 · tag `limitations-phase-0` |
-| 1 One neuron | 8 | 2 | ✅ 5, ◑ 1 of 8 · branch `limitations-phase-1` |
+| 1 One neuron | 8 | 2 | ✅ 6, ◑ 1 of 8 · branch `limitations-phase-1` |
 | 2 Multilayer network | 5 | 1 | ☐ |
 | 3 Backpropagation | 4 | 0 | ☐ |
 | 4 Optimisers | 7 | 1 | ☐ |
@@ -82,7 +82,7 @@ Details, maths and success criteria: the phase's Brief, `task-notes/limitations/
 | L1.4 | Drive with growing sensor noise | No noise, so "10 of 10" says little | 1.5, 1.10, S1 | Medium | S | ✅ | 2026-12-17: [S1c part 4](studies/S1c.md). S12's numbers reproduced exactly; task 12.2's noise, σ 0.25–8 m, ten seeds a level (100 drives). Largest σ at which ≥ 90 % finish: old neuron 0.25 m on the loop (75 of 100 at 0.5 m, 6 at 1 m; never finishes Monza); braking driver **4 m** on the loop and on `monza_cw`, with the same steering neuron. Not speed margin (it is faster in the old neuron's crash bends) |
 | L1.5 | Measure how much results depend on grip, drag and braking | Physics values were never tuned | 1.3 | Medium | S | ◑ | 2026-12-17: [S1c part 5](studies/S1c.md). Known numbers and S12's reproduced; 10 changed cars × 4 conclusions. Throttle 0.24 holds only with v1 drag and ≥ v1 grip; "no fixed throttle finishes Monza" breaks only with grip × 1.25; the braking driver holds except brakes × 0.25; the ±30° rays fail with grip × 0.75 and drag × 0.5 (the stall rule stops any throttle < 0.125 off the line). **Remains:** whether physics v1's values are realistic (D2 A, `future/physics-v2/`), and the engine's 8 m/s², not varied |
 | L1.6 | Start at 0 to 30 m/s | Other starting speeds untested | S1 | Low | S | ✅ | 2026-12-17: [S1c part 6](studies/S1c.md). Speed 0 reproduces S1b and part 1. The old neuron finishes the loop 10 of 10 from 0 to 20 m/s and crashes all 10 from 25 and 30 m/s (it needs about 400 m of drag to shed 5 m/s); never finishes `monza_cw`. The braking driver finishes all 140 drives, at most 2.1 s faster from a flying start |
-| L1.7 | Measure the radius the car really drove | The bend's grip speed is only an estimate | S1b | Low | S | ◐ | Started 2026-12-17: S1c part 7 |
+| L1.7 | Measure the radius the car really drove | The bend's grip speed is only an estimate | S1b | Low | S | ✅ | 2026-12-17: [S1c part 7](studies/S1c.md). S1b's 22 baseline crash reports reproduced; both radii reported per crash. Every car was at its grip limit on an arc of v² / 9 (35–41 m, 1.3–2.3 times the centre line). The braking driver's line through the same places is tighter at 10 of 22 (Monza's tight chicanes, taken at S1b's grip speed) and wider at 12 (2–4 m/s faster): the centre-line estimate is right in chicanes, cautious in open bends |
 | L1.8 | Save a neuron's drive from the live view (optional) | Only keyboard drives can be saved | 1.7 | Low | M | ☐ | Best done with L5.6 |
 
 ### Phase 2 — Multilayer network and Network view

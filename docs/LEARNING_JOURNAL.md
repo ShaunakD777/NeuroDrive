@@ -3349,3 +3349,18 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   allows, so any extra speed it cannot shed in time is fatal.
 - Open question: do learned drivers with a throttle output (S7 to S10) recover from a flying start
   as the braking driver does, or did they also only ever see starts from rest?
+
+### 2026-12-17 — Limitation L1.7 — Measure the radius the car really drove
+- Concept: a proxy measure against the thing itself. S1b used the road's centre line as a stand-in
+  for the path a car can drive; the recording holds the real path, so it can be measured.
+- Key equation(s) in words: grip speed √(9 · r); a car turning as hard as physics v1 allows follows
+  r = v² / 9, so at 18.8 m/s 39.3 m, against T1-T2's 17.5 m centre line (grip speed 12.5 m/s).
+- What we observed: S1b's 22 crash reports came back exactly. Every crashing car was at its grip
+  limit for its whole last second, on an arc of v² / 9, 1.3 to 2.3 times the road's radius. The
+  braking driver takes Monza's tight chicanes on a line tighter than the centre line, at almost
+  exactly S1b's grip speed, and the open bends on a wider line, 2 to 4 m/s faster.
+- Surprise or difficulty: H3 failed. I expected a real line to be wider everywhere; in a chicane two
+  quick changes of direction leave no room to cut across, and the 10 m measure of the car's own path
+  can be sharper than the smoothed centre line.
+- Open question: what is the fastest line through T1-T2 at all? An optimal racing line (the expert's
+  speed plan) would bound every driver's speed there.

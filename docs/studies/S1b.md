@@ -198,3 +198,5 @@ the Phase 2 networks also choose the throttle.
 > **Follow-up (2026-12-17):** [Study S1c, part 3](S1c.md) gave the steering neuron one more input at a time (limitation L1.3). With the ±30° rays added it finishes `monza_cw` from all ten starts at a fixed throttle (fastest safe throttle 0.235, 318 s), so the missing brake was not the only cause.
 
 > **Follow-up (2026-12-17):** [Study S1c, part 5](S1c.md) changed grip, drag and brakes one at a time (limitation L1.5). "No fixed throttle finishes Monza" holds for every drag and grip change but 25 % more grip, where 0.21 finishes in 355.6 s.
+
+> **Follow-up (2026-12-17):** [Study S1c, part 7](S1c.md) measured the radius each crashed car really drove (limitation L1.7). Every car was at its grip limit on an arc of v² / 9 (35 to 41 m), 1.3 to 2.3 times the centre-line radius. The centre-line grip speed is close to right in the tight chicanes and cautious by 2 to 4 m/s in the open bends; every crash explanation above stands.

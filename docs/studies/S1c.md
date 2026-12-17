@@ -899,3 +899,60 @@ line, both directions); every crash report must equal S1b's. Per crash: the driv
 of the last 10 m, v² / 9 and the share of the last 30 steps at the grip limit. The braking driver
 from the start line of each track: its speed and driven radius at each crash place, on its first
 pass. Command: `uv run python scripts/study_s1c.py --radius`.
+
+### Results
+
+Run on 2026-12-17 from commit `limitation L1.7: study script` (about 2 minutes). Numbers under
+`parts.part7_driven_radius` of `S1c_results.json`; figure `figures/s1c_driven_radius.png`.
+
+**Reproduce.** All four of S1b's baseline crash tables (exam-like and start line, both directions)
+came back exactly.
+
+**Per crash place** (the 22 crashes fall in five places; cars from the two sideways offsets of the
+same start crash at the same place):
+
+| Track, place | Crashes | Centre line: radius, grip speed (S1b) | Crash speed | Driven radius (v² / 9) | Braking driver there: radius, speed |
+|---|---|---|---|---|---|
+| `monza_cw`, T1-T2 | 5 | 17.5 m, 12.5 m/s | 18.8–19.2 m/s | 38.9–40.9 m (39.3–40.9) | **14.9 m**, 12.4–12.9 m/s |
+| `monza_cw`, Roggia | 2 | 17.2 m, 12.4 m/s | 18.9 m/s | 39.3 m (39.6) | 21.0 m, 16.0 m/s |
+| `monza_cw`, Ascari | 4 | 24.1–27.5 m, 14.7–15.7 m/s | 18.0–19.1 m/s | 34.9–40.7 m (36.1–40.7) | 26.9–30.9 m, 17.9–18.8 m/s |
+| `monza_ccw`, Ascari | 5 | 24.0–24.1 m, 14.7 m/s | 19.1–19.2 m/s | 40.6–40.9 m (40.6–40.9) | **22.1 m**, 14.5–14.7 m/s |
+| `monza_ccw`, Lesmo 1 and 2 | 4 | 21.8–24.9 m, 14.0–15.0 m/s | 18.3–19.1 m/s | 36.7–40.5 m (37.3–40.6) | 26.0 m, 17.5–17.8 m/s |
+| `monza_ccw`, T1-T2 | 2 | 17.6 m, 12.6 m/s | 18.9 m/s | 39.7 m (39.8) | 18.9 m, 14.2 m/s |
+
+![The road's radius against the radius really driven](figures/s1c_driven_radius.png)
+
+At every crash the old neuron asked for more turn than grip allows in 97 to 100 % of its last second,
+and the radius of its last 10 m equals v² / 9 to within 1.5 %: it was turning as hard as physics v1
+lets a car turn at that speed, on an arc of 35 to 41 m through bends of 17 to 28 m.
+
+### Failure analysis
+
+The old neuron did not misjudge any bend; it could not follow one. Its steering was at the grip limit
+for its whole last second, so the arc it drove was set by its speed alone (v² / 9), twice the road's
+radius or more. The measure itself is sound (H4): no driven radius of any crashed drive falls below
+what physics v1 allows.
+
+### Conclusion
+
+- **H1 supported.** 22 of 22 driven radii are larger than the centre-line radius, by 1.3 to 2.3 times.
+- **H2 supported.** 22 of 22 crashes were at the grip limit (last 10 m within 1.5 % of v² / 9).
+- **H3 not supported.** The braking driver's line is wider than the centre line at 12 of the 22
+  crash places (Roggia, Lesmo, Ascari clockwise, T1-T2 counter-clockwise), but tighter at the other 10
+  (T1-T2 clockwise: 14.9 m against 17.5 m; Ascari counter-clockwise: 22.1 m against 24.1 m). In the
+  tight chicanes it takes them at almost exactly S1b's grip speed (12.4 to 12.9 m/s against 12.5;
+  14.5 to 14.7 against 14.7); in the open bends it is 2 to 4 m/s faster than S1b's grip speed.
+- **H4 supported.** The measure never undercuts the physics.
+
+So S1b's centre-line grip speed is not simply cautious: it is close to right in Monza's tight
+chicanes, where a car cannot cut much of a 12 m road across two quick changes of direction, and
+cautious by 2 to 4 m/s in the open bends, where a wider line exists. Every crash explanation of S1b
+stands: each car crashed 3 to 7 m/s above whichever estimate is used.
+
+### What this teaches about AI
+
+A stand-in measure (a proxy) is useful only once you know which way, and where, it errs. "Cautious"
+was a reasonable guess about the centre-line radius, but measuring the real thing showed the error
+depends on the kind of bend. The same caution applies to the proxies a learning method optimises
+(training loss for driving, fitness for the exam): check them against what they stand for, in more
+than one situation, before trusting them.

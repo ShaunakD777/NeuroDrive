@@ -69110,6 +69110,550 @@
      ]
     }
    }
+  },
+  "part7_driven_radius": {
+   "braking_driver": {},
+   "crashes": {
+    "monza_ccw": [
+     {
+      "braking_driver": {
+       "driven_radius_m": 22.1,
+       "lap_position_m": 864.5,
+       "speed_m_s": 14.7
+      },
+      "drive": "exam-like",
+      "driven_grip_speed_m_s": 19.1,
+      "driven_radius_m": 40.6,
+      "grip_limited_share_last_second": 1.0,
+      "grip_speed_m_s": 14.7,
+      "lap_position_m": 864.5,
+      "last_10m_radius_m": 40.6,
+      "measure_floor_ok": true,
+      "place": "Ascari chicane",
+      "progress_m": 864.5,
+      "speed_m_s": 19.1,
+      "start_index": 0,
+      "status": "crashed",
+      "tightest_radius_m": 24.1,
+      "time_s": 55.1,
+      "v2_over_grip_m": 40.6
+     },
+     {
+      "braking_driver": {
+       "driven_radius_m": 26.0,
+       "lap_position_m": 1409.6,
+       "speed_m_s": 17.8
+      },
+      "drive": "exam-like",
+      "driven_grip_speed_m_s": 19.1,
+      "driven_radius_m": 40.5,
+      "grip_limited_share_last_second": 1.0,
+      "grip_speed_m_s": 14.0,
+      "lap_position_m": 1409.6,
+      "last_10m_radius_m": 40.6,
+      "measure_floor_ok": true,
+      "place": "Lesmo 2",
+      "progress_m": 829.5,
+      "speed_m_s": 19.1,
+      "start_index": 1,
+      "status": "crashed",
+      "tightest_radius_m": 21.8,
+      "time_s": 53.37,
+      "v2_over_grip_m": 40.6
+     },
+     {
+      "braking_driver": {
+       "driven_radius_m": 26.0,
+       "lap_position_m": 1564.8,
+       "speed_m_s": 17.5
+      },
+      "drive": "exam-like",
+      "driven_grip_speed_m_s": 18.2,
+      "driven_radius_m": 36.7,
+      "grip_limited_share_last_second": 1.0,
+      "grip_speed_m_s": 15.0,
+      "lap_position_m": 1564.8,
+      "last_10m_radius_m": 37.2,
+      "measure_floor_ok": true,
+      "place": "Lesmo 1",
+      "progress_m": 404.6,
+      "speed_m_s": 18.3,
+      "start_index": 2,
+      "status": "crashed",
+      "tightest_radius_m": 24.9,
+      "time_s": 30.8,
+      "v2_over_grip_m": 37.3
+     },
+     {
+      "braking_driver": {
+       "driven_radius_m": 18.9,
+       "lap_position_m": 2360.7,
+       "speed_m_s": 14.2
+      },
+      "drive": "exam-like",
+      "driven_grip_speed_m_s": 18.9,
+      "driven_radius_m": 39.7,
+      "grip_limited_share_last_second": 1.0,
+      "grip_speed_m_s": 12.6,
+      "lap_position_m": 2360.7,
+      "last_10m_radius_m": 39.8,
+      "measure_floor_ok": true,
+      "place": "T1-T2 chicane",
+      "progress_m": 620.5,
+      "speed_m_s": 18.9,
+      "start_index": 3,
+      "status": "crashed",
+      "tightest_radius_m": 17.6,
+      "time_s": 42.27,
+      "v2_over_grip_m": 39.8
+     },
+     {
+      "braking_driver": {
+       "driven_radius_m": 22.1,
+       "lap_position_m": 863.8,
+       "speed_m_s": 14.5
+      },
+      "drive": "exam-like",
+      "driven_grip_speed_m_s": 19.2,
+      "driven_radius_m": 40.9,
+      "grip_limited_share_last_second": 1.0,
+      "grip_speed_m_s": 14.7,
+      "lap_position_m": 863.8,
+      "last_10m_radius_m": 40.9,
+      "measure_floor_ok": true,
+      "place": "Ascari chicane",
+      "progress_m": 1443.9,
+      "speed_m_s": 19.2,
+      "start_index": 4,
+      "status": "crashed",
+      "tightest_radius_m": 24.0,
+      "time_s": 85.33,
+      "v2_over_grip_m": 40.9
+     },
+     {
+      "braking_driver": {
+       "driven_radius_m": 22.1,
+       "lap_position_m": 864.4,
+       "speed_m_s": 14.7
+      },
+      "drive": "exam-like",
+      "driven_grip_speed_m_s": 19.1,
+      "driven_radius_m": 40.6,
+      "grip_limited_share_last_second": 1.0,
+      "grip_speed_m_s": 14.7,
+      "lap_position_m": 864.4,
+      "last_10m_radius_m": 40.6,
+      "measure_floor_ok": true,
+      "place": "Ascari chicane",
+      "progress_m": 864.4,
+      "speed_m_s": 19.1,
+      "start_index": 5,
+      "status": "crashed",
+      "tightest_radius_m": 24.1,
+      "time_s": 55.1,
+      "v2_over_grip_m": 40.6
+     },
+     {
+      "braking_driver": {
+       "driven_radius_m": 26.0,
+       "lap_position_m": 1409.4,
+       "speed_m_s": 17.8
+      },
+      "drive": "exam-like",
+      "driven_grip_speed_m_s": 19.1,
+      "driven_radius_m": 40.5,
+      "grip_limited_share_last_second": 1.0,
+      "grip_speed_m_s": 14.0,
+      "lap_position_m": 1409.4,
+      "last_10m_radius_m": 40.6,
+      "measure_floor_ok": true,
+      "place": "Lesmo 2",
+      "progress_m": 829.4,
+      "speed_m_s": 19.1,
+      "start_index": 6,
+      "status": "crashed",
+      "tightest_radius_m": 21.8,
+      "time_s": 53.37,
+      "v2_over_grip_m": 40.6
+     },
+     {
+      "braking_driver": {
+       "driven_radius_m": 26.0,
+       "lap_position_m": 1564.6,
+       "speed_m_s": 17.5
+      },
+      "drive": "exam-like",
+      "driven_grip_speed_m_s": 18.2,
+      "driven_radius_m": 36.7,
+      "grip_limited_share_last_second": 1.0,
+      "grip_speed_m_s": 15.0,
+      "lap_position_m": 1564.6,
+      "last_10m_radius_m": 37.2,
+      "measure_floor_ok": true,
+      "place": "Lesmo 1",
+      "progress_m": 404.5,
+      "speed_m_s": 18.3,
+      "start_index": 7,
+      "status": "crashed",
+      "tightest_radius_m": 24.9,
+      "time_s": 30.8,
+      "v2_over_grip_m": 37.3
+     },
+     {
+      "braking_driver": {
+       "driven_radius_m": 18.9,
+       "lap_position_m": 2360.8,
+       "speed_m_s": 14.2
+      },
+      "drive": "exam-like",
+      "driven_grip_speed_m_s": 18.9,
+      "driven_radius_m": 39.7,
+      "grip_limited_share_last_second": 1.0,
+      "grip_speed_m_s": 12.6,
+      "lap_position_m": 2360.8,
+      "last_10m_radius_m": 39.8,
+      "measure_floor_ok": true,
+      "place": "T1-T2 chicane",
+      "progress_m": 620.6,
+      "speed_m_s": 18.9,
+      "start_index": 8,
+      "status": "crashed",
+      "tightest_radius_m": 17.6,
+      "time_s": 42.27,
+      "v2_over_grip_m": 39.8
+     },
+     {
+      "braking_driver": {
+       "driven_radius_m": 22.1,
+       "lap_position_m": 863.6,
+       "speed_m_s": 14.5
+      },
+      "drive": "exam-like",
+      "driven_grip_speed_m_s": 19.2,
+      "driven_radius_m": 40.9,
+      "grip_limited_share_last_second": 1.0,
+      "grip_speed_m_s": 14.7,
+      "lap_position_m": 863.6,
+      "last_10m_radius_m": 40.9,
+      "measure_floor_ok": true,
+      "place": "Ascari chicane",
+      "progress_m": 1443.7,
+      "speed_m_s": 19.2,
+      "start_index": 9,
+      "status": "crashed",
+      "tightest_radius_m": 24.1,
+      "time_s": 85.33,
+      "v2_over_grip_m": 40.9
+     },
+     {
+      "braking_driver": {
+       "driven_radius_m": 22.1,
+       "lap_position_m": 864.5,
+       "speed_m_s": 14.7
+      },
+      "drive": "start line",
+      "driven_grip_speed_m_s": 19.1,
+      "driven_radius_m": 40.6,
+      "grip_limited_share_last_second": 1.0,
+      "grip_speed_m_s": 14.7,
+      "lap_position_m": 864.5,
+      "last_10m_radius_m": 40.6,
+      "measure_floor_ok": true,
+      "place": "Ascari chicane",
+      "progress_m": 864.5,
+      "speed_m_s": 19.1,
+      "start_index": 0,
+      "status": "crashed",
+      "tightest_radius_m": 24.1,
+      "time_s": 55.1,
+      "v2_over_grip_m": 40.6
+     }
+    ],
+    "monza_cw": [
+     {
+      "braking_driver": {
+       "driven_radius_m": 14.9,
+       "lap_position_m": 556.9,
+       "speed_m_s": 12.4
+      },
+      "drive": "exam-like",
+      "driven_grip_speed_m_s": 18.7,
+      "driven_radius_m": 38.9,
+      "grip_limited_share_last_second": 1.0,
+      "grip_speed_m_s": 12.5,
+      "lap_position_m": 556.9,
+      "last_10m_radius_m": 39.3,
+      "measure_floor_ok": true,
+      "place": "T1-T2 chicane",
+      "progress_m": 556.9,
+      "speed_m_s": 18.8,
+      "start_index": 0,
+      "status": "crashed",
+      "tightest_radius_m": 17.5,
+      "time_s": 38.9,
+      "v2_over_grip_m": 39.3
+     },
+     {
+      "braking_driver": {
+       "driven_radius_m": 21.0,
+       "lap_position_m": 1173.2,
+       "speed_m_s": 16.0
+      },
+      "drive": "exam-like",
+      "driven_grip_speed_m_s": 18.8,
+      "driven_radius_m": 39.3,
+      "grip_limited_share_last_second": 1.0,
+      "grip_speed_m_s": 12.4,
+      "lap_position_m": 1173.2,
+      "last_10m_radius_m": 39.6,
+      "measure_floor_ok": true,
+      "place": "Roggia chicane",
+      "progress_m": 593.2,
+      "speed_m_s": 18.9,
+      "start_index": 1,
+      "status": "crashed",
+      "tightest_radius_m": 17.2,
+      "time_s": 40.8,
+      "v2_over_grip_m": 39.6
+     },
+     {
+      "braking_driver": {
+       "driven_radius_m": 26.9,
+       "lap_position_m": 2058.6,
+       "speed_m_s": 18.8
+      },
+      "drive": "exam-like",
+      "driven_grip_speed_m_s": 19.1,
+      "driven_radius_m": 40.6,
+      "grip_limited_share_last_second": 1.0,
+      "grip_speed_m_s": 14.7,
+      "lap_position_m": 2058.6,
+      "last_10m_radius_m": 40.7,
+      "measure_floor_ok": true,
+      "place": "Ascari chicane",
+      "progress_m": 898.5,
+      "speed_m_s": 19.1,
+      "start_index": 2,
+      "status": "crashed",
+      "tightest_radius_m": 24.1,
+      "time_s": 56.93,
+      "v2_over_grip_m": 40.7
+     },
+     {
+      "braking_driver": {
+       "driven_radius_m": 30.9,
+       "lap_position_m": 2092.4,
+       "speed_m_s": 17.9
+      },
+      "drive": "exam-like",
+      "driven_grip_speed_m_s": 17.7,
+      "driven_radius_m": 34.9,
+      "grip_limited_share_last_second": 1.0,
+      "grip_speed_m_s": 15.7,
+      "lap_position_m": 2092.4,
+      "last_10m_radius_m": 36.0,
+      "measure_floor_ok": true,
+      "place": "Ascari chicane",
+      "progress_m": 352.2,
+      "speed_m_s": 18.0,
+      "start_index": 3,
+      "status": "crashed",
+      "tightest_radius_m": 27.5,
+      "time_s": 27.87,
+      "v2_over_grip_m": 36.1
+     },
+     {
+      "braking_driver": {
+       "driven_radius_m": 14.9,
+       "lap_position_m": 557.9,
+       "speed_m_s": 12.9
+      },
+      "drive": "exam-like",
+      "driven_grip_speed_m_s": 19.2,
+      "driven_radius_m": 40.9,
+      "grip_limited_share_last_second": 1.0,
+      "grip_speed_m_s": 12.5,
+      "lap_position_m": 557.9,
+      "last_10m_radius_m": 40.9,
+      "measure_floor_ok": true,
+      "place": "T1-T2 chicane",
+      "progress_m": 1138.0,
+      "speed_m_s": 19.2,
+      "start_index": 4,
+      "status": "crashed",
+      "tightest_radius_m": 17.5,
+      "time_s": 69.37,
+      "v2_over_grip_m": 40.9
+     },
+     {
+      "braking_driver": {
+       "driven_radius_m": 14.9,
+       "lap_position_m": 557.2,
+       "speed_m_s": 12.4
+      },
+      "drive": "exam-like",
+      "driven_grip_speed_m_s": 18.7,
+      "driven_radius_m": 38.9,
+      "grip_limited_share_last_second": 1.0,
+      "grip_speed_m_s": 12.5,
+      "lap_position_m": 557.2,
+      "last_10m_radius_m": 39.3,
+      "measure_floor_ok": true,
+      "place": "T1-T2 chicane",
+      "progress_m": 557.2,
+      "speed_m_s": 18.8,
+      "start_index": 5,
+      "status": "crashed",
+      "tightest_radius_m": 17.5,
+      "time_s": 38.93,
+      "v2_over_grip_m": 39.3
+     },
+     {
+      "braking_driver": {
+       "driven_radius_m": 21.0,
+       "lap_position_m": 1173.1,
+       "speed_m_s": 16.0
+      },
+      "drive": "exam-like",
+      "driven_grip_speed_m_s": 18.8,
+      "driven_radius_m": 39.3,
+      "grip_limited_share_last_second": 0.967,
+      "grip_speed_m_s": 12.4,
+      "lap_position_m": 1173.1,
+      "last_10m_radius_m": 39.6,
+      "measure_floor_ok": true,
+      "place": "Roggia chicane",
+      "progress_m": 593.1,
+      "speed_m_s": 18.9,
+      "start_index": 6,
+      "status": "crashed",
+      "tightest_radius_m": 17.2,
+      "time_s": 40.8,
+      "v2_over_grip_m": 39.6
+     },
+     {
+      "braking_driver": {
+       "driven_radius_m": 26.9,
+       "lap_position_m": 2058.9,
+       "speed_m_s": 18.8
+      },
+      "drive": "exam-like",
+      "driven_grip_speed_m_s": 19.1,
+      "driven_radius_m": 40.7,
+      "grip_limited_share_last_second": 1.0,
+      "grip_speed_m_s": 14.7,
+      "lap_position_m": 2058.9,
+      "last_10m_radius_m": 40.7,
+      "measure_floor_ok": true,
+      "place": "Ascari chicane",
+      "progress_m": 898.8,
+      "speed_m_s": 19.1,
+      "start_index": 7,
+      "status": "crashed",
+      "tightest_radius_m": 24.1,
+      "time_s": 56.97,
+      "v2_over_grip_m": 40.7
+     },
+     {
+      "braking_driver": {
+       "driven_radius_m": 30.9,
+       "lap_position_m": 2092.3,
+       "speed_m_s": 17.9
+      },
+      "drive": "exam-like",
+      "driven_grip_speed_m_s": 17.7,
+      "driven_radius_m": 34.9,
+      "grip_limited_share_last_second": 1.0,
+      "grip_speed_m_s": 15.7,
+      "lap_position_m": 2092.3,
+      "last_10m_radius_m": 36.0,
+      "measure_floor_ok": true,
+      "place": "Ascari chicane",
+      "progress_m": 352.1,
+      "speed_m_s": 18.0,
+      "start_index": 8,
+      "status": "crashed",
+      "tightest_radius_m": 27.3,
+      "time_s": 27.87,
+      "v2_over_grip_m": 36.1
+     },
+     {
+      "braking_driver": {
+       "driven_radius_m": 14.9,
+       "lap_position_m": 557.9,
+       "speed_m_s": 12.9
+      },
+      "drive": "exam-like",
+      "driven_grip_speed_m_s": 19.2,
+      "driven_radius_m": 40.9,
+      "grip_limited_share_last_second": 1.0,
+      "grip_speed_m_s": 12.5,
+      "lap_position_m": 557.9,
+      "last_10m_radius_m": 40.9,
+      "measure_floor_ok": true,
+      "place": "T1-T2 chicane",
+      "progress_m": 1137.9,
+      "speed_m_s": 19.2,
+      "start_index": 9,
+      "status": "crashed",
+      "tightest_radius_m": 17.5,
+      "time_s": 69.37,
+      "v2_over_grip_m": 40.9
+     },
+     {
+      "braking_driver": {
+       "driven_radius_m": 14.9,
+       "lap_position_m": 556.9,
+       "speed_m_s": 12.4
+      },
+      "drive": "start line",
+      "driven_grip_speed_m_s": 18.7,
+      "driven_radius_m": 38.9,
+      "grip_limited_share_last_second": 1.0,
+      "grip_speed_m_s": 12.5,
+      "lap_position_m": 556.9,
+      "last_10m_radius_m": 39.3,
+      "measure_floor_ok": true,
+      "place": "T1-T2 chicane",
+      "progress_m": 556.9,
+      "speed_m_s": 18.8,
+      "start_index": 0,
+      "status": "crashed",
+      "tightest_radius_m": 17.5,
+      "time_s": 38.9,
+      "v2_over_grip_m": 39.3
+     }
+    ]
+   },
+   "hypotheses": {
+    "H1": {
+     "crashes": 22,
+     "driven_wider": 22,
+     "supported": true
+    },
+    "H2": {
+     "at_grip_limit": 22,
+     "supported": true
+    },
+    "H3": {
+     "braking_driver_wider_or_equal": 12,
+     "of": 22,
+     "supported": false
+    },
+    "H4": {
+     "measure_ok": 22,
+     "supported": true
+    }
+   },
+   "reproduce": {
+    "all_same": true,
+    "checks": {
+     "monza_ccw exam-like": true,
+     "monza_ccw start line": true,
+     "monza_cw exam-like": true,
+     "monza_cw start line": true
+    }
+   }
   }
  },
  "study": "S1c"
