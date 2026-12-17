@@ -412,3 +412,80 @@ Command: `uv run python scripts/study_s1c.py --inputs`. Nothing is random.
    at 0.23 is swept on from 0.2325 to 0.40 on `monza_cw`; the best is confirmed in batches of 10,
    swept the same way on `monza_ccw` (reported only), driven on the loop, and its first crash one
    step above its limit is replayed. Command: `--inputs-ceiling`.
+
+### Results
+
+Run on 2026-12-17 from commits `limitation L1.3: study script` (the sweep, about 11 minutes) and
+`... post hoc ceiling extension` (about 4 minutes). Numbers under `parts.part3_steering_inputs` of
+`S1c_results.json` (the extension under its key `ceiling`); figure `figures/s1c_steering_inputs.png`.
+
+**Reproduce.** All nine rows of S1b's fine sweep on `monza_cw` came back exactly (fastest safe
+throttle 0.19), driven as the network form of the neuron.
+
+**The sweep** (`monza_cw`, ten exam-like starts; every best confirmed in a batch of 10: safe at its
+limit, and one step above crashed all ten):
+
+| Addition | Best weight | Fastest safe throttle | Median progress there | `monza_cw` finished | `monza_ccw` (held out) | Loop at 0.24 |
+|---|---|---|---|---|---|---|
+| none (S1b's neuron) | – | 0.19 | 0.924 | never | 0.1825 | 10 / 10, 86.23 s |
+| bias b | −0.1 | 0.1925 | 0.935 | never | 0.185 | 10 / 10, 86.13 s |
+| centre ray w · d3 | +1 | 0.185 | 0.902 | never | 0.18 | 10 / 10, 86.83 s |
+| speed w · v | −2 | **0.1975** | 0.956 | never | 0.1925 | 10 / 10, 84.93 s |
+| ±30° rays −w · d2 + w · d4 | +2 | **0.235** (extension) | 1.00 | **10 / 10 from 0.205 up**, fastest 318.3 s | 0.2325 (10 / 10, 321.7 s) | 10 / 10, 85.87 s |
+| heading error w · h | +8 | 0.1925 | 0.936 | never | 0.195 | 10 / 10, 86.20 s |
+
+![One more steering input at a time](figures/s1c_steering_inputs.png)
+
+- **The ±30° rays** with the old sign pattern (negative on the left ray) finish `monza_cw` from all
+  ten starts at every weight 2 to 16, from throttle 0.205, exactly the throttle estimated from S1b's
+  time; 44 settings of the first sweep finish. With the opposite signs they crash even at 0.18. The
+  first sweep's top, 0.23, was still safe; the extension found the limit at **0.235** for w = 2
+  (0.2325 for 4, 8 and 16), where the car laps Monza in **318.3 s**. At 0.2375 all ten crash.
+- **The centre ray** hurts at every weight (0.185 at best; |w| ≥ 2 on one side crashes even at
+  0.18), and **the bias** and **the heading error** gain one step at most.
+- **The speed** with w = −2 gains two steps (0.1975), and helps on `monza_ccw` too (0.1925 against
+  0.1825). Its added term is about −1.2 at 18 m/s: a lean to the left that grows with speed, which
+  the ±60° rays balance by holding the car off-centre. Why that lean helps in both directions was
+  not inspected.
+
+**Replay** (the ±30° rays, w = 2, one step above the limit, throttle 0.2375): the first car crashes
+after 51.9 s, 799 m from its start, at Lesmo 1, at 18.9 m/s where the bend (radius 24.9 m) allows
+about 15.0 m/s at the grip limit. The neuron is steering full right (steer +0.9995, sum z = 4.1):
+the left wall is 1.2 m away (d1 = 0.023, d2 = 0.034) and the car is sliding wide, not steering
+wrong.
+
+### Failure analysis
+
+Above 0.235 the fixed-throttle car is simply too fast for Lesmo 1: its steering asks for the
+tightest turn it can, and the grip limit (9 m/s²) caps the turn, so the car slides into the outside
+wall. That is the failure S1b described, a bend entered faster than its grip speed, and it is the
+one place a brake (part 1) is needed. Below that, the ±30° rays change *where* the old neuron
+failed: S1b's neuron at 0.1925 first crashed in the T1-T2 chicane (15.4 m/s, grip speed 12.5 m/s);
+with the ±30° rays the car gets through the chicanes even at 0.235 and the limit moves to Lesmo 1.
+A likely reason, not inspected step by step: rays at ±30° meet the chicane's walls further ahead
+than rays at ±60°, so the turn starts earlier and needs less grip.
+
+### Conclusion
+
+- **H1 not supported.** The bias and the centre ray stayed within one step, but the speed term
+  gained two (0.1975). The centre ray made things worse, as expected of an input with no side.
+- **H2 supported,** far beyond the prediction: the ±30° rays reach 0.235; the heading error only
+  0.1925.
+- **H3 not supported.** The ±30° rays finish `monza_cw` from all ten starts within 363 s at a fixed
+  throttle (318.3 s at best). S1b's conclusion, and the phase Brief's reading of it, that the
+  fixed-throttle neuron fails on Monza *because it cannot brake*, was too strong: with two more
+  inputs it finishes without braking. The brake is still worth about 100 s a race (part 1's 219 s
+  against 318 s).
+- **H4 supported.** Every best still finishes the loop 10 of 10.
+- **H5 supported.** On the held-out `monza_ccw` the ±30° rays reach 0.2325 and finish 10 of 10 in
+  321.7 s, against S1b's 0.1825.
+
+### What this teaches about AI
+
+Which inputs a model reads can matter as much as which outputs it has. S1b looked at a missing
+output (the brake) and concluded that it alone was to blame, but two wasted inputs were part of the
+problem: the ±30° rays were in the observation from the start and the neuron ignored them.
+A diagnosis of "the model cannot do X" should first rule out "the model is not looking at the
+information X needs". The lesson also runs the other way: an input that carries no information for
+the decision (the centre ray carries no side for steering) does not just fail to help, it hurts,
+because it adds a push in the same direction in every bend.

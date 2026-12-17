@@ -1254,6 +1254,9 @@ def figure_part3(part: dict) -> None:
     fig, axes = plt.subplots(1, len(names), figsize=(3.2 * len(names), 3.4), sharey=True)
     for ax, name in zip(axes, names, strict=True):
         rows = part["per_weight"][name]
+        if name in part.get("ceiling", {}):  # the extension measured the censored weights
+            extended = {p["weight"]: p for p in part["ceiling"][name]["per_weight"]}
+            rows = [extended.get(r["weight"], r) for r in rows]
         x = np.arange(len(rows))
         y = [r["fastest_safe"] if r["fastest_safe"] is not None else np.nan for r in rows]
         colours = [
@@ -1265,10 +1268,14 @@ def figure_part3(part: dict) -> None:
         ax.set_xticks(x, [f"{r['weight']:g}" for r in rows], fontsize=7)
         ax.set_title(name.replace("_", " "))
         ax.set_xlabel("weight")
-        ax.set_ylim(0.17, 0.235)
+        ax.set_ylim(0.17, 0.245)
     axes[0].set_ylabel("fastest safe throttle, monza_cw")
     axes[0].legend(fontsize=7, loc="upper left")
-    fig.suptitle("S1c part 3: one more steering input at a time (green: some throttle finishes)")
+    fig.suptitle(
+        "S1c part 3: one more steering input at a time"
+        " (green: some throttle finishes; no bar: crashes even at 0.18)",
+        y=1.04,
+    )
     fig.savefig(FIGURES_DIR / "s1c_steering_inputs.png", dpi=130, bbox_inches="tight")
     plt.close(fig)
 

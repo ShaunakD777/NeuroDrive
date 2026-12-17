@@ -3284,3 +3284,21 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   and the drives only confirm the simulator agrees. The rounding gap never changed an outcome.
 - Open question: S1's "sigmoid fails" really meant "the output range was wrong". Are there other
   places in the project where a choice was blamed on the function when it was the range?
+
+### 2026-12-17 — Limitation L1.3 — Test a bias and extra inputs, one at a time
+- Concept: an input is useful only if it carries the information the decision needs. Steering is
+  a decision about side; the centre ray and the speed read the same whichever side the wall is on,
+  the ±30° rays and the heading error do not.
+- Key equation(s) in words: steer = tanh(−12 · d1 + 12 · d5 + addition) at a fixed throttle, with
+  the addition one of b, w · d3, w · v, −w · d2 + w · d4 or w · h. The fastest safe throttle is the
+  largest throttle at which no start crashes or stalls. About 0.19 × 392.1 / 363 = 0.205 finishes
+  Monza in time.
+- What we observed: S1b's sweep came back exactly. The ±30° rays raised the fastest safe throttle
+  from 0.19 to 0.235 and finished `monza_cw` from all ten starts from 0.205 up, exactly the
+  estimate, fastest 318 s; the held-out `monza_ccw` too. Bias and heading error gained one step,
+  speed two, and the centre ray made it worse. Above 0.235 the car slides wide in Lesmo 1.
+- Surprise or difficulty: H3 failed. I expected steering alone could not finish Monza; it can. The
+  first sweep's top (0.23) censored the result, so a post hoc extension, committed before it ran,
+  measured the real limit.
+- Open question: why does a speed term that leans the car left help in both directions? And how
+  much faster is the braking driver of part 1 once its steering also reads the ±30° rays?

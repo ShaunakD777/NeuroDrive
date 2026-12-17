@@ -102,7 +102,7 @@
 | ID | Phase | Question |
 |---|---|---|
 | S1 | 1 | How far can a hand-wired single neuron go, and why does sigmoid fail as a steering output? |
-| S1c | L1 | The hand-wired driver with its stuck knobs freed, one part per Phase 1 limitation (`docs/studies/S1c.md`, ADR-100). Part 1, braking (L1.1, done): a second hand-wired neuron for the throttle finishes `monza_cw` (47 of 180 settings, all ten starts) and every Driving Exam track, held-out completion 1.00 against 0.25. Part 2, the stretched sigmoid (L1.2, done): 2σ(z) − 1 finishes the loop 10 of 10 where the plain sigmoid finishes 0, and matches tanh with half the weights in 23 of 23 pairs and in the exam |
+| S1c | L1 | The hand-wired driver with its stuck knobs freed, one part per Phase 1 limitation (`docs/studies/S1c.md`, ADR-100). Part 1, braking (L1.1, done): a second hand-wired neuron for the throttle finishes `monza_cw` (47 of 180 settings, all ten starts) and every Driving Exam track, held-out completion 1.00 against 0.25. Part 2, the stretched sigmoid (L1.2, done): 2σ(z) − 1 finishes the loop 10 of 10 where the plain sigmoid finishes 0, and matches tanh with half the weights in 23 of 23 pairs and in the exam. Part 3, steering inputs (L1.3, done): one more input at a time at a fixed throttle on `monza_cw`; the ±30° rays raise the fastest safe throttle from 0.19 to 0.235 and finish all ten starts (318 s), the centre ray hurts, bias and heading error gain one step, speed two |
 | S2a | 2 | What do random networks do, and can the views explain why? |
 | S2b | 3 | How does the activation choice affect gradient-based learning (vanishing gradients)? |
 | S3 | 4 | How do learning rate and optimizer choice affect convergence and stability? |

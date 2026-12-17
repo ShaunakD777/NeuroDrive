@@ -37,7 +37,7 @@ Three project commands carry this out (`.claude/commands/`):
 | Phase | Tasks | High effect | Status |
 |---|---|---|---|
 | 0 Foundations | 1 | 0 | ✅ 1 · tag `limitations-phase-0` |
-| 1 One neuron | 8 | 2 | ✅ 2 of 8 · branch `limitations-phase-1` |
+| 1 One neuron | 8 | 2 | ✅ 3 of 8 · branch `limitations-phase-1` |
 | 2 Multilayer network | 5 | 1 | ☐ |
 | 3 Backpropagation | 4 | 0 | ☐ |
 | 4 Optimisers | 7 | 1 | ☐ |
@@ -78,7 +78,7 @@ Details, maths and success criteria: the phase's Brief, `task-notes/limitations/
 |---|---|---|---|---|---|---|---|
 | L1.1 | Add a second neuron that controls the throttle | The neuron cannot brake | 1.3, 1.9, 1.10, 1.12, S1, S1b | High | M | ✅ | 2026-12-17: [S1c part 1](studies/S1c.md). Old numbers reproduced exactly; a hand-wired throttle neuron tanh(16 c − 12 v + 1), chosen on the training tracks, finishes `monza_cw` 10 of 10 in 219 s (limit 363 s) and every exam track (held-out completion 1.00 against 0.25). Baseline `two_neurons` (ADR-100). H2's aim-speed number was wrong (14.5, not below 13 m/s) |
 | L1.2 | Stretch sigmoid's output to −1…1 | Sigmoid can never steer left | 1.1, 1.9, 1.10, 1.12, S1, S1b | High | S | ✅ | 2026-12-17: [S1c part 2](studies/S1c.md). The stretched sigmoid 2σ(z) − 1 with S1's settings (±12, bias 0, throttle 0.24) finishes the loop 10 of 10 where the plain sigmoid finishes 0; it is tanh(z/2): 23 of 23 weight pairs match tanh with half the weights (steering within 5.5e-14), the exam cards are identical, and Monza still needs the brake. A study policy, no new activation (D1 A) |
-| L1.3 | Test a bias and extra inputs, one at a time | The neuron reads only two side rays | S1b | Medium | S | ☐ | |
+| L1.3 | Test a bias and extra inputs, one at a time | The neuron reads only two side rays | S1b | Medium | S | ✅ | 2026-12-17: [S1c part 3](studies/S1c.md). S1b's fine sweep reproduced exactly; every addition measured on `monza_cw` (fastest safe throttle, 0.19 today): bias 0.1925, centre ray 0.185, speed 0.1975, heading error 0.1925, ±30° rays **0.235** (post hoc extension above the sweep's 0.23 top). The ±30° rays finish all ten starts at a fixed throttle (318 s, limit 363 s) and `monza_ccw` too, so S1b's "it is the brake" was too strong |
 | L1.4 | Drive with growing sensor noise | No noise, so "10 of 10" says little | 1.5, 1.10, S1 | Medium | S | ☐ | Half done by 12.2: S12 drove the old neuron with noise of 1–12 m (5 repeats a level); the new driver remains; reuse `env/disturb.py` |
 | L1.5 | Measure how much results depend on grip, drag and braking | Physics values were never tuned | 1.3 | Medium | S | ☐ | S12 has the old neuron on the loop with changed grip, drag and brakes; Phase 1's Monza conclusions remain; partly cleared at best |
 | L1.6 | Start at 0 to 30 m/s | Other starting speeds untested | S1 | Low | S | ☐ | |
