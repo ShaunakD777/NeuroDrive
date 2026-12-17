@@ -205,3 +205,71 @@ More epochs give more steps, but on a plateau each step moves almost nothing.
   batch, seeds 0–9, measures, statistics). "Best rate" is chosen per checkpoint by the lowest
   median loss there (ties: the smaller rate).
 - **Reproduce:** `uv run python scripts/study_s2d.py --sigmoid`.
+
+### Results (run 2026-12-17, 420 runs, 9 min on 11 processes)
+
+**Reproduction.** At epoch 3,000, all 240 runs at S2b's four rates gave S2b's loss, epochs to
+0.01 and ρ exactly.
+
+**Each depth at its best rate** (median over 10 seeds; the best rate chosen at each checkpoint;
+"solved" = loss below 0.01 at that checkpoint):
+
+| Task | Depth | Best rate (3,000 / 30,000) | Loss at 3,000 | Loss at 10,000 | Loss at 30,000 | Solved by 30,000 | Median epochs to 0.01 | S2b tanh: loss at 3,000, epochs to 0.01 |
+|---|---|---|---|---|---|---|---|---|
+| sine | 1 | 0.3 / 0.3 | 0.0032 | 0.00020 | 0.000012 | 10/10 | 1,646 | 0.0051, 569 |
+| sine | 3 | 0.1 / 0.3 | 0.023 | 0.0049 | 0.00096 | 10/10 | 6,817 | 0.0013, 316 |
+| sine | 5 | 0.3 / 0.3 | 0.065 | 0.018 | 0.00073 | 10/10 | 12,910 | 0.0017, 629 |
+| XOR | 1 | 30 / 30 | 0.000024 | 0.0000067 | 0.0000022 | 10/10 | 95 | 0.000044, 55 |
+| XOR | 3 | 10 / 10 | 0.000020 | 0.0000044 | 0.0000013 | 10/10 | 720 | 0.0000089, 33 |
+| XOR | 5 | 10 / 10 | 0.25 | 0.083 | 0.0000020 | 8/10 (10/10 at rate 3) | 9,788 (10,880 at rate 3) | 0.0000048, 92 |
+
+**Above the old grid.** On sine every rate above 0.3 fails: at rate 1 the one-layer network
+diverges (8 of 10 seeds), and the deeper ones stop at a loss of 510 (depth 3) and 390 (depth 5)
+with saturated sigmoids (56 % and 36 % of the hidden pairs at the end, against 0 % at the start); rates 3 and 10
+diverge everywhere. So S2b's top rate, 0.3, was in fact sine's best. On XOR the best moves up:
+30 at depth 1 (S2b's top was 3), 10 at depths 3 and 5; rate 100 ends every depth at a loss of
+0.5, the score of a network that answers 1 (or 0) for every corner, with its sigmoids saturated.
+
+**The plateau has a length.** At XOR depth 3 the epochs to 0.01 fall as the rate rises: 14,110
+(rate 0.3), 4,237 (1), 1,435 (3), 720 (10). The first three multiply to about the same "distance"
+η × epochs ≈ 4,200–4,300: at small rates the plateau is a fixed stretch of the path that the rate
+only crosses faster. At XOR depth 5 the plateau is about 7 to 8 times longer (η × epochs ≈ 32,600
+at rate 3), which S2b's 3,000 epochs could not cross at any rate.
+
+![Median loss against the rate after 3,000, 10,000 and 30,000 epochs; S2b's grid shaded; S2b's tanh dotted](figures/s2d_part2_sigmoid.png)
+
+### The hypotheses
+
+- **H9 (reproduction): holds.** 240 of 240.
+- **H10 (the grid now brackets the best): holds.** In all six cases the top rate is worse or
+  diverges, at every checkpoint.
+- **H11 (depth 1 gets faster): fails on sine.** XOR's best moved above S2b's grid (30, loss
+  0.000024 against 0.00024 at rate 3, solving 10 of 10), but sine's best stayed at 0.3, which
+  solves 7 of 10 by epoch 3,000; rate 1 diverges.
+- **H12 (the depth gap survives the rates): holds.** At 3,000 epochs depth-5 sigmoid at its best
+  rate is 39 times (sine) and 53,000 times (XOR) worse than S2b's tanh.
+- **H13 (patience rescues depth 3): holds.** 10 of 10 by 30,000 epochs on both tasks.
+- **H14 (deep XOR stays stuck): fails.** At rate 3, every seed leaves the plateau by 30,000 epochs
+  (median epoch 10,880); at rate 10, 8 of 10.
+- **H15 (ten times the budget is not enough): fails.** At 30,000 epochs depth-5 sigmoid reaches
+  0.00073 (sine) and 0.0000020 (XOR), below S2b's tanh after 3,000 epochs (0.0017, 0.0000048).
+  It needs about 20 (sine: 12,910 against 629) to 120 (XOR: 10,880 against 92) times as many
+  epochs as tanh to reach 0.01.
+
+### Conclusion of part 2
+
+- **S2b's grid edge was real on XOR, not on sine.** XOR's sigmoid wants rates of 10–30, three to
+  ten times S2b's top; sine's best was S2b's top, 0.3, and every larger rate fails. That matches
+  "a sigmoid layer passes back at most a quarter of the signal" only roughly: sine's linear output
+  layer gets the full signal and diverges first.
+- **S2b's depth lesson changes from "cannot learn" to "learns 20 to 120 times more slowly".**
+  Deep sigmoid networks are not stuck for good on the plateau; with ten times the epochs every
+  depth solves both tasks, and depth 5 then ends below tanh's 3,000-epoch loss. What S2b showed
+  was a plateau longer than its budget.
+- **A rate cannot fix a ratio.** Larger rates shorten the plateau only until the layers that
+  already get the full signal saturate or diverge (XOR depth 5: rate 3 is best by 30,000 epochs;
+  30 and 100 end at 0.37 and 0.5). The vanishing ratio ρ is a property of the network at its
+  start, not of the step size.
+- Why the driving networks use tanh stays right: the same answer at 1/20 to 1/120 of the epochs.
+- Uncertain: tanh was not given 30,000 epochs or larger rates here; the plateau lengths are
+  medians of 10 seeds; one width per task.

@@ -230,3 +230,8 @@ why the driving networks of the later phases use tanh, whose slope is 1 at the c
 > weights (limitation L3.1). The Xavier runs were reproduced exactly. He starts as the same network
 > times a constant (same dead neurons) and lowers ρ; on XOR it is as good as Xavier or better, on
 > sine 6.5 to 29 times worse at its best rate, so "ReLU fits sine best" holds with Xavier only.
+
+> **Follow-up, 2026-12-17:** [Study S2d part 2](S2d.md) gave sigmoid three larger rates and 30,000
+> epochs (limitation L3.2). S2b's numbers were reproduced at epoch 3,000. Sine's best rate was S2b's
+> top (0.3); XOR's is 10–30. With ten times the epochs every depth solves both tasks: deep sigmoid
+> networks are not stuck for good, they need 20 to 120 times as many epochs as tanh.

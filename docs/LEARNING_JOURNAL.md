@@ -3469,3 +3469,19 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   forces a smaller rate.
 - Open question: does He win once the networks are deep and wide enough for the signal size to
   matter (part 3's widths go to 64)?
+
+### 2026-12-17 — Limitation L3.2 — Give sigmoid larger learning rates and more epochs
+- Concept: the edge of a search grid, and a plateau's length. A best value on the edge of a grid
+  says "at least this good"; extend until the next value is worse. A plateau is not a wall: it is
+  a stretch the parameters cross slowly, and its length can be longer than the budget.
+- Key equation(s) in words: sigmoid's slope σ(1 − σ) is at most 0.5 × 0.5 = 0.25, so five layers
+  pass back at most 0.25⁵ ≈ 0.001 of the signal; the rate multiplies every layer's step alike, so
+  it cannot repair that ratio. At small rates, epochs to escape × rate stayed about constant
+  (XOR depth 3: 14,110 × 0.3 ≈ 4,237 × 1 ≈ 1,435 × 3 ≈ 4,300).
+- What we observed: S2b reproduced at epoch 3,000 (240 runs). Sine's best rate stayed 0.3 (rate 1
+  diverges or saturates); XOR's moved to 10–30. By 30,000 epochs every depth solved both tasks;
+  XOR depth 5 at rate 3 left the plateau at a median epoch of 10,880, against 92 for tanh.
+- Surprise or difficulty: three of seven predictions failed in the same direction: I expected deep
+  sigmoid to stay stuck. S2b's "cannot learn" was "has not learned yet": 20 to 120 times slower.
+- Open question: would tanh, given the same 30,000 epochs and larger rates, pull ahead again by
+  the same factor, or do both end at the same floor?
