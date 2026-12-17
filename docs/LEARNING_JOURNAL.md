@@ -3189,3 +3189,29 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   differ between thread counts, and a GA amplifies a bit over hundreds of generations. The conclusions
   should replicate; the numbers would not reproduce, and the run folder does not yet record the thread
   setting that would say why.
+
+### 2026-12-17 — Phase 12 complete (tag `phase-12`)
+- What was built: the closing studies and the finish. Study S11 tested every method on 40 generated
+  roads (12.1), and Study S12 under noisy sensors, another car and odd starts (12.2). A performance
+  pass made real generations two to three times faster with every number unchanged, and let the live view
+  keep up with 50 cars (12.3). A guided tour walks from one neuron to PPO in 12 stops that set the app
+  up themselves (12.4). The final report `docs/studies/FINAL.md` answers the central question from all
+  seventeen studies (12.5). The final validation made every study's analysis and a sample run of every
+  arm again from their configs and seeds (12.6). At the closing check 2,888 Python tests (one skipped
+  without PyTorch), 394 web unit tests and all 111 browser tests passed, and so did every pre-commit
+  hook.
+- What was learned: the kind of feedback, not the network, decided what each car learned. A teacher's
+  labels gave the cheapest and most general drivers, within what the teacher showed; scores and
+  rewards found what they paid for on the one training loop. Imitation drove new roads best, sharper
+  bends than in training stopped every method, and drivers that watch their speed survived a changed
+  car. Underneath it all, the results are computations anyone can redo: 1,876,017 numbers came back
+  bit for bit, once each run used the thread count it was made with.
+- Decisions: ADR-092 to ADR-097, all chosen by the user (S11's roads and methods, S12's changes, the
+  performance targets and what may change, the tour's stops, the final report's form, and the final
+  validation's sample and meaning of "the same").
+- Fixed along the way: a wrong-case link that Windows found and GitHub would not (the link check now
+  compares names exactly), and two false alarms of the reproduction checker (Windows line endings, and
+  S5b's record of how long its drives took).
+- Open questions: would the lessons survive training on several roads instead of one loop? How far
+  would the numbers move on another machine, where only replication, not reproduction, can be
+  expected? Should the run folder record its thread setting?
