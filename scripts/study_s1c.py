@@ -1499,10 +1499,11 @@ def analyse_part4() -> dict:
                     {"seed": k, "start_index": car, **crash_report(track, rec, world, car)}
                 )
     _, clean, _ = single_run(track, MLPPolicy(driver_network("two_neurons")))
-    lap_s = np.mod(clean.progress[: clean.n_steps, 0], track.length)
+    driven = clean.progress[: clean.n_steps, 0]
+    lap_one = driven < track.length  # the first lap only
     for c in crashes:
-        gap = np.abs(lap_s - c["lap_position_m"])
-        first = int(np.argmin(np.minimum(gap, track.length - gap)[: int(track.length / 5)]))
+        gap = np.abs(driven - c["lap_position_m"])
+        first = int(np.argmin(np.where(lap_one, gap, np.inf)))
         c["two_neurons_clean_speed_m_s"] = round(float(clean.v[first, 0]), 1)
     speeds = [c["speed_m_s"] for c in crashes]
     grip = [c["grip_speed_m_s"] for c in crashes]
