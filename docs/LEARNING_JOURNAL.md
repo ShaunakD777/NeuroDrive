@@ -3215,3 +3215,33 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Open questions: would the lessons survive training on several roads instead of one loop? How far
   would the numbers move on another machine, where only replication, not reproduction, can be
   expected? Should the run folder record its thread setting?
+
+### 2026-12-17 — Limitation L0.1 — Make `.env.example` honest
+- Concept: an environment variable is a named setting the operating system hands to every program
+  it starts; a program reacts only if it reads it. `.env.example` is the list of the ones NeuroDrive
+  promises to read. A guard test checks a rule about the repository rather than the maths.
+- Key equation(s) in words: F is the set of names the file assigns, R the names of F that some file
+  under `src/neurodrive` quotes; the guard passes when F minus R, the names listed but never read,
+  is empty. Old file: F = {ND_SERVER_PORT, ND_RUNS_DIR}, R empty, 2 missing, fail. New file: F
+  empty, pass. A planted ND_FAKE=1: 1 missing, fail.
+- What we observed: the limitation from task 0.5 had been half fixed in commit `9817106`, which
+  added a "not read yet" note, but the header still said every variable is read and should be
+  copied to `.env`, which nothing loads. The guard failed on the old file and passes on the new
+  one; the full suite gave 2,892 passed, 1 skipped. Decisions: ADR-098 (the limitations workflow)
+  and ADR-099 (the file lists only what the code reads).
+- Surprise or difficulty: the first draft of the new header claimed the prototype's scripts
+  document their own variables; two of the three do not, so the sentence was reworded. A fix for
+  a dishonest file can itself make a new false claim, which is why each claim was checked.
+- Open question: the guard checks that a name is quoted in the source, not that it is really read;
+  is that enough once a real variable exists?
+
+### 2026-12-17 — Limitations Phase 0 complete (tag `limitations-phase-0`)
+- What was cleared: ✅ 1 · ◑ 0 · ✗ 0. L0.1 made `.env.example` honest: the two variables no code
+  read are gone, the header says what is true (nothing is read, no `.env` is loaded, the settings
+  are `serve --port` and `--runs-dir`), and a guard test fails if the file ever lists a variable
+  that no code under `src/neurodrive` reads.
+- What was learned: a document that makes promises about the code drifts unless something checks
+  it; the fix was half done for two months because only a person could notice. The limitations work
+  now has its own recorded way of working (ADR-098): one branch per phase, a verdict per task.
+- Conclusions changed: none. The limitation had low effect; no study depended on it.
+- Open questions: none from Phase 0. Phase 1's Brief waits for its decisions.
