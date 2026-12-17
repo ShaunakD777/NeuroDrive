@@ -1,0 +1,316 @@
+"""Study S2c: random brains, continued (limitations L2.3, L2.4 and L2.5).
+
+Run from the repository root:
+
+    uv run python scripts/study_s2c.py --grid                         # part 1 (L2.3)
+    uv run --with matplotlib python scripts/study_s2c.py --figures    # redraw from the results
+
+Study S2a drove 2,000 untrained [7, 16, 16, 2] networks ("random brains") on ``train_loop_01``,
+all with tanh and Xavier starting weights. S2c continues it in parts, one per limitation, each
+with its predictions written into ``docs/studies/S2c.md`` before its runs:
+
+* part 1 (``--grid``, L2.3): the same 100 seeds x 20 brains for every hidden activation (tanh,
+  ReLU, sigmoid) and starting-weight scheme (Xavier, He, uniform 0.5), with tanh outputs. Seed s,
+  car c gets the c-th network of the seed's "init" stream and the seed's random start, exactly as
+  in S2a, so tanh with Xavier must give S2a's numbers again (checked before anything else).
+
+Everything is deterministic and independent of ``--workers``. The numbers go to
+``docs/studies/S2c_results.json`` (one key per part, a part never changes another's); figures to
+``docs/studies/figures/`` with ``--figures`` (matplotlib only for that).
+"""
+
+import argparse
+import json
+import os
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+import numpy as np
+from study_s2a import (
+    BASE_SHAPE,
+    LEFT_RAYS,
+    N_CARS,
+    RANDOM_START_HEADING,
+    RANDOM_START_LATERAL,
+    RIGHT_RAYS,
+    SEEDS,
+    SPIN,
+    TRACK,
+    describe_car,
+    load_track,
+    quartiles,
+    summarise,
+)
+
+from neurodrive.core.nn.init import init_population
+from neurodrive.core.nn.population import Population
+from neurodrive.core.nn.spec import NetworkSpec
+from neurodrive.core.rng import child_rng, make_rng
+from neurodrive.env.episode import EpisodeRecording, run_episode
+from neurodrive.env.policies import PopulationPolicy
+from neurodrive.env.track import Track
+from neurodrive.env.world import World, WorldConfig
+from neurodrive.explain.sensitivity import sensitivity
+
+ROOT = Path(__file__).resolve().parent.parent
+RESULTS_FILE = ROOT / "docs" / "studies" / "S2c_results.json"
+S2A_RESULTS = ROOT / "docs" / "studies" / "S2a_results.json"
+FIGURES_DIR = ROOT / "docs" / "studies" / "figures"
+
+SIDE_RAYS = LEFT_RAYS + RIGHT_RAYS  # +60, +30, -30, -60 degrees
+HIDDEN = ("tanh", "relu", "sigmoid")
+INITS = ("xavier", "he", "uniform")
+UNIFORM_SCALE = 0.5  # init.DEFAULT_SCALE, written out so the study does not move if it changes
+COIN_FLIP_MEAN = 2.0  # four fair coin flips: 2 signs right on average
+
+
+# ── building and running a scenario ────────────────────────────────────────────────────────
+
+
+def config_name(hidden: str, scheme: str) -> str:
+    return f"{hidden} / {scheme}"
+
+
+def brains(seed: int, hidden: str = "tanh", scheme: str = "xavier") -> Population:
+    """Seed ``seed``'s 20 brains: the app's shape with ``hidden`` between the layers, tanh
+    outputs, starting weights by ``scheme``, drawn from the seed's "init" stream as in S2a."""
+    spec = NetworkSpec(BASE_SHAPE, hidden_activation=hidden, output_activation="tanh")
+    return init_population(spec, N_CARS, child_rng(make_rng(seed), "init"), scheme, UNIFORM_SCALE)
+
+
+def drive(
+    track: Track, seed: int, hidden: str = "tanh", scheme: str = "xavier"
+) -> tuple[EpisodeRecording, Population, float]:
+    """S2a's scenario (``study_s2a.scenario``) with these brains: the seed's random starts."""
+    population = brains(seed, hidden, scheme)
+    world = World(track, WorldConfig.for_track(track))
+    world.reset(
+        n=N_CARS,
+        rng=make_rng(seed),
+        random_s0=True,
+        lateral_jitter=RANDOM_START_LATERAL,
+        heading_jitter=RANDOM_START_HEADING,
+    )
+    return run_episode(world, PopulationPolicy(population), seed=seed), population, world.dt
+
+
+# ── part 1: what each kind of random brain does (L2.3) ─────────────────────────────────────
+
+
+def side_sensitivity(population: Population, i: int, observation: np.ndarray) -> float:
+    """The mean size |s_k| of steer's sensitivity to the four side rays at ``observation``: how
+    strongly the brain's steering reacts to the walls at that moment."""
+    s = sensitivity(population.network(i), observation)[0]
+    return float(np.mean(np.abs(s[list(SIDE_RAYS)])))
+
+
+def describe(rec: EpisodeRecording, population: Population, dt: float, seed: int, i: int) -> dict:
+    """S2a's description of one car, plus part 1's three extra numbers."""
+    car = describe_car(rec, population, dt, seed, i)
+    car["first_abs_throttle"] = round(float(abs(rec.action[0, i, 1])), 4)
+    car["start_side_sensitivity"] = round(side_sensitivity(population, i, rec.observation[0, i]), 4)
+    if car["moved"]:
+        car["steer_std"] = round(float(np.std(rec.action[: car["steps"], i, 0])), 4)
+    return car
+
+
+_TRACKS: dict[str, Track] = {}
+
+
+def census_seed(job: tuple[str, str, str, int]) -> list[dict]:
+    """One seed's 20 cars for one configuration (a worker's job)."""
+    track_name, hidden, scheme, seed = job
+    if track_name not in _TRACKS:
+        _TRACKS[track_name] = load_track(track_name)
+    rec, population, dt = drive(_TRACKS[track_name], seed, hidden, scheme)
+    return [describe(rec, population, dt, seed, i) for i in range(N_CARS)]
+
+
+def summarise_part1(cars: list[dict]) -> dict:
+    """S2a's summary of a configuration, plus the numbers part 1's hypotheses read."""
+    s = summarise(cars)
+    crashed = [c for c in cars if c["status"] == "crashed"]
+    long = [c for c in cars if c["status"] in ("timeout", "finished")]
+    movers = [c for c in cars if c["moved"]]
+    s["start_side_sensitivity_quartiles"] = quartiles([c["start_side_sensitivity"] for c in cars])
+    s["first_abs_throttle_quartiles"] = quartiles([c["first_abs_throttle"] for c in cars])
+    s["mover_steer_std_quartiles"] = quartiles([c["steer_std"] for c in movers])
+    s["crash_mean_right_signs"] = (
+        None if not crashed else round(float(np.mean([c["right_signs"] for c in crashed])), 3)
+    )
+    s["long_drivers"] = len(long)
+    s["long_drivers_three_or_more_right"] = sum(c["right_signs"] >= 3 for c in long)
+    return s
+
+
+EXTRA_FIELDS = ("first_abs_throttle", "start_side_sensitivity", "steer_std")
+
+
+def s2a_summary(cars: list[dict]) -> dict:
+    """S2a's own summary of these cars (part 1's extra fields left out), as JSON values, to
+    compare with ``S2a_results.json``."""
+    plain = [{k: v for k, v in c.items() if k not in EXTRA_FIELDS} for c in cars]
+    return as_json(summarise(plain))
+
+
+def as_json(value):
+    return json.loads(json.dumps(value, default=lambda v: v.item()))
+
+
+def run_part1(workers: int) -> dict:
+    jobs = [(TRACK, h, sch, seed) for h in HIDDEN for sch in INITS for seed in SEEDS]
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        per_seed = list(pool.map(census_seed, jobs, chunksize=2))
+    configs, k, reproduced = {}, 0, False
+    s2a = json.loads(S2A_RESULTS.read_text(encoding="utf-8"))["summary"]
+    for h in HIDDEN:
+        for sch in INITS:
+            cars = [car for seed_cars in per_seed[k : k + len(SEEDS)] for car in seed_cars]
+            k += len(SEEDS)
+            configs[config_name(h, sch)] = as_json(summarise_part1(cars))
+            print(line(config_name(h, sch), configs[config_name(h, sch)]), flush=True)
+            if (h, sch) == ("tanh", "xavier"):
+                reproduced = s2a_summary(cars) == s2a
+    print("tanh / xavier reproduces S2a's summary exactly:", reproduced)
+    return {
+        "track": TRACK,
+        "shape": list(BASE_SHAPE),
+        "output_activation": "tanh",
+        "uniform_scale": UNIFORM_SCALE,
+        "seeds": [SEEDS[0], SEEDS[-1]],
+        "cars_per_seed": N_CARS,
+        "reproduces_s2a": reproduced,
+        "configs": configs,
+        "hypotheses": judge_part1(configs, reproduced),
+    }
+
+
+def line(name: str, s: dict) -> str:
+    st = s["status"]
+    return (
+        f"{name:18s} stalled {st.get('stalled', 0):5d} crashed {st.get('crashed', 0):5d} "
+        f"timeout {st.get('timeout', 0):3d} finished {st.get('finished', 0):2d} | "
+        f"|steer0| {s['first_abs_steer_quartiles'][0]:.3f} "
+        f"side sens {s['start_side_sensitivity_quartiles'][0]:.4f} "
+        f"crash t {(s['crash_seconds_quartiles'] or [None])[0]} s"
+    )
+
+
+def judge_part1(configs: dict, reproduced: bool) -> dict:
+    """Each prediction of part 1 (S2c.md), judged on the numbers. True = supported."""
+    c = configs
+    base = c[config_name("tanh", "xavier")]
+
+    def share(s: dict, key: str) -> float:
+        return s["status"].get(key, 0) / s["brains"]
+
+    def steer0(h: str, sch: str) -> float:
+        return c[config_name(h, sch)]["first_abs_steer_quartiles"][0]
+
+    h2 = all(
+        0.45 <= s["first_throttle_positive"] / s["brains"] <= 0.55
+        and 0.40 <= s["stall_kinds"].get("never_moved", 0) / s["brains"] <= 0.55
+        for s in c.values()
+    )
+    all_steer0 = {name: s["first_abs_steer_quartiles"][0] for name, s in c.items()}
+    h3 = (
+        steer0("tanh", "he") > max(steer0("tanh", "xavier"), steer0("tanh", "uniform"))
+        and steer0("relu", "he") > max(steer0("relu", "xavier"), steer0("relu", "uniform"))
+        and min(all_steer0, key=all_steer0.get) == config_name("relu", "xavier")
+    )
+    h4 = all(
+        share(c[config_name(h, "he")], "crashed") > share(base, "crashed")
+        and c[config_name(h, "he")]["crash_seconds_quartiles"][0]
+        < base["crash_seconds_quartiles"][0]
+        for h in ("tanh", "relu")
+    )
+    h5 = all(
+        c[config_name("sigmoid", sch)]["start_side_sensitivity_quartiles"][0]
+        < 0.25 * c[config_name("tanh", sch)]["start_side_sensitivity_quartiles"][0]
+        and c[config_name("sigmoid", sch)]["status"].get("finished", 0) == 0
+        for sch in INITS
+    )
+    h6 = all(s["spin_deg_max"] <= np.degrees(SPIN) for s in c.values())
+    h7 = all(
+        (s["long_drivers"] < 5 or s["long_drivers_three_or_more_right"] >= 0.8 * s["long_drivers"])
+        and (s["crash_mean_right_signs"] is None or abs(s["crash_mean_right_signs"] - 2) <= 0.3)
+        for s in c.values()
+    )
+    return {
+        "H1_reproduces_s2a": reproduced,
+        "H2_start_is_a_coin_flip_everywhere": h2,
+        "H3_he_steers_hardest_relu_xavier_softest": h3,
+        "H4_he_crashes_more_and_sooner": h4,
+        "H5_sigmoid_hidden_layers_are_nearly_blind": h5,
+        "H6_still_no_circling": h6,
+        "H7_wiring_decides_survival_everywhere": h7,
+    }
+
+
+# ── figures ────────────────────────────────────────────────────────────────────────────────
+
+
+def figure_part1(part: dict) -> None:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    names = list(part["configs"])
+    configs = [part["configs"][n] for n in names]
+    kinds = (
+        ("stalled", "#9e9e9e"),
+        ("crashed", "#d9534f"),
+        ("timeout", "#f0ad4e"),
+        ("finished", "#2e7d32"),
+    )
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13, 4.6))
+    x = np.arange(len(names))
+    bottom = np.zeros(len(names))
+    for kind, colour in kinds:
+        share = np.array([s["status"].get(kind, 0) / s["brains"] for s in configs])
+        ax1.bar(x, share, bottom=bottom, color=colour, label=kind, width=0.7)
+        bottom += share
+    ax1.set_xticks(x, names, rotation=35, ha="right")
+    ax1.set_ylabel("share of 2,000 brains")
+    ax1.set_title("What random brains do, by hidden activation / starting weights")
+    ax1.legend(loc="lower right", fontsize=8)
+    steer = [s["first_abs_steer_quartiles"][0] for s in configs]
+    sens = [s["start_side_sensitivity_quartiles"][0] for s in configs]
+    ax2.bar(x - 0.18, steer, width=0.36, color="#1f77b4", label="median |steer| at step 0")
+    ax2.bar(x + 0.18, sens, width=0.36, color="#7f7f7f", label="median side-ray sensitivity")
+    ax2.set_xticks(x, names, rotation=35, ha="right")
+    ax2.set_title("How hard they steer, and how much the walls move it")
+    ax2.legend(fontsize=8)
+    fig.tight_layout()
+    FIGURES_DIR.mkdir(parents=True, exist_ok=True)
+    fig.savefig(FIGURES_DIR / "s2c_part1_grid.png", dpi=130)
+    plt.close(fig)
+
+
+# ── main ───────────────────────────────────────────────────────────────────────────────────
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--grid", action="store_true", help="part 1 (L2.3): the 3 x 3 grid")
+    parser.add_argument("--figures", action="store_true", help="draw the figures")
+    parser.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 1))
+    args = parser.parse_args()
+
+    results = {}
+    if RESULTS_FILE.exists():
+        results = json.loads(RESULTS_FILE.read_text(encoding="utf-8"))
+    if args.grid:
+        results["part1_activations_inits"] = run_part1(args.workers)
+        RESULTS_FILE.write_text(json.dumps(results, indent=1) + "\n", encoding="utf-8")
+    for key, part in results.items():
+        if "hypotheses" in part:
+            print(key, json.dumps(part["hypotheses"], indent=1))
+    if args.figures and "part1_activations_inits" in results:
+        figure_part1(results["part1_activations_inits"])
+        print(f"figures written to {FIGURES_DIR}")
+
+
+if __name__ == "__main__":
+    main()
