@@ -769,3 +769,40 @@ describe the constants: a hand-tuned number (throttle 0.24) is fragile; a feedba
 neuron, which aims for a speed the road allows) carries over. The same holds for learned drivers.
 It also shows that a world's *rules* are part of its physics: here a stall rule meant for cars that
 have given up also catches cars that are only slow off the line.
+
+---
+
+## Part 6 — Starting speed (limitation L1.6)
+
+### Question and hypotheses
+
+**Question.** Every Phase 1 drive starts from rest. What happens to the old neuron, which cannot
+brake, and to the braking driver when they start already fast, up to the top speed of 30 m/s?
+
+**The physics.** With a fixed throttle u the speed approaches the cruising speed u · 8 / 0.1
+(19.2 m/s at 0.24), and any extra speed shrinks by e^(−0.1 · t): it halves every 6.9 s. Started at
+30 m/s the old neuron is still at 25.8 m/s after 5 s and has covered about 185 m by the time the
+extra speed has halved, so a start less than about 200 m before a tight bend (grip speed about
+17.6 m/s on the loop) should crash. The braking driver reads its speed: at 30 m/s with a wall 15 m
+ahead its throttle sum is 16 × 0.3 − 12 × 1 + 1 = −6.2, full braking.
+
+**Hypotheses** (written 2026-12-17, before any run of this part; the L1.6 Brief states the same):
+
+- **H1 (the old neuron breaks when started fast).** On `train_loop_01` it finishes 10 of 10 at
+  every starting speed up to 20 m/s, crashes at least once at 25 m/s and at least 5 times at 30 m/s.
+- **H2 (the braking driver does not care).** It finishes 10 of 10 on both tracks at every starting
+  speed.
+- **H3 (it only saves the run-up).** Its median 2-lap time on `monza_cw` is within 5 s of 219.27 s
+  at every starting speed, and never longer than from rest.
+- **H4 (Monza stays out of reach).** The old neuron finishes no drive of `monza_cw` at any starting
+  speed.
+
+**The verdict of L1.6:** ✅ when the known numbers come back at speed 0, the finishes are known for
+every starting speed, and the tests pass.
+
+### Setup
+
+Starting speeds 0, 5, 10, 15, 20, 25 and 30 m/s; the ten exam-like starts as one batch of 10 per
+driver, track and speed, every car pointing along the road. At speed 0 the batches must equal S1b's
+(the loop re-check at 0.24, the `monza_cw` baseline) and part 1's. Held fixed: the drivers, physics
+v1, the exam's rules. Command: `uv run python scripts/study_s1c.py --speeds`.

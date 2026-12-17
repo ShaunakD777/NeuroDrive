@@ -31,6 +31,9 @@ level, on both training tracks: ``--noise`` (about 15 min) first reproduces S12'
 the car's grip, drag or brakes changed one at a time (``env/disturb.changed_car``): ``--physics``
 (about 25 min) first reproduces the known numbers and S12's changed-car numbers.
 
+**Part 6, starting speed (limitation L1.6).** The old neuron and the braking driver started at 0 to
+30 m/s instead of from rest: ``--speeds`` (about 3 min).
+
 Run from the repository root:
 
     uv run python scripts/study_s1c.py --drive          # part 1's drives, about 3 minutes
@@ -1925,6 +1928,162 @@ def print_part5(part: dict) -> None:
         print(f"  part 5 {h}: {'supported' if v['supported'] else 'not supported'}")
 
 
+# ── part 6: starting speed (limitation L1.6) ────────────────────────────────────────────────
+
+PART6 = "part6_start_speed"
+START_SPEEDS = (0.0, 5.0, 10.0, 15.0, 20.0, 25.0, 30.0)  # m/s
+
+
+def speed_run(net: Network, track_name: str, speed: float):
+    """The ten exam-like starts as one batch, every car starting at ``speed`` m/s."""
+    track = load(track_name)
+    world = World(track, rules(track))
+    s0, lateral = exam_starts(track.length)
+    world.reset(s0=s0, lateral=lateral, speed=speed)
+    rec = run_episode(world, MLPPolicy(net))
+    return summarise(track, world, rec), rec, world
+
+
+def speed_row(net: Network, track_name: str, speed: float) -> dict:
+    """One batch's counts, median time, and every crash: start, place, time, speed, distance."""
+    summary, rec, world = speed_run(net, track_name, speed)
+    track = load(track_name)
+    crashes = []
+    for car in range(10):
+        if STATUS_NAMES[int(rec.status[car])] == "crashed":
+            report = crash_report(track, rec, world, car)
+            crashes.append(
+                {
+                    "start_index": car,
+                    **report,
+                    "place": place_of(track, report["lap_position_m"])
+                    if track_name.startswith("monza")
+                    else None,
+                }
+            )
+    return {
+        "start_speed_m_s": speed,
+        **{k: summary[k] for k in (*COUNTS, "progress_frac_median", "median_finish_time_s")},
+        "crashes": crashes,
+    }
+
+
+def reproduce_part6() -> dict:
+    """Step 1: starting speed 0 gives the known numbers."""
+    s1b = json.loads(S1B_RESULTS.read_text(encoding="utf-8"))
+    recheck = next(r for r in s1b["s1_recheck"]["rows"] if r["throttle"] == OLD_THROTTLE)
+    old, new = driver_network("hand_neuron"), driver_network("two_neurons")
+    loop_old, _, _ = speed_run(old, LOOP, 0.0)
+    monza_old, _, _ = speed_run(old, MONZA, 0.0)
+    loop_new, _, _ = speed_run(new, LOOP, 0.0)
+    monza_new, _, _ = speed_run(new, MONZA, 0.0)
+    stored = s1b[MONZA]["baseline"]["baseline_exam_like"]
+    checks = {
+        "old neuron, loop = S1b re-check at 0.24": all(
+            loop_old[k] == recheck[k] for k in (*COUNTS, "progress_frac_median")
+        ),
+        "old neuron, monza_cw = S1b baseline": all(
+            monza_old[k] == stored[k] for k in (*COUNTS, "progress_frac_median")
+        ),
+        "braking driver 10 / 10 on both, 219.27 s on monza_cw": loop_new["finished"] == 10
+        and monza_new["finished"] == 10
+        and monza_new["median_finish_time_s"] == 219.27,
+    }
+    for name, ok in checks.items():
+        print(f"  reproduce  {'same' if ok else 'DIFFERS'}  {name}")
+    if not all(checks.values()):
+        raise SystemExit("the known numbers did not come back: stop (L1.6 escalation)")
+    return {"all_same": True, "checks": checks}
+
+
+def drive_part6() -> dict:
+    """Steps 1 and 3 to 5 of the L1.6 Brief."""
+    out = {"reproduce": reproduce_part6(), "rows": {}}
+    for name in NOISE_DRIVERS:
+        net = driver_network(name)
+        out["rows"][name] = {}
+        for track_name in TRAINING_TRACKS:
+            rows = [speed_row(net, track_name, v) for v in START_SPEEDS]
+            out["rows"][name][track_name] = rows
+            print(
+                f"  speeds  {name} {track_name}: "
+                + ", ".join(f"{r['start_speed_m_s']:g}: {r['finished']}" for r in rows)
+            )
+    loop_old = out["rows"]["hand_neuron"][LOOP]
+    first = next((r for r in loop_old if r["crashed"] > 0), None)
+    if first is not None:
+        crash = min(first["crashes"], key=lambda c: c["time_s"])
+        out["failure"] = {"start_speed_m_s": first["start_speed_m_s"], **crash}
+    out["hypotheses"] = judge_part6(out)
+    return out
+
+
+def judge_part6(out: dict) -> dict:
+    """The part 6 hypotheses of S1c.md, judged against the numbers."""
+    rows = out["rows"]
+
+    def at(name: str, track_name: str, v: float) -> dict:
+        return next(r for r in rows[name][track_name] if r["start_speed_m_s"] == v)
+
+    loop_old = {v: at("hand_neuron", LOOP, v) for v in START_SPEEDS}
+    new_all = {
+        f"{t} {v:g}": at("two_neurons", t, v)["finished"]
+        for t in TRAINING_TRACKS
+        for v in START_SPEEDS
+    }
+    rest = at("two_neurons", MONZA, 0.0)["median_finish_time_s"]
+    monza_times = {v: at("two_neurons", MONZA, v)["median_finish_time_s"] for v in START_SPEEDS}
+    return {
+        "H1": {
+            "finished": {f"{v:g}": r["finished"] for v, r in loop_old.items()},
+            "supported": all(loop_old[v]["finished"] == 10 for v in START_SPEEDS if v <= 20)
+            and loop_old[25.0]["crashed"] >= 1
+            and loop_old[30.0]["crashed"] >= 5,
+        },
+        "H2": {"finished": new_all, "supported": all(f == 10 for f in new_all.values())},
+        "H3": {
+            "monza_times_s": {f"{v:g}": s for v, s in monza_times.items()},
+            "supported": all(
+                s is not None and abs(s - 219.27) <= 5.0 and s <= rest for s in monza_times.values()
+            ),
+        },
+        "H4": {
+            "finished": {f"{v:g}": at("hand_neuron", MONZA, v)["finished"] for v in START_SPEEDS},
+            "supported": all(at("hand_neuron", MONZA, v)["finished"] == 0 for v in START_SPEEDS),
+        },
+    }
+
+
+def figure_part6(part: dict) -> None:
+    """Finishes against starting speed, both drivers, one panel per training track."""
+    import matplotlib.pyplot as plt
+
+    fig, axes = plt.subplots(1, 2, figsize=(10, 3.4), sharey=True)
+    labels = {"hand_neuron": "old neuron (throttle 0.24)", "two_neurons": "two neurons (brakes)"}
+    for ax, track_name in zip(axes, TRAINING_TRACKS, strict=True):
+        for name in NOISE_DRIVERS:
+            rows = part["rows"][name][track_name]
+            ax.plot(
+                [r["start_speed_m_s"] for r in rows],
+                [r["finished"] for r in rows],
+                "o-",
+                label=labels[name],
+            )
+        ax.set_xlabel("starting speed (m/s)")
+        ax.set_title(track_name)
+        ax.set_ylim(-0.5, 10.5)
+    axes[0].set_ylabel("finished (of 10)")
+    axes[0].legend(fontsize=8)
+    fig.suptitle("S1c part 6: starting speed")
+    fig.savefig(FIGURES_DIR / "s1c_start_speed.png", dpi=130, bbox_inches="tight")
+    plt.close(fig)
+
+
+def print_part6(part: dict) -> None:
+    for h, v in part.get("hypotheses", {}).items():
+        print(f"  part 6 {h}: {'supported' if v['supported'] else 'not supported'}")
+
+
 # ── figures (need matplotlib) ───────────────────────────────────────────────────────────────
 
 
@@ -2104,6 +2263,9 @@ def main() -> None:
         action="store_true",
         help="part 5, post hoc: sweep on above 0.40 where only time-outs were left, and a stall",
     )
+    parser.add_argument(
+        "--speeds", action="store_true", help="part 6's starting-speed drives (L1.6, about 3 min)"
+    )
     parser.add_argument("--figures", action="store_true", help="draw the figures (matplotlib)")
     args = parser.parse_args()
 
@@ -2150,6 +2312,9 @@ def main() -> None:
             raise SystemExit("run --physics first")
         results["parts"][PART5]["extension"] = extend_part5(results["parts"][PART5])
         write_results(results)
+    if args.speeds:
+        results["parts"][PART6] = drive_part6()
+        write_results(results)
     if args.figures:
         if part.get("drive") and part.get("baselines"):
             make_figures(part)
@@ -2173,11 +2338,17 @@ def main() -> None:
 
             matplotlib.use("Agg")
             figure_part5(results["parts"][PART5])
+        if PART6 in results["parts"]:
+            import matplotlib
+
+            matplotlib.use("Agg")
+            figure_part6(results["parts"][PART6])
     print_part1(part)
     print_part2(results["parts"].get(PART2, {}))
     print_part3(results["parts"].get(PART3, {}))
     print_part4(results["parts"].get(PART4, {}))
     print_part5(results["parts"].get(PART5, {}))
+    print_part6(results["parts"].get(PART6, {}))
 
 
 if __name__ == "__main__":

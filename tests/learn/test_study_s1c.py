@@ -280,3 +280,24 @@ def test_the_worked_examples_of_the_l15_brief(study):
     assert 0.24 * v1.a_acc / v1.drag == pytest.approx(19.2)
     assert 0.24 * v1.a_acc / study.car_of(("drag", 2.0)).drag == pytest.approx(9.6)
     assert study.car_of(("brakes", 0.5)).a_brk == pytest.approx(8.0)
+
+
+# ── part 6: starting speed (limitation L1.6) ────────────────────────────────────────────────
+
+
+def test_the_worked_example_of_the_l16_brief(study):
+    # the old neuron started at 30 m/s sheds its extra speed over 19.2 m/s by e^(-0.1 t)
+    assert 19.2 + 10.8 * math.exp(-0.1) == pytest.approx(28.97, abs=5e-3)
+    assert 19.2 + 10.8 * math.exp(-0.5) == pytest.approx(25.75, abs=5e-3)
+    assert (1 - 0.1 / 30) ** 30 == pytest.approx(math.exp(-0.1), abs=2e-4)
+    _, rec, _ = study.speed_run(study.driver_network("hand_neuron"), "train_loop_01", 30.0)
+    assert rec.v[0, 0] == pytest.approx(30.0)
+    alive = rec.alive[30]
+    assert rec.v[30, alive] == pytest.approx(19.2 + 10.8 * (1 - 0.1 / 30) ** 30, abs=1e-9)
+
+
+def test_starting_speed_zero_is_the_usual_start(study):
+    net = study.driver_network("hand_neuron")
+    summary, rec, _ = study.speed_run(net, "train_loop_01", 0.0)
+    usual, _, _ = study.exam_run(study.load("train_loop_01"), study.MLPPolicy(net))
+    assert summary == usual and rec.v[0, 0] == 0.0
