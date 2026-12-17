@@ -444,3 +444,43 @@ largest rate small batches end stuck more often: 40 against 33 runs (sine B = 8)
   cancel; the deep sigmoid's weak signal at the first layers is lost in that noise.
 - Uncertain: widths and batches each used seeds 0–9 and S2b's four rates; the XOR minibatch
   explanation is a guess; no width × batch combinations.
+
+---
+
+## Part 4 — Settings that solve two spirals (limitation L3.4)
+
+### Question and hypotheses
+
+**Question.** The toy lab offers a two-spirals config (task 3.7: network [2, 16, 16, 1], tanh
+hidden, sigmoid output, MSE, plain gradient descent at rate 0.5 for 5,000 epochs), but nobody
+checked that it solves its task. Does it, and if not, which settings do?
+
+**Solved** means every one of the 200 training points on the right side of 0.5 *and* an MSE below
+0.01. Example: outputs 0.02, 0.97, 0.45 for labels 0, 1, 1 put the third point on the wrong side,
+so the network has not solved it, whatever its loss. As a second check that the network learned
+the two curves rather than fencing off its 200 points, it is also scored on 198 points it never
+sees: on each arm, the points halfway between two training points (no noise).
+
+**Procedure (fixed before the runs).**
+1. The shipped default on seeds 0–9.
+2. Eight candidates on the tuning seeds 0–4, each for 20,000 epochs, scored after 2,000, 5,000,
+   10,000 and 20,000: plain gradient descent at rates 0.5, 1 and 2, and Adam (β₁ 0.9, β₂ 0.999,
+   ε 10⁻⁸) at 0.003, 0.01 and 0.03, all at width 16; plus width 32 with gradient descent at 1 and
+   with Adam at 0.01.
+3. The choice: among the (candidate, checkpoint) pairs that solve all 5 tuning seeds, the fewest
+   epochs; then plain gradient descent before Adam (simpler), the smaller width, the smaller rate.
+4. Confirmation on seeds 5–14, which played no part in the choice. If it solves at least 9 of
+   10, it becomes the shipped two-spirals default (ADR-102).
+
+**Hypotheses** (written before any run of part 4):
+
+- **H28 (the default nearly works).** The shipped default solves at most 2 of 10 seeds, but
+  classifies at least 95 % of the points right (median).
+- **H29 (patience alone is enough).** Gradient descent at 0.5 solves all 5 tuning seeds by 20,000
+  epochs.
+- **H30 (Adam is faster).** At least one Adam candidate solves all 5 tuning seeds by 5,000 epochs.
+- **H31 (the choice holds).** The chosen setting solves at least 9 of the 10 confirmation seeds.
+- **H32 (it learned the curves).** On the points between, the chosen setting classifies at least
+  95 % right (median over the confirmation seeds).
+
+- **Reproduce:** `uv run python scripts/study_s2d.py --spirals`.

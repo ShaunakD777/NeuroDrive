@@ -5,6 +5,7 @@ Run from the repository root:
     uv run python scripts/study_s2d.py --he                 # part 1 (L3.1): ReLU with He
     uv run python scripts/study_s2d.py --sigmoid            # part 2 (L3.2): sigmoid's rates
     uv run python scripts/study_s2d.py --fresh-seeds --widths --batches   # part 3 (L3.3)
+    uv run python scripts/study_s2d.py --spirals            # part 4 (L3.4): two spirals
     uv run --with matplotlib python scripts/study_s2d.py --figures   # redraw from the results
 
 S2b (task 3.9) trained small networks on the toy tasks sine and XOR with full-batch gradient
@@ -15,7 +16,8 @@ changed at a time, one part per limitation of Phase 3:
 * part 1 (L3.1): ReLU with He starting weights beside ReLU with Xavier, S2b's rates plus one
   smaller rate;
 * part 2 (L3.2): sigmoid at S2b's rates plus three larger ones, for 30,000 epochs;
-* part 3 (L3.3): S2b's best rates on 30 fresh seeds, three more widths per task, minibatches.
+* part 3 (L3.3): S2b's best rates on 30 fresh seeds, three more widths per task, minibatches;
+* part 4 (L3.4): the two-spirals config checked, and settings that solve it searched for.
 
 One function, ``run_one``, trains every run: with S2b's settings it is S2b's ``run_one`` (a guard
 test checks that), and it also takes a starting-weight scheme, a width, a batch size and a longer
@@ -872,6 +874,207 @@ def _below0(d: dict) -> bool:
     return d["ci95"] is not None and d["ci95"][1] < 0
 
 
+# ── part 4 (L3.4): settings that solve two spirals ──────────────────────────────────────────
+
+SPIRALS_DEFAULT_SETTING = {"optimizer": "sgd", "lr": 0.5, "width": 16}
+SPIRALS_DEFAULT = {**SPIRALS_DEFAULT_SETTING, "epochs": 5000}  # task 3.7's config
+SPIRALS_CANDIDATES = (
+    {"optimizer": "sgd", "lr": 0.5, "width": 16},
+    {"optimizer": "sgd", "lr": 1.0, "width": 16},
+    {"optimizer": "sgd", "lr": 2.0, "width": 16},
+    {"optimizer": "adam", "lr": 0.003, "width": 16},
+    {"optimizer": "adam", "lr": 0.01, "width": 16},
+    {"optimizer": "adam", "lr": 0.03, "width": 16},
+    {"optimizer": "sgd", "lr": 1.0, "width": 32},
+    {"optimizer": "adam", "lr": 0.01, "width": 32},
+)
+SPIRALS_CHECKPOINTS = (2000, 5000, 10_000, 20_000)
+TUNING_SEEDS = tuple(range(5))
+CONFIRM_SEEDS = tuple(range(5, 15))
+ADAM_SETTINGS = {"beta1": 0.9, "beta2": 0.999, "eps": 1e-8}
+
+
+def spirals_config(setting: dict, seed: int, epochs: int) -> ToyConfig:
+    """Two spirals with the task-3.7 shape [2, w, w, 1] (tanh hidden, sigmoid output, MSE)."""
+    w = setting["width"]
+    return ToyConfig(
+        "two_spirals",
+        (2, w, w, 1),
+        hidden_activation="tanh",
+        output_activation="sigmoid",
+        learning_rate=setting["lr"],
+        epochs=epochs,
+        seed=seed,
+        optimizer=setting["optimizer"],
+        optimizer_settings=ADAM_SETTINGS if setting["optimizer"] == "adam" else {},
+        tag="s2d_spirals",
+    )
+
+
+def spirals_score(network, x: np.ndarray, y: np.ndarray) -> dict:
+    """Loss (MSE), accuracy (share of points on the right side of 0.5) and solved.
+
+    Solved = every point classified right and MSE below 0.01. Example: outputs 0.02, 0.97 and
+    0.45 for labels 0, 1, 1 put the third point on the wrong side, so not solved.
+    """
+    out = forward(network, x).output
+    mse = float(np.mean((out - y) ** 2))
+    accuracy = float(np.mean((out > 0.5) == (y > 0.5)))
+    return {"loss": mse, "accuracy": accuracy, "solved": accuracy == 1.0 and mse < THRESHOLD}
+
+
+def spirals_between() -> tuple[np.ndarray, np.ndarray]:
+    """Points the network never trains on: on each arm, halfway between two training points.
+
+    The training arm has t = 0.05 ... 1 in 100 even steps (angle 3 pi t, radius t, plus noise);
+    these are the 99 midpoints, without noise, on both arms (label 0 and, turned by 180°, label 1).
+    A network that learned the two curves classifies them right; one that only fenced off its
+    200 training points need not.
+    """
+    t = np.linspace(0.05, 1.0, 100)
+    t = (t[:-1] + t[1:]) / 2
+    arm = np.stack([t * np.cos(3 * np.pi * t), t * np.sin(3 * np.pi * t)], axis=1)
+    x = np.concatenate([arm, -arm])
+    y = np.concatenate([np.zeros(len(t)), np.ones(len(t))]).reshape(-1, 1)
+    return x, y
+
+
+def spirals_run(job: tuple[dict, int, tuple[int, ...]]) -> dict:
+    """Train one setting on one seed, scoring it at each checkpoint on the training points and
+    on the points between them (``spirals_between``)."""
+    setting, seed, checkpoints = job
+    learner = ToyLearner(spirals_config(setting, seed, max(checkpoints)), make_rng(seed))
+    x_mid, y_mid = spirals_between()
+    at = {}
+    diverged_at = None
+    for epoch in range(1, max(checkpoints) + 1):
+        if learner.train_unit().diverged:
+            diverged_at = epoch
+            break
+        if epoch in checkpoints:
+            train = spirals_score(learner.network, learner.x_train, learner.y_train)
+            between = spirals_score(learner.network, x_mid, y_mid)
+            at[str(epoch)] = {**train, "between_accuracy": between["accuracy"]}
+    for epoch in checkpoints:
+        at.setdefault(
+            str(epoch),
+            {"loss": math.inf, "accuracy": 0.0, "solved": False, "between_accuracy": 0.0},
+        )
+    return {**setting, "seed": seed, "diverged_at": diverged_at, "at": at}
+
+
+def summarise_spirals(rows: list[dict], checkpoints) -> dict:
+    return {
+        str(e): {
+            "solved": sum(r["at"][str(e)]["solved"] for r in rows),
+            "median_loss": quartiles([r["at"][str(e)]["loss"] for r in rows])[0],
+            "min_accuracy": min(r["at"][str(e)]["accuracy"] for r in rows),
+            "median_accuracy": quartiles([r["at"][str(e)]["accuracy"] for r in rows])[0],
+            "median_between_accuracy": quartiles(
+                [r["at"][str(e)]["between_accuracy"] for r in rows]
+            )[0],
+        }
+        for e in checkpoints
+    }
+
+
+def choose_spirals(tuning: dict) -> dict | None:
+    """The cheapest (setting, epochs) that solves every tuning seed: fewest epochs first, then
+    SGD before Adam (the simpler optimiser), then the smaller width, then the smaller rate."""
+    options = []
+    for name, s in tuning.items():
+        setting = s["setting"]
+        for e in SPIRALS_CHECKPOINTS:
+            if s["summary"][str(e)]["solved"] == len(TUNING_SEEDS):
+                options.append(
+                    (e, setting["optimizer"] != "sgd", setting["width"], setting["lr"], name)
+                )
+                break
+    if not options:
+        return None
+    e, _, _, _, name = min(options)
+    return {"name": name, "setting": tuning[name]["setting"], "epochs": e}
+
+
+def setting_name(setting: dict) -> str:
+    return f"{setting['optimizer']}|{setting['lr']}|{setting['width']}"
+
+
+def run_part4(workers: int) -> dict:
+    default_jobs = [(SPIRALS_DEFAULT_SETTING, s, (SPIRALS_DEFAULT["epochs"],)) for s in SEEDS]
+    tuning_jobs = [(c, s, SPIRALS_CHECKPOINTS) for c in SPIRALS_CANDIDATES for s in TUNING_SEEDS]
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        default_runs = list(pool.map(spirals_run, default_jobs))
+        tuning_runs = list(pool.map(spirals_run, tuning_jobs))
+    tuning = {}
+    for c in SPIRALS_CANDIDATES:
+        rows = [r for r in tuning_runs if setting_name(r) == setting_name(c)]
+        tuning[setting_name(c)] = {
+            "setting": c,
+            "summary": summarise_spirals(rows, SPIRALS_CHECKPOINTS),
+            "diverged": sum(r["diverged_at"] is not None for r in rows),
+        }
+    chosen = choose_spirals(tuning)
+    part = {
+        "design": {
+            "default": SPIRALS_DEFAULT,
+            "candidates": list(SPIRALS_CANDIDATES),
+            "checkpoints": list(SPIRALS_CHECKPOINTS),
+            "tuning_seeds": list(TUNING_SEEDS),
+            "confirm_seeds": list(CONFIRM_SEEDS),
+            "adam": ADAM_SETTINGS,
+        },
+        "default": summarise_spirals(default_runs, (SPIRALS_DEFAULT["epochs"],)),
+        "tuning": tuning,
+        "chosen": chosen,
+    }
+    if chosen is not None:
+        jobs = [(chosen["setting"], s, (chosen["epochs"],)) for s in CONFIRM_SEEDS]
+        with ProcessPoolExecutor(max_workers=workers) as pool:
+            confirm = list(pool.map(spirals_run, jobs))
+        part["confirmation"] = summarise_spirals(confirm, (chosen["epochs"],))
+    part["hypotheses"] = judge_part4(part)
+    return as_json(part)
+
+
+def judge_part4(p: dict) -> dict:
+    default = p["default"][str(SPIRALS_DEFAULT["epochs"])]
+    sgd = p["tuning"][setting_name(SPIRALS_DEFAULT_SETTING)]["summary"][
+        str(SPIRALS_CHECKPOINTS[-1])
+    ]
+    adam5000 = {
+        name: t["summary"]["5000"]["solved"]
+        for name, t in p["tuning"].items()
+        if t["setting"]["optimizer"] == "adam"
+    }
+    out = {
+        "H28_default_does_not_solve": {
+            "holds": default["solved"] <= 2 and default["median_accuracy"] >= 0.95,
+            "solved": default["solved"],
+            "median_accuracy": default["median_accuracy"],
+        },
+        "H29_patience_alone": {
+            "holds": sgd["solved"] == len(TUNING_SEEDS),
+            "solved": sgd["solved"],
+        },
+        "H30_adam_faster": {
+            "holds": any(v == len(TUNING_SEEDS) for v in adam5000.values()),
+            "solved_by_5000": adam5000,
+        },
+    }
+    if p.get("confirmation") is not None:
+        conf = p["confirmation"][str(p["chosen"]["epochs"])]
+        out["H31_choice_holds"] = {"holds": conf["solved"] >= 9, "solved": conf["solved"]}
+        out["H32_learned_the_curves"] = {
+            "holds": conf["median_between_accuracy"] >= 0.95,
+            "median_between_accuracy": conf["median_between_accuracy"],
+        }
+    else:
+        out["H31_choice_holds"] = {"holds": False, "solved": None}
+        out["H32_learned_the_curves"] = {"holds": False, "median_between_accuracy": None}
+    return out
+
+
 # ── figures ─────────────────────────────────────────────────────────────────────────────────
 
 # Categorical slots of the dataviz reference palette (light), as in S2b's figures.
@@ -1015,6 +1218,55 @@ def figure_part3(p: dict) -> None:
         plt.close(fig)
 
 
+def figure_part4(p: dict) -> None:
+    """The output over the plane for seed 5 (the first confirmation seed): the old default after
+    5,000 epochs and the chosen setting after its epochs, with the training points."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    if p.get("chosen") is None:
+        return
+    seed = CONFIRM_SEEDS[0]
+    panels = [("old default: SGD 0.5, 5,000 epochs", SPIRALS_DEFAULT_SETTING, 5000)]
+    chosen = p["chosen"]
+    st = chosen["setting"]
+    panels.append(
+        (
+            f"chosen: {st['optimizer']} {st['lr']}, width {st['width']}, "
+            f"{chosen['epochs']:,} epochs",
+            st,
+            chosen["epochs"],
+        )
+    )
+    g = np.linspace(-1.2, 1.2, 241)
+    grid = np.array([(a, b) for b in g for a in g])
+    fig, axes = plt.subplots(1, 2, figsize=(10.5, 5))
+    for ax, (title, setting, epochs) in zip(axes, panels, strict=True):
+        learner = ToyLearner(spirals_config(setting, seed, epochs), make_rng(seed))
+        for _ in range(epochs):
+            learner.train_unit()
+        z = forward(learner.network, grid).output.reshape(len(g), len(g))
+        ax.contourf(g, g, z, levels=np.linspace(0, 1, 11), cmap="RdBu_r", alpha=0.55)
+        ax.contour(g, g, z, levels=[0.5], colors="#222", linewidths=1.2)
+        x, y = learner.x_train, learner.y_train.ravel()
+        ax.scatter(x[y == 0, 0], x[y == 0, 1], s=9, c="#2a5fa8", label="label 0")
+        ax.scatter(x[y == 1, 0], x[y == 1, 1], s=9, c="#c0392b", label="label 1")
+        score = spirals_score(learner.network, x, learner.y_train)
+        ax.set_title(
+            f"{title}\naccuracy {score['accuracy']:.3f}, loss {score['loss']:.4f}", fontsize=10
+        )
+        ax.set_aspect("equal")
+        ax.set_xticks([])
+        ax.set_yticks([])
+    axes[0].legend(frameon=False, fontsize=8, loc="lower left")
+    fig.suptitle(f"S2d part 4: two spirals, seed {seed}; black line = output 0.5")
+    fig.tight_layout()
+    fig.savefig(FIGURES_DIR / "s2d_part4_spirals.png", dpi=130)
+    plt.close(fig)
+
+
 # ── main ────────────────────────────────────────────────────────────────────────────────────
 
 
@@ -1030,6 +1282,7 @@ def main() -> None:
     parser.add_argument("--fresh-seeds", action="store_true", help="part 3a (L3.3): seeds 10-39")
     parser.add_argument("--widths", action="store_true", help="part 3b (L3.3): other widths")
     parser.add_argument("--batches", action="store_true", help="part 3c (L3.3): minibatches")
+    parser.add_argument("--spirals", action="store_true", help="part 4 (L3.4): two spirals")
     parser.add_argument("--figures", action="store_true", help="draw the figures")
     parser.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 1))
     args = parser.parse_args()
@@ -1054,7 +1307,9 @@ def main() -> None:
         if args.batches:
             p3["batches"] = as_json(run_part3_variants(args.workers, "batches"))
         p3["hypotheses"] = as_json(judge_part3(p3))
-    if args.he or args.he_posthoc or args.sigmoid or part3:
+    if args.spirals:
+        results["part4_two_spirals"] = run_part4(args.workers)
+    if args.he or args.he_posthoc or args.sigmoid or part3 or args.spirals:
         text = json.dumps(results, indent=1) + "\n"
         RESULTS_FILE.write_text(text, encoding="utf-8", newline="\n")
     for key, part in results.items():
@@ -1068,6 +1323,8 @@ def main() -> None:
             figure_part2(results["part2_sigmoid_rates"])
         if "part3_seeds_widths_batches" in results:
             figure_part3(results["part3_seeds_widths_batches"])
+        if "part4_two_spirals" in results:
+            figure_part4(results["part4_two_spirals"])
         print(f"figures written to {FIGURES_DIR}")
 
 

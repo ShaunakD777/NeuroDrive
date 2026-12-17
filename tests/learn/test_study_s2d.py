@@ -146,3 +146,29 @@ def test_per_layer_factor_and_stuck_rule(study):
     assert s2d.per_layer_factor(0.39, 0.00078) == pytest.approx(4.729, abs=0.001)
     assert s2d.stuck_count([0.005, 0.05, 0.1, 0.2, float("inf")]) == 3
     assert s2d.num("inf") == float("inf") and s2d.num(0.5) == 0.5
+
+
+def test_spirals_solved_rule_and_choice(study):
+    """Outputs 0.02, 0.97, 0.45 for labels 0, 1, 1: the third is on the wrong side of 0.5, so not
+    solved. The choice takes the fewest epochs that solve every tuning seed, then SGD."""
+    s2d, _ = study
+    spec = ToyConfig("xor", (2, 1), "tanh", "sigmoid").spec
+    net = init_network(spec, make_rng(0))
+    logit = np.log(np.array([0.02, 0.97, 0.45]) / (1 - np.array([0.02, 0.97, 0.45])))
+    x = np.stack([logit, np.zeros(3)], axis=1)  # weight 1 on the first input, bias 0
+    net = type(net)(spec, [np.array([[1.0, 0.0]])], [np.zeros(1)])
+    score = s2d.spirals_score(net, x, np.array([[0.0], [1.0], [1.0]]))
+    assert score["accuracy"] == pytest.approx(2 / 3) and not score["solved"]
+
+    def option(opt, solved_by):
+        summary = {str(e): {"solved": 5 if e >= solved_by else 0} for e in s2d.SPIRALS_CHECKPOINTS}
+        return {"setting": {"optimizer": opt, "lr": 0.01, "width": 16}, "summary": summary}
+
+    chosen = s2d.choose_spirals(
+        {"a": option("adam", 5000), "s": option("sgd", 5000), "b": option("adam", 2000)}
+    )
+    assert (chosen["name"], chosen["epochs"]) == ("b", 2000)
+    del_b = s2d.choose_spirals({"a": option("adam", 5000), "s": option("sgd", 5000)})
+    assert del_b["name"] == "s"
+    x_mid, y_mid = s2d.spirals_between()
+    assert x_mid.shape == (198, 2) and y_mid.sum() == 99
