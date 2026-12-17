@@ -40,7 +40,7 @@ Three project commands carry this out (`.claude/commands/`):
 | 1 One neuron | 8 | 2 | ✅ 6 · ◑ 1 · ⏸ 1 · tag `limitations-phase-1` |
 | 2 Multilayer network | 5 | 1 | ✅ 4 · ⏸ 1 |
 | 3 Backpropagation | 4 | 0 | ✅ 4 |
-| 4 Optimisers | 7 | 1 | ☐ |
+| 4 Optimisers | 7 | 1 | ◐ |
 | 5 Exam and training tools | 9 | 2 | ☐ |
 | 6 Imitation | 9 | 3 | ☐ |
 | 7 Genetic algorithm | 8 | 2 | ☐ |
@@ -114,7 +114,7 @@ Proposed study: S3b (optimisers, continued).
 
 | ID | Task | Limitation it clears | From | Effect | Size | Status | Verified on / notes |
 |---|---|---|---|---|---|---|---|
-| L4.1 | Give RMSProp smaller learning rates, down to 0.0001 | Its best rate was the smallest one tried, so the comparison may be unfair | 4.8, S3 | High | S | ☐ | Could change S3's ranking |
+| L4.1 | Give RMSProp smaller learning rates, down to 0.0001 | Its best rate was the smallest one tried, so the comparison may be unfair | 4.8, S3 | High | S | ◐ | Could change S3's ranking |
 | L4.2 | Add learning-rate decay and weight decay | Neither exists; a fixed rate hovers around the minimum, and weights can grow freely | 4.4, 4.5, 9A.1, 9A.2 | Medium | M | ☐ | L6.4 and L9.3 need it |
 | L4.3 | Repeat S3 on a second task and network, with a larger validation set | One small network on one smooth task; 16 validation points | 4.8, S3 | Medium | M | ☐ | |
 | L4.4 | Run the PyTorch cross-check automatically on GitHub | It runs only by hand, so a later bug could slip past | 4.9 | Medium | S | ☐ | Adds a CI job; `src/` stays PyTorch-free |
