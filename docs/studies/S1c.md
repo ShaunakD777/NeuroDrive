@@ -93,6 +93,124 @@ throttle's best (median 0.924 of 2 laps); ✗ if no braking setting beats the fi
 Commands: `uv run python scripts/study_s1c.py --drive`, then `--baselines`, then
 `uv run --with matplotlib python scripts/study_s1c.py --figures`.
 
+Run on 2026-12-17 from commit `8e9b080` (the study script, committed before the runs). The grid
+and its checks took about 3 minutes; the two baseline runs `20261217-133435-two_neurons-baseline`
+and `20261217-133441-hand_neuron-baseline` (study S1c) 11 s. The post-hoc analysis (`--analyse`)
+was added after the grid was seen and drives one replay only.
+
 ### Results
 
-*To be filled in after the runs.*
+**The old numbers came back exactly.** All nine checks were the same, number for number: S1's
+86.23 s (90 s limit) and its start-line drive, S1b's 92 s re-check, S1b's baseline on `monza_cw`
+and `monza_ccw` (every car's crash place, time and speed), the same drives by the old neuron
+written as the network, and its exam card (training 1.00, held-out 0.25, progress 0.2336).
+
+**The grid: a brake is enough.** Of 180 throttle neurons, 50 finish all 10 starts on the loop, 60
+on `monza_cw` and **47 on both**. No fixed throttle finished `monza_cw` in S1b.
+
+![The grid: finishes on monza_cw](figures/s1c_grid.png)
+
+The finishers lie on a diagonal band in every panel: w_c and w_v in roughly the same ratio. What
+sorts the outcomes is the aim speed with a wall 15 m ahead (c = 0.3), 30 · (0.3 w_c + b) / (−w_v):
+
+| aim speed at c = 0.3 | settings | `monza_cw` drives: finished / crashed / timed out / stalled |
+|---|---|---|
+| below 6 m/s | 66 | 100 / 0 / 306 / 254 |
+| 6 to 10 m/s | 31 | 182 / 0 / 128 / 0 |
+| 10 to 14 m/s | 20 | 190 / 10 / 0 / 0 |
+| 14 to 18 m/s | 13 | 110 / 20 / 0 / 0 |
+| 18 m/s or more | 50 | 20 / 480 / 0 / 0 |
+
+Too low an aim and the car is too slow (time-out) or, when the road ahead is short at the start
+and the bias is negative, never gets going (stall). Too high and it crashes in the chicanes.
+
+**The choice** (training tracks only): w_c = 16, w_v = −12, b = 1, confirmed in a batch of 10.
+It finishes 10 of 10 on both training tracks: 2 laps of `monza_cw` in a median **219.3 s** (limit
+363 s; the fixed throttle needed 392 s with no time limit) and of `train_loop_01` in 61.0 s (the
+old neuron 86.2 s). From ten seeded random starts it finishes 10 of 10 on both (median 219.3 s
+and 60.7 s). The choice hardly matters among the best: the first nine settings by the rule all
+finish Monza between 219.3 and 221.9 s. The chosen driver spends 63 % of the time at the top
+speed of 30 m/s (mean 26.5 m/s); the straights are capped by the car, not the neuron. The
+chosen w_c is the largest of the grid, so the grid does not show whether a larger one is faster;
+with the time spent at top speed, it could gain little.
+
+**From the start line of `monza_cw`**, it reaches T1-T2 at 25.7 m/s with its throttle at −0.79 in
+the last 100 m before it, and slows to 11.2 m/s inside (grip speed 12.5 m/s). The old neuron
+crashed there at 18.8 m/s.
+
+![Speed and throttle on monza_cw, first lap](figures/s1c_speed_throttle.png)
+
+**The Driving Exam** (v1, the held-out tracks driven once):
+
+| track | old neuron: finished, median best lap | two neurons: finished, median best lap |
+|---|---|---|
+| `train_loop_01` (training) | 10 / 10, 38.23 s | 10 / 10, 29.55 s |
+| `hairpins_01` | 0 / 10 (all crash) | 10 / 10, 63.53 s |
+| `monza_ccw` | 0 / 10 (all crash) | 10 / 10, 108.67 s |
+| `sweeper_01` | 0 / 10 (all crash) | 10 / 10, 34.82 s |
+| `train_loop_01_mirror` | 10 / 10, 38.23 s | 10 / 10, 29.55 s |
+| held-out completion | 0.25 | **1.00** |
+
+![The exam, old neuron against two neurons](figures/s1c_exam.png)
+
+**Controls** on `monza_cw`: with both throttle signs flipped (w_c = −16, w_v = +12, b = 1) all
+ten cars stall: at rest with the road clear, z = −16 + 1 = −15 and the throttle is −1, a full
+brake at standstill. The old neuron as the network crashes all ten, exactly as S1b.
+
+### Failure analysis
+
+No exam drive of the new driver failed. The fallback fixed in advance, the flipped-sign control,
+stalls trivially (step 59, 2.0 s: speed 0, centre ray 1.0, throttle sum −15.0, throttle −1.0).
+So one more failure was chosen **after** the grid was seen, by the rule "the first of the ten
+best settings whose neighbour with the bias one step higher crashes every Monza start". That is
+w_c = 12, w_v = −8: with b = 1 it finishes everything, with **b = 2** it crashes all 10 starts on
+both tracks. Replayed (`monza_cw`, start 0, from the start line), with the numbers the Network
+view shows at its last step before the crash (step 617, 20.6 s):
+
+- It reaches T1-T2 at 30 m/s and **does brake**: its throttle falls to −0.74 and it slows to
+  13.6 m/s.
+- Inside the chicane the road opens up again: the centre ray reads 0.511 (25.5 m). The throttle
+  sum is z = 12 × 0.511 − 8 × 0.454 + 2 = 4.49, so the throttle is **+1.0** (full) and the aim
+  speed for what it sees is 30.5 m/s. The steering neuron is at +0.99 (far-left ray 0.021, far
+  right 0.264): it is turning hard right with the left wall 1 m away.
+- At 13.6 m/s in a bend whose grip speed is 13.3 m/s (tightest radius 19.7 m) it slides wide and
+  crashes. Its twin with b = 1 aims 30 / 8 = 3.75 m/s lower at every reading, and survives.
+
+The throttle neuron sees only straight ahead. In the middle of a chicane the centre ray looks
+down the short straight between the two bends and says "road clear", while the car is still
+turning. A high bias turns that into full throttle too early.
+
+To see it in the views: Experiment → Timeline, the `two_neurons` baseline run of study S1c,
+replay, track `monza_cw`; in the Network view the throttle output turns negative before each
+chicane. For the crashing neighbour, the what-if can set the throttle bias to 2.
+
+### Conclusion
+
+- **H1 supported.** 47 of 180 throttle neurons finish all 10 starts on both training tracks, and
+  the chosen one laps `monza_cw` in 219 s against a 363 s limit. S1b's claim holds: the fixed
+  throttle, not the steering weights, kept the hand-wired driver off Monza.
+- **H2 not supported as written.** The mechanism is as predicted: 30 m/s on every straight, a
+  throttle of −0.79 before T1-T2, 11.2 m/s inside it. But the predicted aim speed with a wall
+  15 m ahead, below 13 m/s, was wrong: the chosen setting's is 14.5 m/s. The best settings aim at
+  10 to 18 m/s there; my estimate from one chicane's grip speed was too strict, because the
+  centre ray rarely reads exactly the distance to the bend.
+- **H3 supported.** 10 of 10 on the loop, median best lap 29.55 s against 38.23 s.
+- **H4 supported, far beyond the prediction.** Held-out completion 1.00 against 0.25: every
+  held-out drive finishes, including the hairpins and `monza_ccw`, which the old neuron never
+  finished.
+- **H5 supported.** Flipped signs never move; the old neuron as the network is the old neuron.
+
+Uncertain: the choice sits at the grid's edge (w_c = 16), and only one steering setting was
+tried. A grid on two training tracks chose a driver that generalised to every exam track, but the
+exam's held-out tracks are only four, and S11's 40 generated roads were not driven here.
+
+### What this teaches about AI
+
+Expressiveness comes before tuning. S1b searched the fixed-throttle driver's settings carefully
+and nothing finished Monza; one more neuron with three hand-chosen numbers finishes every exam
+track. The second neuron is a feedback controller: it compares the road ahead with the speed and
+acts on the difference, which a constant can never do. It also gives every learned driver of
+Phases 2 to 11 a harder reference: a hand-wired 7 → 2 network with 5 non-zero numbers finishes
+all 50 exam drives. Comparing the learned methods with it is left to later work (it is now a
+baseline anyone can make, `nd baseline --name two_neurons`). Its failure is also a lesson about inputs: a throttle that sees only straight ahead can
+be fooled in the middle of a chicane, where "clear road" does not mean "go".

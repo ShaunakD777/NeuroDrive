@@ -192,3 +192,5 @@ crash. But a fixed throttle cannot be fast on the straights and slow in the chic
 time. So the failure lies in what the controller can express, not in how it was tuned. A neuron
 with no "brake" output can never learn to brake, however good the learning algorithm. That is why
 the Phase 2 networks also choose the throttle.
+
+> **Follow-up (2026-12-17):** [Study S1c, part 1](S1c.md) tested this conclusion with a second, hand-wired neuron for the throttle (limitation L1.1). 47 of 180 settings finish `monza_cw` from all ten starts; the one chosen laps it in 219 s.

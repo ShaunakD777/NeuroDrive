@@ -3245,3 +3245,26 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   now has its own recorded way of working (ADR-098): one branch per phase, a verdict per task.
 - Conclusions changed: none. The limitation had low effect; no study depended on it.
 - Open questions: none from Phase 0. Phase 1's Brief waits for its decisions.
+
+### 2026-12-17 — Limitation L1.1 — Add a second neuron that controls the throttle
+- Concept: a feedback controller with a set point. The throttle neuron compares the road ahead
+  with the speed and acts on the difference; its aim speed is where the two balance. A fixed
+  throttle has one aim speed everywhere, so it is either too fast for the chicanes or too slow for
+  the straights. What a controller can express comes before how well it is tuned.
+- Key equation(s) in words: throttle = tanh(w_c · c + w_v · v + b), with c the centre ray
+  (distance ahead / 50 m) and v the speed (/ 30 m/s). It is zero at the aim speed
+  30 · (w_c · c + b) / (−w_v) m/s. Example: 4, −4, 0 at 19 m/s gives +0.90 on a clear road and
+  −0.73 with a wall 20 m ahead, a loss of 0.45 m/s in one 1/30 s step.
+- What we observed: the old numbers came back exactly first. Then 47 of 180 throttle neurons
+  finished both training tracks from all ten starts, where no fixed throttle finished Monza. The
+  aim speed with a wall 15 m ahead sorts them: below 6 m/s the car stalls or times out, 6 to
+  14 m/s it finishes, 18 m/s or more it crashes. The chosen one (16, −12, 1) laps Monza in 219 s
+  (limit 363 s) and finishes every exam track: held-out completion 1.00 against 0.25.
+- Surprise or difficulty: how far it generalised. The hairpins and the reversed Monza, never
+  driven while choosing, finished 10 of 10. My aim-speed prediction (below 13 m/s at c = 0.3) was
+  wrong (14.5); the mechanism was right. The best settings differ by seconds because the car sits
+  at its 30 m/s top speed 63 % of the time.
+- Open question: a throttle that sees only straight ahead is fooled in the middle of a chicane:
+  the neighbour with bias 2 brakes, sees open road, goes to full throttle while still turning, and
+  crashes. Would a side ray in the throttle neuron, or a larger w_c, fix that? And how do the
+  learned methods compare with this 5-number baseline on S11's roads?

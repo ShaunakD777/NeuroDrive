@@ -82,3 +82,28 @@ def test_the_study_s1_lesson_flipped_signs_and_sigmoid_do_not_finish(spec, track
         rec = run_episode(world, policy)
         assert rec.status[0] == Status.CRASHED and rec.progress[-1, 0] < 100.0
     assert rec.action[:, 0, 0].min() >= 0.0  # the sigmoid run never steered left, not once
+
+
+# ── the two-neuron braking driver (limitation L1.1, study S1c part 1, ADR-100) ─────────────
+
+TWO_NEURONS = ROOT / "configs" / "baselines" / "two_neurons.yaml"
+
+
+@pytest.mark.slow
+def test_the_two_neuron_baseline_brakes_and_finishes_monza_from_all_ten_exam_starts():
+    from neurodrive.env.policies import MLPPolicy
+    from neurodrive.experiment.baselines import load_two_neurons, two_neurons_network
+
+    params = load_two_neurons(TWO_NEURONS)
+    assert params["throttle_neuron"]["w_centre"] > 0 > params["throttle_neuron"]["w_speed"]
+    policy = MLPPolicy(two_neurons_network(params["neuron"], params["throttle_neuron"]))
+    track = Track.from_json(ROOT / "tracks" / "monza_cw.json")
+    fractions = [0.0, 0.2, 0.4, 0.6, 0.8]
+    world = World(track, WorldConfig.for_track(track))  # 2 laps in 363 s
+    world.reset(
+        s0=[f * track.length for _ in (0, 1) for f in fractions],
+        lateral=[lat for lat in (0.0, 1.5) for _ in fractions],
+    )
+    rec = run_episode(world, policy)
+    assert np.all(rec.status == Status.FINISHED)  # no fixed throttle does this (study S1b)
+    assert rec.action[:, :, 1].min() < -0.5  # it brakes

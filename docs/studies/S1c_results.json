@@ -1,0 +1,8662 @@
+{
+ "parts": {
+  "part1_braking": {
+   "analysis": {
+    "by_aim_speed": {
+     "monza_cw": [
+      {
+       "aim_below_m_s": 6.0,
+       "aim_from_m_s": -Infinity,
+       "crashed": 0,
+       "finished": 100,
+       "settings": 66,
+       "stalled": 254,
+       "timeout": 306
+      },
+      {
+       "aim_below_m_s": 10.0,
+       "aim_from_m_s": 6.0,
+       "crashed": 0,
+       "finished": 182,
+       "settings": 31,
+       "stalled": 0,
+       "timeout": 128
+      },
+      {
+       "aim_below_m_s": 14.0,
+       "aim_from_m_s": 10.0,
+       "crashed": 10,
+       "finished": 190,
+       "settings": 20,
+       "stalled": 0,
+       "timeout": 0
+      },
+      {
+       "aim_below_m_s": 18.0,
+       "aim_from_m_s": 14.0,
+       "crashed": 20,
+       "finished": 110,
+       "settings": 13,
+       "stalled": 0,
+       "timeout": 0
+      },
+      {
+       "aim_below_m_s": Infinity,
+       "aim_from_m_s": 18.0,
+       "crashed": 480,
+       "finished": 20,
+       "settings": 50,
+       "stalled": 0,
+       "timeout": 0
+      }
+     ],
+     "train_loop_01": [
+      {
+       "aim_below_m_s": 6.0,
+       "aim_from_m_s": -Infinity,
+       "crashed": 0,
+       "finished": 60,
+       "settings": 66,
+       "stalled": 179,
+       "timeout": 421
+      },
+      {
+       "aim_below_m_s": 10.0,
+       "aim_from_m_s": 6.0,
+       "crashed": 0,
+       "finished": 138,
+       "settings": 31,
+       "stalled": 0,
+       "timeout": 172
+      },
+      {
+       "aim_below_m_s": 14.0,
+       "aim_from_m_s": 10.0,
+       "crashed": 10,
+       "finished": 170,
+       "settings": 20,
+       "stalled": 0,
+       "timeout": 20
+      },
+      {
+       "aim_below_m_s": 18.0,
+       "aim_from_m_s": 14.0,
+       "crashed": 0,
+       "finished": 130,
+       "settings": 13,
+       "stalled": 0,
+       "timeout": 0
+      },
+      {
+       "aim_below_m_s": Infinity,
+       "aim_from_m_s": 18.0,
+       "crashed": 489,
+       "finished": 11,
+       "settings": 50,
+       "stalled": 0,
+       "timeout": 0
+      }
+     ]
+    },
+    "chosen_mean_speed_m_s": 26.51,
+    "chosen_share_of_time_at_top_speed": 0.627,
+    "crashing_neighbour": {
+     "aim_speed_wall_15m_m_s": 21.0,
+     "finishing_twin_bias": 1.0,
+     "replay": {
+      "aim_speed_m_s": 30.5,
+      "grip_speed_m_s": 13.3,
+      "inputs": {
+       "centre_ray": 0.511,
+       "far_left_ray": 0.021,
+       "far_right_ray": 0.264,
+       "speed": 0.454
+      },
+      "lap_position_m": 535.5,
+      "last_3s": {
+       "max_steer": 0.996,
+       "min_steer": -0.01,
+       "min_throttle": -0.742,
+       "speed_from_to_m_s": [
+        30.0,
+        13.6
+       ]
+      },
+      "place": "T1-T2 chicane",
+      "progress_m": 535.5,
+      "speed_m_s": 13.6,
+      "start_index": 0,
+      "status": "crashed",
+      "steer": 0.994,
+      "steer_z": 2.916,
+      "step": 617,
+      "throttle": 1.0,
+      "throttle_z": 4.493,
+      "tightest_radius_m": 19.7,
+      "time_s": 20.6,
+      "track": "monza_cw"
+     },
+     "throttle_neuron": {
+      "bias": 2.0,
+      "w_centre": 12.0,
+      "w_speed": -8.0
+     }
+    },
+    "note": "post hoc: rules chosen after the grid was seen"
+   },
+   "baselines": {
+    "exam": {
+     "hand_neuron": {
+      "heldout_completion": 0.25,
+      "heldout_progress_median": 0.2336,
+      "tracks": {
+       "hairpins_01": {
+        "completion_rate": 0.0,
+        "crashed": 10,
+        "finished": 0,
+        "median_best_lap_s": null,
+        "progress_frac_median": 0.1971,
+        "split": "heldout"
+       },
+       "monza_ccw": {
+        "completion_rate": 0.0,
+        "crashed": 10,
+        "finished": 0,
+        "median_best_lap_s": null,
+        "progress_frac_median": 0.143,
+        "split": "heldout"
+       },
+       "sweeper_01": {
+        "completion_rate": 0.0,
+        "crashed": 10,
+        "finished": 0,
+        "median_best_lap_s": null,
+        "progress_frac_median": 0.4128,
+        "split": "heldout"
+       },
+       "train_loop_01": {
+        "completion_rate": 1.0,
+        "crashed": 0,
+        "finished": 10,
+        "median_best_lap_s": 38.23,
+        "progress_frac_median": 1.0,
+        "split": "train"
+       },
+       "train_loop_01_mirror": {
+        "completion_rate": 1.0,
+        "crashed": 0,
+        "finished": 10,
+        "median_best_lap_s": 38.23,
+        "progress_frac_median": 1.0,
+        "split": "heldout"
+       }
+      },
+      "training_completion": 1.0
+     },
+     "two_neurons": {
+      "heldout_completion": 1.0,
+      "heldout_progress_median": 1.0,
+      "tracks": {
+       "hairpins_01": {
+        "completion_rate": 1.0,
+        "crashed": 0,
+        "finished": 10,
+        "median_best_lap_s": 63.53,
+        "progress_frac_median": 1.0,
+        "split": "heldout"
+       },
+       "monza_ccw": {
+        "completion_rate": 1.0,
+        "crashed": 0,
+        "finished": 10,
+        "median_best_lap_s": 108.67,
+        "progress_frac_median": 1.0,
+        "split": "heldout"
+       },
+       "sweeper_01": {
+        "completion_rate": 1.0,
+        "crashed": 0,
+        "finished": 10,
+        "median_best_lap_s": 34.82,
+        "progress_frac_median": 1.0,
+        "split": "heldout"
+       },
+       "train_loop_01": {
+        "completion_rate": 1.0,
+        "crashed": 0,
+        "finished": 10,
+        "median_best_lap_s": 29.55,
+        "progress_frac_median": 1.0,
+        "split": "train"
+       },
+       "train_loop_01_mirror": {
+        "completion_rate": 1.0,
+        "crashed": 0,
+        "finished": 10,
+        "median_best_lap_s": 29.55,
+        "progress_frac_median": 1.0,
+        "split": "heldout"
+       }
+      },
+      "training_completion": 1.0
+     }
+    },
+    "failure": {
+     "aim_speed_m_s": null,
+     "grip_speed_m_s": 74.3,
+     "inputs": {
+      "centre_ray": 1.0,
+      "far_left_ray": 0.139,
+      "far_right_ray": 0.139,
+      "speed": 0.0
+     },
+     "lap_position_m": 0.0,
+     "last_3s": {
+      "max_steer": -0.001,
+      "min_steer": -0.001,
+      "min_throttle": -1.0,
+      "speed_from_to_m_s": [
+       0.0,
+       0.0
+      ]
+     },
+     "note": "no exam drive failed; this is the flipped-sign control",
+     "place": "main straight",
+     "progress_m": 0.0,
+     "speed_m_s": 0.0,
+     "start_index": 0,
+     "status": "stalled",
+     "steer": -0.001,
+     "steer_z": -0.001,
+     "step": 59,
+     "throttle": -1.0,
+     "throttle_z": -15.0,
+     "tightest_radius_m": 613.6,
+     "time_s": 2.0,
+     "track": "monza_cw"
+    },
+    "hypotheses": {
+     "H1": {
+      "chosen_monza_cw_finished": 10,
+      "settings_finishing_both": 47,
+      "supported": true
+     },
+     "H2": {
+      "aim_speed_clear_road_m_s": 42.5,
+      "aim_speed_wall_15m_m_s": 14.5,
+      "min_throttle_before_t1": -0.793,
+      "supported": false
+     },
+     "H3": {
+      "loop_finished": 10,
+      "median_best_lap_s": 29.55,
+      "old_median_best_lap_s": 38.23,
+      "supported": true
+     },
+     "H4": {
+      "heldout_completion": 1.0,
+      "monza_ccw_finished": 10,
+      "old_heldout_completion": 0.25,
+      "supported": true
+     },
+     "H5": {
+      "flipped_finished": 0,
+      "old_as_network_finished": 0,
+      "old_as_network_same_as_s1b": true,
+      "supported": true
+     },
+     "chosen": {
+      "bias": 1.0,
+      "w_centre": 16.0,
+      "w_speed": -12.0
+     }
+    },
+    "runs": {
+     "hand_neuron": "20261217-133441-hand_neuron-baseline",
+     "two_neurons": "20261217-133435-two_neurons-baseline"
+    }
+   },
+   "drive": {
+    "choice": {
+     "aim_speed_clear_road_m_s": 42.5,
+     "aim_speed_wall_15m_m_s": 14.5,
+     "attempts": [
+      {
+       "bias": 1.0,
+       "confirmed": true,
+       "grid_index": 173,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_crash_time_s": null,
+        "median_finish_time_s": 219.27,
+        "min_steer": -1.0,
+        "n": 10,
+        "progress_frac_median": 1.0,
+        "progress_frac_q1": 1.0,
+        "progress_frac_q3": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_crash_time_s": null,
+        "median_finish_time_s": 60.97,
+        "min_steer": -0.7606,
+        "n": 10,
+        "progress_frac_median": 1.0,
+        "progress_frac_q1": 1.0,
+        "progress_frac_q3": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 16.0,
+       "w_speed": -12.0
+      }
+     ],
+     "chosen": {
+      "bias": 1.0,
+      "w_centre": 16.0,
+      "w_speed": -12.0
+     },
+     "ranking_top10": [
+      173,
+      137,
+      166,
+      165,
+      131,
+      174,
+      138,
+      160,
+      96,
+      67
+     ],
+     "rule": "all 10 finished on both training tracks, fastest median finish on monza_cw, then on the loop; else most finishes, then highest median progress on monza_cw"
+    },
+    "config_file": "written",
+    "controls": {
+     "flipped_signs": {
+      "crashed": 0,
+      "finished": 0,
+      "median_crash_time_s": null,
+      "median_finish_time_s": null,
+      "min_steer": -0.0238,
+      "n": 10,
+      "progress_frac_median": 0.0,
+      "progress_frac_q1": 0.0,
+      "progress_frac_q3": 0.0,
+      "stalled": 10,
+      "throttle_neuron": {
+       "bias": 1.0,
+       "w_centre": -16.0,
+       "w_speed": 12.0
+      },
+      "timeout": 0
+     },
+     "old_neuron_as_network": {
+      "crashed": 10,
+      "finished": 0,
+      "median_crash_time_s": 40.8,
+      "median_finish_time_s": null,
+      "min_steer": -1.0,
+      "n": 10,
+      "progress_frac_median": 0.1022,
+      "progress_frac_q1": 0.096,
+      "progress_frac_q3": 0.1549,
+      "stalled": 0,
+      "timeout": 0
+     }
+    },
+    "grid": {
+     "bias": [
+      -2.0,
+      -1.0,
+      0.0,
+      1.0,
+      2.0
+     ],
+     "rows": [
+      {
+       "bias": -2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.0,
+        "stalled": 10,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.0,
+        "stalled": 10,
+        "timeout": 0
+       },
+       "w_centre": 2.0,
+       "w_speed": -2.0
+      },
+      {
+       "bias": -1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.0512,
+        "stalled": 10,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.0075,
+        "stalled": 10,
+        "timeout": 0
+       },
+       "w_centre": 2.0,
+       "w_speed": -2.0
+      },
+      {
+       "bias": 0.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 278.77,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 89.47,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 2.0,
+       "w_speed": -2.0
+      },
+      {
+       "bias": 1.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0587,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.1689,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 2.0,
+       "w_speed": -2.0
+      },
+      {
+       "bias": 2.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0582,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0707,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 2.0,
+       "w_speed": -2.0
+      },
+      {
+       "bias": -2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.0,
+        "stalled": 10,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.0,
+        "stalled": 10,
+        "timeout": 0
+       },
+       "w_centre": 2.0,
+       "w_speed": -4.0
+      },
+      {
+       "bias": -1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.0508,
+        "stalled": 10,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.0014,
+        "stalled": 10,
+        "timeout": 0
+       },
+       "w_centre": 2.0,
+       "w_speed": -4.0
+      },
+      {
+       "bias": 0.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.7079,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.5589,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 2.0,
+       "w_speed": -4.0
+      },
+      {
+       "bias": 1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 313.4,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.9983,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 2.0,
+       "w_speed": -4.0
+      },
+      {
+       "bias": 2.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0929,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.34,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 2.0,
+       "w_speed": -4.0
+      },
+      {
+       "bias": -2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.0,
+        "stalled": 10,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.0,
+        "stalled": 10,
+        "timeout": 0
+       },
+       "w_centre": 2.0,
+       "w_speed": -6.0
+      },
+      {
+       "bias": -1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.0008,
+        "stalled": 10,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.0012,
+        "stalled": 9,
+        "timeout": 1
+       },
+       "w_centre": 2.0,
+       "w_speed": -6.0
+      },
+      {
+       "bias": 0.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.4847,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.3969,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 2.0,
+       "w_speed": -6.0
+      },
+      {
+       "bias": 1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.8,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.6843,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 2.0,
+       "w_speed": -6.0
+      },
+      {
+       "bias": 2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 331.17,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.9827,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 2.0,
+       "w_speed": -6.0
+      },
+      {
+       "bias": -2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.0,
+        "stalled": 10,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.0,
+        "stalled": 10,
+        "timeout": 0
+       },
+       "w_centre": 2.0,
+       "w_speed": -8.0
+      },
+      {
+       "bias": -1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.0007,
+        "stalled": 10,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.001,
+        "stalled": 9,
+        "timeout": 1
+       },
+       "w_centre": 2.0,
+       "w_speed": -8.0
+      },
+      {
+       "bias": 0.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.3688,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.2999,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 2.0,
+       "w_speed": -8.0
+      },
+      {
+       "bias": 1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.6095,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.5265,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 2.0,
+       "w_speed": -8.0
+      },
+      {
+       "bias": 2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.8381,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.7538,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 2.0,
+       "w_speed": -8.0
+      },
+      {
+       "bias": -2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.0,
+        "stalled": 10,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.0,
+        "stalled": 10,
+        "timeout": 0
+       },
+       "w_centre": 2.0,
+       "w_speed": -12.0
+      },
+      {
+       "bias": -1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.0006,
+        "stalled": 10,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.0008,
+        "stalled": 9,
+        "timeout": 1
+       },
+       "w_centre": 2.0,
+       "w_speed": -12.0
+      },
+      {
+       "bias": 0.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.254,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.1953,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 2.0,
+       "w_speed": -12.0
+      },
+      {
+       "bias": 1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.4144,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.3618,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 2.0,
+       "w_speed": -12.0
+      },
+      {
+       "bias": 2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.5664,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.5106,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 2.0,
+       "w_speed": -12.0
+      },
+      {
+       "bias": -2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.0,
+        "stalled": 10,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.0,
+        "stalled": 10,
+        "timeout": 0
+       },
+       "w_centre": 2.0,
+       "w_speed": -16.0
+      },
+      {
+       "bias": -1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.0005,
+        "stalled": 10,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.0007,
+        "stalled": 9,
+        "timeout": 1
+       },
+       "w_centre": 2.0,
+       "w_speed": -16.0
+      },
+      {
+       "bias": 0.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.185,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.1363,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 2.0,
+       "w_speed": -16.0
+      },
+      {
+       "bias": 1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.3142,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.2716,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 2.0,
+       "w_speed": -16.0
+      },
+      {
+       "bias": 2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.4304,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.391,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 2.0,
+       "w_speed": -16.0
+      },
+      {
+       "bias": -2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.0519,
+        "stalled": 10,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.0081,
+        "stalled": 10,
+        "timeout": 0
+       },
+       "w_centre": 4.0,
+       "w_speed": -2.0
+      },
+      {
+       "bias": -1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 245.78,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 78.82,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 4.0,
+       "w_speed": -2.0
+      },
+      {
+       "bias": 0.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.059,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.2772,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 4.0,
+       "w_speed": -2.0
+      },
+      {
+       "bias": 1.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0582,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0705,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 4.0,
+       "w_speed": -2.0
+      },
+      {
+       "bias": 2.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0582,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0697,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 4.0,
+       "w_speed": -2.0
+      },
+      {
+       "bias": -2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.0511,
+        "stalled": 10,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.0073,
+        "stalled": 10,
+        "timeout": 0
+       },
+       "w_centre": 4.0,
+       "w_speed": -4.0
+      },
+      {
+       "bias": -1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.8594,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.633,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 4.0,
+       "w_speed": -4.0
+      },
+      {
+       "bias": 0.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 261.68,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 83.5,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 4.0,
+       "w_speed": -4.0
+      },
+      {
+       "bias": 1.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.2964,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 63.68,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 4.0,
+       "w_speed": -4.0
+      },
+      {
+       "bias": 2.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0587,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0775,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 4.0,
+       "w_speed": -4.0
+      },
+      {
+       "bias": -2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.0509,
+        "stalled": 10,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.0067,
+        "stalled": 10,
+        "timeout": 0
+       },
+       "w_centre": 4.0,
+       "w_speed": -6.0
+      },
+      {
+       "bias": -1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.5874,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.4504,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 4.0,
+       "w_speed": -6.0
+      },
+      {
+       "bias": 0.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.9655,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.7707,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 4.0,
+       "w_speed": -6.0
+      },
+      {
+       "bias": 1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 284.77,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 86.42,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 4.0,
+       "w_speed": -6.0
+      },
+      {
+       "bias": 2.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.2964,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 68.57,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 4.0,
+       "w_speed": -6.0
+      },
+      {
+       "bias": -2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.0508,
+        "stalled": 10,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.0061,
+        "stalled": 10,
+        "timeout": 0
+       },
+       "w_centre": 4.0,
+       "w_speed": -8.0
+      },
+      {
+       "bias": -1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.4562,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.3361,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 4.0,
+       "w_speed": -8.0
+      },
+      {
+       "bias": 0.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.7424,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.5792,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 4.0,
+       "w_speed": -8.0
+      },
+      {
+       "bias": 1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.9767,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.8202,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 4.0,
+       "w_speed": -8.0
+      },
+      {
+       "bias": 2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 300.87,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 88.4,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 4.0,
+       "w_speed": -8.0
+      },
+      {
+       "bias": -2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.0008,
+        "stalled": 10,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.0012,
+        "stalled": 9,
+        "timeout": 1
+       },
+       "w_centre": 4.0,
+       "w_speed": -12.0
+      },
+      {
+       "bias": -1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "stalled",
+         "stalled",
+         "timeout",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "timeout",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.1936,
+        "stalled": 8,
+        "timeout": 2
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.2416,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 4.0,
+       "w_speed": -12.0
+      },
+      {
+       "bias": 0.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.5014,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.4094,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 4.0,
+       "w_speed": -12.0
+      },
+      {
+       "bias": 1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.664,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.5534,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 4.0,
+       "w_speed": -12.0
+      },
+      {
+       "bias": 2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.8257,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.7103,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 4.0,
+       "w_speed": -12.0
+      },
+      {
+       "bias": -2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.0007,
+        "stalled": 10,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.0011,
+        "stalled": 9,
+        "timeout": 1
+       },
+       "w_centre": 4.0,
+       "w_speed": -16.0
+      },
+      {
+       "bias": -1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "stalled",
+         "stalled",
+         "timeout",
+         "timeout",
+         "stalled",
+         "stalled",
+         "stalled",
+         "timeout",
+         "timeout",
+         "stalled"
+        ],
+        "progress_frac_median": 0.1927,
+        "stalled": 6,
+        "timeout": 4
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.1496,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 4.0,
+       "w_speed": -16.0
+      },
+      {
+       "bias": 0.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.3774,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.3067,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 4.0,
+       "w_speed": -16.0
+      },
+      {
+       "bias": 1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.5041,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.4287,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 4.0,
+       "w_speed": -16.0
+      },
+      {
+       "bias": 2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.6247,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.5367,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 4.0,
+       "w_speed": -16.0
+      },
+      {
+       "bias": -2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.2935,
+        "stalled": 10,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 74.4,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 6.0,
+       "w_speed": -2.0
+      },
+      {
+       "bias": -1.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.1922,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.5394,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 6.0,
+       "w_speed": -2.0
+      },
+      {
+       "bias": 0.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0583,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0708,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 6.0,
+       "w_speed": -2.0
+      },
+      {
+       "bias": 1.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0582,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0699,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 6.0,
+       "w_speed": -2.0
+      },
+      {
+       "bias": 2.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0582,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0697,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 6.0,
+       "w_speed": -2.0
+      },
+      {
+       "bias": -2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.1927,
+        "stalled": 10,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.6631,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 6.0,
+       "w_speed": -4.0
+      },
+      {
+       "bias": -1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 247.53,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 78.75,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 6.0,
+       "w_speed": -4.0
+      },
+      {
+       "bias": 0.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 221.87,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 62.42,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 6.0,
+       "w_speed": -4.0
+      },
+      {
+       "bias": 1.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0592,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.2738,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 6.0,
+       "w_speed": -4.0
+      },
+      {
+       "bias": 2.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0582,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0707,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 6.0,
+       "w_speed": -4.0
+      },
+      {
+       "bias": -2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.0947,
+        "stalled": 10,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.4699,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 6.0,
+       "w_speed": -6.0
+      },
+      {
+       "bias": -1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 335.2,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.8288,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 6.0,
+       "w_speed": -6.0
+      },
+      {
+       "bias": 0.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 256.28,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 81.57,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 6.0,
+       "w_speed": -6.0
+      },
+      {
+       "bias": 1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 224.43,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 65.9,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 6.0,
+       "w_speed": -6.0
+      },
+      {
+       "bias": 2.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0963,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.3406,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 6.0,
+       "w_speed": -6.0
+      },
+      {
+       "bias": -2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.0946,
+        "stalled": 10,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.3593,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 6.0,
+       "w_speed": -8.0
+      },
+      {
+       "bias": -1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.8354,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.6248,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 6.0,
+       "w_speed": -8.0
+      },
+      {
+       "bias": 0.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 331.7,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.8775,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 6.0,
+       "w_speed": -8.0
+      },
+      {
+       "bias": 1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 272.93,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 83.95,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 6.0,
+       "w_speed": -8.0
+      },
+      {
+       "bias": 2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 235.53,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 70.23,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 6.0,
+       "w_speed": -8.0
+      },
+      {
+       "bias": -2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.0884,
+        "stalled": 10,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.2652,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 6.0,
+       "w_speed": -12.0
+      },
+      {
+       "bias": -1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.5655,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.4383,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 6.0,
+       "w_speed": -12.0
+      },
+      {
+       "bias": 0.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.7518,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.5874,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 6.0,
+       "w_speed": -12.0
+      },
+      {
+       "bias": 1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.9156,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.7575,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 6.0,
+       "w_speed": -12.0
+      },
+      {
+       "bias": 2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 339.2,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.9127,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 6.0,
+       "w_speed": -12.0
+      },
+      {
+       "bias": -2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.0882,
+        "stalled": 10,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "stalled",
+         "stalled",
+         "timeout",
+         "timeout",
+         "timeout",
+         "stalled",
+         "stalled",
+         "stalled"
+        ],
+        "progress_frac_median": 0.1429,
+        "stalled": 5,
+        "timeout": 5
+       },
+       "w_centre": 6.0,
+       "w_speed": -16.0
+      },
+      {
+       "bias": -1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.4341,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.3301,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 6.0,
+       "w_speed": -16.0
+      },
+      {
+       "bias": 0.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.5657,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.4566,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 6.0,
+       "w_speed": -16.0
+      },
+      {
+       "bias": 1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.6894,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.5663,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 6.0,
+       "w_speed": -16.0
+      },
+      {
+       "bias": 2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.8158,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.6819,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 6.0,
+       "w_speed": -16.0
+      },
+      {
+       "bias": -2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 229.03,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 63.77,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 8.0,
+       "w_speed": -2.0
+      },
+      {
+       "bias": -1.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0584,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.3377,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 8.0,
+       "w_speed": -2.0
+      },
+      {
+       "bias": 0.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0582,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0697,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 8.0,
+       "w_speed": -2.0
+      },
+      {
+       "bias": 1.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0582,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0697,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 8.0,
+       "w_speed": -2.0
+      },
+      {
+       "bias": 2.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0582,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0697,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 8.0,
+       "w_speed": -2.0
+      },
+      {
+       "bias": -2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 252.13,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 76.43,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 8.0,
+       "w_speed": -4.0
+      },
+      {
+       "bias": -1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 221.43,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 61.97,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 8.0,
+       "w_speed": -4.0
+      },
+      {
+       "bias": 0.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.1951,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.339,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 8.0,
+       "w_speed": -4.0
+      },
+      {
+       "bias": 1.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0584,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0712,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 8.0,
+       "w_speed": -4.0
+      },
+      {
+       "bias": 2.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0582,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0698,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 8.0,
+       "w_speed": -4.0
+      },
+      {
+       "bias": -2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 316.77,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.8707,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 8.0,
+       "w_speed": -6.0
+      },
+      {
+       "bias": -1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 247.6,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 78.53,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 8.0,
+       "w_speed": -6.0
+      },
+      {
+       "bias": 0.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 222.9,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 64.48,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 8.0,
+       "w_speed": -6.0
+      },
+      {
+       "bias": 1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 222.4,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 62.37,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 8.0,
+       "w_speed": -6.0
+      },
+      {
+       "bias": 2.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0593,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.2737,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 8.0,
+       "w_speed": -6.0
+      },
+      {
+       "bias": -2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.8737,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.6459,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 8.0,
+       "w_speed": -8.0
+      },
+      {
+       "bias": -1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 306.43,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.9259,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 8.0,
+       "w_speed": -8.0
+      },
+      {
+       "bias": 0.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 253.6,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 80.62,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 8.0,
+       "w_speed": -8.0
+      },
+      {
+       "bias": 1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 226.8,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 68.2,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 8.0,
+       "w_speed": -8.0
+      },
+      {
+       "bias": 2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 222.62,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 62.3,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 8.0,
+       "w_speed": -8.0
+      },
+      {
+       "bias": -2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.6076,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.4611,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 8.0,
+       "w_speed": -12.0
+      },
+      {
+       "bias": -1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.8224,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.6202,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 8.0,
+       "w_speed": -12.0
+      },
+      {
+       "bias": 0.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.9885,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.791,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 8.0,
+       "w_speed": -12.0
+      },
+      {
+       "bias": 1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 314.93,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.9466,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 8.0,
+       "w_speed": -12.0
+      },
+      {
+       "bias": 2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 277.43,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 84.13,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 8.0,
+       "w_speed": -12.0
+      },
+      {
+       "bias": -2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.4602,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.3457,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 8.0,
+       "w_speed": -16.0
+      },
+      {
+       "bias": -1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.6247,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.4778,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 8.0,
+       "w_speed": -16.0
+      },
+      {
+       "bias": 0.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.7558,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.5919,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 8.0,
+       "w_speed": -16.0
+      },
+      {
+       "bias": 1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.8771,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.7221,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 8.0,
+       "w_speed": -16.0
+      },
+      {
+       "bias": 2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 2,
+        "median_finish_time_s": 362.68,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "finished",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "finished",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.9992,
+        "stalled": 0,
+        "timeout": 8
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.8335,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 8.0,
+       "w_speed": -16.0
+      },
+      {
+       "bias": -2.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0584,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.1595,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 12.0,
+       "w_speed": -2.0
+      },
+      {
+       "bias": -1.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0582,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0699,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 12.0,
+       "w_speed": -2.0
+      },
+      {
+       "bias": 0.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0582,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0696,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 12.0,
+       "w_speed": -2.0
+      },
+      {
+       "bias": 1.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0582,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0697,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 12.0,
+       "w_speed": -2.0
+      },
+      {
+       "bias": 2.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0582,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0697,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 12.0,
+       "w_speed": -2.0
+      },
+      {
+       "bias": -2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 222.6,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 62.55,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 12.0,
+       "w_speed": -4.0
+      },
+      {
+       "bias": -1.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0918,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.3384,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 12.0,
+       "w_speed": -4.0
+      },
+      {
+       "bias": 0.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0583,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0706,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 12.0,
+       "w_speed": -4.0
+      },
+      {
+       "bias": 1.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0582,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0697,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 12.0,
+       "w_speed": -4.0
+      },
+      {
+       "bias": 2.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0582,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0696,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 12.0,
+       "w_speed": -4.0
+      },
+      {
+       "bias": -2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 226.47,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 63.43,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 12.0,
+       "w_speed": -6.0
+      },
+      {
+       "bias": -1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 219.53,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 61.37,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 12.0,
+       "w_speed": -6.0
+      },
+      {
+       "bias": 0.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 222.62,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 63.1,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 12.0,
+       "w_speed": -6.0
+      },
+      {
+       "bias": 1.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0588,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.2735,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 12.0,
+       "w_speed": -6.0
+      },
+      {
+       "bias": 2.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0583,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0703,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 12.0,
+       "w_speed": -6.0
+      },
+      {
+       "bias": -2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 248.77,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 77.08,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 12.0,
+       "w_speed": -8.0
+      },
+      {
+       "bias": -1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 227.83,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 66.38,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 12.0,
+       "w_speed": -8.0
+      },
+      {
+       "bias": 0.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 219.3,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 61.12,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 12.0,
+       "w_speed": -8.0
+      },
+      {
+       "bias": 1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 221.25,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 61.93,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 12.0,
+       "w_speed": -8.0
+      },
+      {
+       "bias": 2.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0923,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.2767,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 12.0,
+       "w_speed": -8.0
+      },
+      {
+       "bias": -2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 328.13,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.8421,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 12.0,
+       "w_speed": -12.0
+      },
+      {
+       "bias": -1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 282.7,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 8,
+        "median_finish_time_s": 91.45,
+        "outcomes": [
+         "timeout",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "timeout",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 2
+       },
+       "w_centre": 12.0,
+       "w_speed": -12.0
+      },
+      {
+       "bias": 0.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 250.83,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 79.63,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 12.0,
+       "w_speed": -12.0
+      },
+      {
+       "bias": 1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 231.83,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 70.97,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 12.0,
+       "w_speed": -12.0
+      },
+      {
+       "bias": 2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 222.93,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 64.77,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 12.0,
+       "w_speed": -12.0
+      },
+      {
+       "bias": -2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.8536,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.6337,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 12.0,
+       "w_speed": -16.0
+      },
+      {
+       "bias": -1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.9846,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.7725,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 12.0,
+       "w_speed": -16.0
+      },
+      {
+       "bias": 0.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 325.3,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.9001,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 12.0,
+       "w_speed": -16.0
+      },
+      {
+       "bias": 1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 293.27,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 91.43,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 12.0,
+       "w_speed": -16.0
+      },
+      {
+       "bias": 2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 267.73,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 82.25,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 12.0,
+       "w_speed": -16.0
+      },
+      {
+       "bias": -2.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0582,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0701,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 16.0,
+       "w_speed": -2.0
+      },
+      {
+       "bias": -1.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0582,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0698,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 16.0,
+       "w_speed": -2.0
+      },
+      {
+       "bias": 0.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0582,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0697,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 16.0,
+       "w_speed": -2.0
+      },
+      {
+       "bias": 1.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0582,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0697,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 16.0,
+       "w_speed": -2.0
+      },
+      {
+       "bias": 2.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0582,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0697,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 16.0,
+       "w_speed": -2.0
+      },
+      {
+       "bias": -2.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0586,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.338,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 16.0,
+       "w_speed": -4.0
+      },
+      {
+       "bias": -1.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0583,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0703,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 16.0,
+       "w_speed": -4.0
+      },
+      {
+       "bias": 0.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0582,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0701,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 16.0,
+       "w_speed": -4.0
+      },
+      {
+       "bias": 1.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0582,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0698,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 16.0,
+       "w_speed": -4.0
+      },
+      {
+       "bias": 2.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0582,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0697,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 16.0,
+       "w_speed": -4.0
+      },
+      {
+       "bias": -2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 221.27,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 62.18,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 16.0,
+       "w_speed": -6.0
+      },
+      {
+       "bias": -1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 225.13,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 9,
+        "finished": 1,
+        "median_finish_time_s": 62.8,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "finished",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.3399,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 16.0,
+       "w_speed": -6.0
+      },
+      {
+       "bias": 0.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0586,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.2742,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 16.0,
+       "w_speed": -6.0
+      },
+      {
+       "bias": 1.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0583,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0703,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 16.0,
+       "w_speed": -6.0
+      },
+      {
+       "bias": 2.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0582,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0699,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 16.0,
+       "w_speed": -6.0
+      },
+      {
+       "bias": -2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 219.4,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 60.97,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 16.0,
+       "w_speed": -8.0
+      },
+      {
+       "bias": -1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 219.37,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 61.33,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 16.0,
+       "w_speed": -8.0
+      },
+      {
+       "bias": 0.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 221.9,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 62.85,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 16.0,
+       "w_speed": -8.0
+      },
+      {
+       "bias": 1.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.092,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.3393,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 16.0,
+       "w_speed": -8.0
+      },
+      {
+       "bias": 2.0,
+       "monza_cw": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0585,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 10,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed",
+         "crashed"
+        ],
+        "progress_frac_median": 0.0717,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 16.0,
+       "w_speed": -8.0
+      },
+      {
+       "bias": -2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 247.5,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 77.2,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 16.0,
+       "w_speed": -12.0
+      },
+      {
+       "bias": -1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 232.57,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 69.5,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 16.0,
+       "w_speed": -12.0
+      },
+      {
+       "bias": 0.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 222.23,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 63.67,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 16.0,
+       "w_speed": -12.0
+      },
+      {
+       "bias": 1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 219.27,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 60.97,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 16.0,
+       "w_speed": -12.0
+      },
+      {
+       "bias": 2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 220.43,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 61.27,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 16.0,
+       "w_speed": -12.0
+      },
+      {
+       "bias": -2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 301.3,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 0,
+        "median_finish_time_s": null,
+        "outcomes": [
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout",
+         "timeout"
+        ],
+        "progress_frac_median": 0.9405,
+        "stalled": 0,
+        "timeout": 10
+       },
+       "w_centre": 16.0,
+       "w_speed": -16.0
+      },
+      {
+       "bias": -1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 272.2,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 87.52,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 16.0,
+       "w_speed": -16.0
+      },
+      {
+       "bias": 0.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 249.4,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 79.08,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 16.0,
+       "w_speed": -16.0
+      },
+      {
+       "bias": 1.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 234.83,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 72.43,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 16.0,
+       "w_speed": -16.0
+      },
+      {
+       "bias": 2.0,
+       "monza_cw": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 226.0,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "train_loop_01": {
+        "crashed": 0,
+        "finished": 10,
+        "median_finish_time_s": 67.23,
+        "outcomes": [
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished",
+         "finished"
+        ],
+        "progress_frac_median": 1.0,
+        "stalled": 0,
+        "timeout": 0
+       },
+       "w_centre": 16.0,
+       "w_speed": -16.0
+      }
+     ],
+     "w_centre": [
+      2.0,
+      4.0,
+      6.0,
+      8.0,
+      12.0,
+      16.0
+     ],
+     "w_speed": [
+      -2.0,
+      -4.0,
+      -6.0,
+      -8.0,
+      -12.0,
+      -16.0
+     ]
+    },
+    "old_start_line": {
+     "end": {
+      "grip_speed_m_s": 12.5,
+      "lap_position_m": 556.9,
+      "place": "T1-T2 chicane",
+      "progress_m": 556.9,
+      "speed_m_s": 18.8,
+      "status": "crashed",
+      "tightest_radius_m": 17.5,
+      "time_s": 38.9
+     }
+    },
+    "reproduce": {
+     "all_same": true,
+     "checks": {
+      "S1 loop from the start line": true,
+      "S1 loop, 90 s limit": true,
+      "S1b loop, 92 s limit": true,
+      "S1b monza_ccw baseline": true,
+      "S1b monza_cw baseline": true,
+      "exam card as in S7 (T, C, P)": true,
+      "network form, loop": true,
+      "network form, monza_ccw": true,
+      "network form, monza_cw": true
+     },
+     "exam_card": {
+      "C": 0.25,
+      "P": 0.23356150369112827,
+      "T": 1.0
+     }
+    },
+    "seeds": {
+     "monza_cw": {
+      "finished": 10,
+      "median_finish_time_s": 219.27,
+      "outcomes": [
+       "finished",
+       "finished",
+       "finished",
+       "finished",
+       "finished",
+       "finished",
+       "finished",
+       "finished",
+       "finished",
+       "finished"
+      ],
+      "seeds": [
+       0,
+       1,
+       2,
+       3,
+       4,
+       5,
+       6,
+       7,
+       8,
+       9
+      ]
+     },
+     "train_loop_01": {
+      "finished": 10,
+      "median_finish_time_s": 60.72,
+      "outcomes": [
+       "finished",
+       "finished",
+       "finished",
+       "finished",
+       "finished",
+       "finished",
+       "finished",
+       "finished",
+       "finished",
+       "finished"
+      ],
+      "seeds": [
+       0,
+       1,
+       2,
+       3,
+       4,
+       5,
+       6,
+       7,
+       8,
+       9
+      ]
+     }
+    },
+    "start_line": {
+     "crashed": 0,
+     "end": {
+      "grip_speed_m_s": 76.2,
+      "lap_position_m": 0.4,
+      "place": "main straight",
+      "progress_m": 5801.1,
+      "speed_m_s": 30.0,
+      "status": "finished",
+      "tightest_radius_m": 644.7,
+      "time_s": 219.27
+     },
+     "finished": 1,
+     "median_crash_time_s": null,
+     "median_finish_time_s": 219.27,
+     "min_speed_inside_m_s": 11.2,
+     "min_steer": -1.0,
+     "min_throttle_approach": -0.793,
+     "min_throttle_inside": -0.889,
+     "n": 1,
+     "progress_frac_median": 1.0,
+     "progress_frac_q1": 1.0,
+     "progress_frac_q3": 1.0,
+     "speed_at_entry_m_s": 25.7,
+     "stalled": 0,
+     "t1_grip_speed_m_s": 12.5,
+     "t1_length_m": 189.0,
+     "t1_start_m": 504.8,
+     "t1_tightest_radius_m": 17.5,
+     "timeout": 0
+    }
+   }
+  }
+ },
+ "study": "S1c"
+}

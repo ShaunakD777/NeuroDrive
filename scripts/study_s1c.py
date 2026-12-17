@@ -16,8 +16,9 @@ it brakes, and it falls with the free road ahead.
 
 Run from the repository root:
 
-    uv run python scripts/study_s1c.py --drive          # part 1's drives, about 10 minutes
+    uv run python scripts/study_s1c.py --drive          # part 1's drives, about 3 minutes
     uv run python scripts/study_s1c.py --baselines      # its two baseline runs and exam cards
+    uv run python scripts/study_s1c.py --analyse        # post-hoc analysis, one replay
     uv run --with matplotlib python scripts/study_s1c.py --figures
 
 ``--drive`` (1) checks that the old neuron's S1, S1b and exam numbers come back exactly, (2)
@@ -599,6 +600,69 @@ def baselines_part1(drive: dict, runs_dir: str) -> dict:
     }
 
 
+AIM_BANDS = (6.0, 10.0, 14.0, 18.0)  # m/s: bands of the aim speed with a wall 15 m ahead
+
+
+def outcomes_by_aim_speed(rows: list[dict], track: str = MONZA) -> list[dict]:
+    """Every grid drive on ``track`` counted by its setting's aim speed at c = 0.3 (a wall 15 m
+    ahead), in the bands of ``AIM_BANDS``: does the aim speed alone sort finishers from the rest?"""
+    edges = (-math.inf, *AIM_BANDS, math.inf)
+    out = []
+    for low, high in zip(edges[:-1], edges[1:], strict=True):
+        counts = {"finished": 0, "crashed": 0, "timeout": 0, "stalled": 0}
+        n = 0
+        for row in rows:
+            if low <= aim_speed(row["w_centre"], row["w_speed"], row["bias"], 0.3) < high:
+                n += 1
+                for outcome in row[track]["outcomes"]:
+                    counts[outcome] += 1
+        out.append({"aim_from_m_s": low, "aim_below_m_s": high, "settings": n, **counts})
+    return out
+
+
+def crashing_neighbour(rows: list[dict], ranking: list[int]) -> int | None:
+    """Post hoc (chosen after the grid was seen): the first of the ten best-ranked settings whose
+    neighbour with the bias one step higher (same w_c and w_v) crashes every ``monza_cw`` start;
+    returns that neighbour's row index. The smallest change that turns a finisher into a crasher."""
+    for i in ranking[:10]:
+        row = rows[i]
+        for j, other in enumerate(rows):
+            if (
+                other["w_centre"] == row["w_centre"]
+                and other["w_speed"] == row["w_speed"]
+                and other["bias"] == row["bias"] + 1.0
+                and other[MONZA]["crashed"] == 10
+            ):
+                return j
+    return None
+
+
+def analyse_part1(drive: dict) -> dict:
+    """Post-hoc analysis of part 1 from its stored grid, plus one replay: outcomes by aim speed,
+    the crashing neighbour of a finisher replayed with the Network view's numbers, and how much of
+    a lap of ``monza_cw`` the chosen driver spends at the top speed of 30 m/s."""
+    rows = drive["grid"]["rows"]
+    out = {"note": "post hoc: rules chosen after the grid was seen", "by_aim_speed": {}}
+    for name in TRAINING_TRACKS:
+        out["by_aim_speed"][name] = outcomes_by_aim_speed(rows, name)
+    j = crashing_neighbour(rows, drive["choice"]["ranking_top10"])
+    if j is not None:
+        neighbour = {k: rows[j][k] for k in ("w_centre", "w_speed", "bias")}
+        start = rows[j][MONZA]["outcomes"].index("crashed")
+        out["crashing_neighbour"] = {
+            "throttle_neuron": neighbour,
+            "aim_speed_wall_15m_m_s": round(aim_speed(**neighbour, c=0.3), 2),
+            "finishing_twin_bias": neighbour["bias"] - 1.0,
+            "replay": inspect_failure(network(neighbour), MONZA, start),
+        }
+    track = load(MONZA)
+    _, rec, _ = single_run(track, policy(drive["choice"]["chosen"]))
+    speeds = rec.v[: rec.n_steps, 0]
+    out["chosen_share_of_time_at_top_speed"] = round(float(np.mean(speeds >= V_MAX - 0.05)), 3)
+    out["chosen_mean_speed_m_s"] = round(float(speeds.mean()), 2)
+    return out
+
+
 # ── figures (need matplotlib) ───────────────────────────────────────────────────────────────
 
 
@@ -747,9 +811,12 @@ def print_part1(part: dict) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--drive", action="store_true", help="part 1's drives (about 10 min)")
+    parser.add_argument("--drive", action="store_true", help="part 1's drives (about 3 min)")
     parser.add_argument("--baselines", action="store_true", help="part 1's baseline runs and cards")
     parser.add_argument("--runs-dir", default="runs", help="where the baseline runs go")
+    parser.add_argument(
+        "--analyse", action="store_true", help="part 1's post-hoc analysis (one replay, seconds)"
+    )
     parser.add_argument("--figures", action="store_true", help="draw the figures (matplotlib)")
     args = parser.parse_args()
 
@@ -763,6 +830,11 @@ def main() -> None:
         if "drive" not in part:
             raise SystemExit("run --drive first: the baselines need the chosen driver")
         part["baselines"] = baselines_part1(part["drive"], args.runs_dir)
+        write_results(results)
+    if args.analyse:
+        if "drive" not in part:
+            raise SystemExit("run --drive first: the analysis reads its grid")
+        part["analysis"] = analyse_part1(part["drive"])
         write_results(results)
     if args.figures:
         make_figures(part)

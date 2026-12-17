@@ -89,3 +89,24 @@ def test_the_baseline_file_it_writes_reads_back_as_the_chosen_driver(study, tmp_
     assert loaded["throttle_neuron"] == chosen
     assert loaded["neuron"] == study.STEER
     assert "here 26.2 m/s" in path.read_text(encoding="utf-8")  # clear road: 30 * 7 / 8
+
+
+def test_drives_are_counted_by_aim_speed_and_the_crashing_neighbour_is_found(study):
+    def grid_row(wc, wv, b, monza_outcomes):
+        return {
+            "w_centre": wc,
+            "w_speed": wv,
+            "bias": b,
+            "monza_cw": {"outcomes": monza_outcomes, "crashed": monza_outcomes.count("crashed")},
+        }
+
+    rows = [
+        grid_row(4.0, -4.0, 0.0, ["finished"] * 10),  # aim at c = 0.3: 9 m/s
+        grid_row(4.0, -4.0, 1.0, ["crashed"] * 10),  # 16.5 m/s
+        grid_row(2.0, -16.0, -2.0, ["stalled"] * 10),  # negative: below 6 m/s
+    ]
+    bands = study.outcomes_by_aim_speed(rows)
+    assert [b["settings"] for b in bands] == [1, 1, 0, 1, 0]
+    assert bands[1]["finished"] == 10 and bands[3]["crashed"] == 10 and bands[0]["stalled"] == 10
+    assert study.crashing_neighbour(rows, [0, 1, 2]) == 1  # bias one step up crashes everywhere
+    assert study.crashing_neighbour(rows, [2]) is None
