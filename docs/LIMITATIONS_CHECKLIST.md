@@ -36,7 +36,7 @@ Three project commands carry this out (`.claude/commands/`):
 
 | Phase | Tasks | High effect | Status |
 |---|---|---|---|
-| 0 Foundations | 1 | 0 | ☐ |
+| 0 Foundations | 1 | 0 | ◐ |
 | 1 One neuron | 8 | 2 | ☐ (Brief written) |
 | 2 Multilayer network | 5 | 1 | ☐ |
 | 3 Backpropagation | 4 | 0 | ☐ |
@@ -68,7 +68,7 @@ L5.1 and L5.2 are tools that later phases need. Working in phase order puts them
 
 | ID | Task | Limitation it clears | From | Effect | Size | Status | Verified on / notes |
 |---|---|---|---|---|---|---|---|
-| L0.1 | Make `.env.example` honest | It lists `ND_SERVER_PORT` and `ND_RUNS_DIR`, but no code reads them | 0.5 | Low | S | ☐ | |
+| L0.1 | Make `.env.example` honest | It lists `ND_SERVER_PORT` and `ND_RUNS_DIR`, but no code reads them | 0.5 | Low | S | ◐ | Started 2026-12-17 on `limitations-phase-0` |
 
 ### Phase 1 — One neuron can drive
 
