@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import { Segmented } from "../../components/ui/controls";
 import type { IconName } from "../../components/ui/Icon";
+import { type ExperimentTab, useLayout } from "../../state/layout";
 import { Compare } from "./Compare";
 import { CompareRuns } from "./CompareRuns";
 import { DatasetView } from "./DatasetView";
@@ -9,7 +10,7 @@ import { Timeline } from "./Timeline";
 import { ToyLab } from "./ToyLab";
 import { TrainingRuns } from "./TrainingRuns";
 
-type Tab = "toylab" | "methods" | "compare" | "training" | "timeline" | "datasets";
+type Tab = ExperimentTab;
 const TABS: { id: Tab; label: string; icon: IconName; hint: string }[] = [
   { id: "timeline", label: "Timeline", icon: "chart", hint: "One run: its checkpoints, generations and exams" },
   { id: "methods", label: "Compare methods", icon: "flag", hint: "Several methods side by side on the Driving Exam" },
@@ -26,10 +27,12 @@ const TABS: { id: Tab; label: string; icon: IconName; hint: string }[] = [
  * overlaid median and IQR loss curves), "Training" (start runs, watch them train, stop them), "Timeline"
  * (replay a driving run's checkpoints in every view) and "Datasets" (what a demonstration dataset
  * holds). The tool switch (the shared Segmented with icons since step X3, in the redesign's order)
- * sits in the view header, next to whatever the layout puts there; the toy lab opens first.
+ * sits in the view header, next to whatever the layout puts there; the toy lab opens first. The
+ * chosen tool lives in the layout store (not saved), so the guided tour can open one (task 12.4).
  */
 export function ExperimentView({ headerExtra }: { headerExtra?: ReactNode }) {
-  const [tab, setTab] = useState<Tab>("toylab");
+  const tab = useLayout((s) => s.experimentTab);
+  const setTab = useLayout((s) => s.setExperimentTab);
   const tabs = (
     <Segmented
       label="Experiment tool"

@@ -525,3 +525,4 @@ Add a term the first time a task uses it. Keep definitions short and concrete.
 | Amdahl's law | Speed-up = 1 / ((1 − p) + p / k): p is the share of the time that the improved part takes and k how many times faster it became. With p = 0.8 and k = 4 the whole is 2.5 times faster, not 4. |
 | Frame budget | The time one picture may take. At 30 pictures per second it is 1000 / 30 = 33.3 ms, shared by everything the browser does. |
 | Bit-identical | The same numbers down to the last binary digit. A speed-up that is bit-identical cannot change any result, so old studies can still be reproduced. |
+| Guided tour | A fixed path through a tool: at each stop it sets the screen up, says what to look at and suggests one thing to try, like a museum audio guide that walks you to the paintings without moving them. NeuroDrive's goes from one neuron to PPO in 12 stops. |

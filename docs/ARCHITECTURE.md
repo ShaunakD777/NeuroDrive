@@ -1103,11 +1103,28 @@ them (`npm run gen:types`), so the two sides cannot drift apart.
   pre-redesign plain road, `drawMap`, is gone).
 - The selection store (§8.1) and the live connection belong to the app, not to a page, so they
   survive page changes; the linking rules in §8.2 apply in every layout.
+- **Guided tour (task 12.4, ADR-095):** the top bar's **Tour** button (`tour-open`) opens a card
+  (`tour/TourCard.tsx`, `tour-card`) that floats over the workspace at the bottom right (docked
+  along the bottom under 860 px) and never blocks the app. It walks 12 stops from one neuron to
+  PPO (`tour/stops.ts`: chapter, title, text, "Look at", "Try", setup, the control to ring), with
+  Back, Next, a stop list, Set up again, fold and close; only the stop number is remembered
+  (`neurodrive.tour.v1`). Arriving at a stop (`tour/tour.ts`) sets the layout, the Experiment tool
+  (`experimentTab` in the layout store, not saved) and the view, picks the stop's run
+  (`tour/pickRun.ts`: the study's run by tag, else the newest completed one of the method not
+  made by a browser test, else any, else the command that trains one) into the selection's
+  `runId`, loads and plays its driver (the neuron with Study S1's settings, random networks, the
+  expert, a replay of the run's newest checkpoint or a race of its newest generation), and once
+  the server has answered selects the output and trail colour the stop names. A ring
+  (`TourSpotlight.tsx`, `tour-spot`, `data-target`) goes round the first visible element with the
+  stop's test id (or its narrow-view fallback), is scrolled into view once, and steps aside at the
+  first click or changed control outside the card ("Show me where" brings it back).
 
 ### 8.1 Selection store (single source of UI truth)
 `mode` (live | replay), `runId`, `unit` (checkpoint), `carId`, `neuron` {layer, index},
 `connection` {layer, from, to}, `step` (time index), `output` (steer | throttle), `whatIf` (input overrides),
 `trailColour` (decision | reward | value, task 10.8; kept when another scenario loads).
+Since task 12.4 the Timeline and the Toy lab keep their run in `runId` (each uses it only when it
+names one of its own runs, a driving run or a toy run), so the guided tour can open them on a run.
 
 *As built (task 2.11, `web/src/state/playback.ts`):* the time index lives in the playback
 store as `viewStep` (null = now). `view(step)` (paused only) sends `inspect_step` and clears the

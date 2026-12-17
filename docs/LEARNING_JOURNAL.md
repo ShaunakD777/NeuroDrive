@@ -3125,3 +3125,25 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   because they shared a drawing with the neurons. Hiding one part at a time found it in a minute.
 - Open question: is a race smoother to the eye if the server sends its frames evenly (31 ms apart, not
   31 and now and then 62)?
+
+### 2026-12-17 — Task 12.4 Guided tour mode
+- Concept: a guided tour, a fixed path through a tool. It sets each scene up, says where to look and
+  suggests one thing to try, like an audio guide that walks you to the paintings without moving them.
+  Twelve stops follow the learning stages: one neuron, random networks, the inspector, backprop on XOR,
+  the expert, imitation, DAgger, a GA generation, NEAT, PPO, and the comparison.
+- Key equation(s) in words: none new. The tour repeats the project's ideas in words: weighted sum and
+  activation, the loss and its gradient, fitness for a whole drive, the return as the discounted sum of
+  rewards, the advantage as return minus value. The one rule it adds is the run picker: the study's own
+  run by tag, else the newest finished run of the method not made by a browser test, else any run,
+  else the command that trains one.
+- What we observed: every stop found its study run on this machine (`s7-imitation-s11`, `s7-dagger-s17`,
+  `s7-ga-s10`, `s8b-neat-s28`, `s9-default-s16`, an XOR run), with no console errors in light or dark.
+  Four planted bugs were all caught. Writing the stops meant re-reading every study's conclusion, and the
+  twelve paragraphs put side by side tell one story: a teacher makes learning cheap and general, and a
+  score finds whatever the score rewards on the track it is given.
+- Surprise or difficulty: selecting the steer output for the inspector stop had to wait for the
+  server's answer, because the shared selection forgets the output whenever a new scenario arrives. On a
+  phone, three controls the tour points at do not exist (the narrow views show smaller versions), and the
+  docked card hid the control it pointed at. Both were found only by walking the tour at 390 px.
+- Open question: does someone new to the project understand the stops in this order, or should the
+  expert come before backprop, so that the teacher appears before the first thing it teaches?

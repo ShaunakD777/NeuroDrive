@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { RunSummary, StartShift } from "../../api/generated";
 import { fetchRunDetail, fetchRuns } from "../../api/rest";
@@ -44,11 +44,16 @@ function sameShift(a: StartShift | null, b: StartShift | null): boolean {
  * Beside the run's chart sits the Driving Exam card of that checkpoint (for a GA run the newest
  * one examined at or before the generation), with what each car did on the chosen track. The page
  * only sends commands and draws: the drives, the cards and the change come from the server. The
- * run's history arrives over /ws/runs, so a run still training grows here too.
+ * run's history arrives over /ws/runs, so a run still training grows here too. The chosen run is
+ * the selection store's `runId` (task 12.4), so the guided tour can open the timeline on a run.
  */
 export function Timeline({ headerExtra }: { headerExtra?: ReactNode }) {
+  // The run is the shared selection's (§8.1, task 12.4): kept while the timeline is closed, and
+  // set from outside by the guided tour. Only a driving run counts; anything else is replaced.
   const [runs, setRuns] = useState<RunSummary[] | null>(null);
-  const [runId, setRunId] = useState<string | null>(null);
+  const selectedRun = useSelection((s) => s.runId);
+  const runId = selectedRun !== null && runs?.some((r) => r.run_id === selectedRun) ? selectedRun : null;
+  const setRunId = (id: string | null) => useSelection.getState().select({ runId: id });
   const [wantedTrack, setTrack] = useState("train_loop_01");
   const [index, setIndex] = useState<number | null>(null); // the checkpoint (other methods), null = newest
   const [picked, setPicked] = useState<number | null>(null); // the generation (GA), null = newest
@@ -69,19 +74,31 @@ export function Timeline({ headerExtra }: { headerExtra?: ReactNode }) {
   const selectedCar = useLive((s) => s.frame?.selected?.index ?? null);
   const selectCar = useSelection((s) => s.selectCar);
 
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   function loadRuns() {
     fetchRuns()
       .then((list) => {
+        if (!mounted.current) return; // the tour may have moved on to another tool meanwhile
         const driving = drivingRuns(list.runs);
         setRuns(driving);
-        setRunId((current) => {
-          if (current && driving.some((r) => r.run_id === current)) return current;
-          return (driving.find((r) => r.method === "random_search") ?? driving[0])?.run_id ?? null;
-        });
+        const current = useSelection.getState().runId;
+        if (current && driving.some((r) => r.run_id === current)) return;
+        setRunId((driving.find((r) => r.method === "random_search") ?? driving[0])?.run_id ?? null);
       })
-      .catch((e: Error) => setError(e.message));
+      .catch((e: Error) => mounted.current && setError(e.message));
   }
   useEffect(loadRuns, []);
+  // A run chosen from outside (the tour) that this list does not hold yet: fetch the list again.
+  const listed = runs === null || selectedRun === null || runs.some((r) => r.run_id === selectedRun);
+  useEffect(() => {
+    if (!listed) loadRuns();
+  }, [listed]);
 
   // The run's metrics, checkpoints and exam headlines over /ws/runs (task 5.8); never the previous
   // run's in the render after a switch (task S0). A new run starts at its newest moment.

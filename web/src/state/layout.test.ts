@@ -30,6 +30,14 @@ describe("sanitizeLayout", () => {
     expect(sanitizeLayout({ drawerTab: "charts" }).drawerTab).toBe("network");
     expect(sanitizeLayout({}).drawerTab).toBe("network");
   });
+
+  it("never restores the Experiment tool: a visit starts at the toy lab (task 12.4)", () => {
+    expect(defaultLayout.experimentTab).toBe("toylab");
+    expect(sanitizeLayout({ experimentTab: "timeline" }).experimentTab).toBe("toylab");
+    useLayout.getState().setExperimentTab("timeline");
+    expect(useLayout.getState().experimentTab).toBe("timeline");
+    useLayout.getState().setExperimentTab("toylab");
+  });
 });
 
 describe("resolveTheme", () => {
