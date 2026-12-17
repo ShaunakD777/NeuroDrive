@@ -37,7 +37,7 @@ Three project commands carry this out (`.claude/commands/`):
 | Phase | Tasks | High effect | Status |
 |---|---|---|---|
 | 0 Foundations | 1 | 0 | ✅ 1 · tag `limitations-phase-0` |
-| 1 One neuron | 8 | 2 | ✅ 6, ◑ 1, ⏸ 1 of 8 · branch `limitations-phase-1` |
+| 1 One neuron | 8 | 2 | ✅ 6 · ◑ 1 · ⏸ 1 · tag `limitations-phase-1` |
 | 2 Multilayer network | 5 | 1 | ☐ |
 | 3 Backpropagation | 4 | 0 | ☐ |
 | 4 Optimisers | 7 | 1 | ☐ |

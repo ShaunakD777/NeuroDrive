@@ -3364,3 +3364,24 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   can be sharper than the smoothed centre line.
 - Open question: what is the fastest line through T1-T2 at all? An optimal racing line (the expert's
   speed plan) would bound every driver's speed there.
+
+### 2026-12-17 — Limitations Phase 1 complete (tag `limitations-phase-1`)
+- What was cleared: ✅ 6 · ◑ 1 · ✗ 0 · ⏸ 1. One study, S1c, in seven parts: a second, hand-wired
+  neuron for the throttle (the braking driver, baseline `two_neurons`), a stretched sigmoid, one
+  more steering input at a time, sensor noise, changed grip, drag and brakes, flying starts, and
+  the radius each crashing car really drove. L1.5 is partly cleared: the physics values were
+  varied, but whether they are realistic is left to the car-model project. L1.8 (optional) was
+  deferred by the user's decision, to be done with L5.6.
+- What was learned: most of what S1 and S1b said about "one neuron" was really about one neuron
+  that cannot brake. Once a second neuron chooses the throttle, the narrow throttle window, the
+  failure on Monza, the fragility to noise and to a flying start all go away. A limit that looks
+  like a property of the learner or the weights can be a missing output. Checking a conclusion
+  against one changed condition at a time showed which of its parts were general and which held
+  only in physics v1, without noise, from a standing start.
+- Conclusions changed: S1's "narrow throttle window" and S1b's "no fixed throttle finishes Monza"
+  are refined (a dated note in `FINAL.md`; the old text stays). The ±30° rays let even a fixed
+  throttle finish Monza; "a sigmoid cannot steer left" holds only for its plain 0…1 range;
+  S1b's crash explanations stand, measured on the car's own path.
+- Open questions: how realistic physics v1's values are; the engine's acceleration was never
+  varied; the braking driver was chosen with one steering setting and never driven on S11's
+  generated roads.
