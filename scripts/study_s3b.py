@@ -7,6 +7,8 @@ Run from the repository root:
     uv run python scripts/study_s3b.py --decay-posthoc       # part 2, post hoc: pinned hidden units
     uv run python scripts/study_s3b.py --spirals --validation # part 3 (L4.3): a second task, more
                                                               # validation points
+    uv run python scripts/study_s3b.py --spirals-posthoc     # part 3, post hoc: larger rates for
+                                                              # SGD and Momentum, output confidence
     uv run --with matplotlib python scripts/study_s3b.py --figures   # redraw from the results
 
 S3 (task 4.8) trained the sine network [1, 16, 1] with SGD, Momentum, RMSProp and Adam at eight
@@ -870,6 +872,120 @@ def judge_part3_spirals(p: dict) -> dict:
     }
 
 
+EXTENDED_RATES = (10.0, 30.0, 100.0)  # post hoc: SGD's and Momentum's best was the grid's top
+
+
+def spirals_confidence(key: tuple[str, float, int]) -> dict:
+    """Post hoc: one two-spirals run again, with how sure its output is at the end: z is the
+    output neuron's sum before the sigmoid, |z| the distance from the 0.5 boundary in its own
+    units (|z| = 5 gives 0.993 or 0.007; the MSE of a right point is then about 0.00005)."""
+    optimizer, lr, seed = key
+    config = ToyConfig.for_task(
+        "two_spirals",
+        optimizer=optimizer,
+        learning_rate=lr,
+        seed=seed,
+        epochs=SPIRALS_EPOCHS,
+        optimizer_settings=ADAM if optimizer == "adam" else {},
+    )
+    learner = ToyLearner(config, make_rng(seed))
+    for _ in range(SPIRALS_EPOCHS):
+        learner.train_unit()
+    z = forward(learner.network, learner.x_train).weighted_sums[-1].ravel()
+    sign = np.where(learner.y_train.ravel() > 0.5, 1.0, -1.0)
+    margin = sign * z  # positive when the point is on the right side
+    return {
+        "optimizer": optimizer,
+        "lr": lr,
+        "seed": seed,
+        "final": learner.loss(),
+        "median_abs_z": float(np.median(np.abs(z))),
+        "min_margin": float(margin.min()),
+        "largest_output_weight": float(np.abs(learner.network.weights[-1]).max()),
+        "between_accuracy": spirals_score(learner.network, *spirals_between())["accuracy"],
+    }
+
+
+def run_part3_posthoc(part3: dict, workers: int) -> dict:
+    """Post hoc: (a) SGD and Momentum at 10, 30 and 100 on the tuning seeds, the best rate chosen
+    again by S3's rule over the extended grid, and tested on the test seeds; (b) the output's
+    confidence at every optimiser's best rate on the test seeds."""
+    ext_keys = [
+        (o, lr, s) for o in ("sgd", "momentum") for lr in EXTENDED_RATES for s in TUNE_SEEDS
+    ]
+    ext = run_all(run_spirals, ext_keys, workers)
+    cells = {
+        f"{o}|{lr}": spirals_cell([r for r in ext if r["optimizer"] == o and r["lr"] == lr])
+        for o in ("sgd", "momentum")
+        for lr in EXTENDED_RATES
+    }
+    all_cells = {**part3["sweep"], **as_json(cells)}
+    rates = (*SPIRALS_RATES, *EXTENDED_RATES)
+    best = {
+        o: min(
+            (lr for lr in rates if f"{o}|{lr}" in all_cells),
+            key=lambda lr: (num(all_cells[f"{o}|{lr}"]["final"]["median"]), lr),
+        )
+        for o in OPTIMIZERS
+    }
+    new_test_keys = [
+        (o, best[o], s)
+        for o in ("sgd", "momentum")
+        if best[o] != float(part3["best_lr"][o])
+        for s in TEST_SEEDS
+    ]
+    new_test = run_all(run_spirals, new_test_keys, workers) if new_test_keys else []
+    stored = [r for r in part3["runs"]["test"]]
+    test_rows = {
+        o: sorted(
+            (r for r in [*stored, *new_test] if r["optimizer"] == o and float(r["lr"]) == best[o]),
+            key=lambda r: r["seed"],
+        )
+        for o in OPTIMIZERS
+    }
+    test_cells = {o: {"lr": best[o], **spirals_cell(rs)} for o, rs in test_rows.items()}
+    ranking = sorted(OPTIMIZERS, key=lambda o: num(test_cells[o]["final"]["median"]))
+    comparisons = {
+        f"{a}-{b}": paired(test_rows[a], test_rows[b])
+        for a, b in zip(ranking, ranking[1:], strict=False)
+    }
+    conf_keys = [(o, best[o], s) for o in OPTIMIZERS for s in TEST_SEEDS]
+    conf = run_all(spirals_confidence, conf_keys, workers)
+    confidence = {
+        o: {
+            "lr": best[o],
+            **{
+                k: summary_dict([r[k] for r in conf if r["optimizer"] == o])
+                for k in (
+                    "final",
+                    "median_abs_z",
+                    "min_margin",
+                    "largest_output_weight",
+                    "between_accuracy",
+                )
+            },
+        }
+        for o in OPTIMIZERS
+    }
+    return as_json(
+        {
+            "post_hoc": True,
+            "extended_rates": list(EXTENDED_RATES),
+            "extended_sweep": cells,
+            "best_lr": best,
+            "test": test_cells,
+            "ranking": ranking,
+            "comparisons": comparisons,
+            "confidence": confidence,
+            "runs": {
+                "extended_sweep": [{k: v for k, v in r.items() if k != "curve"} for r in ext],
+                "new_test": [{k: v for k, v in r.items() if k != "curve"} for r in new_test],
+                "confidence": conf,
+            },
+        }
+    )
+
+
 def run_overfit_extra(key: tuple[str, int]) -> dict:
     """S3's overfitting run (``run_overfit``), also measured on ``EXTRA_VALIDATION`` fresh points
     of the same distribution: x uniform on [-pi, pi], y = sin(x) + Gaussian noise of std 0.2,
@@ -1210,6 +1326,7 @@ def main() -> None:
     parser.add_argument("--decay-posthoc", action="store_true", help="part 2: pinned units")
     parser.add_argument("--spirals", action="store_true", help="part 3 (L4.3): two spirals")
     parser.add_argument("--validation", action="store_true", help="part 3 (L4.3): 192 points")
+    parser.add_argument("--spirals-posthoc", action="store_true", help="part 3: post hoc")
     parser.add_argument("--figures", action="store_true", help="draw the figures")
     parser.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 1))
     args = parser.parse_args()
@@ -1228,7 +1345,18 @@ def main() -> None:
         results["part3_spirals"] = run_part3_spirals(args.workers)
     if args.validation:
         results["part3_validation"] = run_part3_validation(args.workers)
-    if args.rmsprop or args.decay or args.decay_posthoc or args.spirals or args.validation:
+    if args.spirals_posthoc:
+        results["part3_spirals_posthoc"] = run_part3_posthoc(results["part3_spirals"], args.workers)
+    if any(
+        (
+            args.rmsprop,
+            args.decay,
+            args.decay_posthoc,
+            args.spirals,
+            args.validation,
+            args.spirals_posthoc,
+        )
+    ):
         text = json.dumps(results, indent=1) + "\n"
         RESULTS_FILE.write_text(text, encoding="utf-8", newline="\n")
     for key, part in results.items():

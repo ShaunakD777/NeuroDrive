@@ -384,3 +384,135 @@ a tuning seed, to check the code, and are disclosed: Adam 0.003 ended at 0.00028
   the seeds, the statistics; S3's overfitting runs themselves (the extra points do not change the
   training).
 - **Reproduce:** `uv run python scripts/study_s3b.py --spirals --validation`.
+
+### Results (run 2026-12-18, 260 runs, under a minute on 11 processes)
+
+**Reproduction.** All five S2d part 4 settings on the grid gave S2d's stored solved counts and
+median losses at epoch 2,000, and all 20 overfitting runs gave S3's stored numbers exactly.
+
+**Two spirals, the sweep on seeds 0–4** (median final loss after 2,000 epochs; tasks solved of 5 in
+brackets where any; no run diverged: with a sigmoid output a too-large rate stalls at a loss of
+0.5, every point given the same certain answer):
+
+| η | SGD | Momentum | RMSProp | Adam |
+|---|---|---|---|---|
+| 0.0001 | 0.249 | 0.243 | 0.229 | 0.232 |
+| 0.0003 | 0.247 | 0.237 | 0.190 | 0.190 |
+| 0.001 | 0.243 | 0.235 | 0.125 | 0.0097 (1) |
+| 0.003 | 0.237 | 0.234 | 0.083 | 0.00047 (5) |
+| 0.01 | 0.235 | 0.234 | 0.00029 (5) | 0.000077 (5) |
+| 0.03 | 0.234 | 0.223 | 0.234 (1) | 0.000022 (4) |
+| 0.1 | 0.234 | 0.134 | **0.0000000001** (5) | **0.0000060** (5) |
+| 0.3 | 0.223 | 0.0014 (4) | 0.015 (1) | 0.0000080 (3) |
+| 1 | 0.082 | 0.00013 (5) | 0.5 | 0.5 |
+| 3 | **0.017** (2) | **0.000025** (5) | 0.5 | 0.5 |
+
+The "usable" rates (median below 0.01) are SGD none (sine: 3 rates), Momentum 0.3–3 (sine 5),
+RMSProp 0.01 and 0.1 but not 0.03 between them (sine 4), Adam 0.001–0.3 (sine 6, the same count).
+
+**At each optimiser's best rate on the test seeds 5–14** (paired bootstrap of the difference in
+medians of log₁₀ final loss between neighbours in the ranking):
+
+| Optimiser | η | Median final loss | Solved of 10 | Median first epoch below 0.01 | Neighbour difference (95 %) |
+|---|---|---|---|---|---|
+| RMSProp | 0.1 | 0.00000000011 | 10 | 167 | RMSProp − Adam −4.66 [−4.92, −4.58] |
+| Adam | 0.1 | 0.0000049 | 10 | 103 | Adam − Momentum −0.70 [−0.80, −0.51] |
+| Momentum | 3 | 0.000025 | 10 | 228 | Momentum − SGD −2.21 [−3.13, −1.84] |
+| SGD | 3 | 0.0040 | 5 | 1,730 | |
+
+All four classify every one of S2d's 198 points between the training points right (median between
+accuracy 1.0 for each).
+
+![S3's optimiser sweep on two spirals beside S3's sine sweep, and the best rates' training curves](figures/s3b_part3_spirals.png)
+
+**S3's overfitting runs on 192 fresh validation points** (medians over seeds 0–9 [IQR]; the true
+sine curve scores 0.043 on these points):
+
+| Measure | Big [1, 64, 64, 1], 16 points (S3) | Big, 192 points | Small [1, 4, 1], 16 points (S3) | Small, 192 points |
+|---|---|---|---|---|
+| Best validation epoch | 520 [206, 969] | 383 [235, 502] | 1,184 [519, 2,590] | 2,098 [1,399, 4,299] |
+| Best validation loss | 0.039 | 0.046 | 0.044 | 0.048 |
+| Final validation loss | 0.097 | 0.103 | 0.061 | 0.056 |
+| Ratio final / best | 2.49 [1.99, 2.99] | 2.08 [1.84, 2.79] | 1.12 [1.05, 1.34] | 1.09 [1.01, 1.15] |
+| Ratio ≥ 1.5 / ≤ 1.2 (of 10) | 8 / 0 | 10 / 0 | 2 / 6 | 0 / 8 |
+
+For the big network the final validation loss on 16 points is off the 192-point value by a median
+of 23 % (IQR 13–42 %); in seeds 5 and 6 the 16 points put the best epoch at 3,488 and 2,632, the 192
+at 510 and 304, so 16 points had made two clearly overfitting runs look nearly harmless (ratios 1.25
+and 1.48 on 16 points, 1.56 and 4.04 on 192). Stopping at the epoch the 16 points call best gives a
+192-point loss of 0.054, against 0.046 at the true best. Big minus small final validation loss
+(log₁₀): +0.27 [+0.19, +0.38] on 192 points, +0.20 [+0.05, +0.37] on S3's 16.
+
+![S3's overfitting runs: training, S3's 16 validation points and 192 fresh ones](figures/s3b_part3_validation.png)
+
+### The hypotheses
+
+- **H16 (reproduction): holds.** 5 of 5 S2d settings.
+- **H17 (S3's ranking holds): fails.** RMSProp, Adam, Momentum, SGD: RMSProp moves from third to
+  first, Momentum from second to third.
+- **H18 (Adam beats every other): fails.** Adam beats Momentum and SGD, but RMSProp's median final
+  loss is 46,000 times lower than Adam's. The post hoc look below shows what that number measures.
+- **H19 (SGD solves fewer): holds.** 5 of 10 against Adam's 10 (Momentum and RMSProp also 10).
+- **H20 (grid edges): fails.** Adam's and RMSProp's best (0.1) lie inside the grid and SGD's is at
+  its top as predicted, but so is Momentum's (3). The post hoc extension below settles both.
+- **H21 (fewer usable rates): fails, 3 of 4.** SGD (0 against 3), Momentum (3 against 5) and RMSProp
+  (2 against 4) have fewer; Adam has the same six (0.001–0.3) on both tasks.
+- **H22 (S3's rule picks 0.03): fails.** It picks 0.1 (median 0.0000060, 5 of 5 solved), larger
+  still; 0.03 left one seed unsolved.
+- **H23 (reproduction): holds.** 20 of 20.
+- **H24 (the big network still overfits): holds.** Ratio ≥ 1.5 in 10 of 10 seeds (16 points: 8),
+  median 2.08.
+- **H25 (the small one does not): holds.** Ratio ≤ 1.2 in 8 of 10 (16 points: 6), median 1.09.
+- **H26 (16 points are noisy): holds.** A median gap of 23 %; the best epoch off by more than a
+  factor 1.5 in 3 of 10 seeds.
+- **H27 (big worse than small): holds.** +0.27 [+0.19, +0.38].
+
+### Post hoc: larger rates for SGD and Momentum, and what RMSProp's tiny loss measures
+
+*Not planned before the runs; added after seeing SGD's and Momentum's best at the grid's top and
+RMSProp's loss of 10⁻¹⁰* (`uv run python scripts/study_s3b.py --spirals-posthoc`, 30 + 40 runs).
+
+*Larger rates.* SGD and Momentum at 10, 30 and 100 on the tuning seeds: SGD at 10 ends at a median of 0.235
+(stuck), the others at a median of 0.5 (outputs pinned). So 3 is the best rate of both inside a grid that
+now reaches 100, and the ranking above stands.
+
+*Output confidence.* The best-rate runs on the test seeds were made again, measuring the output
+neuron's sum z before the sigmoid (|z| = 5 gives 0.993 or 0.007, a squared error of about 0.00005
+for a right point; |z| = 12 gives 0.999994, a squared error of about 10⁻¹¹) and the smallest margin
+(z signed so that positive is right):
+
+| Optimiser, η | Median final loss | Median \|z\| | Median smallest margin | Largest output weight |
+|---|---|---|---|---|
+| RMSProp 0.1 | 0.00000000011 | 12.4 | 10.2 | 11.0 |
+| Adam 0.1 | 0.0000049 | 6.7 | 4.6 | 5.9 |
+| Momentum 3 | 0.000025 | 6.2 | 3.6 | 7.5 |
+| SGD 3 | 0.0040 | 3.9 | 0.03 | 5.2 |
+
+Once every point is right, the MSE of a sigmoid output only measures how sure the network is:
+RMSProp's sums are about twice Adam's, which is enough for a loss 46,000 times lower, while both
+classify all 200 training points and all 198 points between them right. RMSProp keeps pushing
+because it divides each step by the root of its recent squared gradients: as the sigmoid saturates
+and the gradients shrink, its steps do not. So on this task "lowest final loss" ranks confidence,
+not whether the task was learned; by points right the top three tie (10 of 10, every between point
+right) and only SGD falls short (5 of 10, its smallest margin 0.03, a coin's edge). By speed (the
+first epoch below 0.01) the order is Adam (103), RMSProp (167), Momentum (228), SGD (1,730).
+
+### Conclusion of part 3
+
+- **S3's ranking does not carry over to two spirals as measured by S3** (final loss): RMSProp comes
+  first, Momentum third. But the measure misleads here: once solved, a sigmoid output's MSE ranks
+  confidence. What does carry over: SGD is clearly last (it solves half the seeds in 2,000 epochs and
+  only at the grid's top rate), Adam reaches 0.01 fastest and works over the widest range of rates
+  (0.001–0.3, six rates, as on sine), and RMSProp's usable rates are narrow and patchy (0.01 and 0.1
+  work, 0.03 between them does not).
+- **The best rates move with the task.** Momentum's and SGD's best rise from 0.1 and 0.03 on sine
+  to 3 on spirals; Adam's and RMSProp's from 0.01 and 0.001 to 0.1. A rate tuned on one task is not
+  a default for another.
+- **S3's overfitting conclusion survives a 12 times larger validation set** and becomes clearer:
+  the big network overfits in 10 of 10 seeds (not 8), the small one stays within 1.2 in 8 of 10.
+  But 16 points were noisy: their final validation loss was off by about a quarter, and in two
+  seeds they hid strong overfitting behind a late, accidental best epoch. Early stopping on 16
+  points would have stopped at the wrong epoch.
+- For later studies: compare optimisers on what the task needs (solved, accuracy on held-out
+  points, time to a target), not on a final loss that keeps falling after the task is done; and
+  judge overfitting on more than a handful of validation points.

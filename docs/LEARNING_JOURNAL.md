@@ -3545,3 +3545,20 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   did nothing to overfitting: the pull must be big enough to change the weights noticeably.
 - Open question: why does RMSProp free its pinned units after a too-large start while Adam does not?
   Our guess is Adam's first moment averaging the pinned units' tiny, noisy gradients to zero.
+
+### 2026-12-18 — Limitation L4.3 — Repeat S3 on a second task and network, with a larger validation set
+- Concept: a measure can stop measuring what you care about. A sigmoid output's MSE keeps falling
+  after every point is right, so "lowest final loss" can rank confidence instead of learning; and a
+  small validation set measures overfitting with an error as big as the effect.
+- Key equation(s) in words: the standard error of a mean of n squared errors is their standard
+  deviation over √n: with noise σ² = 0.04, about 0.057 / √16 = 0.014 (35 % of 0.04) on 16 points,
+  0.057 / √192 = 0.004 (10 %) on 192.
+- What we observed: on two spirals the order by final loss was RMSProp, Adam, Momentum, SGD, not
+  S3's; but the top three all solved 10 of 10 seeds and every held-out point, and RMSProp led only
+  because its output sums were twice as large. Adam was fastest and usable over the widest range;
+  SGD solved half. The best rates moved up 10 to 100 times from sine. With 192 validation points
+  the big network overfit in 10 of 10 seeds (16 points had said 8): two seeds had hidden it behind
+  an accidental late best epoch.
+- Surprise or difficulty: RMSProp's patchy rates (0.01 and 0.1 work, 0.03 between them does not)
+  and a final loss of 10⁻¹⁰ that means nothing more than "very sure".
+- Open question: why does RMSProp fail at 0.03 on spirals while succeeding at 0.01 and 0.1?
