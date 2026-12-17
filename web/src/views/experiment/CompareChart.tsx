@@ -2,17 +2,17 @@ import { useMemo, useState, type CSSProperties, type MouseEvent } from "react";
 
 import type { CompareResponse } from "../../api/generated";
 import {
-  bandPath,
   extent,
   formatNumber,
   formatPowerOfTen,
-  linePath,
   linearScale,
   logScale,
   logTicks,
   nearestIndex,
   shortName,
   spreadLabels,
+  thinBandPath,
+  thinLinePath,
   yAxisMargin,
 } from "./charts";
 import { Figure, Plot, pointerIn, useBox, XAxis, YAxis } from "./Plot";
@@ -39,15 +39,20 @@ const seriesStyle = (slot: number) =>
  * Both axes are logarithmic. Everything comes from the server; a null median or quartile means
  * +infinity (diverged runs) and is drawn at the top edge. Hovering shows each group's median and
  * IQR at that epoch. Drawn at its real size (step X1); its end labels stay inside the plot (X3).
+ * Since limitation L4.7 long curves are thinned for drawing (`thinIndices`: at most a few points
+ * per pixel column), the paths are built once per answer and size, not on every hover, and the
+ * legend names each group's optimiser and rate (`settings`, from the runs' configs).
  */
 export function CompareChart({
   data,
   slots,
   metricLabel,
+  settings = {},
 }: {
   data: CompareResponse;
   slots: Record<string, number>;
   metricLabel: string;
+  settings?: Record<string, string | null>;
 }) {
   const [hover, setHover] = useState<number | null>(null);
 
@@ -98,17 +103,34 @@ export function CompareChart({
 
   const { x, py, yTicks, xTicks, first, last, allUnits, y } = geometry;
 
-  const groups = data.groups.map((g) => {
-    const xs = g.unit.map((u) => x(shift(u)));
-    return {
-      group: g,
-      slot: slots[g.group_id] ?? 0,
-      xs,
-      band: bandPath(xs, g.q1.map(py), g.q3.map(py)),
-      median: linePath(xs, g.median.map(py)),
-      end: { x: xs[xs.length - 1], y: py(g.median[g.median.length - 1]) },
-    };
-  });
+  // Every path, thinned, built only when the data, the size or the colours change: a hover
+  // re-renders the chart, and rebuilding 20 paths of 5,000 points each time took most of it.
+  const groups = useMemo(
+    () =>
+      data.groups.map((g) => {
+        const xs = g.unit.map((u) => x(shift(u)));
+        return {
+          group: g,
+          slot: slots[g.group_id] ?? 0,
+          xs,
+          band: thinBandPath(xs, g.q1.map(py), g.q3.map(py)),
+          median: thinLinePath(xs, g.median.map(py)),
+          end: { x: xs[xs.length - 1], y: py(g.median[g.median.length - 1]) },
+        };
+      }),
+    [data, slots, x, py],
+  );
+  const runLines = useMemo(
+    () =>
+      data.runs.map((r) => {
+        const n = r.values.findIndex((v) => v === null);
+        const end = n === -1 ? r.values.length : n; // a diverged run's line stops at its last finite value
+        const xs = r.unit.slice(0, end).map((u) => x(shift(u)));
+        const ys = r.values.slice(0, end).map((v) => py(v));
+        return { run: r, slot: slots[r.group_id] ?? 0, d: thinLinePath(xs, ys) };
+      }),
+    [data, slots, x, py],
+  );
 
   // End-of-line labels (identity is never colour alone): at least LABEL_GAP apart, and pushed
   // back up from the bottom so none leaves the plot (step X3, `spreadLabels`).
@@ -161,7 +183,13 @@ export function CompareChart({
             <span key={g.group.group_id} className="toy-legend-item" style={seriesStyle(g.slot)}>
               <span className="cmp-swatch" />
               {shortName(g.group.group_id)} ({g.group.run_ids.length} run
-              {g.group.run_ids.length === 1 ? "" : "s"})
+              {g.group.run_ids.length === 1 ? "" : "s"}
+              {settings[g.group.group_id] ? (
+                <>
+                  , <span data-testid="compare-legend-settings">{settings[g.group.group_id]}</span>
+                </>
+              ) : null}
+              )
             </span>
           ))}
           <span className="toy-legend-item">
@@ -206,25 +234,18 @@ export function CompareChart({
             data-group-id={g.group.group_id}
           />
         ))}
-        {data.runs.map((r) => {
-          const slot = slots[r.group_id] ?? 0;
-          const n = r.values.findIndex((v) => v === null);
-          const end = n === -1 ? r.values.length : n; // a diverged run's line stops at its last finite value
-          const xs = r.unit.slice(0, end).map((u) => x(shift(u)));
-          const ys = r.values.slice(0, end).map((v) => py(v));
-          return (
-            <path
-              key={`run-${r.run_id}`}
-              className="cmp-run"
-              style={seriesStyle(slot)}
-              d={linePath(xs, ys)}
-              data-testid="compare-run-line"
-              data-run-id={r.run_id}
-            >
-              <title>{`${shortName(r.run_id)}: final ${show(r.final)}${r.diverged ? " (diverged)" : ""}`}</title>
-            </path>
-          );
-        })}
+        {runLines.map(({ run: r, slot, d }) => (
+          <path
+            key={`run-${r.run_id}`}
+            className="cmp-run"
+            style={seriesStyle(slot)}
+            d={d}
+            data-testid="compare-run-line"
+            data-run-id={r.run_id}
+          >
+            <title>{`${shortName(r.run_id)}: final ${show(r.final)}${r.diverged ? " (diverged)" : ""}`}</title>
+          </path>
+        ))}
         {groups.map((g) => (
           <path
             key={`median-${g.group.group_id}`}

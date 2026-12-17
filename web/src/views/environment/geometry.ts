@@ -183,6 +183,37 @@ export function zoomAt(
   return { cx: wx - (px - size.w / 2) / scale, cy: wy + (py - size.h / 2) / scale, scale };
 }
 
+/** A point on the canvas, in pixels from its top-left corner. */
+export type ScreenPoint = readonly [number, number];
+
+/**
+ * A two-finger pinch on a touch screen (limitation L4.7). The fingers were at a0 and b0 when the
+ * camera was `start` and are now at a1 and b1. The scale grows by the ratio of the distances
+ * between them, f = |a1 − b1| / |a0 − b0| (within `limits`), and the world point w under their
+ * first midpoint m0 stays under their current midpoint m1, so moving both fingers together pans:
+ * s' = s · f, cx' = wx − (m1x − W/2)/s', cy' = wy + (m1y − H/2)/s'. Example: 200 × 200 canvas,
+ * centre (0, 0), s = 2; fingers from (50, 100) and (150, 100) to (0, 100) and (200, 100): the
+ * distance 100 becomes 200, f = 2, s' = 4, the midpoint (100, 100) stays, so the centre stays
+ * (0, 0). Both fingers 20 px further right: m1 = (120, 100), the centre moves to (−5, 0).
+ */
+export function pinchCamera(
+  start: Camera,
+  size: Size,
+  a0: ScreenPoint,
+  b0: ScreenPoint,
+  a1: ScreenPoint,
+  b1: ScreenPoint,
+  limits: ScaleLimits,
+): Camera {
+  const d0 = Math.hypot(a0[0] - b0[0], a0[1] - b0[1]);
+  const d1 = Math.hypot(a1[0] - b1[0], a1[1] - b1[1]);
+  const factor = d0 > 0 ? d1 / d0 : 1;
+  const [wx, wy] = screenToWorld(start, size, (a0[0] + b0[0]) / 2, (a0[1] + b0[1]) / 2);
+  const [mx, my] = [(a1[0] + b1[0]) / 2, (a1[1] + b1[1]) / 2];
+  const scale = Math.min(limits.max, Math.max(limits.min, start.scale * factor));
+  return { cx: wx - (mx - size.w / 2) / scale, cy: wy + (my - size.h / 2) / scale, scale };
+}
+
 /**
  * Move the view with a drag of (dx, dy) screen pixels: the track follows the mouse, so the centre
  * moves the other way, cx' = cx − dx/s and cy' = cy + dy/s (screen y points down).

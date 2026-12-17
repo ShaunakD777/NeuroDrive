@@ -28,7 +28,11 @@ import {
   logTicks,
   lossCurve,
   nearestIndex,
+  optimizerLabel,
   shortName,
+  thinBandPath,
+  thinIndices,
+  thinLinePath,
   sweepSeed,
   niceTicks,
   stepDirection,
@@ -382,5 +386,61 @@ describe("toyNodeRadius (step X4)", () => {
     expect(toyNodeRadius(208 / 15)).toBeCloseTo(5.547, 3); // the Brief's 1-16-1 example
     expect(toyNodeRadius(208 / 7)).toBe(7); // XOR's 2-8-1: the ceiling
     expect(toyNodeRadius(4)).toBe(2.5); // 64 nodes in a column: the floor
+  });
+});
+
+describe("long curves and legends (limitation L4.7)", () => {
+  it("thinIndices keeps the first, lowest, highest and last point of every pixel column", () => {
+    // The worked example: column 0 holds points 0-4, column 1 point 5.
+    expect(thinIndices([0, 0.2, 0.4, 0.6, 0.8, 1.5], [3, 1, 4, 1, 5, 9])).toEqual([0, 1, 4, 5]);
+    expect(thinIndices([], [])).toEqual([]);
+    expect(thinIndices([0, 1, 2], [5, 6, 7])).toEqual([0, 1, 2]); // one point a column: all kept
+  });
+
+  it("5,000 epochs on a 500-pixel log axis keep at most 4 points a column, spikes included", () => {
+    const n = 5000;
+    const x = logScale(1, n + 1, 0, 500);
+    const xs = Array.from({ length: n }, (_, u) => x(u + 1));
+    const ys = Array.from({ length: n }, (_, u) => 100 + 10 * Math.sin(u / 7) + (u === 4321 ? 80 : 0));
+    const keep = thinIndices(xs, ys);
+    const columns = new Set(xs.map(Math.floor)).size;
+    expect(keep.length).toBeLessThanOrEqual(4 * columns);
+    expect(keep.length).toBeLessThan(n / 2);
+    expect(keep).toContain(4321); // the spike
+    expect(keep[0]).toBe(0);
+    expect(keep[keep.length - 1]).toBe(n - 1);
+    expect([...keep].sort((a, b) => a - b)).toEqual(keep);
+    // In every column the kept points span the same y range as all of them.
+    for (const column of [10, 250, 499]) {
+      const all = ys.filter((_, i) => Math.floor(xs[i]) === column);
+      const kept = keep.filter((i) => Math.floor(xs[i]) === column).map((i) => ys[i]);
+      if (all.length === 0) continue;
+      expect(Math.min(...kept)).toBe(Math.min(...all));
+      expect(Math.max(...kept)).toBe(Math.max(...all));
+    }
+  });
+
+  it("thinLinePath and thinBandPath draw the kept points", () => {
+    const xs = [0, 0.2, 0.4, 0.6, 0.8, 1.5];
+    expect(thinLinePath(xs, [3, 1, 4, 1, 5, 9])).toBe(linePath([0, 0.2, 0.8, 1.5], [3, 1, 5, 9]));
+    // Both edges' extremes count: the lower edge's lowest (index 2), the upper edge's highest (3).
+    const lower = [5, 5, 4, 5, 5, 5];
+    const upper = [1, 1, 1, 2, 1, 1];
+    expect(thinBandPath(xs, lower, upper)).toBe(
+      bandPath([0, 0.4, 0.6, 0.8, 1.5], [5, 4, 5, 5, 5], [1, 1, 2, 1, 1]),
+    );
+  });
+
+  it("optimizerLabel reads the config file form and the Phase 3 flat form", () => {
+    expect(optimizerLabel({ optimizer: { name: "adam", learning_rate: 0.01, beta1: 0.9 } })).toBe("adam η 0.01");
+    expect(
+      optimizerLabel({ optimizer: { name: "sgd", learning_rate: 0.5, lr_half_life: 500, weight_decay: 0.001 } }),
+    ).toBe("sgd η 0.5, half-life 500, λ 0.001");
+    expect(optimizerLabel({ optimizer: { name: "rmsprop", learning_rate: 0.0001, weight_decay: 0 } })).toBe(
+      "rmsprop η 0.0001",
+    );
+    expect(optimizerLabel({ task: "sine", learning_rate: 0.05 })).toBe("sgd η 0.05"); // Phase 3
+    expect(optimizerLabel({ optimizer: "momentum", learning_rate: 0.1 })).toBe("momentum η 0.1");
+    expect(optimizerLabel({ method: "ga" })).toBeNull();
   });
 });

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import type { CompareResponse, RunSummary } from "../../api/generated";
-import { fetchCompare, fetchRuns } from "../../api/rest";
+import { fetchCompare, fetchRunDetail, fetchRuns } from "../../api/rest";
 import { Button, Segmented } from "../../components/ui/controls";
 import { Icon } from "../../components/ui/Icon";
 import { CompareChart } from "./CompareChart";
@@ -13,6 +13,7 @@ import {
   groupsByMethod,
   hasLoss,
   matchesQuery,
+  optimizerLabel,
   shortName,
   taskOf,
 } from "./charts";
@@ -30,6 +31,20 @@ const METRICS: { id: Metric; label: string }[] = [
 // a fresh one is fetched. About 360 run folders take one request of about 0.05 s.
 let cachedRuns: RunSummary[] | null = null;
 
+// Each group's optimiser and rate for the legend (limitation L4.7), by the run it was read from:
+// a run's config never changes, so it is fetched once per session.
+const settingsOf = new Map<string, Promise<string | null>>();
+function runSettings(runId: string): Promise<string | null> {
+  let answer = settingsOf.get(runId);
+  if (answer === undefined) {
+    answer = fetchRunDetail(runId)
+      .then((detail) => optimizerLabel(detail.config))
+      .catch(() => null); // no label is better than no chart
+    settingsOf.set(runId, answer);
+  }
+  return answer;
+}
+
 /**
  * "Compare runs" (task 4.7b, ADR-033; a dashboard since step X3): tick runs or whole sweeps of one
  * task, and see their learning curves overlaid as median lines inside IQR bands, with a table of
@@ -46,6 +61,7 @@ export function CompareRuns({ headerExtra }: { headerExtra?: ReactNode }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [settings, setSettings] = useState<Record<string, string | null>>({});
   const slotMemory = useRef<Record<string, number>>({});
 
   const lossRuns = useMemo(() => (runs ?? []).filter((r) => hasLoss(r.method)), [runs]);
@@ -129,6 +145,21 @@ export function CompareRuns({ headerExtra }: { headerExtra?: ReactNode }) {
       live = false;
     };
   }, [selected, metric]);
+
+  // The legend's optimiser and rate of each group drawn, read from its first run's config.
+  useEffect(() => {
+    if (data === null) return;
+    let live = true;
+    for (const g of data.groups) {
+      if (g.run_ids.length === 0) continue;
+      runSettings(g.run_ids[0]).then((label) => {
+        if (live) setSettings((now) => (now[g.group_id] === label ? now : { ...now, [g.group_id]: label }));
+      });
+    }
+    return () => {
+      live = false;
+    };
+  }, [data]);
 
   // Label what is drawn, which is the metric of the last answer: right after a switch the old
   // answer is still on screen until the new one arrives (Study S3 found it mislabelled).
@@ -238,7 +269,7 @@ export function CompareRuns({ headerExtra }: { headerExtra?: ReactNode }) {
             )
           ) : (
             <>
-              {data.groups.length > 0 && <CompareChart data={data} slots={slots} metricLabel={metricLabel} />}
+              {data.groups.length > 0 && <CompareChart data={data} slots={slots} metricLabel={metricLabel} settings={settings} />}
               {data.skipped.length > 0 && (
                 <p className="hint" data-testid="compare-skipped">
                   {data.skipped.length} ticked run

@@ -136,6 +136,82 @@ export function linePath(xs: readonly number[], ys: readonly number[]): string {
   return xs.map((x, i) => `${i === 0 ? "M" : "L"}${x.toFixed(1)} ${ys[i].toFixed(1)}`).join(" ");
 }
 
+/**
+ * Which points of a long curve to draw (limitation L4.7): a chart W pixels wide shows at most W
+ * distinct x positions, so for every pixel column (x rounded down) only the first and the last
+ * point, and for each curve in `yss` its lowest and highest, are kept: at most 2 + 2·(curves)
+ * points per column, every spike still drawn, the indices ascending. `xs` are screen x positions
+ * in ascending order. Example: xs 0, 0.2, 0.4, 0.6, 0.8, 1.5 with ys 3, 1, 4, 1, 5, 9 keeps 0
+ * (first), 1 (lowest), 4 (highest and last) of column 0 and 5 of column 1: 0, 1, 4, 5.
+ */
+export function thinIndices(xs: readonly number[], ...yss: readonly (readonly number[])[]): number[] {
+  const keep: number[] = [];
+  let start = 0;
+  while (start < xs.length) {
+    const column = Math.floor(xs[start]);
+    let end = start + 1;
+    while (end < xs.length && Math.floor(xs[end]) === column) end++;
+    const picks = new Set([start, end - 1]);
+    for (const ys of yss) {
+      let lo = start;
+      let hi = start;
+      for (let i = start + 1; i < end; i++) {
+        if (ys[i] < ys[lo]) lo = i;
+        if (ys[i] > ys[hi]) hi = i;
+      }
+      picks.add(lo);
+      picks.add(hi);
+    }
+    for (const i of [...picks].sort((a, b) => a - b)) keep.push(i);
+    start = end;
+  }
+  return keep;
+}
+
+/** `linePath` of the points `thinIndices` keeps: the same picture from far fewer points. */
+export function thinLinePath(xs: readonly number[], ys: readonly number[]): string {
+  const keep = thinIndices(xs, ys);
+  return linePath(
+    keep.map((i) => xs[i]),
+    keep.map((i) => ys[i]),
+  );
+}
+
+/** `bandPath` of the points `thinIndices` keeps of both edges. */
+export function thinBandPath(xs: readonly number[], lower: readonly number[], upper: readonly number[]): string {
+  const keep = thinIndices(xs, lower, upper);
+  return bandPath(
+    keep.map((i) => xs[i]),
+    keep.map((i) => lower[i]),
+    keep.map((i) => upper[i]),
+  );
+}
+
+/**
+ * A run's optimiser and rate as a legend shows them (limitation L4.7), read from its
+ * `config.yaml` (`GET /api/runs/{id}`): "adam η 0.01", with ", half-life 500" and ", λ 0.001"
+ * when learning-rate decay or weight decay is on (ADR-103). Phase 3 run folders hold the flat
+ * form (`optimizer` a name, `learning_rate` beside it; no name means SGD). Null when the config
+ * names no rate.
+ */
+export function optimizerLabel(config: Record<string, unknown>): string | null {
+  const section = config.optimizer;
+  const fields: Record<string, unknown> =
+    section !== null && typeof section === "object"
+      ? (section as Record<string, unknown>)
+      : { ...config, name: typeof section === "string" ? section : "sgd" };
+  const rate = fields.learning_rate;
+  if (typeof rate !== "number") return null;
+  const name = typeof fields.name === "string" ? fields.name : "sgd";
+  // Three significant digits, written out as configs write them (0.0001, not 1.00e-4).
+  const plain = (v: number) => String(Number(v.toPrecision(3)));
+  let label = `${name} η ${plain(rate)}`;
+  if (typeof fields.lr_half_life === "number") label += `, half-life ${plain(fields.lr_half_life)}`;
+  if (typeof fields.weight_decay === "number" && fields.weight_decay > 0)
+    label += `, λ ${plain(fields.weight_decay)}`;
+  return label;
+}
+
 /** Index of the entry of ascending `sorted` closest to `value`. */
 export function nearestIndex(sorted: readonly number[], value: number): number {
   let lo = 0;

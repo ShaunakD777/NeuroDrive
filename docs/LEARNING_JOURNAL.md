@@ -3607,3 +3607,18 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   is round(0.25 · 4) = 1 example at random, but round(0.5) = 0 per class, so nothing is held back
   (refused).
 - Open question: none.
+
+### 2026-12-18 — Limitation L4.7 — Compare runs: optimiser and rate, faster loads, touch zoom
+- Concept: curve thinning. A screen cannot show more x positions than it has pixel columns, so
+  per column the first, lowest, highest and last point draw the same picture; and a two-finger
+  pinch is a zoom by the ratio of finger distances around their midpoint.
+- Key equation(s) in words: pinch scale s' = s · |a1 − b1| / |a0 − b0|; the world point under the
+  first midpoint stays under the current one. Example: fingers 100 px apart spread to 200 px,
+  scale 2 → 4, centre unchanged.
+- What we observed: with S3's 20 runs of 5,000 epochs, the browser's part of loading fell from
+  81 to 28 ms and a hover from 50 to 31 ms, but the whole load only from 791 to 728 ms: about
+  0.7 s is the server building and sending a 1.9 MB answer, which this task did not touch.
+- Surprise or difficulty: the "seconds to load" of the old report were mostly the server; and
+  rebuilding every path on each hover cost more than drawing it.
+- Open question: should the compare answer itself be smaller (a server-side `max_points`, the
+  rejected option D8 B), if comparisons grow beyond 20 runs?

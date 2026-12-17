@@ -1313,7 +1313,12 @@ runs were left out. One task per chart: ticking a group of another task (`taskOf
 DAgger are one task) starts a new comparison, with a notice. The run list is kept for the session
 (module-level) and fetched again when the tool opens. There is no grouping by study: `GET runs`
 has no `study` field. `CompareChart` keeps its end labels inside the plot (`spreadLabels`) and
-leaves them out under 420 px of chart width, where the legend names the groups. **Training**
+leaves them out under 420 px of chart width, where the legend names the groups. Since limitation
+L4.7 the legend also names each group's optimiser and rate ("adam η 0.01", with the half-life and λ
+when on), read from its first run's config (`GET /api/runs/{id}`, once per run and session,
+`optimizerLabel`), and every curve is thinned for drawing to the first, lowest, highest and last
+point of each pixel column (`thinIndices`), its paths built once per answer, not on every hover.
+**Training**
 (`TrainingRuns.tsx`): the launch form on `Field` / `Select` and the run cards (4 columns: chip,
 progress bar p = min(1, units done / budget) that shimmers while the run trains, units, Stop)
 beside the watched run (8: four stats, the `LiveChart`, the exam table). Until a run is picked
