@@ -39,7 +39,7 @@ Three project commands carry this out (`.claude/commands/`):
 | 0 Foundations | 1 | 0 | ✅ 1 · tag `limitations-phase-0` |
 | 1 One neuron | 8 | 2 | ✅ 6 · ◑ 1 · ⏸ 1 · tag `limitations-phase-1` |
 | 2 Multilayer network | 5 | 1 | ✅ 4 · ⏸ 1 |
-| 3 Backpropagation | 4 | 0 | ☐ |
+| 3 Backpropagation | 4 | 0 | ◐ |
 | 4 Optimisers | 7 | 1 | ☐ |
 | 5 Exam and training tools | 9 | 2 | ☐ |
 | 6 Imitation | 9 | 3 | ☐ |
@@ -103,7 +103,7 @@ Proposed study: S2d (activations, continued). These are toy tasks, so training i
 
 | ID | Task | Limitation it clears | From | Effect | Size | Status | Verified on / notes |
 |---|---|---|---|---|---|---|---|
-| L3.1 | Repeat the activation study with He initialisation for ReLU | ReLU was judged with starting weights meant for tanh | 3.9, S2b | Medium | S | ☐ | Needs L2.2 |
+| L3.1 | Repeat the activation study with He initialisation for ReLU | ReLU was judged with starting weights meant for tanh | 3.9, S2b | Medium | S | ◐ | Needs L2.2 |
 | L3.2 | Give sigmoid larger learning rates and more epochs | Its best rate sat at the edge of the grid in 5 of 6 cases; plateaus may end later | 3.9, S2b | Medium | M | ☐ | |
 | L3.3 | Add widths, minibatches and more seeds | One width per task, full batch, 10 seeds | 3.9, S2b | Medium | M | ☐ | |
 | L3.4 | Find settings that solve two spirals | The default config was never checked to solve it | 3.7 | Low | S | ☐ | |
