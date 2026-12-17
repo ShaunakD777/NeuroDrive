@@ -145,3 +145,65 @@ def test_split_fraction_rounding_to_zero_rejected():
     x, y = numbered(10)
     with pytest.raises(ValueError):
         train_val_split(x, y, 0.01, make_rng(0))
+
+
+# ── the class-balanced split (limitation L4.6, ADR-104) ─────────────────────────────────────
+
+XOR_X = np.array([[0.0, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 1.0]])
+XOR_Y = np.array([[0.0], [1.0], [1.0], [0.0]])
+
+
+def test_balanced_xor_holds_back_one_of_each_class():
+    """Worked example: two 0s and two 1s, f = 0.5: v_0 = v_1 = round(0.5 * 2) = 1."""
+    for seed in range(100):
+        s = train_val_split(XOR_X, XOR_Y, 0.5, make_rng(seed), balanced=True)
+        assert sorted(s.y_val[:, 0]) == [0.0, 1.0] and sorted(s.y_train[:, 0]) == [0.0, 1.0]
+    # Seed 4 is a case the random split gets wrong: it holds back both 0s (rows 3 and 0).
+    rand = train_val_split(XOR_X, XOR_Y, 0.5, make_rng(4))
+    bal = train_val_split(XOR_X, XOR_Y, 0.5, make_rng(4), balanced=True)
+    assert rand.val_idx.tolist() == [3, 0] and rand.y_val[:, 0].tolist() == [0.0, 0.0]
+    assert bal.val_idx.tolist() == [3, 1] and bal.train_idx.tolist() == [0, 2]
+
+
+def test_balanced_split_walks_the_random_splits_shuffle():
+    """Each class's rows are taken in the order of the same shuffle the random split uses."""
+    y = np.array([[0.0]] * 6 + [[1.0]] * 4)
+    x = np.arange(10.0)[:, None]
+    order = make_rng(7).permutation(10)
+    s = train_val_split(x, y, 0.5, make_rng(7), balanced=True)
+    zeros = [i for i in order if i < 6][:3]
+    ones = [i for i in order if i >= 6][:2]
+    assert sorted(s.val_idx.tolist()) == sorted(zeros + ones)
+    assert s.val_idx.tolist() == [i for i in order if i in zeros + ones]
+    assert s.train_idx.tolist() == [i for i in order if i not in zeros + ones]
+
+
+def test_balanced_spirals_shares_are_exact():
+    from neurodrive.learn.supervised.toy_tasks import make_toy_dataset
+
+    d = make_toy_dataset("two_spirals", make_rng(0))
+    for seed in range(5):
+        s = train_val_split(d.x, d.y, 0.25, make_rng(seed), balanced=True)
+        assert np.unique(s.y_val, return_counts=True)[1].tolist() == [25, 25]
+        assert np.unique(s.y_train, return_counts=True)[1].tolist() == [75, 75]
+
+
+def test_the_random_split_is_unchanged():
+    """The splits recorded before L4.6 (random XOR splits of seeds 0-5, f = 0.5)."""
+    recorded = {0: [2, 0], 1: [0, 1], 2: [3, 2], 3: [3, 2], 4: [3, 0], 5: [3, 1]}
+    for seed, val in recorded.items():
+        assert train_val_split(XOR_X, XOR_Y, 0.5, make_rng(seed)).val_idx.tolist() == val
+        same = train_val_split(XOR_X, XOR_Y, 0.5, make_rng(seed), balanced=False)
+        assert same.val_idx.tolist() == val
+
+
+def test_balanced_split_refusals():
+    with pytest.raises(ValueError, match="one column"):
+        train_val_split(XOR_X, np.hstack([XOR_Y, XOR_Y]), 0.5, make_rng(0), balanced=True)
+    with pytest.raises(ValueError, match="rounds to zero"):  # round(0.25 * 2) = 0 per class
+        train_val_split(XOR_X, XOR_Y, 0.25, make_rng(0), balanced=True)
+    lonely = np.array([[0.0], [0.0], [0.0], [1.0]])  # one 1: round(0.6 * 1) = 1 leaves none
+    with pytest.raises(ValueError, match="class 1 no training example"):
+        train_val_split(XOR_X, lonely, 0.6, make_rng(0), balanced=True)
+    s = train_val_split(XOR_X, XOR_Y, 0.0, make_rng(0), balanced=True)
+    assert len(s.val_idx) == 0 and len(s.train_idx) == 4

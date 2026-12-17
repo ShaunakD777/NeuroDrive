@@ -346,6 +346,7 @@ Add a term the first time a task uses it. Keep definitions short and concrete.
 | Second moment (v) | In Adam, the running average of the squared gradient: its typical size. |
 | Bias correction | Dividing Adam's moments by 1 − βᵗ (t = step number) to undo the fact that they start at 0 and are too small for the first steps. Fades away as t grows. |
 | Validation loss | The loss measured on the validation set after each epoch. Falling training loss with rising validation loss is the signature of overfitting. |
+| Class-balanced (stratified) split | A validation split that holds back the same share of every class: with n_c examples of class c and share f, round(f · n_c) of each. XOR with f = 0.5 then holds back one 0 and one 1, where a purely random split can hold back both 0s. Toy configs: `training.val_split: balanced` (limitation L4.6, ADR-104). |
 | Stochastic gradient | The gradient of the loss on one minibatch: an estimate of the full-data gradient, noisy because the batch is a random sample. |
 | Config file | The complete recipe of an experiment written as data (YAML): task, network, training settings, optimizer and seed. Same config + same code = same run. |
 | Config validation | Checking a config before anything runs: unknown fields, wrong types, unknown names and impossible numbers are refused with a message naming the field. |

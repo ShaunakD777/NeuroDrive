@@ -540,6 +540,7 @@ training:
   loss: mse                # mse | huber (default mse)
   batch_size: null         # null = full batch (default), else >= 1
   val_fraction: 0.0        # in [0, 1) (default 0)
+  val_split: random        # random | balanced (xor, two_spirals; val_fraction > 0) (L4.6, ADR-104)
 optimizer:                 # required; name and learning_rate (> 0) are required
   name: sgd                # sgd | momentum (beta) | rmsprop (rho, eps) | adam (beta1, beta2, eps)
   learning_rate: 0.05
@@ -554,8 +555,11 @@ REINFORCE, actor-critic, PPO and its critic), also takes `lr_half_life` h (the r
 η · 2^(−(t − 1)/h); null, the default, keeps it constant) and `weight_decay` λ (after the
 optimizer's own update every weight and bias also moves by −η_t · λ · θ, θ its value before the
 step; 0, the default, is none); `core/optim/decay.py` applies both around any optimizer's step.
+Since limitation L4.6 (ADR-104) `training.val_split: balanced` holds back round(f · n_c) examples
+of every class c instead of round(f · N) at random (`learn/supervised/datasets.train_val_split`);
+it is refused for the regression tasks and with `val_fraction` 0.
 A run folder's `config.yaml` holds the *resolved* config (this format, every default written out,
-except these two, which are written only when switched on, so a run without them stores what it
+except these three, which are written only when switched on, so a run without them stores what it
 stored before them), so
 `nd train --config runs/<id>/config.yaml` re-creates the run. Toy run folders written before task
 4.6b hold the learner's flat `ToyConfig` dictionary; they are still read (converted on load).

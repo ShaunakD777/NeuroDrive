@@ -50,29 +50,67 @@ class DataSplit:
     val_idx: IntArray
 
 
-def train_val_split(x: Array, y: Array, val_fraction: float, rng: Rng) -> DataSplit:
-    """Randomly set aside a fraction of the examples for validation.
+def train_val_split(
+    x: Array, y: Array, val_fraction: float, rng: Rng, balanced: bool = False
+) -> DataSplit:
+    """Set aside a fraction of the examples for validation, at random or class by class.
 
-    With N examples and ``val_fraction`` f, the validation set has n_val = round(f * N) examples
-    and the training set has N - n_val (for N = 10 and f = 0.3: 3 and 7).
+    With N examples and ``val_fraction`` f, the random split holds back n_val = round(f * N)
+    examples and trains on N - n_val (for N = 10 and f = 0.3: 3 and 7).
 
     First a random shuffle of the row numbers 0..N-1 is drawn; the first n_val of them become the
     validation rows and the rest the training rows. ``x`` and ``y`` are not modified. f must lie
     in [0, 1); f = 0 gives an empty validation set. A positive f that would round to zero
     validation examples, or leave no training example, is an error.
+
+    ``balanced=True`` (limitation L4.6, ADR-104) is for class labels: ``y`` has one column and
+    each distinct value is a class. With n_c examples of class c, it holds back
+    v_c = round(f * n_c) of each class, so both sets keep the whole dataset's class mix. It walks
+    the same shuffle and sends a row to validation while its class still needs rows; the others
+    train, in the shuffle's order. XOR (two 0s, two 1s), f = 0.5: v_0 = v_1 = 1, one of each
+    class, where a random split can hold back both 0s. A class that would keep no training
+    example is an error.
     """
     x, y = _check_xy(x, y)
     if not 0.0 <= val_fraction < 1.0:
         raise ValueError(f"val_fraction must be in [0, 1), got {val_fraction}")
     n = x.shape[0]
-    n_val = int(round(val_fraction * n))
+    order = rng.permutation(n)
+    if balanced:
+        is_val = _balanced_mask(y, val_fraction, order)
+        n_val = int(is_val.sum())
+    else:
+        n_val = int(round(val_fraction * n))
+        is_val = np.arange(n) < n_val
     if val_fraction > 0.0 and n_val == 0:
         raise ValueError(f"val_fraction {val_fraction} of {n} examples rounds to zero")
     if n_val >= n:
         raise ValueError(f"val_fraction {val_fraction} leaves no training example out of {n}")
-    order = rng.permutation(n)
-    val_idx, train_idx = order[:n_val], order[n_val:]
+    val_idx, train_idx = order[is_val], order[~is_val]
     return DataSplit(x[train_idx], y[train_idx], x[val_idx], y[val_idx], train_idx, val_idx)
+
+
+def _balanced_mask(y: Array, val_fraction: float, order: IntArray) -> NDArray[np.bool_]:
+    """For each position of ``order``, whether that row goes to validation in a balanced split.
+
+    The k-th row of class c met along ``order`` (k = 0, 1, ...) is held back when k < v_c, with
+    v_c = round(f * n_c), so exactly v_c rows of every class are held back.
+    """
+    if y.shape[1] != 1:
+        raise ValueError(f"a balanced split needs one column of class labels, got {y.shape[1]}")
+    classes, counts = np.unique(y[:, 0], return_counts=True)
+    quota = np.array([int(round(val_fraction * c)) for c in counts])
+    full = quota >= counts
+    if np.any(full):
+        raise ValueError(
+            f"val_fraction {val_fraction} leaves class {classes[full][0]:g} no training example"
+        )
+    cls = np.searchsorted(classes, y[order, 0])
+    rank = np.zeros(len(order), dtype=np.int64)
+    for c in range(len(classes)):
+        where = np.flatnonzero(cls == c)
+        rank[where] = np.arange(len(where))
+    return rank < quota[cls]
 
 
 class MinibatchLoader:

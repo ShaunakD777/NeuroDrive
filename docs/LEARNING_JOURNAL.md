@@ -3593,3 +3593,17 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Surprise or difficulty: Momentum's and RMSProp's weight decay cannot be compared: PyTorch adds
   λθ to the gradient for them (coupled), which their momentum and scaling then reshape.
 - Open question: none.
+
+### 2026-12-18 — Limitation L4.6 — Offer a class-balanced validation split
+- Concept: a stratified (class-balanced) split holds back the same share of each class, so the
+  validation and training sets keep the whole dataset's class mix.
+- Key equation(s) in words: with n_c examples of class c and share f, hold back
+  v_c = round(f · n_c) of class c. XOR (two 0s, two 1s), f = 0.5: one of each.
+- What we observed: the random XOR split with seed 4 held back both 0s, leaving no 0 to learn
+  from; the balanced one holds back one of each for every seed tried (0-99). Reusing the random
+  split's shuffle (take each class's rows in the shuffle's order) needs no new random numbers,
+  and the default `random` gives every old split unchanged.
+- Surprise or difficulty: per-class rounding can differ from the whole set's: XOR with f = 0.25
+  is round(0.25 · 4) = 1 example at random, but round(0.5) = 0 per class, so nothing is held back
+  (refused).
+- Open question: none.

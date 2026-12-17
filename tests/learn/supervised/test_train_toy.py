@@ -264,8 +264,43 @@ def test_new_fields_are_validated_and_old_dicts_still_load():
     with pytest.raises(ValueError, match="val_fraction"):
         ToyConfig.for_task("sine", val_fraction=1.0)
     old = ToyConfig.for_task("xor").to_dict()
-    for key in ("optimizer", "optimizer_settings", "batch_size", "val_fraction"):
+    for key in ("optimizer", "optimizer_settings", "batch_size", "val_fraction", "val_split"):
         del old[key]  # a Phase 3 run folder's config.yaml
     assert ToyConfig.from_dict(old) == ToyConfig.for_task("xor")
     adam = ToyConfig.for_task("xor", optimizer="adam", optimizer_settings={"beta1": 0.8})
     assert ToyConfig.from_dict(adam.to_dict()) == adam
+
+
+# ── the class-balanced split (limitation L4.6, ADR-104) ─────────────────────────────────────
+
+
+def test_the_default_split_is_the_recorded_old_one():
+    """noisy_sine, seed 0, f = 0.25: the 16 validation points recorded before L4.6."""
+    learner = ToyLearner(ToyConfig.for_task("noisy_sine", seed=0), make_rng(0))
+    assert learner.x_val.shape == (16, 1)
+    first = [1.788917, 1.408858, 2.97836, 1.004992]
+    np.testing.assert_allclose(learner.x_val[:4, 0], first, atol=1e-6)
+    assert float(learner.x_val.sum()) == pytest.approx(-0.1938811646925167, abs=1e-12)
+
+
+def test_a_balanced_toy_run_holds_back_each_class_equally():
+    config = ToyConfig.for_task("two_spirals", val_fraction=0.2, val_split="balanced")
+    learner = ToyLearner(config, make_rng(3))
+    assert np.unique(learner.y_val, return_counts=True)[1].tolist() == [20, 20]
+    plain = ToyLearner(ToyConfig.for_task("two_spirals", val_fraction=0.2), make_rng(3))
+    np.testing.assert_array_equal(learner.network.flatten(), plain.network.flatten())
+    assert ToyConfig.from_dict(config.to_dict()) == config
+
+
+@pytest.mark.parametrize(
+    "changes,message",
+    [
+        ({"task": "sine", "val_fraction": 0.25, "val_split": "balanced"}, "class labels"),
+        ({"task": "xor", "val_split": "balanced"}, "val_fraction > 0"),
+        ({"task": "xor", "val_fraction": 0.5, "val_split": "stratified"}, "unknown val_split"),
+    ],
+)
+def test_bad_val_splits_are_refused(changes, message):
+    task = changes.pop("task")
+    with pytest.raises(ValueError, match=message):
+        ToyConfig.for_task(task, **changes)

@@ -22,6 +22,7 @@ A config file is YAML. Its ``method`` field says which kind of run it describes:
       loss: mse
       batch_size: null      # null: the whole training set (full batch)
       val_fraction: 0.0     # share of examples held back for validation
+      val_split: random     # or balanced: the same share of each class (xor, two_spirals)
     optimizer:
       name: sgd             # sgd, momentum, rmsprop or adam
       learning_rate: 0.05   # plus only that optimizer's own settings
@@ -133,7 +134,12 @@ from neurodrive.learn.supervised.dagger import DaggerSettings
 from neurodrive.learn.supervised.demos import RANDOM_START_HEADING, RANDOM_START_LATERAL
 from neurodrive.learn.supervised.imitation import ImitationSettings
 from neurodrive.learn.supervised.toy_tasks import TOY_TASKS, make_toy_dataset
-from neurodrive.learn.supervised.train_toy import LOSSES, ToyConfig
+from neurodrive.learn.supervised.train_toy import (
+    CLASSIFICATION_TASKS,
+    LOSSES,
+    VAL_SPLITS,
+    ToyConfig,
+)
 
 CONFIG_VERSION = 1
 
@@ -178,12 +184,19 @@ class NetworkSection(_Section):
 
 
 class TrainingSection(_Section):
-    """How long and on what: epochs, loss, batch size (null = full batch), validation share."""
+    """How long and on what: epochs, loss, batch size (null = full batch), validation share and
+    how it is chosen (``val_split``: ``random``, or ``balanced`` by class, ADR-104)."""
 
     epochs: Annotated[StrictInt, Field(ge=1)]
     loss: str = "mse"
     batch_size: Annotated[StrictInt, Field(ge=1)] | None = None
     val_fraction: float = Field(0.0, ge=0.0, lt=1.0)
+    val_split: str = "random"
+
+    @field_validator("val_split")
+    @classmethod
+    def _val_split(cls, v: str) -> str:
+        return _one_of(v, VAL_SPLITS, "val_split")
 
     @field_validator("loss")
     @classmethod
@@ -283,6 +296,19 @@ class ToyRunConfig(_Section):
                 f"network.layer_sizes {sizes} do not fit the {self.task} data: it needs "
                 f"{n_in} input(s) first and {n_out} output(s) last"
             )
+        return self
+
+    @model_validator(mode="after")
+    def _balanced_split_fits_task(self) -> "ToyRunConfig":
+        if self.training.val_split != "balanced":
+            return self
+        if self.task not in CLASSIFICATION_TASKS:
+            raise ValueError(
+                f"training.val_split 'balanced' needs class labels; {self.task} is not one of "
+                f"{', '.join(CLASSIFICATION_TASKS)}"
+            )
+        if self.training.val_fraction == 0.0:
+            raise ValueError("training.val_split 'balanced' needs training.val_fraction > 0")
         return self
 
 
@@ -1014,11 +1040,16 @@ def load_config(
 def resolved(config: RunConfig) -> dict[str, Any]:
     """The config as plain data with every default written out (what a run folder stores).
 
-    The one exception: an optimizer section's ``lr_half_life`` and ``weight_decay`` are written
-    only when they are switched on (``DECAY_DEFAULTS``), so a run without them stores the same
-    config as before they existed (ADR-103).
+    The exceptions: an optimizer section's ``lr_half_life`` and ``weight_decay`` are written
+    only when they are switched on (``DECAY_DEFAULTS``, ADR-103), and a toy config's
+    ``training.val_split`` only when it is ``balanced`` (ADR-104), so a run without them stores
+    the same config as before they existed.
     """
-    return _drop_decay_defaults(config.model_dump(mode="json"))
+    data = _drop_decay_defaults(config.model_dump(mode="json"))
+    training = data.get("training") if data.get("method") == "toy" else None
+    if isinstance(training, dict) and training.get("val_split") == "random":
+        del training["val_split"]
+    return data
 
 
 def _drop_decay_defaults(data: Any) -> Any:
@@ -1065,6 +1096,7 @@ def to_toy_config(config: ToyRunConfig) -> ToyConfig:
         optimizer_settings=settings,
         batch_size=config.training.batch_size,
         val_fraction=config.training.val_fraction,
+        val_split=config.training.val_split,
     )
 
 
@@ -1302,6 +1334,7 @@ def resolved_from_toy_config(toy: ToyConfig) -> dict[str, Any]:
                 "loss": toy.loss,
                 "batch_size": toy.batch_size,
                 "val_fraction": toy.val_fraction,
+                "val_split": toy.val_split,
             },
             "optimizer": {
                 "name": toy.optimizer,
