@@ -1827,14 +1827,77 @@ def judge_part5(out: dict) -> dict:
     }
 
 
+HIGH_LOOP_THROTTLES = tuple(round(0.41 + 0.01 * i, 2) for i in range(20))  # 0.41 .. 0.60
+HIGH_MONZA_THROTTLES = tuple(round(0.405 + 0.005 * i, 3) for i in range(40))  # 0.405 .. 0.60
+
+
+def extend_part5(part: dict) -> dict:
+    """Post hoc, decided after the drives: (1) every sweep whose top throttle 0.40 still ended
+    without a crash or stall (only time-outs) is swept on to 0.60, so its window is measured and not
+    cut off; the verdicts are then judged again on the joined sweep. (2) One stalled car of the old
+    neuron with drag x 0.5 at throttle 0.12: how far it turned and how fast it went, to check that a
+    stall at low throttle is the car turning on the spot."""
+    out = {"note": "post hoc: the first sweeps' top throttle censored these", "extended": {}}
+    verdicts_after = {}
+    for car_key, car in part["cars"].items():
+        change = (
+            None if car_key == "physics v1" else (car_key.split()[0], float(car_key.split("x")[1]))
+        )
+        joined = dict(car)
+        for key, driver, track_name, high in (
+            ("old_loop", "old", LOOP, HIGH_LOOP_THROTTLES),
+            ("old_monza", "old", MONZA, HIGH_MONZA_THROTTLES),
+            ("rays_30_monza", "rays_30", MONZA, HIGH_MONZA_THROTTLES),
+        ):
+            if key not in car:
+                continue
+            top = car[key][-1]
+            if top["crashed"] + top["stalled"] > 0:
+                continue
+            addition, weight = (None, 0.0) if driver == "old" else ("rays_30", RAYS_30_WEIGHT)
+            rows = drive_with(
+                [steering_network(addition, weight, t) for t in high], track_name, car_of(change)
+            )
+            more = [{"throttle": t, **r} for t, r in zip(high, rows, strict=True)]
+            joined[key] = car[key] + more
+            joined[f"{key}_summary"] = window_of(joined[key])
+            out["extended"][f"{car_key} {key}"] = {
+                "rows": more,
+                "summary": joined[f"{key}_summary"],
+            }
+            print(f"  extend  {car_key} {key}: {joined[f'{key}_summary']}")
+        verdicts_after[car_key] = verdicts(joined)
+    out["verdicts"] = verdicts_after
+
+    track = load(LOOP)
+    world = World(track, rules(track), car_of(("drag", 0.5)))
+    s0, lateral = exam_starts(track.length)
+    world.reset(s0=s0, lateral=lateral)
+    rec = run_episode(world, MLPPolicy(steering_network(None, 0.0, 0.12)))
+    stalled = [i for i in range(10) if STATUS_NAMES[int(rec.status[i])] == "stalled"]
+    if stalled:
+        car = stalled[0]
+        alive = np.flatnonzero(rec.alive[:, car])
+        psi = np.unwrap(rec.psi[alive, car])
+        out["stall_look"] = {
+            "start_index": car,
+            "time_s": round(float(len(alive) * world.dt), 2),
+            "turned_rad": round(float(abs(psi[-1] - psi[0])), 2),
+            "max_speed_m_s": round(float(rec.v[alive, car].max()), 2),
+            "progress_m": round(float(rec.progress[-1, car]), 1),
+        }
+    return out
+
+
 def figure_part5(part: dict) -> None:
     """Conclusion × car: held (green), broke (red), not driven (grey)."""
     import matplotlib.pyplot as plt
     from matplotlib.colors import ListedColormap
 
-    cars = list(part["verdicts"])
+    judged = part.get("extension", {}).get("verdicts", part["verdicts"])
+    cars = list(judged)
     grid = np.array(
-        [[{True: 2, False: 0, None: 1}[part["verdicts"][c][k]] for c in cars] for k in CONCLUSIONS]
+        [[{True: 2, False: 0, None: 1}[judged[c][k]] for c in cars] for k in CONCLUSIONS]
     )
     fig, ax = plt.subplots(figsize=(11, 2.9))
     ax.imshow(grid, cmap=ListedColormap(["#d9534f", "#cccccc", "#5cb85c"]), vmin=0, vmax=2)
@@ -2036,6 +2099,11 @@ def main() -> None:
     parser.add_argument(
         "--physics", action="store_true", help="part 5's changed-car drives (L1.5, about 25 min)"
     )
+    parser.add_argument(
+        "--physics-extend",
+        action="store_true",
+        help="part 5, post hoc: sweep on above 0.40 where only time-outs were left, and a stall",
+    )
     parser.add_argument("--figures", action="store_true", help="draw the figures (matplotlib)")
     args = parser.parse_args()
 
@@ -2076,6 +2144,11 @@ def main() -> None:
         write_results(results)
     if args.physics:
         results["parts"][PART5] = drive_part5()
+        write_results(results)
+    if args.physics_extend:
+        if PART5 not in results["parts"]:
+            raise SystemExit("run --physics first")
+        results["parts"][PART5]["extension"] = extend_part5(results["parts"][PART5])
         write_results(results)
     if args.figures:
         if part.get("drive") and part.get("baselines"):

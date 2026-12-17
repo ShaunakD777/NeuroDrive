@@ -678,3 +678,9 @@ v1's values are realistic, and the engine's acceleration, which is not varied.
 3. **Replay** the braking driver's first failure under the first change that breaks C3.
 
 Command: `uv run python scripts/study_s1c.py --physics`.
+4. **Post hoc extension** (added 2026-12-17 after the drives, before its runs): with drag × 2 a
+   fixed throttle of 0.40, the sweep's top, still only timed out, so those windows were cut off.
+   Every sweep whose top row had no crash or stall is swept on to 0.60, and C1 to C4 are judged
+   again on the joined sweep. One stalled car (old neuron, drag × 0.5, throttle 0.12) is looked at
+   to check that a stall at low throttle means the car turning on the spot. Command:
+   `--physics-extend`.
