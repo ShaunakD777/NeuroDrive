@@ -104,7 +104,7 @@ Proposed study: S2d (activations, continued). These are toy tasks, so training i
 | ID | Task | Limitation it clears | From | Effect | Size | Status | Verified on / notes |
 |---|---|---|---|---|---|---|---|
 | L3.1 | Repeat the activation study with He initialisation for ReLU | ReLU was judged with starting weights meant for tanh | 3.9, S2b | Medium | S | ✅ | 2026-12-17: [S2d part 1](studies/S2d.md), commit `limitation L3.1: ...` on `limitations-phase-3`. ReLU/Xavier reproduced all 240 S2b runs; 300 He runs at 5 rates. He starts as the Xavier network times K = 2.4–17 (same dead neurons, exact) and lowers ρ 2.2–6.4 times. XOR: He as good or better (3 times at depth 3; 4 of 10 solved at rate 3, depth 5, against 0). Sine: He 6.5–29 times worse at its best rate (larger first-layer weights move the kinks slowly; it diverges at 0.1). S2b's "ReLU fits sine best" holds with Xavier only. H5, H7, H8 failed |
-| L3.2 | Give sigmoid larger learning rates and more epochs | Its best rate sat at the edge of the grid in 5 of 6 cases; plateaus may end later | 3.9, S2b | Medium | M | ☐ | |
+| L3.2 | Give sigmoid larger learning rates and more epochs | Its best rate sat at the edge of the grid in 5 of 6 cases; plateaus may end later | 3.9, S2b | Medium | M | ◐ | |
 | L3.3 | Add widths, minibatches and more seeds | One width per task, full batch, 10 seeds | 3.9, S2b | Medium | M | ☐ | |
 | L3.4 | Find settings that solve two spirals | The default config was never checked to solve it | 3.7 | Low | S | ☐ | |
 

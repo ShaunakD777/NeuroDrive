@@ -159,3 +159,49 @@ there.
 - He lowers ρ (the first layer gets relatively less gradient), as the homogeneity argument
   predicts, by about c_out / c₁.
 - Uncertain: He's best XOR rate at depth 1 and 3 was the top of the grid (3); one width per task.
+
+---
+
+## Part 2 — Sigmoid with larger rates and ten times the epochs (limitation L3.2)
+
+### Question and hypotheses
+
+**Question.** In S2b, sigmoid's best learning rate was the largest on the grid in 5 of 6 cases,
+so the grid may have stopped too early, and the plateaus of the deep sigmoid networks might end
+after more than 3,000 epochs. With larger rates and ten times the epochs, does sigmoid catch up,
+and does S2b's depth gap survive?
+
+**What theory says.** Sigmoid's slope is at most 1/4, so each sigmoid layer passes back at most a
+quarter of the learning signal: with one hidden layer the gradient reaching the first layer is
+about a quarter of tanh's, so sigmoid's "right" rate should be roughly four times tanh's. With
+five layers the first layer gets about (1/4)⁵ ≈ 1/1,000 of the signal (S2b measured ρ = 0.0006 to
+0.0008). A larger rate scales every layer's step by the same factor, so it cannot fix the
+*ratio*: the last layers, which already get a full signal, diverge before the first layers move.
+More epochs give more steps, but on a plateau each step moves almost nothing.
+
+**Hypotheses** (written before any run of part 2):
+
+- **H9 (reproduction).** At epoch 3,000, S2b's four rates give S2b's sigmoid numbers exactly (loss,
+  epochs to 0.01 when within 3,000, ρ).
+- **H10 (the grid now brackets the best).** In every (task, depth), the best rate at 3,000 epochs
+  is not the largest of the seven: the top rate is worse or diverges.
+- **H11 (depth 1 gets faster).** At depth 1 the best rate at 3,000 epochs lies above S2b's grid on
+  at least one task, and solves 10 of 10 seeds on both tasks.
+- **H12 (the depth gap survives the rates).** At 3,000 epochs, depth-5 sigmoid at its best rate
+  has a median loss at least 10 times S2b's tanh at depth 5 on both tasks.
+- **H13 (patience rescues depth 3).** By 30,000 epochs, depth-3 sigmoid at its best rate solves at
+  least 8 of 10 seeds on both tasks.
+- **H14 (deep XOR stays stuck).** By 30,000 epochs, depth-5 sigmoid solves at most 5 of 10 XOR
+  seeds at every rate.
+- **H15 (ten times the budget is not enough).** At 30,000 epochs, depth-5 sigmoid's median loss at
+  its best rate is still above S2b's tanh at depth 5 after 3,000 epochs, on both tasks.
+
+### What changed versus what was held fixed
+
+- **Changed:** three rates above S2b's grid (sine 1, 3, 10; XOR 10, 30, 100) and the budget, 30,000
+  epochs with the loss kept after 3,000, 10,000 and 30,000. Sigmoid only: 2 tasks × 3 depths × 7
+  rates × 10 seeds = 420 runs.
+- **Held fixed:** everything else of S2b (data, widths, outputs, Xavier, zero biases, MSE, full
+  batch, seeds 0–9, measures, statistics). "Best rate" is chosen per checkpoint by the lowest
+  median loss there (ties: the smaller rate).
+- **Reproduce:** `uv run python scripts/study_s2d.py --sigmoid`.

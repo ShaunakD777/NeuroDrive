@@ -113,3 +113,27 @@ def test_kinks_worked_example(study):
     net = init_network(spec, make_rng(0))
     net = type(net)(spec, [np.array([[2.0], [-1.0]]), net.weights[1]], [np.ones(2), net.biases[1]])
     np.testing.assert_allclose(s2d.kinks(net), [-0.5, 1.0])
+
+
+def test_a_longer_run_passes_through_the_shorter_one(study):
+    """Part 2 reads S2b's 3,000-epoch result at epoch 3,000 of a longer run: the same numbers."""
+    s2d, _ = study
+    key = {"task": "xor", "depth": 3, "activation": "sigmoid", "lr": 3.0, "seed": 1}
+    short = s2d.run_one({**key, "epochs": 50})
+    long = s2d.run_one({**key, "epochs": 120, "loss_at": (50, 120)})
+    assert long["loss_at"]["50"] == short["final_loss"]
+    assert long["rho"] == short["rho"]
+
+
+def test_best_rate_at_a_checkpoint(study):
+    """The lowest median at the chosen epoch wins; a tie goes to the smaller rate."""
+    s2d, _ = study
+
+    def cond(m3, m30):
+        return {"loss_at": {"3000": {"median": m3}, "30000": {"median": m30}}}
+
+    conditions = {"t|1|0.1": cond(0.5, 0.2), "t|1|1.0": cond(0.1, 0.2), "t|1|10.0": cond(0.3, 0.01)}
+    assert s2d.best_rate_at(conditions, "t|1", (0.1, 1.0, 10.0), 3000) == 1.0
+    assert s2d.best_rate_at(conditions, "t|1", (0.1, 1.0, 10.0), 30000) == 10.0
+    conditions["t|1|10.0"] = cond(0.1, 0.01)
+    assert s2d.best_rate_at(conditions, "t|1", (0.1, 1.0, 10.0), 3000) == 1.0

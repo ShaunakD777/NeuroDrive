@@ -3,6 +3,7 @@
 Run from the repository root:
 
     uv run python scripts/study_s2d.py --he                 # part 1 (L3.1): ReLU with He
+    uv run python scripts/study_s2d.py --sigmoid            # part 2 (L3.2): sigmoid's rates
     uv run --with matplotlib python scripts/study_s2d.py --figures   # redraw from the results
 
 S2b (task 3.9) trained small networks on the toy tasks sine and XOR with full-batch gradient
@@ -11,7 +12,8 @@ activations sigmoid, tanh, ReLU and linear at depths 1, 3 and 5. S2d repeats it 
 changed at a time, one part per limitation of Phase 3:
 
 * part 1 (L3.1): ReLU with He starting weights beside ReLU with Xavier, S2b's rates plus one
-  smaller rate.
+  smaller rate;
+* part 2 (L3.2): sigmoid at S2b's rates plus three larger ones, for 30,000 epochs.
 
 One function, ``run_one``, trains every run: with S2b's settings it is S2b's ``run_one`` (a guard
 test checks that), and it also takes a starting-weight scheme, a width, a batch size and a longer
@@ -493,6 +495,130 @@ def run_part1_posthoc(workers: int, best: dict) -> dict:
     return out
 
 
+# ── part 2 (L3.2): sigmoid with larger rates and ten times the epochs ──────────────────────
+
+PART2_LRS = {
+    "sine": (0.01, 0.03, 0.1, 0.3, 1.0, 3.0, 10.0),
+    "xor": (0.1, 0.3, 1.0, 3.0, 10.0, 30.0, 100.0),
+}
+PART2_EPOCHS = 30_000
+PART2_CHECKPOINTS = (3000, 10_000, 30_000)
+
+
+def part2_keys() -> list[dict]:
+    return [
+        {
+            "task": task,
+            "depth": depth,
+            "activation": "sigmoid",
+            "lr": lr,
+            "seed": seed,
+            "epochs": PART2_EPOCHS,
+            "loss_at": PART2_CHECKPOINTS,
+        }
+        for task in TASKS
+        for depth in DEPTHS
+        for lr in PART2_LRS[task]
+        for seed in SEEDS
+    ]
+
+
+def best_rate_at(conditions: dict, prefix: str, lrs, epoch: int) -> float:
+    """The rate with the lowest median loss after ``epoch`` epochs (ties: the smaller rate)."""
+
+    def score(lr):
+        return (conditions[f"{prefix}|{lr}"]["loss_at"][str(epoch)]["median"], lr)
+
+    return min(lrs, key=score)
+
+
+def run_part2(workers: int) -> dict:
+    runs = run_all(part2_keys(), workers)
+    old = s2b_runs("sigmoid")
+    compared = mismatched = 0
+    for r in runs:
+        k = (r["task"], r["depth"], r["lr"], r["seed"])
+        if k not in old:
+            continue
+        compared += 1
+        o = old[k]
+        at3000 = r["loss_at"]["3000"]
+        first = r["epochs_to_threshold"]
+        same = (
+            sig(at3000) == o["final_loss"]
+            and sig(r["rho"]) == o["rho"]
+            and (first if first is not None and first <= EPOCHS else None)
+            == o["epochs_to_threshold"]
+        )
+        mismatched += not same
+    groups = group(runs, ("task", "depth", "lr"))
+    conditions = {k: summarise(v) for k, v in groups.items()}
+    best = {
+        f"{t}|{d}|{e}": best_rate_at(conditions, f"{t}|{d}", PART2_LRS[t], e)
+        for t in TASKS
+        for d in DEPTHS
+        for e in PART2_CHECKPOINTS
+    }
+    part = {
+        "design": {
+            "lrs": {t: list(v) for t, v in PART2_LRS.items()},
+            "epochs": PART2_EPOCHS,
+            "checkpoints": list(PART2_CHECKPOINTS),
+            "depths": list(DEPTHS),
+            "seeds": list(SEEDS),
+            "widths": {t: S2B[t]["width"] for t in TASKS},
+        },
+        "reproduction": {"compared": compared, "mismatched": mismatched},
+        "conditions": conditions,
+        "best_lr": best,
+        "s2b_reference": {
+            f"{t}|{d}|{a}": s2b_best(t, d, a)
+            for t in TASKS
+            for d in DEPTHS
+            for a in ("tanh", "sigmoid")
+        },
+    }
+    part["hypotheses"] = judge_part2(part)
+    return as_json(part)
+
+
+def judge_part2(p: dict) -> dict:
+    c, best, ref = p["conditions"], p["best_lr"], p["s2b_reference"]
+
+    def at(t, d, e, lr=None):
+        lr = best[f"{t}|{d}|{e}"] if lr is None else lr
+        return c[f"{t}|{d}|{lr}"]["loss_at"][str(e)]
+
+    inside = {f"{t}|{d}": best[f"{t}|{d}|3000"] != PART2_LRS[t][-1] for t in TASKS for d in DEPTHS}
+    above = {t: best[f"{t}|1|3000"] > S2B[t]["lrs"][-1] for t in TASKS}
+    solved_d1 = {t: at(t, 1, 3000)["solved"] for t in TASKS}
+    gap = {t: at(t, 5, 3000)["median"] / ref[f"{t}|5|tanh"]["median_final_loss"] for t in TASKS}
+    d3 = {t: at(t, 3, PART2_EPOCHS)["solved"] for t in TASKS}
+    xor5 = max(at("xor", 5, PART2_EPOCHS, lr)["solved"] for lr in PART2_LRS["xor"])
+    gap30 = {
+        t: at(t, 5, PART2_EPOCHS)["median"] / ref[f"{t}|5|tanh"]["median_final_loss"] for t in TASKS
+    }
+    return {
+        "H9_reproduction": {"holds": p["reproduction"]["mismatched"] == 0, **p["reproduction"]},
+        "H10_grid_brackets": {"holds": all(inside.values()), "best_not_top": inside},
+        "H11_depth1_faster": {
+            "holds": any(above.values()) and all(v == 10 for v in solved_d1.values()),
+            "best_above_s2b_grid": above,
+            "solved_at_3000": solved_d1,
+        },
+        "H12_depth5_gap_at_3000": {
+            "holds": all(g >= 10 for g in gap.values()),
+            "sigmoid_over_tanh": gap,
+        },
+        "H13_depth3_with_patience": {"holds": all(v >= 8 for v in d3.values()), "solved": d3},
+        "H14_xor_depth5_stuck": {"holds": xor5 <= 5, "most_solved_at_any_rate": xor5},
+        "H15_still_behind_tanh": {
+            "holds": all(g > 1 for g in gap30.values()),
+            "sigmoid_30000_over_tanh_3000": gap30,
+        },
+    }
+
+
 # ── figures ─────────────────────────────────────────────────────────────────────────────────
 
 # Categorical slots of the dataviz reference palette (light), as in S2b's figures.
@@ -540,6 +666,49 @@ def figure_part1(p: dict) -> None:
     plt.close(fig)
 
 
+def figure_part2(p: dict) -> None:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    c = p["conditions"]
+    shades = {3000: "#9ec5f0", 10_000: "#4d94e0", 30_000: "#1a4f8f"}
+    fig, axes = plt.subplots(2, 3, figsize=(13, 6.5), sharey="row")
+    for row, t in enumerate(TASKS):
+        lrs = PART2_LRS[t]
+        for col, d in enumerate(DEPTHS):
+            ax = axes[row, col]
+            for e in PART2_CHECKPOINTS:
+                med = [c[f"{t}|{d}|{lr}"]["loss_at"][str(e)]["median"] for lr in lrs]
+                med = [m if isinstance(m, float) else np.nan for m in med]
+                ax.plot(lrs, med, color=shades[e], marker="o", lw=2, label=f"sigmoid, {e:,} epochs")
+            tanh = p["s2b_reference"][f"{t}|{d}|tanh"]
+            ax.axhline(
+                tanh["median_final_loss"],
+                color="#eb6834",
+                lw=1.2,
+                ls=":",
+                label="S2b tanh, 3,000 epochs",
+            )
+            ax.axvspan(S2B[t]["lrs"][0], S2B[t]["lrs"][-1], color="#f2f2f2", zorder=0)
+            ax.axhline(THRESHOLD, color="#888", lw=1, ls="--")
+            ax.set_xscale("log")
+            ax.set_yscale("log")
+            ax.set_title(f"{t}, {d} hidden layer{'s' if d > 1 else ''}")
+            ax.grid(True, which="major", color="#e5e5e5", lw=0.8)
+            if col == 0:
+                ax.set_ylabel("median loss (log)")
+            if row == 1:
+                ax.set_xlabel("learning rate (log; grey = S2b's grid); missing = diverged")
+            if row == 0 and col == 0:
+                ax.legend(frameon=False, fontsize=8)
+    fig.suptitle("S2d part 2: sigmoid at larger rates, after 3,000, 10,000 and 30,000 epochs")
+    fig.tight_layout()
+    fig.savefig(FIGURES_DIR / "s2d_part2_sigmoid.png", dpi=130)
+    plt.close(fig)
+
+
 # ── main ────────────────────────────────────────────────────────────────────────────────────
 
 
@@ -548,6 +717,9 @@ def main() -> None:
     parser.add_argument("--he", action="store_true", help="part 1 (L3.1): ReLU with He")
     parser.add_argument(
         "--he-posthoc", action="store_true", help="part 1's post hoc look at the kinks (sine)"
+    )
+    parser.add_argument(
+        "--sigmoid", action="store_true", help="part 2 (L3.2): sigmoid, larger rates, 30,000 epochs"
     )
     parser.add_argument("--figures", action="store_true", help="draw the figures")
     parser.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 1))
@@ -561,7 +733,9 @@ def main() -> None:
     if args.he_posthoc:
         part = results["part1_relu_he"]
         part["post_hoc_kinks"] = as_json(run_part1_posthoc(args.workers, part["best_lr"]))
-    if args.he or args.he_posthoc:
+    if args.sigmoid:
+        results["part2_sigmoid_rates"] = run_part2(args.workers)
+    if args.he or args.he_posthoc or args.sigmoid:
         text = json.dumps(results, indent=1) + "\n"
         RESULTS_FILE.write_text(text, encoding="utf-8", newline="\n")
     for key, part in results.items():
@@ -571,6 +745,8 @@ def main() -> None:
         FIGURES_DIR.mkdir(parents=True, exist_ok=True)
         if "part1_relu_he" in results:
             figure_part1(results["part1_relu_he"])
+        if "part2_sigmoid_rates" in results:
+            figure_part2(results["part2_sigmoid_rates"])
         print(f"figures written to {FIGURES_DIR}")
 
 
