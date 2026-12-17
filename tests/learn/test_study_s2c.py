@@ -66,3 +66,34 @@ def test_side_sensitivity_worked_example(study):
     pop = wired([-0.2, -0.4, 0.4, 0.2])
     obs = np.array([0.5, 0.5, 1.0, 0.5, 0.5, 0.0, 0.0])  # -0.1 - 0.2 + 0.2 + 0.1 = 0
     assert s2c.side_sensitivity(pop, 0, obs) == pytest.approx(0.3, abs=1e-12)
+
+
+def test_batched_steer_sensitivities_equal_the_views_one_at_a_time(study):
+    from neurodrive.explain.sensitivity import sensitivity
+
+    s2c, _ = study
+    network = s2c.brains(4).network(5)
+    obs = np.random.default_rng(0).uniform(0, 1, size=(6, 7))
+    batched = s2c.steer_sensitivities(network, obs)
+    for t in range(6):
+        assert np.allclose(batched[t], sensitivity(network, obs[t])[0], atol=1e-12)
+
+
+def test_whole_drive_wiring_worked_example(study):
+    s2c, _ = study
+    # steer = tanh(h1 - h2), h1 = tanh(x0), h2 = tanh(10 x0 - 5), x0 the +60 degree ray.
+    # d steer / d x0 has the sign of (1 - h1^2) - 10 (1 - h2^2): at x0 = 0 it is
+    # 1 - 10 * 0.00018 > 0 (wrong for a left ray), at x0 = 0.5 it is 0.79 - 10 < 0 (right).
+    w1 = np.zeros((2, 7))
+    w1[0, 0], w1[1, 0] = 1.0, 10.0
+    w2 = np.array([[1.0, -1.0], [0.0, 0.0]])
+    spec = NetworkSpec((7, 2, 2), hidden_activation="tanh", output_activation="tanh")
+    network = Network(spec, [w1, w2], [np.array([0.0, -5.0]), np.zeros(2)])
+    obs = np.zeros((5, 7))
+    obs[:, 0] = [0.0, 0.0, 0.5, 0.5, 0.0]
+    w = s2c.drive_wiring(network, obs)
+    assert w["share_right"] == [0.4, 0.0, 0.0, 0.0]  # rays with s = 0 are not wired right
+    assert w["flips"] == [2, 0, 0, 0] and not w["steady"]
+    assert w["whole_drive_right"] == 0  # right at 2 of 5 steps is not "more than half"
+    always = s2c.drive_wiring(wired([-0.2, -0.4, 0.4, 0.2]).network(0), obs)
+    assert always["whole_drive_right"] == 4 and always["steady"]

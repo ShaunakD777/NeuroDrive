@@ -3,6 +3,7 @@
 Run from the repository root:
 
     uv run python scripts/study_s2c.py --grid                         # part 1 (L2.3)
+    uv run python scripts/study_s2c.py --wiring                       # part 2 (L2.4)
     uv run --with matplotlib python scripts/study_s2c.py --figures    # redraw from the results
 
 Study S2a drove 2,000 untrained [7, 16, 16, 2] networks ("random brains") on ``train_loop_01``,
@@ -13,6 +14,9 @@ with its predictions written into ``docs/studies/S2c.md`` before its runs:
   ReLU, sigmoid) and starting-weight scheme (Xavier, He, uniform 0.5), with tanh outputs. Seed s,
   car c gets the c-th network of the seed's "init" stream and the seed's random start, exactly as
   in S2a, so tanh with Xavier must give S2a's numbers again (checked before anything else).
+* part 2 (``--wiring``, L2.4): for S2a's own 2,000 tanh/Xavier brains, the signs of steer's
+  sensitivity to the four side rays at every step of every moving brain's drive, not only at its
+  last decision.
 
 Everything is deterministic and independent of ``--workers``. The numbers go to
 ``docs/studies/S2c_results.json`` (one key per part, a part never changes another's); figures to
@@ -42,8 +46,10 @@ from study_s2a import (
     summarise,
 )
 
+from neurodrive.core.nn.backward import backward
 from neurodrive.core.nn.forward import forward
 from neurodrive.core.nn.init import init_population
+from neurodrive.core.nn.network import Network
 from neurodrive.core.nn.population import Population
 from neurodrive.core.nn.spec import NetworkSpec
 from neurodrive.core.rng import child_rng, make_rng
@@ -286,6 +292,137 @@ def judge_part1(configs: dict, reproduced: bool) -> dict:
     }
 
 
+# ── part 2: the wiring over the whole drive (L2.4) ─────────────────────────────────────────
+
+
+def steer_sensitivities(network: Network, observations: np.ndarray) -> np.ndarray:
+    """Steer's exact sensitivity to every input at each of ``observations`` (shape (n, 7)), in
+    one batched forward and backward pass: row t is ``sensitivity(network, observations[t])[0]``.
+    """
+    trace = forward(network, observations)
+    grad = np.zeros_like(trace.output)
+    grad[:, 0] = 1.0  # G = e_steer on every row
+    return backward(network, trace, grad).inputs
+
+
+def right_signs(s: np.ndarray) -> np.ndarray:
+    """For sensitivities ``s`` (n, 7): whether each side ray is wired to avoid walls, (n, 4) in
+    the order +60, +30, -30, -60 degrees (s < 0 for a left ray, s > 0 for a right ray)."""
+    return np.concatenate([s[:, list(LEFT_RAYS)] < 0, s[:, list(RIGHT_RAYS)] > 0], axis=1)
+
+
+def drive_wiring(network: Network, observations: np.ndarray) -> dict:
+    """One brain's wiring over its drive: each ray's share of steps wired right, the whole-drive
+    count (rays right at more than half the steps), the sign changes, and each ray's median |s|."""
+    s = steer_sensitivities(network, observations)
+    right = right_signs(s)
+    share = right.mean(axis=0)
+    flips = np.count_nonzero(right[1:] != right[:-1], axis=0)
+    size = np.median(np.abs(s[:, list(SIDE_RAYS)]), axis=0)
+    return {
+        "share_right": [round(float(v), 4) for v in share],
+        "whole_drive_right": int(np.sum(share > 0.5)),
+        "flips": [int(v) for v in flips],
+        "median_abs_s": [round(float(v), 5) for v in size],
+        "steady": bool(flips.sum() == 0),
+    }
+
+
+def wiring_seed(seed: int) -> list[dict]:
+    """Every moving base brain of one seed: S2a's description plus its whole-drive wiring."""
+    if TRACK not in _TRACKS:
+        _TRACKS[TRACK] = load_track(TRACK)
+    rec, population, dt = drive(_TRACKS[TRACK], seed)
+    cars = []
+    for i in range(N_CARS):
+        car = describe_car(rec, population, dt, seed, i)
+        if not car["moved"]:
+            continue
+        car.update(drive_wiring(population.network(i), rec.observation[: car["steps"], i]))
+        cars.append(car)
+    return cars
+
+
+def run_part2(workers: int) -> dict:
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        cars = [c for seed_cars in pool.map(wiring_seed, SEEDS) for c in seed_cars]
+    crashed = [c for c in cars if c["status"] == "crashed"]
+    long = [c for c in cars if c["status"] in ("timeout", "finished")]
+    ended = crashed + long  # the cars S2a read at their last decision
+    flipping, steady_rays = [], []
+    for c in cars:
+        for k in range(4):
+            (flipping if c["flips"][k] else steady_rays).append(c["median_abs_s"][k])
+    shares = [v for c in cars for v in c["share_right"]]
+    part = {
+        "track": TRACK,
+        "movers": len(cars),
+        "steps": sum(c["steps"] for c in cars),
+        "steady": sum(c["steady"] for c in cars),
+        "rays_flipping": len(flipping),
+        "ray_flips_per_car_histogram": [
+            sum(sum(c["flips"][k] > 0 for k in range(4)) == j for c in cars) for j in range(5)
+        ],
+        "flips_quartiles_of_flipping_rays": quartiles(
+            [c["flips"][k] for c in cars for k in range(4) if c["flips"][k]]
+        ),
+        "median_abs_s_flipping_rays": round(float(np.median(flipping)), 5) if flipping else None,
+        "median_abs_s_steady_rays": round(float(np.median(steady_rays)), 5),
+        "share_right_histogram": np.histogram(shares, bins=10, range=(0, 1))[0].tolist(),
+        "share_right_strictly_between": sum(0 < v < 1 for v in shares),
+        "ended": len(ended),
+        "last_equals_whole_drive": sum(c["right_signs"] == c["whole_drive_right"] for c in ended),
+        "crash_histogram_last_decision": [
+            sum(c["right_signs"] == k for c in crashed) for k in range(5)
+        ],
+        "crash_histogram_whole_drive": [
+            sum(c["whole_drive_right"] == k for c in crashed) for k in range(5)
+        ],
+        "coin_flip_histogram": [round(len(crashed) * m / 16, 1) for m in (1, 4, 6, 4, 1)],
+        "crash_mean_whole_drive": round(
+            float(np.mean([c["whole_drive_right"] for c in crashed])), 3
+        ),
+        "long_drivers": [
+            {
+                k: c[k]
+                for k in (
+                    "seed",
+                    "car",
+                    "status",
+                    "steps",
+                    "right_signs",
+                    "whole_drive_right",
+                    "share_right",
+                    "flips",
+                )
+            }
+            for c in long
+        ],
+        "long_whole_drive_three_or_more": sum(c["whole_drive_right"] >= 3 for c in long),
+        "steady_by_status": {
+            st: [
+                sum(c["steady"] for c in cars if c["status"] == st),
+                sum(c["status"] == st for c in cars),
+            ]
+            for st in ("stalled", "crashed", "timeout", "finished")
+        },
+    }
+    part["hypotheses"] = judge_part2(part)
+    return part
+
+
+def judge_part2(p: dict) -> dict:
+    """Each prediction of part 2 (S2c.md), judged on the numbers. True = supported."""
+    flipping, steady = p["median_abs_s_flipping_rays"], p["median_abs_s_steady_rays"]
+    return {
+        "H8_signs_are_steady": p["steady"] >= 0.7 * p["movers"],
+        "H9_the_last_decision_is_typical": p["last_equals_whole_drive"] >= 0.9 * p["ended"],
+        "H10_s2a_h4_holds_over_the_drive": abs(p["crash_mean_whole_drive"] - 2) <= 0.2
+        and p["long_whole_drive_three_or_more"] >= 12,
+        "H11_flipping_rays_are_weak": flipping is not None and flipping < 0.25 * steady,
+    }
+
+
 # ── figures ────────────────────────────────────────────────────────────────────────────────
 
 
@@ -327,12 +464,51 @@ def figure_part1(part: dict) -> None:
     plt.close(fig)
 
 
+def figure_part2(part: dict) -> None:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 4.2))
+    x = np.arange(5)
+    ax1.bar(
+        x - 0.27,
+        part["crash_histogram_last_decision"],
+        0.27,
+        color="#1f77b4",
+        label="at the last decision (S2a)",
+    )
+    ax1.bar(
+        x, part["crash_histogram_whole_drive"], 0.27, color="#d9534f", label="over the whole drive"
+    )
+    ax1.bar(
+        x + 0.27, part["coin_flip_histogram"], 0.27, color="#bdbdbd", label="four fair coin flips"
+    )
+    ax1.set_xticks(x)
+    ax1.set_xlabel("side-ray signs wired to avoid walls (of 4)")
+    ax1.set_ylabel(f"crashed brains (of {sum(part['crash_histogram_whole_drive'])})")
+    ax1.set_title("Crashers' wiring, read once or over the drive")
+    ax1.legend(fontsize=8)
+    edges = np.linspace(0, 1, 11)
+    ax2.bar(edges[:-1] + 0.05, part["share_right_histogram"], 0.09, color="#7f7f7f")
+    ax2.set_yscale("log")
+    ax2.set_xlabel("share of a drive's steps at which a ray is wired right")
+    ax2.set_ylabel("rays of moving brains (log scale)")
+    ax2.set_title("A ray's sign rarely changes during a drive")
+    fig.tight_layout()
+    FIGURES_DIR.mkdir(parents=True, exist_ok=True)
+    fig.savefig(FIGURES_DIR / "s2c_part2_wiring.png", dpi=130)
+    plt.close(fig)
+
+
 # ── main ───────────────────────────────────────────────────────────────────────────────────
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--grid", action="store_true", help="part 1 (L2.3): the 3 x 3 grid")
+    parser.add_argument("--wiring", action="store_true", help="part 2 (L2.4): whole-drive wiring")
     parser.add_argument("--figures", action="store_true", help="draw the figures")
     parser.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 1))
     args = parser.parse_args()
@@ -342,12 +518,19 @@ def main() -> None:
         results = json.loads(RESULTS_FILE.read_text(encoding="utf-8"))
     if args.grid:
         results["part1_activations_inits"] = run_part1(args.workers)
-        RESULTS_FILE.write_text(json.dumps(results, indent=1) + "\n", encoding="utf-8")
+    if args.wiring:
+        results["part2_whole_drive_wiring"] = as_json(run_part2(args.workers))
+    if args.grid or args.wiring:
+        text = json.dumps(results, indent=1) + "\n"
+        RESULTS_FILE.write_text(text, encoding="utf-8", newline="\n")
     for key, part in results.items():
         if "hypotheses" in part:
             print(key, json.dumps(part["hypotheses"], indent=1))
     if args.figures and "part1_activations_inits" in results:
         figure_part1(results["part1_activations_inits"])
+    if args.figures and "part2_whole_drive_wiring" in results:
+        figure_part2(results["part2_whole_drive_wiring"])
+    if args.figures:
         print(f"figures written to {FIGURES_DIR}")
 
 

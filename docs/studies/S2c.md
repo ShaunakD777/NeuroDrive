@@ -163,3 +163,49 @@ that has made up its mind before looking. A learner starting there must first ma
 sensitive to its inputs at all, which is part of why sigmoid networks learned slowly in S2b. He
 initialisation does what it was made for: it gives ReLU brains the input-sensitivity tanh brains
 have with Xavier.
+
+---
+
+## Part 2 — The wiring over the whole drive (limitation L2.4)
+
+### Question and hypotheses
+
+**Question.** S2a read a brain's "wiring" (whether steer's sensitivity to each of the four side
+rays has the sign that avoids walls) once, at its last decision, and found crashers wired like four
+coin flips and long drivers wired right. Is that one reading typical of the whole drive, or do the
+signs change as the inputs change?
+
+**Measures.** For S2a's own 2,000 tanh/Xavier brains on `train_loop_01`, for every brain that
+moved and every step t of its drive: s_k(t), steer's exact sensitivity to side ray k (+60°, +30°,
+−30°, −60°), and whether it is wired right (s < 0 for a left ray, s > 0 for a right ray). Per
+brain and ray: the share of steps wired right and the number of sign changes. A brain's
+**whole-drive wiring** is the number of rays wired right at more than half of its steps (0 to 4);
+a brain is **steady** if no ray ever changes sign. Example: a ray wired right at steps 3 and 4 of
+5 has a share of 0.4 and 2 sign changes, and does not count towards the whole-drive wiring.
+
+**Why signs might change.** A tanh network's sensitivity is a sum over paths through the hidden
+neurons, each weighted by the slopes (1 − h²) of the neurons on it. When the inputs change, the
+slopes change, and a ray whose paths nearly cancel can change sign. A ray with a large |s| is
+dominated by a few paths and should keep its sign.
+
+**Hypotheses** (written before any run of part 2):
+
+- **H8 (signs are steady).** At least 70 % of the moving brains keep all four signs at every step
+  of their drive.
+- **H9 (the last decision is typical).** For at least 90 % of the brains S2a read (crashed,
+  timeout, finished), the number of rays wired right at the last decision equals the whole-drive
+  wiring.
+- **H10 (S2a's H4 holds over the drive).** Crashers' whole-drive wiring averages 2 ± 0.2 rays
+  right (four coin flips: 2), and at least 12 of the 14 long drivers have 3 or 4 rays right over
+  the drive (S2a at the last decision: 13).
+- **H11 (the rays that change sign are weak ones).** The median |s| of rays that change sign at
+  least once is under a quarter of the median |s| of rays that never do (each ray's |s| is its
+  median over the drive).
+
+### Setup
+
+- The brains and drives are S2a's (car c of seed s is car c of seed s in the app); the brains
+  that never moved are left out, since their inputs never change.
+- Sensitivities by one batched forward and backward pass per brain, equal to the Network view's
+  sensitivity row at every step (a test).
+- Run: `uv run python scripts/study_s2c.py --wiring`.
