@@ -137,3 +137,12 @@ def test_best_rate_at_a_checkpoint(study):
     assert s2d.best_rate_at(conditions, "t|1", (0.1, 1.0, 10.0), 30000) == 10.0
     conditions["t|1|10.0"] = cond(0.1, 0.01)
     assert s2d.best_rate_at(conditions, "t|1", (0.1, 1.0, 10.0), 3000) == 1.0
+
+
+def test_per_layer_factor_and_stuck_rule(study):
+    """S2b sine sigmoid: rho 0.39 at depth 1, 0.00078 at depth 5 -> (500) ** (1/4) = 4.73 per
+    layer. A run is stuck when its final loss is at least 0.1 or it diverged."""
+    s2d, _ = study
+    assert s2d.per_layer_factor(0.39, 0.00078) == pytest.approx(4.729, abs=0.001)
+    assert s2d.stuck_count([0.005, 0.05, 0.1, 0.2, float("inf")]) == 3
+    assert s2d.num("inf") == float("inf") and s2d.num(0.5) == 0.5

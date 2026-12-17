@@ -273,3 +273,72 @@ at rate 3), which S2b's 3,000 epochs could not cross at any rate.
 - Why the driving networks use tanh stays right: the same answer at 1/20 to 1/120 of the epochs.
 - Uncertain: tanh was not given 30,000 epochs or larger rates here; the plateau lengths are
   medians of 10 seeds; one width per task.
+
+---
+
+## Part 3 — Fresh seeds, other widths, minibatches (limitation L3.3)
+
+### Question and hypotheses
+
+**Question.** S2b used 10 seeds, one width per task (sine 16, XOR 8) and full batches. Do its
+findings survive 30 fresh seeds, narrower and wider networks, and minibatch gradient descent?
+
+**What theory says.**
+- *Seeds:* with 10 seeds a share like "2 of 10 fail" has a wide uncertainty (anything from about
+  3 % to 56 % is plausible); 30 more seeds narrow it.
+- *Width:* with Xavier and equal layer widths n, each weight has variance 1/n, so a layer's
+  weighted sum keeps roughly the same size at any width; sigmoid's slope ceiling 1/4 does not
+  depend on the width either. So the vanishing factor per layer should stay about 4–5. Width
+  should matter for ReLU's dead layers: a layer dies when all its n neurons switch off for every
+  example, which gets much less likely as n grows.
+- *Minibatches:* with N examples and batch size B, an epoch is N / B steps, each with the average
+  gradient of B examples. Sine (N = 128) with B = 8 takes 16 steps per epoch, XOR (N = 4) with
+  B = 1 takes 4. Part 2 found that, at small rates, a plateau is crossed after a roughly fixed
+  rate × steps; with 4 to 16 times the steps, sigmoid's depth-5 plateau (about 10,000 full-batch
+  epochs at rate 3 on XOR, 13,000 at 0.3 on sine) might be crossed within 3,000 epochs. The noise
+  of small batches should make the largest rates fail more often.
+
+**Hypotheses** (written before any run of part 3):
+
+*Fresh seeds 10–39, each activation at S2b's best rate:*
+- **H16 (S2b's extremes hold).** Every condition S2b solved 10 of 10 is solved by at least 80 % of
+  the fresh seeds, and every one it solved 0 of 10 by at most 20 %.
+- **H17 (ReLU fits sine best).** The paired bootstrap interval of ReLU − tanh (log₁₀ final loss)
+  lies below 0 at every depth.
+- **H18 (sigmoid is worse deep).** The interval of tanh − sigmoid lies below 0 at depths 3 and 5 on
+  both tasks.
+- **H19 (ReLU's XOR failures are rare and all-or-nothing).** At XOR depth 5 between 5 % and 40 % of
+  the fresh ReLU runs are stuck (final loss ≥ 0.1 or diverged), and none ends between 0.01 and 0.1.
+
+*Widths (sine 8, 32, 64; XOR 4, 16, 32), sigmoid, tanh and ReLU, S2b's four rates, seeds 0–9:*
+- **H20 (vanishing does not depend on width).** Sigmoid's per-layer factor (ρ at depth 1 over ρ at
+  depth 5, to the power 1/4) is between 3 and 6 at every width on both tasks.
+- **H21 (deep sigmoid fails at every width).** At depth 5 and its best rate, sigmoid solves at most
+  1 of 10 seeds at every width on both tasks (3,000 epochs).
+- **H22 (tanh and ReLU learn when wider).** At depth 5 and their best rates, tanh and ReLU each
+  solve at least 8 of 10 seeds at every width larger than S2b's (sine 32, 64; XOR 16, 32).
+- **H23 (width protects ReLU).** At XOR depth 5 the number of stuck ReLU seeds at its best rate
+  does not rise with width: width 4 ≥ width 8 (S2b: 2) ≥ width 32.
+
+*Minibatches (sine B = 8 and 32; XOR B = 1), sigmoid, tanh and ReLU, S2b's four rates, seeds 0–9,
+3,000 epochs:*
+- **H24 (more steps, faster).** At depth 1, tanh and ReLU at their best rate reach 0.01 in fewer
+  epochs (median) with every batch size than S2b's full batch.
+- **H25 (more steps shorten the plateau).** Depth-5 sigmoid at its best rate solves at least 5 of 10
+  seeds with XOR B = 1 and with sine B = 8.
+- **H26 (the ranking holds at depth 5).** With every batch size, depth-5 sigmoid's median final loss
+  at its best rate is above tanh's and ReLU's.
+- **H27 (small batches make the top rate riskier).** At each task's largest rate (sine 0.3, XOR 3)
+  more runs end stuck with sine B = 8 and with XOR B = 1 than with the full batch (summed over
+  the three activations and three depths).
+
+### What changed versus what was held fixed
+
+- **Changed, one at a time:** the seeds (10–39, 720 runs: 2 tasks × 3 depths × 4 activations ×
+  30 seeds, each activation at S2b's best rate, so the fresh seeds test S2b's choices without
+  re-choosing them); the width (2,160 runs); the batch size (1,080 runs). Every width and batch
+  run uses S2b's four rates and picks the best per condition, as S2b did.
+- **Held fixed:** S2b's tasks and data per seed, outputs, Xavier, zero biases, MSE, 3,000 epochs,
+  the measures and statistics. A minibatch epoch shuffles the examples from the seed's "batches"
+  stream; ρ is still measured on the full batch before the first step.
+- **Reproduce:** `uv run python scripts/study_s2d.py --fresh-seeds --widths --batches`.

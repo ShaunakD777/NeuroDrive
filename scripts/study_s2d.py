@@ -4,6 +4,7 @@ Run from the repository root:
 
     uv run python scripts/study_s2d.py --he                 # part 1 (L3.1): ReLU with He
     uv run python scripts/study_s2d.py --sigmoid            # part 2 (L3.2): sigmoid's rates
+    uv run python scripts/study_s2d.py --fresh-seeds --widths --batches   # part 3 (L3.3)
     uv run --with matplotlib python scripts/study_s2d.py --figures   # redraw from the results
 
 S2b (task 3.9) trained small networks on the toy tasks sine and XOR with full-batch gradient
@@ -13,7 +14,8 @@ changed at a time, one part per limitation of Phase 3:
 
 * part 1 (L3.1): ReLU with He starting weights beside ReLU with Xavier, S2b's rates plus one
   smaller rate;
-* part 2 (L3.2): sigmoid at S2b's rates plus three larger ones, for 30,000 epochs.
+* part 2 (L3.2): sigmoid at S2b's rates plus three larger ones, for 30,000 epochs;
+* part 3 (L3.3): S2b's best rates on 30 fresh seeds, three more widths per task, minibatches.
 
 One function, ``run_one``, trains every run: with S2b's settings it is S2b's ``run_one`` (a guard
 test checks that), and it also takes a starting-weight scheme, a width, a batch size and a longer
@@ -619,6 +621,257 @@ def judge_part2(p: dict) -> dict:
     }
 
 
+# ── part 3 (L3.3): fresh seeds, other widths, minibatches ──────────────────────────────────
+
+ACTIVATIONS = ("sigmoid", "tanh", "relu", "linear")
+NONLINEAR = ("sigmoid", "tanh", "relu")
+FRESH_SEEDS = tuple(range(10, 40))
+WIDTHS = {"sine": (8, 32, 64), "xor": (4, 16, 32)}
+BATCHES = {"sine": (8, 32), "xor": (1,)}
+STUCK = 0.1  # a final loss at or above this (or a divergence) counts as stuck
+
+
+def s2b_best_lr(task: str, depth: int, activation: str) -> float:
+    return float(s2b()["analysis"]["best_lr"][f"{task}|{depth}|{activation}"])
+
+
+def part3_keys(which: str) -> list[dict]:
+    if which == "seeds":
+        return [
+            {"task": t, "depth": d, "activation": a, "lr": s2b_best_lr(t, d, a), "seed": seed}
+            for t in TASKS
+            for d in DEPTHS
+            for a in ACTIVATIONS
+            for seed in FRESH_SEEDS
+        ]
+    if which == "widths":
+        return [
+            {"task": t, "depth": d, "activation": a, "lr": lr, "seed": seed, "width": w}
+            for t in TASKS
+            for w in WIDTHS[t]
+            for d in DEPTHS
+            for a in NONLINEAR
+            for lr in S2B[t]["lrs"]
+            for seed in SEEDS
+        ]
+    return [
+        {"task": t, "depth": d, "activation": a, "lr": lr, "seed": seed, "batch": b}
+        for t in TASKS
+        for b in BATCHES[t]
+        for d in DEPTHS
+        for a in NONLINEAR
+        for lr in S2B[t]["lrs"]
+        for seed in SEEDS
+    ]
+
+
+def stuck_count(finals) -> int:
+    return sum(1 for f in finals if not (f < STUCK))
+
+
+def s2b_condition(task: str, depth: int, activation: str, lr: float) -> dict:
+    """S2b's summary of one condition (seeds 0-9, full batch, S2b's width)."""
+    c = s2b()["analysis"]["conditions"][f"{task}|{depth}|{activation}|{lr}"]
+    finals = [
+        math.inf if r["final_loss"] == "inf" else r["final_loss"]
+        for r in s2b()["runs"]
+        if (r["task"], r["depth"], r["activation"], float(r["lr"])) == (task, depth, activation, lr)
+    ]
+    final = c["final_loss"]["median"]
+    epochs = c["epochs_to_threshold"]["median"]
+    return {
+        "final_loss": {"median": math.inf if final == "inf" else final},
+        "solved": c["solved"],
+        "diverged": c["diverged"],
+        "epochs_to_threshold": math.inf if epochs == "inf" else epochs,
+        "rho": c["rho"],
+        "stuck": stuck_count(finals),
+    }
+
+
+def run_part3_seeds(workers: int) -> dict:
+    runs = run_all(part3_keys("seeds"), workers)
+    groups = group(runs, ("task", "depth", "activation"))
+    conditions = {k: summarise(v) for k, v in groups.items()}
+    for k, rows in groups.items():
+        conditions[k]["stuck"] = stuck_count(r["final_loss"] for r in rows)
+        conditions[k]["s2b"] = s2b_condition(*_split(k), s2b_best_lr(*_split(k)))
+    comparisons = {}
+    for t in TASKS:
+        for d in DEPTHS:
+            for a, b in (("tanh", "sigmoid"), ("relu", "tanh")):
+                comparisons[f"{t}|{d}|{a}-{b}"] = bootstrap_median_difference(
+                    [log10_or_inf(r["final_loss"]) for r in groups[f"{t}|{d}|{a}"]],
+                    [log10_or_inf(r["final_loss"]) for r in groups[f"{t}|{d}|{b}"]],
+                )
+    return {"seeds": list(FRESH_SEEDS), "conditions": conditions, "comparisons": comparisons}
+
+
+def _split(key: str) -> tuple[str, int, str]:
+    t, d, a = key.split("|")
+    return t, int(d), a
+
+
+def run_part3_variants(workers: int, which: str) -> dict:
+    """Widths or batch sizes: every condition at S2b's four rates, seeds 0-9; best rate each."""
+    field = "width" if which == "widths" else "batch"
+    runs = run_all(part3_keys(which), workers)
+    groups = group(runs, ("task", field, "depth", "activation", "lr"))
+    conditions = {k: summarise(v) for k, v in groups.items()}
+    for k, rows in groups.items():
+        conditions[k]["stuck"] = stuck_count(r["final_loss"] for r in rows)
+    values = WIDTHS if which == "widths" else BATCHES
+    best = {
+        f"{t}|{v}|{d}|{a}": best_rate(conditions, f"{t}|{v}|{d}|{a}", S2B[t]["lrs"])
+        for t in TASKS
+        for v in values[t]
+        for d in DEPTHS
+        for a in NONLINEAR
+    }
+    return {
+        "values": {t: list(v) for t, v in values.items()},
+        "conditions": conditions,
+        "best_lr": best,
+    }
+
+
+def per_layer_factor(rho_d1: float, rho_d5: float) -> float:
+    """How many times weaker the signal gets per extra layer: (rho_1 / rho_5) ** (1 / 4)."""
+    return (rho_d1 / rho_d5) ** 0.25
+
+
+def judge_part3(p: dict) -> dict:
+    out = {}
+    if "fresh_seeds" in p:
+        f = p["fresh_seeds"]
+        c, comp = f["conditions"], f["comparisons"]
+        n = len(f["seeds"])
+        extremes = {}
+        for k, v in c.items():
+            old = v["s2b"]["solved"]
+            if old == 10:
+                extremes[k] = v["solved"] / n >= 0.8
+            elif old == 0:
+                extremes[k] = v["solved"] / n <= 0.2
+        relu_sine = {d: _below0(comp[f"sine|{d}|relu-tanh"]) for d in DEPTHS}
+        sig_worse = {
+            f"{t}|{d}": _below0(comp[f"{t}|{d}|tanh-sigmoid"]) for t in TASKS for d in (3, 5)
+        }
+        relu5 = c["xor|5|relu"]
+        finals = [math.inf if x == "inf" else x for x in relu5["finals"]]
+        between = sum(1 for x in finals if THRESHOLD <= x < STUCK)
+        share = relu5["stuck"] / n
+        out |= {
+            "H16_extremes_hold": {"holds": all(extremes.values()), "per_condition": extremes},
+            "H17_relu_best_on_sine": {"holds": all(relu_sine.values()), "per_depth": relu_sine},
+            "H18_sigmoid_worse_deep": {"holds": all(sig_worse.values()), "per_case": sig_worse},
+            "H19_relu_all_or_nothing": {
+                "holds": 0.05 <= share <= 0.4 and between == 0,
+                "stuck_share": share,
+                "in_between": between,
+            },
+        }
+    if "widths" in p:
+        w = p["widths"]
+        c = w["conditions"]
+
+        def at_best(t, v, d, a, part=w):
+            return part["conditions"][f"{t}|{v}|{d}|{a}|{part['best_lr'][f'{t}|{v}|{d}|{a}']}"]
+
+        factors = {}
+        for t in TASKS:
+            for v in WIDTHS[t]:
+                lr = S2B[t]["lrs"][0]  # rho does not depend on the rate
+                factors[f"{t}|{v}"] = per_layer_factor(
+                    c[f"{t}|{v}|1|sigmoid|{lr}"]["rho"]["median"],
+                    c[f"{t}|{v}|5|sigmoid|{lr}"]["rho"]["median"],
+                )
+        sig5 = {f"{t}|{v}": at_best(t, v, 5, "sigmoid")["solved"] for t in TASKS for v in WIDTHS[t]}
+        wide = {
+            f"{t}|{v}|{a}": at_best(t, v, 5, a)["solved"]
+            for t in TASKS
+            for v in WIDTHS[t]
+            if v > S2B[t]["width"]
+            for a in ("tanh", "relu")
+        }
+        stuck = {
+            4: at_best("xor", 4, 5, "relu")["stuck"],
+            8: s2b_condition("xor", 5, "relu", s2b_best_lr("xor", 5, "relu"))["stuck"],
+            32: at_best("xor", 32, 5, "relu")["stuck"],
+        }
+        out |= {
+            "H20_vanishing_any_width": {
+                "holds": all(3 <= x <= 6 for x in factors.values()),
+                "per_layer_factor": factors,
+            },
+            "H21_deep_sigmoid_fails_any_width": {
+                "holds": all(x <= 1 for x in sig5.values()),
+                "solved": sig5,
+            },
+            "H22_tanh_relu_learn_wider": {
+                "holds": all(x >= 8 for x in wide.values()),
+                "solved": wide,
+            },
+            "H23_width_protects_relu": {
+                "holds": stuck[4] >= stuck[8] >= stuck[32],
+                "stuck_by_width": stuck,
+            },
+        }
+    if "batches" in p:
+        b = p["batches"]
+
+        def bat(t, v, d, a):
+            return b["conditions"][f"{t}|{v}|{d}|{a}|{b['best_lr'][f'{t}|{v}|{d}|{a}']}"]
+
+        faster = {}
+        for t in TASKS:
+            for v in BATCHES[t]:
+                for a in ("tanh", "relu"):
+                    full = s2b_condition(t, 1, a, s2b_best_lr(t, 1, a))["epochs_to_threshold"]
+                    faster[f"{t}|{v}|{a}"] = num(bat(t, v, 1, a)["epochs_to_threshold"]) < full
+        plateau = {
+            "xor|1": bat("xor", 1, 5, "sigmoid")["solved"],
+            "sine|8": bat("sine", 8, 5, "sigmoid")["solved"],
+        }
+        ranking = {}
+        for t in TASKS:
+            for v in BATCHES[t]:
+                s = num(bat(t, v, 5, "sigmoid")["final_loss"]["median"])
+                ranking[f"{t}|{v}"] = all(
+                    s > num(bat(t, v, 5, a)["final_loss"]["median"]) for a in ("tanh", "relu")
+                )
+        top = {}
+        for t, v in (("sine", 8), ("xor", 1)):
+            lr = S2B[t]["lrs"][-1]
+            mini = sum(
+                b["conditions"][f"{t}|{v}|{d}|{a}|{lr}"]["stuck"] for d in DEPTHS for a in NONLINEAR
+            )
+            full = sum(s2b_condition(t, d, a, lr)["stuck"] for d in DEPTHS for a in NONLINEAR)
+            top[f"{t}|{v}"] = {"minibatch_stuck": mini, "full_batch_stuck": full}
+        out |= {
+            "H24_minibatches_faster_depth1": {"holds": all(faster.values()), "per_case": faster},
+            "H25_more_steps_shorten_plateau": {
+                "holds": all(x >= 5 for x in plateau.values()),
+                "solved": plateau,
+            },
+            "H26_ranking_unchanged_depth5": {"holds": all(ranking.values()), "per_case": ranking},
+            "H27_top_rate_noisier": {
+                "holds": all(v["minibatch_stuck"] > v["full_batch_stuck"] for v in top.values()),
+                "per_case": top,
+            },
+        }
+    return out
+
+
+def num(x) -> float:
+    """A number read back from the results file: "inf" becomes infinity."""
+    return math.inf if x == "inf" else float(x)
+
+
+def _below0(d: dict) -> bool:
+    return d["ci95"] is not None and d["ci95"][1] < 0
+
+
 # ── figures ─────────────────────────────────────────────────────────────────────────────────
 
 # Categorical slots of the dataviz reference palette (light), as in S2b's figures.
@@ -721,6 +974,9 @@ def main() -> None:
     parser.add_argument(
         "--sigmoid", action="store_true", help="part 2 (L3.2): sigmoid, larger rates, 30,000 epochs"
     )
+    parser.add_argument("--fresh-seeds", action="store_true", help="part 3a (L3.3): seeds 10-39")
+    parser.add_argument("--widths", action="store_true", help="part 3b (L3.3): other widths")
+    parser.add_argument("--batches", action="store_true", help="part 3c (L3.3): minibatches")
     parser.add_argument("--figures", action="store_true", help="draw the figures")
     parser.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 1))
     args = parser.parse_args()
@@ -735,7 +991,17 @@ def main() -> None:
         part["post_hoc_kinks"] = as_json(run_part1_posthoc(args.workers, part["best_lr"]))
     if args.sigmoid:
         results["part2_sigmoid_rates"] = run_part2(args.workers)
-    if args.he or args.he_posthoc or args.sigmoid:
+    part3 = args.fresh_seeds or args.widths or args.batches
+    if part3:
+        p3 = results.setdefault("part3_seeds_widths_batches", {})
+        if args.fresh_seeds:
+            p3["fresh_seeds"] = as_json(run_part3_seeds(args.workers))
+        if args.widths:
+            p3["widths"] = as_json(run_part3_variants(args.workers, "widths"))
+        if args.batches:
+            p3["batches"] = as_json(run_part3_variants(args.workers, "batches"))
+        p3["hypotheses"] = as_json(judge_part3(p3))
+    if args.he or args.he_posthoc or args.sigmoid or part3:
         text = json.dumps(results, indent=1) + "\n"
         RESULTS_FILE.write_text(text, encoding="utf-8", newline="\n")
     for key, part in results.items():
