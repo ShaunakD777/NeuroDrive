@@ -542,3 +542,75 @@ and the tests pass.
 3. **Replay:** the new driver's first crash on the loop at the smallest σ where it crashes.
 
 Command: `uv run python scripts/study_s1c.py --noise`.
+
+### Results
+
+Run on 2026-12-17 from commit `limitation L1.4: study script` (about 15 minutes), plus a post hoc
+analysis from `limitation L1.4: post hoc analysis reads the first lap` (seconds). Numbers under
+`parts.part4_sensor_noise` of `S1c_results.json`; figure `figures/s1c_sensor_noise.png`.
+
+**Reproduce.** S12's mean progress of the old neuron came back exactly at all five sizes
+(0.6275, 0.3928, 0.2841, 0.1742, 0.0946 at σ = 1, 2, 4, 8, 12 m).
+
+**Drives finished, of 100 a level** (mean progress in brackets where below 1):
+
+| σ (m) | old neuron, loop | two neurons, loop | old neuron, `monza_cw` | two neurons, `monza_cw` |
+|---|---|---|---|---|
+| 0 (clean) | 100 | 100 | 0 | 100 |
+| 0.25 | **100** | 100 | 0 (0.12) | 100 |
+| 0.5 | 75 (0.94) | 100 | 0 (0.12) | 100 |
+| 1 | 6 (0.63) | 100 | 0 (0.10) | 100 |
+| 2 | 0 (0.39) | 100 | 0 (0.10) | 100 |
+| 4 | 0 (0.28) | **100** | 0 (0.07) | **100** |
+| 8 | 0 (0.17) | 75 (0.90) | 0 (0.06) | 45 (0.69) |
+| **largest σ survived** | **0.25 m** | **4 m** | – | **4 m** |
+
+![Sensor noise](figures/s1c_sensor_noise.png)
+
+At σ = 0.5 m the old neuron's ten seeds finish 6 to 9 of their 10 drives each: the losses are
+spread over every seed, not one unlucky stream. Every one of its 25 crashes there is in one of the
+loop's two tightest bends (at 401 to 412 m and 497 to 506 m of the lap).
+
+**Replay** (the braking driver's first crash on the loop, σ = 8 m, seed 0): after 14.4 s and 213 m,
+at 8.7 m/s. Over its last second the rays it was shown were off by 5.2 m on average; its steering
+jumped between −1 and +0.9 and its throttle between −1 and +1 from one step to the next. At this
+size the readings no longer say where the walls are.
+
+**Post hoc: is it speed margin?** One explanation would be that the braking driver is simply slower
+in the bends where the old neuron crashes, so a steering error has room. It is not: the old neuron
+crashes there at a median 19.2 m/s, and the clean braking driver passes the same places faster, at a
+median 20.5 m/s. (Both are above the 17.6 m/s grip speed estimated from the centre line, which
+limitation L1.7 calls cautious.)
+
+### Failure analysis
+
+The old neuron fails in the two tightest bends of the loop, where its fixed 19 m/s leaves no room:
+a small steering error turns into a slide it cannot slow down from. The braking driver has the same
+steering and is faster there, yet does not crash until the errors are 8 m. The likely reason, not
+traced step by step: when the car runs wide, the wall comes into the centre ray, the throttle neuron
+(weight 16 on that ray) brakes, and at lower speed the grip limit allows a tighter turn, so the
+mistake is corrected. The old neuron has no way to act on that same warning. At σ = 8 m both
+neurons get readings that are wrong by several metres, and the braking driver crashes too.
+
+### Conclusion
+
+- **H1 supported.** The old neuron survives 0.25 m on the loop; at 0.5 m it already loses 25 of 100.
+- **H2 not supported.** The braking driver survives 4 m, four levels more, with the same steering
+  neuron. Most of the old neuron's fragility came from the fixed throttle, not from the steering's
+  large weights, which is what S12 suggested.
+- **H3 supported, at the edge.** 4 m on `monza_cw` as on the loop; at 8 m Monza is harder (45
+  against 75).
+- **H4 supported.** Progress falls at every level.
+- **H5 not supported.** At σ = 1 m the braking driver finishes 100, the old neuron 6.
+
+So "10 of 10" for the old neuron was a perfect-world number: 0.5 m of sensor error already breaks
+it. The braking driver's "every exam track" holds up to 4 m of error.
+
+### What this teaches about AI
+
+Robustness is a property of the whole controller, not of one part. The steering weights were the
+obvious suspect, since they amplify each error twelvefold, but a second output that can act on the
+same warning (slow down when the wall comes closer) absorbed most of the harm. A controller with a
+way to correct its mistakes survives noise that a precise but rigid one does not. It also warns
+against blaming the most visible number: S12's explanation for the neuron's fragility was
+reasonable, and this part shows it was only part of the story.

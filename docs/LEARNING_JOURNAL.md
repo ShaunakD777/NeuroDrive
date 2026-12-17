@@ -3302,3 +3302,19 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   measured the real limit.
 - Open question: why does a speed term that leans the car left help in both directions? And how
   much faster is the braking driver of part 1 once its steering also reads the ±30° rays?
+
+### 2026-12-17 — Limitation L1.4 — Drive with growing sensor noise
+- Concept: robustness and gain. Large weights multiply every sensor error; a controller that can
+  act on a warning (slow down when the wall comes closer) can correct the mistakes noise causes.
+- Key equation(s) in words: each ray reading gets d' = clip(d + (σ / 50) · z, 0, 1), z a fresh
+  bell-curve draw. The steering sum −12 · d1 + 12 · d5 is then off by about 12 · (σ / 50) · √2:
+  0.17 at σ = 0.5 m. A driver survives σ when at least 90 of 100 drives finish at σ and below.
+- What we observed: S12's numbers came back exactly. The old neuron survives 0.25 m on the loop
+  (75 of 100 at 0.5 m, 6 at 1 m); the braking driver, with the same steering neuron, survives 4 m on
+  the loop and on Monza. The old neuron's crashes all sit in the loop's two tightest bends.
+- Surprise or difficulty: H2 and H5 failed. I expected the unchanged steering to make both equally
+  fragile, and speed to make the new one worse. My first explanation, speed margin, was wrong too:
+  the braking driver passes those bends faster. A bug in the first analysis (searching by step count
+  instead of the first lap) gave a speed of 0 there before it was fixed.
+- Open question: does the throttle neuron really catch the slide as it starts (brake when the wall
+  enters the centre ray)? A step-by-step replay of one noisy bend would show it.
