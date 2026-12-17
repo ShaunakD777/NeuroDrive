@@ -77,7 +77,7 @@ Details, maths and success criteria: the phase's Brief, `task-notes/limitations/
 | ID | Task | Limitation it clears | From | Effect | Size | Status | Verified on / notes |
 |---|---|---|---|---|---|---|---|
 | L1.1 | Add a second neuron that controls the throttle | The neuron cannot brake | 1.3, 1.9, 1.10, 1.12, S1, S1b | High | M | ✅ | 2026-12-17: [S1c part 1](studies/S1c.md). Old numbers reproduced exactly; a hand-wired throttle neuron tanh(16 c − 12 v + 1), chosen on the training tracks, finishes `monza_cw` 10 of 10 in 219 s (limit 363 s) and every exam track (held-out completion 1.00 against 0.25). Baseline `two_neurons` (ADR-100). H2's aim-speed number was wrong (14.5, not below 13 m/s) |
-| L1.2 | Stretch sigmoid's output to −1…1 | Sigmoid can never steer left | 1.1, 1.9, 1.10, 1.12, S1, S1b | High | S | ☐ | |
+| L1.2 | Stretch sigmoid's output to −1…1 | Sigmoid can never steer left | 1.1, 1.9, 1.10, 1.12, S1, S1b | High | S | ◐ | Started 2026-12-17 on `limitations-phase-1`: S1c part 2; the stretch is a study policy (D1 A) |
 | L1.3 | Test a bias and extra inputs, one at a time | The neuron reads only two side rays | S1b | Medium | S | ☐ | |
 | L1.4 | Drive with growing sensor noise | No noise, so "10 of 10" says little | 1.5, 1.10, S1 | Medium | S | ☐ | Half done by 12.2: S12 drove the old neuron with noise of 1–12 m (5 repeats a level); the new driver remains; reuse `env/disturb.py` |
 | L1.5 | Measure how much results depend on grip, drag and braking | Physics values were never tuned | 1.3 | Medium | S | ☐ | S12 has the old neuron on the loop with changed grip, drag and brakes; Phase 1's Monza conclusions remain; partly cleared at best |

@@ -14,6 +14,11 @@ Together they are a 7 → 2 network (``experiment/baselines.two_neurons_network`
 zero at the *aim speed* 30 · (w_c · c + b) / (-w_v) m/s: below it the car accelerates, above it
 it brakes, and it falls with the free road ahead.
 
+**Part 2, the stretched sigmoid (limitation L1.2).** S1's steering neuron with its sigmoid output
+stretched from 0…1 to −1…1, steer = 2σ(z) − 1, which equals tanh(z / 2). ``--sigmoid`` drives it
+beside the plain sigmoid and beside tanh with half its weights, on the loop and on Monza, and
+takes four Driving Exams (about 4 minutes).
+
 Run from the repository root:
 
     uv run python scripts/study_s1c.py --drive          # part 1's drives, about 3 minutes
@@ -53,12 +58,13 @@ from study_s1b import (
     single_run,
 )
 
+from neurodrive.core.activations import sigmoid
 from neurodrive.core.nn.forward import forward
 from neurodrive.core.nn.network import Network
 from neurodrive.core.nn.spec import NetworkSpec
 from neurodrive.core.rng import make_rng
 from neurodrive.env.episode import run_episode
-from neurodrive.env.policies import MLPPolicy
+from neurodrive.env.policies import MLPPolicy, NeuronPolicy
 from neurodrive.env.world import World
 from neurodrive.experiment.baselines import (
     TWO_NEURONS_FILE,
@@ -663,6 +669,246 @@ def analyse_part1(drive: dict) -> dict:
     return out
 
 
+# ── part 2: the stretched sigmoid (limitation L1.2) ─────────────────────────────────────────
+
+PART2 = "part2_stretched_sigmoid"
+S1_WEIGHTS = (1, 2, 4, 8, 12, 16, 24)  # S1's |w| on the loop (throttle 0.24)
+S1B_WEIGHTS = (4, 8, 12, 24)  # S1b's |w| on Monza
+S1B_THROTTLES = (0.17, 0.19)  # S1b's safe throttle and its fastest safe one on monza_cw
+MONZAS = ("monza_cw", "monza_ccw")
+COUNTS = ("finished", "crashed", "stalled", "timeout")
+
+
+def stretched_sigmoid(z):
+    """2 · σ(z) − 1, the sigmoid's output stretched from 0…1 to −1…1.
+
+    σ(z) = 1 / (1 + e^-z). The stretch maps σ's middle 0.5 to 0 and its ends to −1 and +1, and
+    equals tanh(z / 2) exactly (on paper; in floating point to about 1e-16). Example: z = −5.364
+    gives σ = 0.0047 and 2 · 0.0047 − 1 = −0.991 = tanh(−2.682).
+    """
+    return 2.0 * sigmoid(z) - 1.0
+
+
+class StretchedSigmoidPolicy(NeuronPolicy):
+    """S1's steering neuron with a sigmoid, its steering stretched: steer = 2 · σ(z) − 1.
+
+    z = w_left · d_left + w_right · d_right + b, as in ``NeuronPolicy``; the throttle is fixed
+    and untouched. Only the steering column of the action changes.
+    """
+
+    def __init__(self, w: float, bias: float = 0.0, throttle: float = OLD_THROTTLE) -> None:
+        super().__init__((-w, w), bias, "sigmoid", throttle)
+
+    def act(self, observations):
+        action = super().act(observations)
+        action[:, 0] = 2.0 * action[:, 0] - 1.0
+        return action
+
+
+def plain(w: float, activation: str, throttle: float = OLD_THROTTLE, bias: float = 0.0):
+    """S1's neuron with weights (−w, +w): plain sigmoid or tanh, at a fixed throttle."""
+    return NeuronPolicy((-w, w), bias, activation, throttle)
+
+
+def identity_check() -> dict:
+    """Step 1: the largest gap between 2σ(z) − 1 and tanh(z / 2) for z from −30 to +30."""
+    z = np.round(np.arange(-3000, 3001) * 0.01, 2)
+    gap = np.abs(stretched_sigmoid(z) - np.tanh(z / 2.0))
+    worked = -12.0 * 0.467 + 12.0 * 0.020
+    return {
+        "z_range": [-30.0, 30.0],
+        "step": 0.01,
+        "max_abs_gap": float(gap.max()),
+        "worked_example": {
+            "z": round(worked, 3),
+            "sigmoid": round(float(sigmoid(worked)), 4),
+            "stretched": round(float(stretched_sigmoid(worked)), 4),
+            "tanh_half_z": round(math.tanh(worked / 2.0), 4),
+        },
+    }
+
+
+def pair_row(track, w: float, throttle: float) -> dict:
+    """The stretched sigmoid ±w beside tanh ±w/2 on the ten exam-like starts of ``track``."""
+    stretched, _, _ = exam_run(track, StretchedSigmoidPolicy(w, throttle=throttle))
+    tanh_half, _, _ = exam_run(track, plain(w / 2.0, "tanh", throttle))
+    same_counts = all(stretched[k] == tanh_half[k] for k in COUNTS)
+    a, b = stretched["median_finish_time_s"], tanh_half["median_finish_time_s"]
+    same_time = (a is None and b is None) or (
+        a is not None and b is not None and abs(a - b) <= 0.1 + 1e-9
+    )
+    return {
+        "track": track.name,
+        "throttle": throttle,
+        "w": w,
+        "stretched_sigmoid": stretched,
+        "tanh_half_w": tanh_half,
+        "same_counts": same_counts,
+        "same_time_within_0_1_s": same_time,
+    }
+
+
+def sigmoid_crash_again() -> dict:
+    """Step 7: S1's sigmoid crash (from the start line of the loop, step 121) with the stretch:
+    the steering at that step, plain and stretched, and how each drive ends."""
+    track = load(LOOP)
+    out = {}
+    for label, pol in (
+        ("plain_sigmoid", plain(12.0, "sigmoid")),
+        ("stretched_sigmoid", StretchedSigmoidPolicy(12.0)),
+    ):
+        summary, rec, world = single_run(track, pol)
+        step = min(121, rec.n_steps - 1)
+        obs = rec.observation[step, 0]
+        out[label] = {
+            "outcome": STATUS_NAMES[int(rec.status[0])],
+            "progress_m": round(float(rec.progress[-1, 0]), 1),
+            "median_finish_time_s": summary["median_finish_time_s"],
+            "step_121": {
+                "far_left_ray": round(float(obs[0]), 3),
+                "far_right_ray": round(float(obs[4]), 3),
+                "steer": round(float(rec.action[step, 0, 0]), 4),
+            },
+            "min_steer": summary["min_steer"],
+        }
+    return out
+
+
+def drive_part2() -> dict:
+    """Steps 1 and 3 to 7 of the L1.2 Brief: the maths check, E1 to E4 and the replay."""
+    out = {"identity": identity_check()}
+    print(f"  identity  largest gap {out['identity']['max_abs_gap']:.1e}")
+
+    loop = load(LOOP)
+    e1 = {}
+    for label, pol in (
+        ("plain_sigmoid_12", plain(12.0, "sigmoid")),
+        ("stretched_sigmoid_12", StretchedSigmoidPolicy(12.0)),
+        ("tanh_6", plain(6.0, "tanh")),
+    ):
+        e1[label], _, _ = exam_run(loop, pol)
+        print(f"  E1  {label}: {e1[label]['finished']}/10, min steer {e1[label]['min_steer']}")
+    out["e1_loop"] = e1
+
+    out["e2_loop_sweep"] = [pair_row(loop, float(w), OLD_THROTTLE) for w in S1_WEIGHTS]
+    out["e3_monza_sweep"] = [
+        pair_row(load(name), float(w), throttle)
+        for name in MONZAS
+        for throttle in S1B_THROTTLES
+        for w in S1B_WEIGHTS
+    ]
+    for row in out["e2_loop_sweep"] + out["e3_monza_sweep"]:
+        s, t = row["stretched_sigmoid"], row["tanh_half_w"]
+        print(
+            f"  pair  {row['track']} {row['throttle']} |w| {row['w']:g}: "
+            f"stretched {s['finished']}/10 ({s['median_finish_time_s']}), "
+            f"tanh {t['finished']}/10 ({t['median_finish_time_s']})"
+            + ("" if row["same_counts"] and row["same_time_within_0_1_s"] else "  DIFFERENT")
+        )
+
+    exams = {}
+    for label, factory in (
+        ("stretched_sigmoid_24", lambda: StretchedSigmoidPolicy(24.0)),
+        ("tanh_12", lambda: plain(12.0, "tanh")),
+        ("stretched_sigmoid_12", lambda: StretchedSigmoidPolicy(12.0)),
+        ("tanh_6", lambda: plain(6.0, "tanh")),
+    ):
+        card = run_exam(lambda world, make=factory: make(), {"study": STUDY, "driver": label})
+        exams[label] = exam_summary(card.to_dict())
+        print(
+            f"  E4  {label}: training {exams[label]['training_completion']}, "
+            f"held-out {exams[label]['heldout_completion']}"
+        )
+    out["e4_exam"] = exams
+    out["replay_s1_sigmoid_crash"] = sigmoid_crash_again()
+    out["hypotheses"] = judge_part2(out)
+    return out
+
+
+def judge_part2(out: dict) -> dict:
+    """The part 2 hypotheses of S1c.md, judged against the numbers."""
+    e1 = out["e1_loop"]
+    pairs = out["e2_loop_sweep"] + out["e3_monza_sweep"]
+    monza_cw_finishes = [
+        r["stretched_sigmoid"]["finished"] for r in out["e3_monza_sweep"] if r["track"] == MONZA
+    ]
+    exam = out["e4_exam"]
+
+    def same_card(a: dict, b: dict) -> bool:
+        keys = ("training_completion", "heldout_completion", "heldout_progress_median")
+        return all(abs(a[k] - b[k]) <= 0.01 + 1e-9 for k in keys)
+
+    return {
+        "H1": {
+            "stretched_finished": e1["stretched_sigmoid_12"]["finished"],
+            "plain_finished": e1["plain_sigmoid_12"]["finished"],
+            "supported": e1["stretched_sigmoid_12"]["finished"] == 10
+            and e1["plain_sigmoid_12"]["finished"] == 0,
+        },
+        "H2": {
+            "stretched_min_steer": e1["stretched_sigmoid_12"]["min_steer"],
+            "plain_min_steer": e1["plain_sigmoid_12"]["min_steer"],
+            "supported": e1["stretched_sigmoid_12"]["min_steer"] < -0.5
+            and e1["plain_sigmoid_12"]["min_steer"] >= 0.0,
+        },
+        "H3": {
+            "pairs": len(pairs),
+            "pairs_same": sum(r["same_counts"] and r["same_time_within_0_1_s"] for r in pairs),
+            "supported": all(r["same_counts"] and r["same_time_within_0_1_s"] for r in pairs),
+        },
+        "H4": {
+            "monza_cw_finishes_per_setting": monza_cw_finishes,
+            "supported": max(monza_cw_finishes) == 0,
+        },
+        "H5": {
+            "stretched_24_vs_tanh_12": same_card(exam["stretched_sigmoid_24"], exam["tanh_12"]),
+            "stretched_12_vs_tanh_6": same_card(exam["stretched_sigmoid_12"], exam["tanh_6"]),
+            "supported": same_card(exam["stretched_sigmoid_24"], exam["tanh_12"])
+            and same_card(exam["stretched_sigmoid_12"], exam["tanh_6"]),
+        },
+    }
+
+
+def figure_part2(part: dict) -> None:
+    """The three curves, and the steering on the loop from the start line, plain and stretched."""
+    import matplotlib.pyplot as plt
+
+    z = np.linspace(-8, 8, 400)
+    fig, (left, right) = plt.subplots(1, 2, figsize=(11, 3.8))
+    left.plot(z, sigmoid(z), label="sigmoid σ(z): 0 … 1", color="tab:purple")
+    left.plot(z, stretched_sigmoid(z), label="stretched 2σ(z) − 1", color="tab:green", lw=3)
+    left.plot(z, np.tanh(z / 2), "--", label="tanh(z / 2)", color="black")
+    left.plot(z, np.tanh(z), ":", label="tanh(z)", color="tab:blue")
+    left.axhline(0, color="grey", lw=0.5)
+    left.set_xlabel("weighted sum z")
+    left.set_ylabel("steering (negative: left)")
+    left.legend(fontsize=8)
+    left.set_title("the stretch lies exactly on tanh(z / 2)")
+
+    track = load(LOOP)
+    for label, pol, colour in (
+        ("plain sigmoid ±12", plain(12.0, "sigmoid"), "tab:purple"),
+        ("stretched sigmoid ±12", StretchedSigmoidPolicy(12.0), "tab:green"),
+    ):
+        _, rec, world = single_run(track, pol)
+        t = np.arange(rec.n_steps) * world.dt
+        right.plot(t, rec.action[:, 0, 0], label=label, color=colour, lw=0.8)
+    right.axhline(0, color="grey", lw=0.5)
+    right.set_xlim(0, 30)
+    right.set_xlabel("time from the start line of train_loop_01 (s)")
+    right.set_ylabel("steering command")
+    right.legend(fontsize=8)
+    right.set_title("plain crashes at 4 s; stretched steers both ways")
+    fig.suptitle("S1c part 2: the stretched sigmoid")
+    fig.savefig(FIGURES_DIR / "s1c_stretched_sigmoid.png", dpi=130, bbox_inches="tight")
+    plt.close(fig)
+
+
+def print_part2(part: dict) -> None:
+    for h, v in part.get("hypotheses", {}).items():
+        print(f"  part 2 {h}: {'supported' if v['supported'] else 'not supported'}")
+
+
 # ── figures (need matplotlib) ───────────────────────────────────────────────────────────────
 
 
@@ -817,6 +1063,9 @@ def main() -> None:
     parser.add_argument(
         "--analyse", action="store_true", help="part 1's post-hoc analysis (one replay, seconds)"
     )
+    parser.add_argument(
+        "--sigmoid", action="store_true", help="part 2's drives and exams (L1.2, about 4 min)"
+    )
     parser.add_argument("--figures", action="store_true", help="draw the figures (matplotlib)")
     args = parser.parse_args()
 
@@ -836,9 +1085,19 @@ def main() -> None:
             raise SystemExit("run --drive first: the analysis reads its grid")
         part["analysis"] = analyse_part1(part["drive"])
         write_results(results)
+    if args.sigmoid:
+        results["parts"][PART2] = drive_part2()
+        write_results(results)
     if args.figures:
-        make_figures(part)
+        if part.get("drive") and part.get("baselines"):
+            make_figures(part)
+        if PART2 in results["parts"]:
+            import matplotlib
+
+            matplotlib.use("Agg")
+            figure_part2(results["parts"][PART2])
     print_part1(part)
+    print_part2(results["parts"].get(PART2, {}))
 
 
 if __name__ == "__main__":

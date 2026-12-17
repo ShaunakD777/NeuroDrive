@@ -214,3 +214,66 @@ Phases 2 to 11 a harder reference: a hand-wired 7 → 2 network with 5 non-zero 
 all 50 exam drives. Comparing the learned methods with it is left to later work (it is now a
 baseline anyone can make, `nd baseline --name two_neurons`). Its failure is also a lesson about inputs: a throttle that sees only straight ahead can
 be fooled in the middle of a chicane, where "clear road" does not mean "go".
+
+---
+
+## Part 2 — Sigmoid stretched (limitation L1.2)
+
+### Question and hypotheses
+
+**Question.** S1 and S1b found that a sigmoid steering neuron never drives: its output lies
+between 0 and 1, and the car reads steer < 0 as "left", so it can steer straight or right but
+never left. Does stretching its output to −1…1 make it drive, and does it then give anything that
+tanh does not?
+
+**The driver.** S1's neuron, z = −w · d_left + w · d_right + b, at a fixed throttle, with the
+**stretched sigmoid** steer = 2σ(z) − 1, where σ(z) = 1 / (1 + e^−z). The stretch moves σ's
+middle, 0.5, to 0 and its ends to −1 and +1. On paper it equals tanh(z / 2): weights ±12 should
+drive like tanh ±6, and ±24 like the old neuron (tanh ±12). In S1's sigmoid crash z was −5.364:
+the plain sigmoid said 0.0047 ("straight on"), the stretched one says −0.991 (almost full left).
+The stretch is a policy of the study script (`StretchedSigmoidPolicy`); no activation was added to
+the code that networks use (decision D1 of L1.2).
+
+**Hypotheses** (written 2026-12-17, before any run of this part; the L1.2 Brief states the same):
+
+- **H1 (the stretch lets it drive).** The stretched sigmoid with weights −12 / +12, bias 0,
+  throttle 0.24 finishes 10 of 10 exam-like starts on `train_loop_01` (92 s limit); the plain
+  sigmoid with the same settings finishes 0 in the same run.
+- **H2 (it steers left).** Its most negative steering on those drives is below −0.5; the plain
+  sigmoid's never goes below 0.
+- **H3 (it is tanh in disguise).** For every weight |w| in a sweep, the stretched sigmoid ±|w|
+  gives the same finished, crashed, stalled and time-out counts as tanh ±|w|/2, and a median
+  finish time within 0.1 s. Sweep: the loop at throttle 0.24 with S1's |w| ∈ {1, 2, 4, 8, 12, 16,
+  24}; `monza_cw` and `monza_ccw` at throttles 0.17 and 0.19 with S1b's |w| ∈ {4, 8, 12, 24}.
+- **H4 (it does not fix Monza).** No stretched-sigmoid setting of the sweep finishes `monza_cw`
+  within 363 s: the output range was one stuck knob, the brake (part 1) is another.
+- **H5 (the exam).** The Driving Exam card of the stretched sigmoid ±24 (throttle 0.24) equals the
+  old neuron's (tanh ±12) within 0.01 on training completion, held-out completion and held-out
+  median progress, and the stretched ±12 equals tanh ±6 the same way.
+
+**The verdict of L1.2** follows its Brief: ✅ if H1 holds and the tests pass; ◑ if the stretched
+sigmoid finishes some but not all 10 starts; ✗ if it finishes none.
+
+### What changed versus what was held fixed
+
+- **Changed:** the steering activation (plain sigmoid, stretched sigmoid, tanh) and the weight |w|.
+- **Held fixed:** S1's ray inputs, bias 0, the fixed throttles of S1 and S1b, physics v1,
+  observation v1, the exam's rules (2 laps, the per-track time limit of ADR-022, the stall rule),
+  the ten exam-like starts. Nothing is chosen in this part, so driving `monza_ccw` and taking the
+  exam does not touch the held-out rule.
+
+### Setup
+
+1. **Maths check, no driving:** the largest gap between 2σ(z) − 1 and tanh(z / 2) for z from −30
+   to +30 in steps of 0.01.
+2. **E1:** on `train_loop_01`, the ten exam-like starts as one batch, throttle 0.24, weights
+   −12 / +12, bias 0: plain sigmoid, stretched sigmoid and tanh ±6.
+3. **E2:** the loop sweep of H3, each stretched sigmoid beside tanh with half its weight.
+4. **E3:** the Monza sweep of H3, both directions (363 s limits).
+5. **E4:** the Driving Exam for the stretched sigmoid ±24 and ±12, tanh ±12 and tanh ±6, all at
+   throttle 0.24.
+6. **Replay:** S1's sigmoid crash (from the loop's start line; the crash was at step 121) driven
+   again with the stretch.
+
+Command: `uv run python scripts/study_s1c.py --sigmoid`, then
+`uv run --with matplotlib python scripts/study_s1c.py --figures`. Nothing is random.

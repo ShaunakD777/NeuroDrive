@@ -110,3 +110,33 @@ def test_drives_are_counted_by_aim_speed_and_the_crashing_neighbour_is_found(stu
     assert bands[1]["finished"] == 10 and bands[3]["crashed"] == 10 and bands[0]["stalled"] == 10
     assert study.crashing_neighbour(rows, [0, 1, 2]) == 1  # bias one step up crashes everywhere
     assert study.crashing_neighbour(rows, [2]) is None
+
+
+# ── part 2: the stretched sigmoid (limitation L1.2) ─────────────────────────────────────────
+
+
+def test_the_stretch_turns_s1s_sigmoid_crash_into_a_left_turn(study):
+    z = -12.0 * 0.467 + 12.0 * 0.020  # S1's sigmoid crash, step 121: z = -5.364
+    assert z == pytest.approx(-5.364)
+    assert 1.0 / (1.0 + math.exp(-z)) == pytest.approx(0.0047, abs=5e-5)  # plain: "straight"
+    assert float(study.stretched_sigmoid(z)) == pytest.approx(-0.991, abs=5e-4)  # almost full left
+    assert float(study.stretched_sigmoid(z)) == pytest.approx(math.tanh(z / 2.0), abs=1e-12)
+
+
+def test_the_stretched_sigmoid_is_tanh_of_half_the_sum(study):
+    check = study.identity_check()
+    assert check["max_abs_gap"] < 1e-12
+    assert check["worked_example"]["stretched"] == check["worked_example"]["tanh_half_z"]
+    assert float(study.stretched_sigmoid(0.0)) == 0.0  # the middle moves from 0.5 to 0
+
+
+def test_the_stretched_policy_steers_both_ways_and_keeps_the_throttle(study):
+    obs = [[0.9, 1.0, 1.0, 1.0, 0.1, 0.6, 0.0], [0.1, 1.0, 1.0, 1.0, 0.9, 0.6, 0.0]]
+    action = study.StretchedSigmoidPolicy(12.0, throttle=0.24).act(obs)
+    # wall close on the right (d_right 0.1): z = -12 * 0.9 + 12 * 0.1 = -9.6, so steer left
+    assert action[0, 0] == pytest.approx(math.tanh(-9.6 / 2.0), abs=1e-12)
+    assert action[1, 0] == pytest.approx(math.tanh(9.6 / 2.0), abs=1e-12)  # and right
+    assert action[0, 0] < -0.99 and action[1, 0] > 0.99
+    assert list(action[:, 1]) == [0.24, 0.24]
+    plain = study.plain(12.0, "sigmoid").act(obs)
+    assert plain[0, 0] > 0.0  # the plain sigmoid cannot say "left"
