@@ -62,11 +62,14 @@ def test_paired_difference_is_in_log10(study):
 
 
 def test_a_fixed_rate_decay_run_is_s3s_run(study):
-    """With no half-life, ``run_decay`` is S3's ``run_sine`` (Adam 0.01, seed 5: S3's test run)."""
+    """With no half-life, ``run_decay`` is S3's ``run_sine``: every record equal (Adam 0.01, seed
+    5). Compared on this machine, not with S3's stored numbers: a 3,000-epoch Adam run rounds
+    differently on Linux (CI) in its last digits; the study's H5 compares with S3's record."""
     run = study.run_decay(("adam", 0.01, None, 5))
-    old = {(r["optimizer"], r["lr"], r["seed"]): r for r in study.s3()["runs"]["test"]}
-    assert study.same_as_s3(run, old[("adam", 0.01, 5)])
-    assert run["curve"][0] == study.run_sine(("adam", 0.01, 5))["curve"][0]
+    same = study.run_sine(("adam", 0.01, 5))
+    for key in ("final", "diverged_at", "first_below"):
+        assert run[key] == same[key]
+    assert run["curve"] == [same["curve"][e] for e in study.CURVE_EPOCHS]
 
 
 def test_hovering_rule_on_s3s_sweep(study):

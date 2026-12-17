@@ -29,6 +29,33 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run pytest
 
+  # Limitation L4.4: the PyTorch cross-check of our gradients and optimizers (task 4.9) runs on
+  # every push. PyTorch is fetched for this job only (`uv run --with`), never added to the
+  # project's dependencies, so src/ stays free of it (ADR-006). CPU wheels from PyTorch's own
+  # index: the PyPI wheel for Linux pulls several GB of CUDA libraries that the check never uses.
+  reference:
+    name: PyTorch cross-check (reference/)
+    runs-on: ubuntu-latest
+    env:
+      TORCH: torch==2.16.0
+      TORCH_INDEX: https://download.pytorch.org/whl/cpu
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.3.0
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - name: Cross-check script (exit code 1 if any case disagrees)
+        run: uv run --with "$TORCH" --index "$TORCH_INDEX" python reference/torch_check.py
+      # tests/reference skips itself when PyTorch cannot be imported; here that would hide a
+      # broken install behind a green job, so a skip fails the step. pipefail: without it the
+      # step would take tee's exit code and pass even when pytest fails.
+      - name: Cross-check tests (must run, not skip)
+        run: |
+          set -o pipefail
+          uv run --with "$TORCH" --index "$TORCH_INDEX" pytest tests/reference -n0 -rs | tee pytest.out
+          if grep -q SKIPPED pytest.out; then echo "tests/reference was skipped" >&2; exit 1; fi
+
   web:
     name: Web (build + Vitest)
     runs-on: ubuntu-latest

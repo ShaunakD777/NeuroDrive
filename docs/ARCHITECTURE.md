@@ -90,7 +90,8 @@ neurodrive/
 ├─ .gitignore / .gitattributes   what never enters git; consistent line endings
 ├─ .env.example                  placeholder names for any future secret (real .env is ignored)
 ├─ .pre-commit-config.yaml       secret scan, key detection, large files, ruff (task 0.6)
-├─ .github/workflows/ci.yml      lint + tests + secret scan on every push (task 0.6)
+├─ .github/workflows/ci.yml      lint + tests + secret scan on every push (task 0.6); the PyTorch
+│                                cross-check of reference/ with pinned CPU wheels (limitation L4.4)
 ├─ .claude/                      project slash commands + settings (committed); settings.local.json ignored
 ├─ pyproject.toml                Python package + deps (uv)
 ├─ configs/                      YAML experiment configs (one per method/study)

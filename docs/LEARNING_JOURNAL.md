@@ -3562,3 +3562,19 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Surprise or difficulty: RMSProp's patchy rates (0.01 and 0.1 work, 0.03 between them does not)
   and a final loss of 10⁻¹⁰ that means nothing more than "very sure".
 - Open question: why does RMSProp fail at 0.03 on spirals while succeeding at 0.01 and 0.1?
+
+### 2026-12-18 — Limitation L4.4 — Run the PyTorch cross-check automatically on GitHub
+- Concept: continuous integration, and making a check fail loudly. A check that runs only by hand
+  is skipped exactly when it is needed; one that runs on every push but can pass by skipping
+  itself is no better.
+- Key equation(s) in words: none new; the pass rule stays |ours − torch| ≤ 10⁻¹² + 10⁻¹⁰ |torch|.
+- What we observed: the new job passed in a fresh Linux container in 39 s (96 gradient, 8
+  optimiser, 8 training cases); with PyTorch missing its test step failed, and with Adam's bias
+  correction off by one step four Adam cases disagreed and the job failed. Running the whole Python
+  job on Linux as well found one of my new guard tests failing there: a 3,000-epoch Adam run's 4th
+  digit differs between Windows and Linux.
+- Surprise or difficulty: GitHub's default shell runs `bash -e` without `pipefail`, so
+  `pytest | tee` would have passed even when pytest failed; and PyTorch cannot run on the
+  development machine at all (Smart App Control blocks its DLLs), so the container is the only way
+  to run the check here.
+- Open question: none.
