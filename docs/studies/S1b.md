@@ -196,3 +196,5 @@ the Phase 2 networks also choose the throttle.
 > **Follow-up (2026-12-17):** [Study S1c, part 1](S1c.md) tested this conclusion with a second, hand-wired neuron for the throttle (limitation L1.1). 47 of 180 settings finish `monza_cw` from all ten starts; the one chosen laps it in 219 s.
 
 > **Follow-up (2026-12-17):** [Study S1c, part 3](S1c.md) gave the steering neuron one more input at a time (limitation L1.3). With the ±30° rays added it finishes `monza_cw` from all ten starts at a fixed throttle (fastest safe throttle 0.235, 318 s), so the missing brake was not the only cause.
+
+> **Follow-up (2026-12-17):** [Study S1c, part 5](S1c.md) changed grip, drag and brakes one at a time (limitation L1.5). "No fixed throttle finishes Monza" holds for every drag and grip change but 25 % more grip, where 0.21 finishes in 355.6 s.

@@ -3318,3 +3318,19 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   instead of the first lap) gave a speed of 0 there before it was fixed.
 - Open question: does the throttle neuron really catch the slide as it starts (brake when the wall
   enters the centre ray)? A step-by-step replay of one noisy bend would show it.
+
+### 2026-12-17 — Limitation L1.5 — Measure how much results depend on grip, drag and braking
+- Concept: sensitivity analysis. Change one constant of the simulated world at a time and see which
+  conclusions flip: those are about the constants, the others about the problem.
+- Key equation(s) in words: grip speed √(a_lat_max · r) scales with √(grip factor); a fixed
+  throttle t cruises at t · 8 / k, so with drag × f the same speed needs f times the throttle.
+  Example: radius 22.5 m allows 14.2 m/s, 12.3 m/s with grip × 0.75.
+- What we observed: every known number came back first. Throttle 0.24 is an accident of the values
+  (it fails with any drag change); "no fixed throttle finishes Monza" breaks only with 25 % more
+  grip; the braking driver survives everything but a quarter of the brakes; the ±30° driver fails
+  with 25 % less grip by a hair (0.20 safe, 0.205 needed).
+- Surprise or difficulty: half the drag left no throttle window at all, and my guess (the car spins
+  at low speed) was wrong: the stall rule wants 2 m by 2 s, which no throttle below 0.125 reaches
+  from rest. A sweep capped at 0.40 also cut off drag × 2's windows until a post hoc extension.
+- Open question: should a stall rule give cars a longer run-up? And are physics v1's 9, 0.1 and 16
+  realistic at all (the physics-v2 plans in `future/`)?

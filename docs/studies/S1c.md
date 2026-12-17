@@ -684,3 +684,88 @@ Command: `uv run python scripts/study_s1c.py --physics`.
    again on the joined sweep. One stalled car (old neuron, drag × 0.5, throttle 0.12) is looked at
    to check that a stall at low throttle means the car turning on the spot. Command:
    `--physics-extend`.
+
+### Results
+
+Run on 2026-12-17 from commits `limitation L1.5: study script` (about 25 minutes) and
+`... post hoc extension` (about 3 minutes). Numbers under `parts.part5_physics` of
+`S1c_results.json` (the extension under `extension`); figure `figures/s1c_physics.png` (the
+verdicts after the extension).
+
+**Reproduce.** With physics v1 every known number came back: S1b's loop re-check at 0.20 to 0.25,
+the fastest safe throttles 0.19 (old neuron) and 0.235 (±30° rays) on `monza_cw`, the braking
+driver's 10 of 10 on both tracks and 219.27 s; and S12's mean progress of the old neuron with grip
+× 0.9 and drag × 0.5, 0.75, 1.5 and 2.
+
+**Per changed car** (window: the fixed throttles that finish all ten starts; "safe": the fastest
+safe throttle; times are the fastest median 2-lap time in the window, or the braking driver's):
+
+| Car | Old neuron, loop: window | Old neuron, `monza_cw`: window (safe) | ±30° rays, `monza_cw`: window (safe), time | Braking driver: loop / `monza_cw` |
+|---|---|---|---|---|
+| physics v1 | 0.23–0.25 | none (0.19) | 0.205–0.235 (0.235), 318.3 s | 10, 61.0 s / 10, 219.3 s |
+| grip × 0.75 | **none** (safe 0.21) | none (0.165) | **none** (0.20) | 10, 67.3 s / 10, 229.2 s |
+| grip × 0.9 | 0.23 only | none (0.18) | 0.205–0.22, 339.2 s | 10 / 10, 222.3 s |
+| grip × 1.1 | 0.23–0.26 | none (0.20) | 0.205–0.245, 305.7 s | 10 / 10, 216.9 s |
+| grip × 1.25 | 0.23–0.28 | **0.21 (0.21), 355.6 s** | 0.205–0.26, 288.6 s | 10 / 10, 215.0 s |
+| drag × 0.5 | **none** | none | **none** | 10 / 10, 218.1 s |
+| drag × 0.75 | 0.18 only | none (0.14) | 0.16–0.175, 323.7 s | 10 / 10, 218.6 s |
+| drag × 1.5 | 0.33–0.37 | none (0.285) | 0.305–0.35, 317.1 s | 10 / 10, 221.0 s |
+| drag × 2 | 0.43–0.50 (extension) | none (0.38) | 0.405–0.47 (extension), 313.3 s | 10 / 10, 223.9 s |
+| brakes × 0.5 | – | – | – | 10, 62.0 s / 10, 220.8 s |
+| brakes × 0.25 | – | – | – | **0 / 0**, all crash |
+
+![Which conclusions survive a changed car](figures/s1c_physics.png)
+
+**The stall at low throttle** (post hoc). With drag × 0.5 every throttle up to 0.12 ends as
+"stalled" and every one from 0.14 crashes (0.13: 4 finish, 6 crash). The car looked at (start 0,
+throttle 0.12) had turned 0.01 rad, reached 1.8 m/s and covered 1.9 m when the stall rule first
+checked at 2 s: the rule wants 2 m in any 3 s, and with an engine force of 0.12 × 8 = 0.96 m/s² a car
+from rest covers ½ × 0.96 × 2² = 1.92 m in 2 s. So any fixed throttle below about 0.125 stalls on
+every track whatever the drag. With half the drag, the throttles slow enough for the loop's bends
+(about 0.115 to 0.125 for 18.4 to 20 m/s) fall below it. That missing window, and the missing
+±30° window there, come from the stall rule and the start from rest, not from driving.
+
+**Replay** (the braking driver with brakes × 0.25, its first crash): on the loop after 11.0 s, at
+19.1 m/s, in the bend at 496 m (radius 26.5 m, grip speed 15.4 m/s), braking with −1.0 for the whole
+last second. At a quarter of the brakes (4 m/s²) a second of full braking takes off only about
+4 m/s; the throttle neuron, set for 16 m/s², starts braking too late.
+
+### Failure analysis
+
+Three kinds of failure. **Too little grip** (× 0.75): the old neuron's safe speed on the loop falls
+below what the 92 s limit asks, and the ±30° driver's safe throttle on Monza (0.20) falls just
+below the 0.205 it needs. **A fixed throttle meets the stall rule** (drag × 0.5), as above.
+**Too little brake** (× 0.25): the braking driver's set points assume 16 m/s².
+
+### Conclusion
+
+- **H1 not supported.** The number 0.24 is an accident of the values: it laps the loop only with
+  physics v1 and more grip, and fails with every drag change (the cruising speed 0.24 · 8 / k moves
+  with k), not only with drag × 0.5 as I predicted. A window exists for every change except grip
+  × 0.75 (a real limit) and drag × 0.5 (the stall rule).
+- **H2 supported.** "No fixed throttle finishes Monza" breaks only with 25 % more grip (0.21, 355.6 s
+  against 363 s).
+- **H3 supported.** The braking driver finishes both tracks with every change but a quarter of the
+  brakes; its Monza time moves by at most 10 s (215 to 229 s).
+- **H4 not supported, narrowly.** The ±30° rays finish Monza at a fixed throttle with every change
+  except grip × 0.75 (0.20 safe against 0.205 needed) and drag × 0.5 (the stall rule), the second
+  of which I did not foresee.
+- **H5 not supported, only through drag × 0.5.** The fastest safe throttle on Monza scaled with the
+  drag as predicted elsewhere: 0.14 at × 0.75 (0.1425 predicted), 0.285 at × 1.5 (0.285), 0.38 at
+  × 2 (0.38). At × 0.5 no throttle is safe.
+
+**Which conclusions are about driving and which about the numbers:** S1's throttle 0.24 and its
+window are about physics v1 (drag and grip). S1b's "no fixed throttle finishes Monza" is about grip:
+it is a close call (0.19 safe, 0.205 needed) that 25 % more grip reverses. S1c's braking driver is
+about driving: it survives every change but a car with a quarter of the brakes. The ±30° driver is
+in between: it survives drag, but not 25 % less grip. Whether physics v1's values are realistic was
+not checked here (decision D2 A; `future/physics-v2/`).
+
+### What this teaches about AI
+
+A simulator's constants are hidden assumptions behind every result trained or tested in it.
+Sensitivity analysis sorts conclusions into the ones that describe the problem and the ones that
+describe the constants: a hand-tuned number (throttle 0.24) is fragile; a feedback rule (the brake
+neuron, which aims for a speed the road allows) carries over. The same holds for learned drivers.
+It also shows that a world's *rules* are part of its physics: here a stall rule meant for cars that
+have given up also catches cars that are only slow off the line.
