@@ -1445,7 +1445,9 @@ Reports, kept locally only, ADR-029); editor and OS files.
 **Configuration and secrets:** NeuroDrive needs no secrets. If one is ever needed (for example a
 token for an optional external service), it is read only from an environment variable prefixed
 `ND_`, documented with a placeholder in `.env.example`, and never written into configs, code, docs,
-logs, run folders or test fixtures. Config files hold only experiment settings.
+logs, run folders or test fixtures. Config files hold only experiment settings. `.env.example` lists
+only variables that code under `src/neurodrive` reads; today it lists none, and
+`tests/test_env_example.py` enforces it (ADR-099).
 
 **Personal data:** no absolute paths containing user names, no e-mail addresses and no machine
 names in committed files. `meta.json` records the git commit and library versions, not the user
@@ -1462,4 +1464,7 @@ large-file check) → CI gitleaks scan of the whole history on every push → Gi
 - Completing a phase: all phase tasks ✅, full test suite green → merge into `main` (no
   fast-forward, so the phase stays visible in history) → annotated tag `phase-<N>` with a one-line
   summary → push `main`, the branch and the tag after the user confirms.
+- Limitations are cleared one phase at a time on `limitations-phase-<N>` (ADR-098): one commit per
+  task, `limitation L<N>.<n>: <summary>`; merged into `main` with a merge commit and tagged
+  `limitations-phase-<N>` when every task has a verdict.
 - Never force-push, never rewrite pushed history, never commit directly to `main` during a phase.

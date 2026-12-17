@@ -2,7 +2,7 @@
 
 > Planned 2026-12-16 in the local task notes; moved here on 2026-12-17, after Phase 12 was merged.
 > Phase 12 added 2026-12-17.
-> **Nothing has been started and no branch exists.**
+> Started 2026-12-17: Phase 0 on `limitations-phase-0` (ADR-098).
 
 What every phase's Reports and studies left open, turned into tasks we can clear one phase at a
 time. It works like [CHECKLIST.md](CHECKLIST.md).
@@ -36,7 +36,7 @@ Three project commands carry this out (`.claude/commands/`):
 
 | Phase | Tasks | High effect | Status |
 |---|---|---|---|
-| 0 Foundations | 1 | 0 | ◐ |
+| 0 Foundations | 1 | 0 | ◐ (L0.1 ✅; phase not yet finished) |
 | 1 One neuron | 8 | 2 | ☐ (Brief written) |
 | 2 Multilayer network | 5 | 1 | ☐ |
 | 3 Backpropagation | 4 | 0 | ☐ |
@@ -68,7 +68,7 @@ L5.1 and L5.2 are tools that later phases need. Working in phase order puts them
 
 | ID | Task | Limitation it clears | From | Effect | Size | Status | Verified on / notes |
 |---|---|---|---|---|---|---|---|
-| L0.1 | Make `.env.example` honest | It lists `ND_SERVER_PORT` and `ND_RUNS_DIR`, but no code reads them | 0.5 | Low | S | ◐ | Started 2026-12-17 on `limitations-phase-0` |
+| L0.1 | Make `.env.example` honest | It lists `ND_SERVER_PORT` and `ND_RUNS_DIR`, but no code reads them | 0.5 | Low | S | ✅ | 2026-12-17, commit `limitation L0.1: make .env.example honest` on `limitations-phase-0`. Both names removed (ADR-099); the header now says nothing reads the file and names `serve --port` and `--runs-dir`. New guard `tests/test_env_example.py` failed on the old file (2 names), passes on the new one, and caught a planted `ND_FAKE`. Hooks pass; full suite 2,892 passed, 1 skipped. Workflow recorded in ADR-098 |
 
 ### Phase 1 — One neuron can drive
 
