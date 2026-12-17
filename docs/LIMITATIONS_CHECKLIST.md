@@ -38,7 +38,7 @@ Three project commands carry this out (`.claude/commands/`):
 |---|---|---|---|
 | 0 Foundations | 1 | 0 | ✅ 1 · tag `limitations-phase-0` |
 | 1 One neuron | 8 | 2 | ✅ 6 · ◑ 1 · ⏸ 1 · tag `limitations-phase-1` |
-| 2 Multilayer network | 5 | 1 | ☐ |
+| 2 Multilayer network | 5 | 1 | ◐ · ⏸ 1 |
 | 3 Backpropagation | 4 | 0 | ☐ |
 | 4 Optimisers | 7 | 1 | ☐ |
 | 5 Exam and training tools | 9 | 2 | ☐ |
@@ -91,7 +91,7 @@ Proposed study: S2c (random brains, continued).
 
 | ID | Task | Limitation it clears | From | Effect | Size | Status | Verified on / notes |
 |---|---|---|---|---|---|---|---|
-| L2.1 | Train with and without the heading-error input | Nobody checked whether being told the road's direction is a fair input, or how much it helps | 2.5 | High | L | ☐ | The input is set to 0, so the contract stays; better after L5.2 |
+| L2.1 | Train with and without the heading-error input | Nobody checked whether being told the road's direction is a fair input, or how much it helps | 2.5 | High | L | ⏸ | 2026-12-17: deferred by the user's decision to limitations Phase 5, after L5.2 (the checkpoint rule it needs); nothing built. The input is set to 0, so the contract stays |
 | L2.2 | Add He initialisation | Only Xavier and uniform starting weights exist | 2.4, S2b | Low | S | ☐ | L2.3 and L3.1 need it |
 | L2.3 | Repeat the random-brain study with other activations and starting weights | Only tanh with Xavier was tried | S2a | Medium | M | ☐ | Needs L2.2 |
 | L2.4 | Measure a brain's wiring over its whole drive | Wiring was read at one moment, the last decision | 2.12, S2a | Medium | S | ☐ | |
