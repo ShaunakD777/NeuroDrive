@@ -1,0 +1,2904 @@
+{
+ "part1_relu_he": {
+  "design": {
+   "lrs": {
+    "sine": [
+     0.003,
+     0.01,
+     0.03,
+     0.1,
+     0.3
+    ],
+    "xor": [
+     0.03,
+     0.1,
+     0.3,
+     1.0,
+     3.0
+    ]
+   },
+   "inits": [
+    "xavier",
+    "he"
+   ],
+   "depths": [
+    1,
+    3,
+    5
+   ],
+   "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ],
+   "epochs": 3000,
+   "widths": {
+    "sine": 16,
+    "xor": 8
+   },
+   "scale_factor_K": {
+    "sine|1": 4.25,
+    "sine|3": 8.5,
+    "sine|5": 17.0,
+    "xor|1": 2.372,
+    "xor|3": 4.743,
+    "xor|5": 9.487
+   }
+  },
+  "reproduction": {
+   "compared": 240,
+   "mismatched": 0
+  },
+  "homogeneity": {
+   "runs": 300,
+   "same_dead_start": 300,
+   "max_output_ratio_error": 9.259e-15
+  },
+  "conditions": {
+   "sine|1|xavier|0.003": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 0.05273,
+     "q1": 0.04454,
+     "q3": 0.06201
+    },
+    "finals": [
+     0.03387,
+     0.06328,
+     0.08244,
+     0.04042,
+     0.04373,
+     0.05817,
+     0.07369,
+     0.04697,
+     0.05025,
+     0.0552
+    ],
+    "solved": 0,
+    "diverged": 0,
+    "epochs_to_threshold": "inf",
+    "rho": {
+     "median": 1.082,
+     "q1": 0.9505,
+     "q3": 1.157
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.0,
+    "dead_end": 0.0
+   },
+   "sine|1|xavier|0.01": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 0.006791,
+     "q1": 0.005941,
+     "q3": 0.008968
+    },
+    "finals": [
+     0.005331,
+     0.009495,
+     0.01123,
+     0.005235,
+     0.006655,
+     0.006705,
+     0.03267,
+     0.007388,
+     0.006877,
+     0.005703
+    ],
+    "solved": 8,
+    "diverged": 0,
+    "epochs_to_threshold": 2479.0,
+    "rho": {
+     "median": 1.082,
+     "q1": 0.9505,
+     "q3": 1.157
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.0,
+    "dead_end": 0.0
+   },
+   "sine|1|xavier|0.03": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 0.0006709,
+     "q1": 0.0006397,
+     "q3": 0.00106
+    },
+    "finals": [
+     0.0006342,
+     0.00133,
+     0.0006712,
+     0.0004994,
+     0.0006706,
+     0.0008888,
+     0.005325,
+     0.001117,
+     0.0005346,
+     0.0006563
+    ],
+    "solved": 10,
+    "diverged": 0,
+    "epochs_to_threshold": 826.5,
+    "rho": {
+     "median": 1.082,
+     "q1": 0.9505,
+     "q3": 1.157
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.0,
+    "dead_end": 0.0
+   },
+   "sine|1|xavier|0.1": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 0.0006391,
+     "q1": 0.0002945,
+     "q3": 0.0009168
+    },
+    "finals": [
+     0.001912,
+     0.0007328,
+     0.0002583,
+     0.0001881,
+     0.0006936,
+     0.0001316,
+     0.008356,
+     0.0004031,
+     0.0005846,
+     0.0009781
+    ],
+    "solved": 10,
+    "diverged": 0,
+    "epochs_to_threshold": 248.5,
+    "rho": {
+     "median": 1.082,
+     "q1": 0.9505,
+     "q3": 1.157
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.0,
+    "dead_end": 0.0
+   },
+   "sine|1|xavier|0.3": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 0.139,
+     "q1": 0.1079,
+     "q3": 0.1612
+    },
+    "finals": [
+     0.1614,
+     0.12,
+     0.1694,
+     0.158,
+     0.09336,
+     0.1062,
+     0.113,
+     0.09617,
+     0.1698,
+     0.1607
+    ],
+    "solved": 0,
+    "diverged": 0,
+    "epochs_to_threshold": "inf",
+    "rho": {
+     "median": 1.082,
+     "q1": 0.9505,
+     "q3": 1.157
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.0,
+    "dead_end": 0.4688
+   },
+   "sine|1|he|0.003": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 0.06145,
+     "q1": 0.05756,
+     "q3": 0.06869
+    },
+    "finals": [
+     0.0691,
+     0.07491,
+     0.06744,
+     0.05628,
+     0.07008,
+     0.05958,
+     0.0556,
+     0.05902,
+     0.05708,
+     0.06331
+    ],
+    "solved": 0,
+    "diverged": 0,
+    "epochs_to_threshold": "inf",
+    "rho": {
+     "median": 0.2741,
+     "q1": 0.2475,
+     "q3": 0.306
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.0,
+    "dead_end": 0.0
+   },
+   "sine|1|he|0.01": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 0.03406,
+     "q1": 0.01953,
+     "q3": 0.0389
+    },
+    "finals": [
+     0.04469,
+     0.04684,
+     0.0335,
+     0.0257,
+     0.04028,
+     0.008675,
+     0.01747,
+     0.03477,
+     0.01579,
+     0.03463
+    ],
+    "solved": 1,
+    "diverged": 0,
+    "epochs_to_threshold": "inf",
+    "rho": {
+     "median": 0.2741,
+     "q1": 0.2475,
+     "q3": 0.306
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.0,
+    "dead_end": 0.0
+   },
+   "sine|1|he|0.03": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 0.004159,
+     "q1": 0.002836,
+     "q3": 0.006386
+    },
+    "finals": [
+     0.04032,
+     0.006804,
+     0.004186,
+     0.002598,
+     0.003548,
+     0.001646,
+     0.004132,
+     0.005135,
+     0.001283,
+     0.008226
+    ],
+    "solved": 9,
+    "diverged": 0,
+    "epochs_to_threshold": 1902.0,
+    "rho": {
+     "median": 0.2741,
+     "q1": 0.2475,
+     "q3": 0.306
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.0,
+    "dead_end": 0.0
+   },
+   "sine|1|he|0.1": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": "inf",
+     "q1": "inf",
+     "q3": "inf"
+    },
+    "finals": [
+     "inf",
+     "inf",
+     "inf",
+     "inf",
+     "inf",
+     "inf",
+     "inf",
+     "inf",
+     "inf",
+     "inf"
+    ],
+    "solved": 0,
+    "diverged": 10,
+    "epochs_to_threshold": "inf",
+    "rho": {
+     "median": 0.2741,
+     "q1": 0.2475,
+     "q3": 0.306
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.0,
+    "dead_end": 0.125
+   },
+   "sine|1|he|0.3": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": "inf",
+     "q1": "inf",
+     "q3": "inf"
+    },
+    "finals": [
+     "inf",
+     "inf",
+     "inf",
+     "inf",
+     "inf",
+     "inf",
+     "inf",
+     "inf",
+     "inf",
+     "inf"
+    ],
+    "solved": 0,
+    "diverged": 10,
+    "epochs_to_threshold": "inf",
+    "rho": {
+     "median": 0.2741,
+     "q1": 0.2475,
+     "q3": 0.306
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.0,
+    "dead_end": 0.0625
+   },
+   "sine|3|xavier|0.003": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 0.0334,
+     "q1": 0.03028,
+     "q3": 0.04314
+    },
+    "finals": [
+     0.02151,
+     0.05396,
+     0.0201,
+     0.04357,
+     0.03274,
+     0.07375,
+     0.04183,
+     0.03252,
+     0.02954,
+     0.03406
+    ],
+    "solved": 0,
+    "diverged": 0,
+    "epochs_to_threshold": "inf",
+    "rho": {
+     "median": 1.109,
+     "q1": 0.6983,
+     "q3": 1.334
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.1875,
+    "dead_end": 0.1354
+   },
+   "sine|3|xavier|0.01": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 0.001841,
+     "q1": 0.001301,
+     "q3": 0.002446
+    },
+    "finals": [
+     0.001846,
+     0.003283,
+     0.00124,
+     0.002293,
+     0.001836,
+     0.002839,
+     0.002497,
+     0.001486,
+     0.001144,
+     0.001078
+    ],
+    "solved": 10,
+    "diverged": 0,
+    "epochs_to_threshold": 1582.0,
+    "rho": {
+     "median": 1.109,
+     "q1": 0.6983,
+     "q3": 1.334
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.1875,
+    "dead_end": 0.1146
+   },
+   "sine|3|xavier|0.03": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 0.0001086,
+     "q1": 8.764e-05,
+     "q3": 0.0001566
+    },
+    "finals": [
+     0.001035,
+     0.0001514,
+     7.595e-05,
+     0.0002252,
+     9.389e-05,
+     6.387e-05,
+     0.0001583,
+     8.556e-05,
+     0.0001011,
+     0.0001161
+    ],
+    "solved": 10,
+    "diverged": 0,
+    "epochs_to_threshold": 559.0,
+    "rho": {
+     "median": 1.109,
+     "q1": 0.6983,
+     "q3": 1.334
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.1875,
+    "dead_end": 0.125
+   },
+   "sine|3|xavier|0.1": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 0.000261,
+     "q1": 0.0001966,
+     "q3": 0.0003252
+    },
+    "finals": [
+     0.0001932,
+     0.0003709,
+     0.0002865,
+     0.0002985,
+     0.0002354,
+     0.0002068,
+     0.0003997,
+     0.0001535,
+     0.0001003,
+     0.0003342
+    ],
+    "solved": 10,
+    "diverged": 0,
+    "epochs_to_threshold": 308.0,
+    "rho": {
+     "median": 1.109,
+     "q1": 0.6983,
+     "q3": 1.334
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.1875,
+    "dead_end": 0.1458
+   },
+   "sine|3|xavier|0.3": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 0.001293,
+     "q1": 0.0007675,
+     "q3": 0.001616
+    },
+    "finals": [
+     0.006111,
+     0.0007246,
+     0.001632,
+     0.001451,
+     0.0004947,
+     0.001567,
+     0.001136,
+     0.0006422,
+     0.0008962,
+     0.003754
+    ],
+    "solved": 10,
+    "diverged": 0,
+    "epochs_to_threshold": 829.0,
+    "rho": {
+     "median": 1.109,
+     "q1": 0.6983,
+     "q3": 1.334
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.1875,
+    "dead_end": 0.1667
+   },
+   "sine|3|he|0.003": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 0.02438,
+     "q1": 0.01512,
+     "q3": 0.02597
+    },
+    "finals": [
+     0.03657,
+     0.026,
+     0.006892,
+     0.01586,
+     0.02818,
+     0.02586,
+     0.02314,
+     0.01157,
+     0.01487,
+     0.02562
+    ],
+    "solved": 1,
+    "diverged": 0,
+    "epochs_to_threshold": "inf",
+    "rho": {
+     "median": 0.2406,
+     "q1": 0.124,
+     "q3": 0.3233
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.1875,
+    "dead_end": 0.125
+   },
+   "sine|3|he|0.01": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 0.003937,
+     "q1": 0.002707,
+     "q3": 0.006158
+    },
+    "finals": [
+     0.0305,
+     0.006252,
+     0.001628,
+     0.00592,
+     0.006238,
+     0.001308,
+     0.00247,
+     0.003806,
+     0.004068,
+     0.003419
+    ],
+    "solved": 9,
+    "diverged": 0,
+    "epochs_to_threshold": 2181.0,
+    "rho": {
+     "median": 0.2406,
+     "q1": 0.124,
+     "q3": 0.3233
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.1875,
+    "dead_end": 0.1562
+   },
+   "sine|3|he|0.03": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 0.003702,
+     "q1": 0.00106,
+     "q3": 0.03911
+    },
+    "finals": [
+     0.4422,
+     0.001755,
+     0.001103,
+     0.04166,
+     0.4928,
+     0.001045,
+     0.0006803,
+     0.0008278,
+     0.03149,
+     0.005649
+    ],
+    "solved": 6,
+    "diverged": 0,
+    "epochs_to_threshold": 1800.0,
+    "rho": {
+     "median": 0.2406,
+     "q1": 0.124,
+     "q3": 0.3233
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.1875,
+    "dead_end": 0.2812
+   },
+   "sine|3|he|0.1": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": "inf",
+     "q1": 0.03285,
+     "q3": "inf"
+    },
+    "finals": [
+     "inf",
+     0.4934,
+     "inf",
+     0.001498,
+     "inf",
+     0.03329,
+     0.0004409,
+     "inf",
+     "inf",
+     0.03271
+    ],
+    "solved": 2,
+    "diverged": 5,
+    "epochs_to_threshold": "inf",
+    "rho": {
+     "median": 0.2406,
+     "q1": 0.124,
+     "q3": 0.3233
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.1875,
+    "dead_end": 0.5
+   },
+   "sine|3|he|0.3": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": "inf",
+     "q1": "inf",
+     "q3": "inf"
+    },
+    "finals": [
+     "inf",
+     0.4934,
+     "inf",
+     "inf",
+     "inf",
+     "inf",
+     "inf",
+     "inf",
+     0.481,
+     "inf"
+    ],
+    "solved": 0,
+    "diverged": 8,
+    "epochs_to_threshold": "inf",
+    "rho": {
+     "median": 0.2406,
+     "q1": 0.124,
+     "q3": 0.3233
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.1875,
+    "dead_end": 0.5208
+   },
+   "sine|5|xavier|0.003": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 0.04093,
+     "q1": 0.02625,
+     "q3": 0.05484
+    },
+    "finals": [
+     0.04942,
+     0.05664,
+     0.02022,
+     0.04757,
+     0.06031,
+     0.02561,
+     0.06474,
+     0.03429,
+     0.0178,
+     0.02816
+    ],
+    "solved": 0,
+    "diverged": 0,
+    "epochs_to_threshold": "inf",
+    "rho": {
+     "median": 1.157,
+     "q1": 0.8798,
+     "q3": 1.389
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.2875,
+    "dead_end": 0.1938
+   },
+   "sine|5|xavier|0.01": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 0.001225,
+     "q1": 0.0005037,
+     "q3": 0.002969
+    },
+    "finals": [
+     0.001316,
+     0.001477,
+     0.0003716,
+     0.003482,
+     0.003466,
+     0.000657,
+     0.008306,
+     0.0004526,
+     0.000227,
+     0.001134
+    ],
+    "solved": 10,
+    "diverged": 0,
+    "epochs_to_threshold": 1489.0,
+    "rho": {
+     "median": 1.157,
+     "q1": 0.8798,
+     "q3": 1.389
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.2875,
+    "dead_end": 0.1812
+   },
+   "sine|5|xavier|0.03": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 0.0001047,
+     "q1": 7.072e-05,
+     "q3": 0.000382
+    },
+    "finals": [
+     0.0004532,
+     6.7e-05,
+     0.0001184,
+     0.0005002,
+     9.095e-05,
+     2.883e-05,
+     0.0001684,
+     8.189e-05,
+     2.661e-05,
+     0.0005694
+    ],
+    "solved": 10,
+    "diverged": 0,
+    "epochs_to_threshold": 607.0,
+    "rho": {
+     "median": 1.157,
+     "q1": 0.8798,
+     "q3": 1.389
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.2875,
+    "dead_end": 0.1875
+   },
+   "sine|5|xavier|0.1": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 0.0002198,
+     "q1": 0.0001546,
+     "q3": 0.0002469
+    },
+    "finals": [
+     0.0002165,
+     0.0002231,
+     0.0004347,
+     7.867e-05,
+     0.0002411,
+     0.0002488,
+     0.0003447,
+     6.243e-05,
+     0.0001963,
+     0.0001407
+    ],
+    "solved": 10,
+    "diverged": 0,
+    "epochs_to_threshold": 301.0,
+    "rho": {
+     "median": 1.157,
+     "q1": 0.8798,
+     "q3": 1.389
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.2875,
+    "dead_end": 0.1688
+   },
+   "sine|5|xavier|0.3": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 0.001725,
+     "q1": 0.0008351,
+     "q3": 0.0027
+    },
+    "finals": [
+     0.001987,
+     0.0002395,
+     0.005038,
+     0.002827,
+     0.002321,
+     0.0008317,
+     0.003985,
+     0.0008453,
+     0.0004622,
+     0.001463
+    ],
+    "solved": 10,
+    "diverged": 0,
+    "epochs_to_threshold": 781.5,
+    "rho": {
+     "median": 1.157,
+     "q1": 0.8798,
+     "q3": 1.389
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.2875,
+    "dead_end": 0.1688
+   },
+   "sine|5|he|0.003": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 0.01385,
+     "q1": 0.008577,
+     "q3": 0.02183
+    },
+    "finals": [
+     0.03885,
+     0.01752,
+     0.002953,
+     0.01017,
+     0.02083,
+     0.001514,
+     0.02267,
+     0.02216,
+     0.008985,
+     0.008441
+    ],
+    "solved": 4,
+    "diverged": 0,
+    "epochs_to_threshold": "inf",
+    "rho": {
+     "median": 0.1808,
+     "q1": 0.1681,
+     "q3": 0.2747
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.2875,
+    "dead_end": 0.2125
+   },
+   "sine|5|he|0.01": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 0.00292,
+     "q1": 0.002184,
+     "q3": 0.005505
+    },
+    "finals": [
+     0.01828,
+     0.0078,
+     0.001349,
+     0.002994,
+     0.005762,
+     0.001464,
+     0.002433,
+     0.002101,
+     0.002846,
+     0.004737
+    ],
+    "solved": 9,
+    "diverged": 0,
+    "epochs_to_threshold": 1764.0,
+    "rho": {
+     "median": 0.1808,
+     "q1": 0.1681,
+     "q3": 0.2747
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.2875,
+    "dead_end": 0.2125
+   },
+   "sine|5|he|0.03": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 0.01564,
+     "q1": 0.001392,
+     "q3": 0.3708
+    },
+    "finals": [
+     0.04,
+     "inf",
+     0.001301,
+     0.001191,
+     0.0293,
+     "inf",
+     0.0007375,
+     0.001668,
+     0.481,
+     0.001983
+    ],
+    "solved": 5,
+    "diverged": 2,
+    "epochs_to_threshold": "inf",
+    "rho": {
+     "median": 0.1808,
+     "q1": 0.1681,
+     "q3": 0.2747
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.2875,
+    "dead_end": 0.3875
+   },
+   "sine|5|he|0.1": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": "inf",
+     "q1": "inf",
+     "q3": "inf"
+    },
+    "finals": [
+     0.4564,
+     "inf",
+     "inf",
+     0.0268,
+     "inf",
+     "inf",
+     0.001117,
+     "inf",
+     "inf",
+     "inf"
+    ],
+    "solved": 1,
+    "diverged": 7,
+    "epochs_to_threshold": "inf",
+    "rho": {
+     "median": 0.1808,
+     "q1": 0.1681,
+     "q3": 0.2747
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.2875,
+    "dead_end": 0.4875
+   },
+   "sine|5|he|0.3": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": "inf",
+     "q1": "inf",
+     "q3": "inf"
+    },
+    "finals": [
+     "inf",
+     "inf",
+     "inf",
+     "inf",
+     "inf",
+     "inf",
+     0.5355,
+     "inf",
+     "inf",
+     0.4903
+    ],
+    "solved": 0,
+    "diverged": 8,
+    "epochs_to_threshold": "inf",
+    "rho": {
+     "median": 0.1808,
+     "q1": 0.1681,
+     "q3": 0.2747
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.2875,
+    "dead_end": 0.5813
+   },
+   "xor|1|xavier|0.03": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 0.02586,
+     "q1": 0.01954,
+     "q3": 0.04134
+    },
+    "finals": [
+     0.01777,
+     0.01978,
+     0.02971,
+     0.04477,
+     0.01946,
+     0.02201,
+     0.05208,
+     0.03106,
+     0.05297,
+     0.01918
+    ],
+    "solved": 0,
+    "diverged": 0,
+    "epochs_to_threshold": "inf",
+    "rho": {
+     "median": 1.578,
+     "q1": 1.327,
+     "q3": 2.401
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.3125,
+    "dead_end": 0.4375
+   },
+   "xor|1|xavier|0.1": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 0.002847,
+     "q1": 0.00269,
+     "q3": 0.00299
+    },
+    "finals": [
+     0.002686,
+     0.002527,
+     0.002912,
+     0.002409,
+     0.00285,
+     0.002844,
+     0.004518,
+     0.003017,
+     0.004506,
+     0.002702
+    ],
+    "solved": 10,
+    "diverged": 0,
+    "epochs_to_threshold": 1418.0,
+    "rho": {
+     "median": 1.578,
+     "q1": 1.327,
+     "q3": 2.401
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.3125,
+    "dead_end": 0.4375
+   },
+   "xor|1|xavier|0.3": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 0.0006581,
+     "q1": 0.0006452,
+     "q3": 0.0006724
+    },
+    "finals": [
+     0.0006453,
+     0.00061,
+     0.0006575,
+     0.0004092,
+     0.0006742,
+     0.0006587,
+     0.0008997,
+     0.000667,
+     0.0008929,
+     0.0006452
+    ],
+    "solved": 10,
+    "diverged": 0,
+    "epochs_to_threshold": 472.5,
+    "rho": {
+     "median": 1.578,
+     "q1": 1.327,
+     "q3": 2.401
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.3125,
+    "dead_end": 0.4375
+   },
+   "xor|1|xavier|1.0": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 0.0001604,
+     "q1": 0.0001593,
+     "q3": 0.0001644
+    },
+    "finals": [
+     0.0001595,
+     0.0001529,
+     0.00016,
+     8.341e-05,
+     0.0001649,
+     0.0001608,
+     0.0002058,
+     0.0001629,
+     0.0002043,
+     0.0001592
+    ],
+    "solved": 10,
+    "diverged": 0,
+    "epochs_to_threshold": 141.5,
+    "rho": {
+     "median": 1.578,
+     "q1": 1.327,
+     "q3": 2.401
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.3125,
+    "dead_end": 0.4375
+   },
+   "xor|1|xavier|3.0": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 4.791e-05,
+     "q1": 4.776e-05,
+     "q3": 4.869e-05
+    },
+    "finals": [
+     4.782e-05,
+     4.634e-05,
+     4.782e-05,
+     2.251e-05,
+     4.865e-05,
+     4.8e-05,
+     5.963e-05,
+     4.87e-05,
+     5.908e-05,
+     4.774e-05
+    ],
+    "solved": 10,
+    "diverged": 0,
+    "epochs_to_threshold": 47.0,
+    "rho": {
+     "median": 1.578,
+     "q1": 1.327,
+     "q3": 2.401
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.3125,
+    "dead_end": 0.4375
+   },
+   "xor|1|he|0.03": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 0.01391,
+     "q1": 0.01189,
+     "q3": 0.01738
+    },
+    "finals": [
+     0.01155,
+     0.01164,
+     0.02164,
+     0.01462,
+     0.01266,
+     0.01397,
+     0.03564,
+     0.01385,
+     0.0183,
+     0.01093
+    ],
+    "solved": 0,
+    "diverged": 0,
+    "epochs_to_threshold": "inf",
+    "rho": {
+     "median": 0.7107,
+     "q1": 0.6748,
+     "q3": 1.018
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.3125,
+    "dead_end": 0.375
+   },
+   "xor|1|he|0.1": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 0.002264,
+     "q1": 0.001956,
+     "q3": 0.002397
+    },
+    "finals": [
+     0.002272,
+     0.002255,
+     0.002729,
+     0.001879,
+     0.002358,
+     0.00241,
+     0.004111,
+     0.00159,
+     0.001667,
+     0.002186
+    ],
+    "solved": 10,
+    "diverged": 0,
+    "epochs_to_threshold": 1082.0,
+    "rho": {
+     "median": 0.7107,
+     "q1": 0.6748,
+     "q3": 1.018
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.3125,
+    "dead_end": 0.375
+   },
+   "xor|1|he|0.3": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 0.0005948,
+     "q1": 0.0004395,
+     "q3": 0.000608
+    },
+    "finals": [
+     0.0005969,
+     0.0005927,
+     0.0006422,
+     0.0003915,
+     0.0006075,
+     0.0006082,
+     0.0008764,
+     0.0003378,
+     0.0003375,
+     0.0005833
+    ],
+    "solved": 10,
+    "diverged": 0,
+    "epochs_to_threshold": 360.5,
+    "rho": {
+     "median": 0.7107,
+     "q1": 0.6748,
+     "q3": 1.018
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.3125,
+    "dead_end": 0.375
+   },
+   "xor|1|he|1.0": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 0.0001525,
+     "q1": 0.0001018,
+     "q3": 0.0001552
+    },
+    "finals": [
+     0.0001529,
+     0.0001522,
+     0.0001564,
+     8.521e-05,
+     0.0001544,
+     0.0001555,
+     0.0002046,
+     7.544e-05,
+     7.41e-05,
+     0.0001516
+    ],
+    "solved": 10,
+    "diverged": 0,
+    "epochs_to_threshold": 108.5,
+    "rho": {
+     "median": 0.7107,
+     "q1": 0.6748,
+     "q3": 1.018
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.3125,
+    "dead_end": 0.4375
+   },
+   "xor|1|he|3.0": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 4.662e-05,
+     "q1": 3.465e-05,
+     "q3": 4.714e-05
+    },
+    "finals": [
+     4.685e-05,
+     4.631e-05,
+     4.736e-05,
+     3.076e-05,
+     4.712e-05,
+     4.715e-05,
+     5.938e-05,
+     2.047e-05,
+     1.98e-05,
+     4.639e-05
+    ],
+    "solved": 10,
+    "diverged": 0,
+    "epochs_to_threshold": 37.0,
+    "rho": {
+     "median": 0.7107,
+     "q1": 0.6748,
+     "q3": 1.018
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.3125,
+    "dead_end": 0.4375
+   },
+   "xor|3|xavier|0.03": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 0.001661,
+     "q1": 0.001214,
+     "q3": 0.003433
+    },
+    "finals": [
+     0.0008225,
+     0.001223,
+     0.00182,
+     0.003473,
+     0.006055,
+     0.0006968,
+     0.001502,
+     0.00121,
+     0.003313,
+     0.004889
+    ],
+    "solved": 10,
+    "diverged": 0,
+    "epochs_to_threshold": 1748.0,
+    "rho": {
+     "median": 1.693,
+     "q1": 1.51,
+     "q3": 1.951
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.375,
+    "dead_end": 0.3125
+   },
+   "xor|3|xavier|0.1": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 0.0001898,
+     "q1": 0.0001417,
+     "q3": 0.0003408
+    },
+    "finals": [
+     0.0001398,
+     0.0001817,
+     0.0001979,
+     0.000347,
+     0.001273,
+     0.0001017,
+     0.0001473,
+     0.0001311,
+     0.0003223,
+     0.001132
+    ],
+    "solved": 10,
+    "diverged": 0,
+    "epochs_to_threshold": 525.5,
+    "rho": {
+     "median": 1.693,
+     "q1": 1.51,
+     "q3": 1.951
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.375,
+    "dead_end": 0.3125
+   },
+   "xor|3|xavier|0.3": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 4.567e-05,
+     "q1": 3.645e-05,
+     "q3": 6.923e-05
+    },
+    "finals": [
+     3.449e-05,
+     4.233e-05,
+     4.367e-05,
+     7.27e-05,
+     0.000358,
+     3.376e-05,
+     4.767e-05,
+     3.041e-05,
+     5.882e-05,
+     0.0003347
+    ],
+    "solved": 10,
+    "diverged": 0,
+    "epochs_to_threshold": 176.0,
+    "rho": {
+     "median": 1.693,
+     "q1": 1.51,
+     "q3": 1.951
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.375,
+    "dead_end": 0.3125
+   },
+   "xor|3|xavier|1.0": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 1.076e-05,
+     "q1": 8.394e-06,
+     "q3": 1.823e-05
+    },
+    "finals": [
+     1.216e-05,
+     8.914e-06,
+     9.356e-06,
+     1.615e-05,
+     9.739e-05,
+     5.681e-06,
+     5.961e-06,
+     8.22e-06,
+     1.892e-05,
+     9.369e-05
+    ],
+    "solved": 10,
+    "diverged": 0,
+    "epochs_to_threshold": 54.5,
+    "rho": {
+     "median": 1.693,
+     "q1": 1.51,
+     "q3": 1.951
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.375,
+    "dead_end": 0.3333
+   },
+   "xor|3|xavier|3.0": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 0.06252,
+     "q1": 2.139e-06,
+     "q3": 0.1667
+    },
+    "finals": [
+     3.166e-05,
+     0.25,
+     0.25,
+     3.052e-06,
+     1.697e-06,
+     1.664e-06,
+     0.1667,
+     0.125,
+     1.834e-06,
+     0.1667
+    ],
+    "solved": 5,
+    "diverged": 0,
+    "epochs_to_threshold": "inf",
+    "rho": {
+     "median": 1.693,
+     "q1": 1.51,
+     "q3": 1.951
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.375,
+    "dead_end": 0.5
+   },
+   "xor|3|he|0.03": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 0.000855,
+     "q1": 0.0007964,
+     "q3": 0.001242
+    },
+    "finals": [
+     0.0008608,
+     0.0008171,
+     0.001157,
+     0.0005828,
+     0.005034,
+     0.0005655,
+     0.0008491,
+     0.00127,
+     0.00185,
+     0.0007894
+    ],
+    "solved": 10,
+    "diverged": 0,
+    "epochs_to_threshold": 942.0,
+    "rho": {
+     "median": 0.6902,
+     "q1": 0.559,
+     "q3": 0.8879
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.375,
+    "dead_end": 0.2917
+   },
+   "xor|3|he|0.1": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 0.0001496,
+     "q1": 0.0001227,
+     "q3": 0.0002086
+    },
+    "finals": [
+     0.0001529,
+     0.0001464,
+     0.0001693,
+     9.897e-05,
+     0.001194,
+     9.692e-05,
+     0.0001167,
+     0.0002218,
+     0.0002226,
+     0.0001406
+    ],
+    "solved": 10,
+    "diverged": 0,
+    "epochs_to_threshold": 283.5,
+    "rho": {
+     "median": 0.6902,
+     "q1": 0.559,
+     "q3": 0.8879
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.375,
+    "dead_end": 0.2917
+   },
+   "xor|3|he|0.3": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 3.66e-05,
+     "q1": 2.84e-05,
+     "q3": 3.967e-05
+    },
+    "finals": [
+     3.738e-05,
+     3.583e-05,
+     3.946e-05,
+     2.44e-05,
+     3.974e-05,
+     2.694e-05,
+     2.664e-05,
+     5.454e-05,
+     4.191e-05,
+     3.278e-05
+    ],
+    "solved": 10,
+    "diverged": 0,
+    "epochs_to_threshold": 92.0,
+    "rho": {
+     "median": 0.6902,
+     "q1": 0.559,
+     "q3": 0.8879
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.375,
+    "dead_end": 0.2708
+   },
+   "xor|3|he|1.0": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 8.605e-06,
+     "q1": 8.041e-06,
+     "q3": 1.02e-05
+    },
+    "finals": [
+     9.516e-05,
+     8.737e-06,
+     8.518e-06,
+     1.069e-05,
+     8.489e-06,
+     5.909e-06,
+     6.022e-06,
+     1.314e-05,
+     8.693e-06,
+     7.891e-06
+    ],
+    "solved": 10,
+    "diverged": 0,
+    "epochs_to_threshold": 33.5,
+    "rho": {
+     "median": 0.6902,
+     "q1": 0.559,
+     "q3": 0.8879
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.375,
+    "dead_end": 0.3125
+   },
+   "xor|3|he|3.0": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 3.561e-06,
+     "q1": 2.409e-06,
+     "q3": 4.012e-06
+    },
+    "finals": [
+     3.701e-06,
+     1.989e-06,
+     0.25,
+     4.564e-06,
+     1.646e-06,
+     4.038e-06,
+     2.109e-06,
+     3.42e-06,
+     3.934e-06,
+     3.307e-06
+    ],
+    "solved": 9,
+    "diverged": 0,
+    "epochs_to_threshold": 16.5,
+    "rho": {
+     "median": 0.6902,
+     "q1": 0.559,
+     "q3": 0.8879
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.375,
+    "dead_end": 0.3333
+   },
+   "xor|5|xavier|0.03": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 0.001092,
+     "q1": 0.0007783,
+     "q3": 0.003913
+    },
+    "finals": [
+     0.004615,
+     0.01078,
+     0.0003948,
+     0.001806,
+     0.0002533,
+     0.001014,
+     0.000722,
+     0.005519,
+     0.001171,
+     0.0009474
+    ],
+    "solved": 9,
+    "diverged": 0,
+    "epochs_to_threshold": 1426.0,
+    "rho": {
+     "median": 1.962,
+     "q1": 1.254,
+     "q3": 2.308
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.375,
+    "dead_end": 0.2875
+   },
+   "xor|5|xavier|0.1": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 0.0001557,
+     "q1": 9.663e-05,
+     "q3": 0.0008655
+    },
+    "finals": [
+     0.001083,
+     0.001408,
+     5.503e-05,
+     0.0002119,
+     4.398e-05,
+     0.0001154,
+     9.039e-05,
+     0.001132,
+     0.0001496,
+     0.0001617
+    ],
+    "solved": 10,
+    "diverged": 0,
+    "epochs_to_threshold": 430.0,
+    "rho": {
+     "median": 1.962,
+     "q1": 1.254,
+     "q3": 2.308
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.375,
+    "dead_end": 0.3
+   },
+   "xor|5|xavier|0.3": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 3.812e-05,
+     "q1": 2.215e-05,
+     "q3": 0.0002542
+    },
+    "finals": [
+     0.0003232,
+     0.0003635,
+     1.246e-05,
+     4.716e-05,
+     1.067e-05,
+     3.439e-05,
+     1.807e-05,
+     0.0003258,
+     3.551e-05,
+     4.073e-05
+    ],
+    "solved": 10,
+    "diverged": 0,
+    "epochs_to_threshold": 154.5,
+    "rho": {
+     "median": 1.962,
+     "q1": 1.254,
+     "q3": 2.308
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.375,
+    "dead_end": 0.275
+   },
+   "xor|5|xavier|1.0": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 8.427e-06,
+     "q1": 3.388e-06,
+     "q3": 9.104e-05
+    },
+    "finals": [
+     9.056e-05,
+     2.833e-06,
+     2.877e-06,
+     0.1667,
+     0.25,
+     5.508e-06,
+     4.922e-06,
+     9.12e-05,
+     2.778e-06,
+     1.135e-05
+    ],
+    "solved": 8,
+    "diverged": 0,
+    "epochs_to_threshold": 57.0,
+    "rho": {
+     "median": 1.962,
+     "q1": 1.254,
+     "q3": 2.308
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.375,
+    "dead_end": 0.3125
+   },
+   "xor|5|xavier|3.0": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 0.25,
+     "q1": 0.25,
+     "q3": 0.25
+    },
+    "finals": [
+     0.25,
+     0.1667,
+     0.25,
+     0.25,
+     0.25,
+     0.25,
+     0.25,
+     0.25,
+     0.1667,
+     0.25
+    ],
+    "solved": 0,
+    "diverged": 0,
+    "epochs_to_threshold": "inf",
+    "rho": {
+     "median": 1.962,
+     "q1": 1.254,
+     "q3": 2.308
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.375,
+    "dead_end": 0.6625
+   },
+   "xor|5|he|0.03": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 0.0005062,
+     "q1": 0.000256,
+     "q3": 0.00147
+    },
+    "finals": [
+     0.004066,
+     0.00651,
+     0.0002064,
+     0.001521,
+     0.0001436,
+     0.0002451,
+     0.0002887,
+     0.0004637,
+     0.001318,
+     0.0005487
+    ],
+    "solved": 10,
+    "diverged": 0,
+    "epochs_to_threshold": 619.5,
+    "rho": {
+     "median": 0.6839,
+     "q1": 0.5095,
+     "q3": 1.171
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.375,
+    "dead_end": 0.2625
+   },
+   "xor|5|he|0.1": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 7.574e-05,
+     "q1": 4.676e-05,
+     "q3": 0.0008343
+    },
+    "finals": [
+     0.001034,
+     0.001249,
+     3.657e-05,
+     0.001345,
+     2.956e-05,
+     4.496e-05,
+     5.216e-05,
+     7.124e-05,
+     0.0002354,
+     8.023e-05
+    ],
+    "solved": 10,
+    "diverged": 0,
+    "epochs_to_threshold": 189.5,
+    "rho": {
+     "median": 0.6839,
+     "q1": 0.5095,
+     "q3": 1.171
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.375,
+    "dead_end": 0.275
+   },
+   "xor|5|he|0.3": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 2.355e-05,
+     "q1": 1.432e-05,
+     "q3": 5.464e-05
+    },
+    "finals": [
+     0.0003157,
+     0.0003474,
+     1.416e-05,
+     4.935e-05,
+     9.103e-06,
+     1.079e-05,
+     3.016e-05,
+     1.479e-05,
+     5.64e-05,
+     1.693e-05
+    ],
+    "solved": 10,
+    "diverged": 0,
+    "epochs_to_threshold": 74.0,
+    "rho": {
+     "median": 0.6839,
+     "q1": 0.5095,
+     "q3": 1.171
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.375,
+    "dead_end": 0.225
+   },
+   "xor|5|he|1.0": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 3.879e-06,
+     "q1": 2.546e-06,
+     "q3": 6.212e-06
+    },
+    "finals": [
+     9.064e-05,
+     2.226e-06,
+     3.427e-06,
+     6.873e-06,
+     0.25,
+     2.252e-06,
+     2.079e-06,
+     4.228e-06,
+     3.968e-06,
+     3.79e-06
+    ],
+    "solved": 9,
+    "diverged": 0,
+    "epochs_to_threshold": 28.0,
+    "rho": {
+     "median": 0.6839,
+     "q1": 0.5095,
+     "q3": 1.171
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.375,
+    "dead_end": 0.275
+   },
+   "xor|5|he|3.0": {
+    "seeds": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "final_loss": {
+     "median": 0.2083,
+     "q1": 8.336e-06,
+     "q3": 0.25
+    },
+    "finals": [
+     0.25,
+     2.93e-05,
+     8.773e-07,
+     0.25,
+     0.25,
+     4.947e-07,
+     0.1667,
+     0.25,
+     1.348e-06,
+     0.25
+    ],
+    "solved": 4,
+    "diverged": 0,
+    "epochs_to_threshold": "inf",
+    "rho": {
+     "median": 0.6839,
+     "q1": 0.5095,
+     "q3": 1.171
+    },
+    "saturated_start": null,
+    "saturated_end": null,
+    "dead_start": 0.375,
+    "dead_end": 0.5375
+   }
+  },
+  "best_lr": {
+   "sine|1|xavier": 0.1,
+   "sine|1|he": 0.03,
+   "sine|3|xavier": 0.03,
+   "sine|3|he": 0.03,
+   "sine|5|xavier": 0.03,
+   "sine|5|he": 0.01,
+   "xor|1|xavier": 3.0,
+   "xor|1|he": 3.0,
+   "xor|3|xavier": 1.0,
+   "xor|3|he": 3.0,
+   "xor|5|xavier": 1.0,
+   "xor|5|he": 1.0
+  },
+  "comparisons": {
+   "sine|1": {
+    "log10_final_loss_he_minus_xavier": {
+     "difference": 0.815,
+     "ci95": [
+      0.5487,
+      1.157
+     ]
+    },
+    "log10_rho_he_minus_xavier": {
+     "difference": -0.5964,
+     "ci95": [
+      -0.6492,
+      -0.5234
+     ]
+    }
+   },
+   "sine|3": {
+    "log10_final_loss_he_minus_xavier": {
+     "difference": 1.463,
+     "ci95": [
+      0.9102,
+      2.857
+     ]
+    },
+    "log10_rho_he_minus_xavier": {
+     "difference": -0.6631,
+     "ci95": [
+      -0.8376,
+      -0.4222
+     ]
+    }
+   },
+   "sine|5": {
+    "log10_final_loss_he_minus_xavier": {
+     "difference": 1.449,
+     "ci95": [
+      0.9196,
+      1.826
+     ]
+    },
+    "log10_rho_he_minus_xavier": {
+     "difference": -0.8064,
+     "ci95": [
+      -0.9135,
+      -0.5896
+     ]
+    }
+   },
+   "xor|1": {
+    "log10_final_loss_he_minus_xavier": {
+     "difference": -0.01186,
+     "ci95": [
+      -0.1994,
+      -0.006267
+     ]
+    },
+    "log10_rho_he_minus_xavier": {
+     "difference": -0.3465,
+     "ci95": [
+      -0.3899,
+      -0.2715
+     ]
+    }
+   },
+   "xor|3": {
+    "log10_final_loss_he_minus_xavier": {
+     "difference": -0.4768,
+     "ci95": [
+      -1.07,
+      -0.3263
+     ]
+    },
+    "log10_rho_he_minus_xavier": {
+     "difference": -0.3917,
+     "ci95": [
+      -0.486,
+      -0.2523
+     ]
+    }
+   },
+   "xor|5": {
+    "log10_final_loss_he_minus_xavier": {
+     "difference": -0.3093,
+     "ci95": [
+      -2.264,
+      0.09778
+     ]
+    },
+    "log10_rho_he_minus_xavier": {
+     "difference": -0.4573,
+     "ci95": [
+      -0.5555,
+      -0.2462
+     ]
+    }
+   }
+  },
+  "s2b_reference": {
+   "sine|1|tanh": {
+    "lr": 0.03,
+    "median_final_loss": 0.005059,
+    "solved": 10
+   },
+   "sine|1|relu": {
+    "lr": 0.1,
+    "median_final_loss": 0.0006391,
+    "solved": 10
+   },
+   "sine|3|tanh": {
+    "lr": 0.1,
+    "median_final_loss": 0.001323,
+    "solved": 10
+   },
+   "sine|3|relu": {
+    "lr": 0.03,
+    "median_final_loss": 0.0001086,
+    "solved": 10
+   },
+   "sine|5|tanh": {
+    "lr": 0.1,
+    "median_final_loss": 0.001695,
+    "solved": 10
+   },
+   "sine|5|relu": {
+    "lr": 0.03,
+    "median_final_loss": 0.0001047,
+    "solved": 10
+   },
+   "xor|1|tanh": {
+    "lr": 3.0,
+    "median_final_loss": 4.372e-05,
+    "solved": 10
+   },
+   "xor|1|relu": {
+    "lr": 3.0,
+    "median_final_loss": 4.791e-05,
+    "solved": 10
+   },
+   "xor|3|tanh": {
+    "lr": 3.0,
+    "median_final_loss": 8.883e-06,
+    "solved": 10
+   },
+   "xor|3|relu": {
+    "lr": 1.0,
+    "median_final_loss": 1.076e-05,
+    "solved": 10
+   },
+   "xor|5|tanh": {
+    "lr": 3.0,
+    "median_final_loss": 4.758e-06,
+    "solved": 8
+   },
+   "xor|5|relu": {
+    "lr": 1.0,
+    "median_final_loss": 8.427e-06,
+    "solved": 8
+   }
+  },
+  "hypotheses": {
+   "H1_reproduction": {
+    "holds": true,
+    "compared": 240,
+    "mismatched": 0
+   },
+   "H2_homogeneity": {
+    "holds": true,
+    "runs": 300,
+    "same_dead_start": 300,
+    "max_output_ratio_error": 9.259e-15
+   },
+   "H3_rho_falls": {
+    "holds": true,
+    "xavier_over_he": {
+     "sine|1": 3.948,
+     "sine|3": 4.609,
+     "sine|5": 6.398,
+     "xor|1": 2.221,
+     "xor|3": 2.452,
+     "xor|5": 2.869
+    }
+   },
+   "H4_smaller_best_rate": {
+    "holds": true,
+    "cases_he_rate_not_larger": 5
+   },
+   "H5_sine_below_tanh": {
+    "holds": false,
+    "per_depth": {
+     "1": true,
+     "3": false,
+     "5": false
+    }
+   },
+   "H6_xor_solved": {
+    "holds": true,
+    "per_depth": {
+     "1": 10,
+     "3": 9,
+     "5": 9
+    }
+   },
+   "H7_same_quality": {
+    "holds": false,
+    "within_factor_3": {
+     "sine|1": false,
+     "sine|3": false,
+     "sine|5": false,
+     "xor|1": true,
+     "xor|3": false,
+     "xor|5": true
+    }
+   },
+   "H8_large_steps_still_kill": {
+    "holds": false,
+    "he_xor_d5_rate3_solved": 4
+   }
+  },
+  "post_hoc_kinks": {
+   "uniform_spread": 1.814,
+   "xavier|0.03": {
+    "start_loss": 0.4087,
+    "final_loss": 0.0006709,
+    "kinks_inside": 1.0,
+    "kink_spread": 1.535,
+    "mean_abs_w1": 0.334
+   },
+   "xavier|0.1": {
+    "start_loss": 0.4087,
+    "final_loss": 0.0006391,
+    "kinks_inside": 1.0,
+    "kink_spread": 1.62,
+    "mean_abs_w1": 0.3515
+   },
+   "he|0.03": {
+    "start_loss": 3.935,
+    "final_loss": 0.004159,
+    "kinks_inside": 1.0,
+    "kink_spread": 1.042,
+    "mean_abs_w1": 0.9694
+   }
+  }
+ }
+}

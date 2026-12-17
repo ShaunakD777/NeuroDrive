@@ -3452,3 +3452,20 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   number. 21 % of steer misses had no jump, so H14 missed narrowly.
 - Open question: should the what-if panel's backward reading use the slopes at both ends? It
   needs one more table per step and would remove most of the error.
+
+### 2026-12-17 — Limitation L3.1 — Repeat the activation study with He initialisation for ReLU
+- Concept: positive homogeneity. ReLU(c·z) = c·ReLU(z) for c > 0, so a ReLU network with zero
+  biases scaled by c in every layer computes the same function times the product of the c's. He
+  and Xavier (same draws) start as the same network at a different volume.
+- Key equation(s) in words: per layer c = √((n_in + n_out) / n_in); sine depth 3 gives
+  K = 4.12 × 1.41 × 1.41 × 1.03 = 8.50, so the He network's first output is 8.5 times the Xavier
+  one; ρ changes by about c_out / c₁ = 1.03 / 4.12 = 0.25.
+- What we observed: all 240 S2b ReLU runs reproduced; all 300 He starts had Xavier's dead neurons
+  and K times its output (error 9 × 10⁻¹⁵). ρ fell by 3.9–6.4 (sine) and 2.2–2.9 (XOR). On XOR He
+  was as good or better; on sine 6.5–29 times worse, diverging at rate 0.1 where Xavier learns.
+- Surprise or difficulty: the "right" initialisation for ReLU lost. With one input, He's
+  first-layer weights are 4.1 times Xavier's; a kink moves by −Δb / w, so large weights move the
+  kinks slowly (spread 1.04 against 1.54 after 3,000 epochs), and a 10 times larger starting loss
+  forces a smaller rate.
+- Open question: does He win once the networks are deep and wide enough for the signal size to
+  matter (part 3's widths go to 64)?

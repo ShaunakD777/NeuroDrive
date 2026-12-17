@@ -74,3 +74,88 @@ homogeneous*). So at the start:
   the difference in medians of log₁₀ values, 10,000 resamples, seed 2026).
 - **Reproduce:** `uv run python scripts/study_s2d.py --he`; figure with
   `uv run --with matplotlib python scripts/study_s2d.py --figures`.
+
+### Results (run 2026-12-17, 600 runs, 55 s on 11 processes)
+
+**Reproduction and homogeneity.** ReLU with Xavier at S2b's four rates reproduced all 240 of
+S2b's ReLU runs field for field (final loss, solved, epochs to 0.01, ρ, dead shares). All 300 He
+runs started with exactly the same dead neurons as their Xavier twins, and their starting output
+was the Xavier output times K to a relative error of 9 × 10⁻¹⁵ (rounding only).
+
+**Each scheme at its best rate** (median over 10 seeds; S2b's tanh at its best rate for reference):
+
+| Task | Depth | Xavier: rate, final loss, solved, epochs to 0.01 | He: rate, final loss, solved, epochs to 0.01 | S2b tanh | ρ Xavier → He |
+|---|---|---|---|---|---|
+| sine | 1 | 0.1 · 0.00064 · 10/10 · 249 | 0.03 · 0.0042 · 9/10 · 1,902 | 0.0051 | 1.08 → 0.27 |
+| sine | 3 | 0.03 · 0.00011 · 10/10 · 559 | 0.03 · 0.0037 · 6/10 · 1,800 | 0.0013 | 1.11 → 0.24 |
+| sine | 5 | 0.03 · 0.00010 · 10/10 · 607 | 0.01 · 0.0029 · 9/10 · 1,764 | 0.0017 | 1.16 → 0.18 |
+| XOR | 1 | 3 · 0.000048 · 10/10 · 47 | 3 · 0.000047 · 10/10 · 37 | 0.000044 | 1.58 → 0.71 |
+| XOR | 3 | 1 · 0.000011 · 10/10 · 55 | 3 · 0.0000036 · 9/10 · 17 | 0.0000089 | 1.69 → 0.69 |
+| XOR | 5 | 1 · 0.0000084 · 8/10 · 57 | 1 · 0.0000039 · 9/10 · 28 | 0.0000048 | 1.96 → 0.68 |
+
+Paired bootstrap of log₁₀ final loss, He − Xavier (each at its best rate): sine +0.82, +1.46,
++1.45 at depths 1, 3, 5, every interval above 0 (He 6.5 to 29 times worse); XOR −0.01 [−0.20,
+−0.006], −0.48 [−1.07, −0.33], −0.31 [−2.26, +0.10] (He equal at depth 1, 3 times better at
+depth 3, no clear difference at depth 5). On sine He diverges where Xavier learns: every He seed
+diverges at rate 0.1 at depth 1, 5 of 10 at depth 3, 7 of 10 at depth 5; Xavier never diverges
+in part 1.
+
+![Median final loss against the rate, ReLU with Xavier and with He, S2b's tanh as a dotted line](figures/s2d_part1_he.png)
+
+### The hypotheses
+
+- **H1 (reproduction): holds.** 240 of 240 runs equal.
+- **H2 (homogeneity): holds.** 300 of 300 starts have the same dead neurons; output ratio error
+  9 × 10⁻¹⁵.
+- **H3 (ρ falls): holds.** Xavier's ρ over He's: sine 3.9, 4.6, 6.4 (theory about 4), XOR 2.2,
+  2.5, 2.9 (theory about 2.1). It grows a little with depth because the error signals differ.
+- **H4 (smaller best rates): holds.** He's best rate is not larger in 5 of 6 cases (smaller at
+  sine depths 1 and 5, equal at sine depth 3 and XOR depths 1 and 5, larger at XOR depth 3).
+- **H5 (ReLU still fits sine best): fails at depths 3 and 5.** He-ReLU (0.0037, 0.0029) is worse
+  than S2b's tanh (0.0013, 0.0017) there; it is better only at depth 1 (0.0042 against 0.0051).
+  ReLU with Xavier stays the best on sine at every depth.
+- **H6 (XOR still learned): holds.** 10, 9 and 9 of 10 seeds solved.
+- **H7 (no big win): fails.** On sine He is 6.5 to 29 times worse; on XOR it is within a factor
+  of 3 at depths 1 and 5 and just over 3 times better at depth 3 (3.02). Only 2 of 6 cases are
+  within 3, not 5.
+- **H8 (large steps still kill): fails.** At XOR depth 5, rate 3, He solves 4 of 10 seeds where
+  Xavier solved 0; both end with half to two thirds of the neurons dead (0.54 and 0.66).
+
+### Post hoc: why He is worse on sine (written after the results above)
+
+Two measurements on sine with one hidden layer, where the network's output is a broken line whose
+corners ("kinks") sit where a first-layer neuron switches on, at x* = −b / w
+(`--he-posthoc`, 30 more runs):
+
+| Scheme, rate | Starting loss | Final loss | Mean \|w₁\| at the end | Spread of the kinks (standard deviation) |
+|---|---|---|---|---|
+| Xavier, 0.1 | 0.41 | 0.00064 | 0.35 | 1.62 |
+| Xavier, 0.03 | 0.41 | 0.00067 | 0.33 | 1.54 |
+| He, 0.03 | 3.93 | 0.0042 | 0.97 | 1.04 |
+
+Kinks spread evenly over [−π, π] would have a standard deviation of π / √3 = 1.81. Every neuron
+starts with its kink at 0, because all biases are 0. To fit a sine the kinks must spread out, and
+a kink moves by −Δb / w when the bias changes by Δb: the larger the first-layer weight, the slower
+the kink moves. Sine has a single input, so He's first-layer limit is √(6 / 1) = 2.45 against
+Xavier's √(6 / 17) = 0.59, 4.1 times larger. He also starts 10 times further from the answer
+(loss 3.9 against 0.41) because its output is K = 4.25 times larger, and that large error forces
+a smaller rate: at 0.1 every He seed diverges. With the smaller rate and the larger weights, He's
+kinks spread only to 1.04 in 3,000 epochs, against 1.54 for Xavier at the same rate. XOR has only
+four points, which a few well-placed corners separate, which is probably why He does no harm
+there.
+
+### Conclusion of part 1
+
+- He and Xavier ReLU networks start as **the same function at different volume** (exact, by
+  positive homogeneity): the same dead neurons, an output K = 2.4 to 17 times larger. Everything
+  that differs comes from the step sizes that volume implies.
+- **He is not better for ReLU here; on sine it is clearly worse.** These networks are narrow
+  (8 or 16) and shallow (at most 5 layers), and sine has one input, where He's rule √(6 / n_in)
+  gives its largest first-layer weights. The signal-keeping He was built for matters for deep
+  networks; at depth 5 Xavier ReLU's ρ was already 1.2 to 2.
+- **S2b's conclusions about ReLU stand for Xavier, the setting S2b used,** and partly change with
+  He: ReLU fits sine best only with Xavier; on XOR, ReLU with either scheme is as good as tanh;
+  large steps still kill layers with He, though less often (4 of 10 solved at rate 3, depth 5).
+- He lowers ρ (the first layer gets relatively less gradient), as the homogeneity argument
+  predicts, by about c_out / c₁.
+- Uncertain: He's best XOR rate at depth 1 and 3 was the top of the grid (3); one width per task.
