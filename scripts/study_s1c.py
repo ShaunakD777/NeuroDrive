@@ -23,6 +23,10 @@ takes four Driving Exams (about 4 minutes).
 time (a bias, or a weight on the centre ray, the speed, the ±30° rays or the heading error), at a
 fixed throttle: ``--inputs`` finds each one's fastest safe throttle on ``monza_cw`` (about 10 min).
 
+**Part 4, sensor noise (limitation L1.4).** The old neuron and the two-neuron driver behind the
+noisy distance sensors of task 12.2 (``env/disturb.NoisySensors``), sigma 0.25 to 8 m, ten seeds a
+level, on both training tracks: ``--noise`` (about 15 min) first reproduces S12's numbers.
+
 Run from the repository root:
 
     uv run python scripts/study_s1c.py --drive          # part 1's drives, about 3 minutes
@@ -66,7 +70,8 @@ from neurodrive.core.activations import sigmoid
 from neurodrive.core.nn.forward import forward
 from neurodrive.core.nn.network import Network
 from neurodrive.core.nn.spec import NetworkSpec
-from neurodrive.core.rng import make_rng
+from neurodrive.core.rng import child_rng, make_rng
+from neurodrive.env.disturb import NoisySensors
 from neurodrive.env.episode import run_episode
 from neurodrive.env.policies import MLPPolicy, NeuronPolicy
 from neurodrive.env.world import World
@@ -1287,6 +1292,227 @@ def print_part3(part: dict) -> None:
         print(f"  part 3 {h}: {'supported' if v['supported'] else 'not supported'}")
 
 
+# ── part 4: sensor noise (limitation L1.4) ──────────────────────────────────────────────────
+
+PART4 = "part4_sensor_noise"
+NOISE_LEVELS_M = (0.25, 0.5, 1.0, 2.0, 4.0, 8.0)  # sigma: the typical ray error in metres
+NOISE_SEEDS = tuple(range(10))
+NOISE_SEED = 1004  # part 4's own master seed; each (sigma, seed) gets a named child stream
+SURVIVE_SHARE = 0.9  # "survived": at least 90 of the 100 drives of a level finish
+NOISE_DRIVERS = ("hand_neuron", "two_neurons")
+
+
+def noise_rng(sigma: float, seed: int):
+    """The error stream of one (sigma, seed): the same for every driver."""
+    return child_rng(make_rng(NOISE_SEED), f"sigma {sigma:g} seed {seed}")
+
+
+def driver_network(name: str) -> Network:
+    """The old neuron or the new two-neuron driver, from their baseline files."""
+    if name == "hand_neuron":
+        return hand_neuron_network(load_hand_neuron())
+    if name == "two_neurons":
+        config = load_two_neurons()
+        return two_neurons_network(config["neuron"], config["throttle_neuron"])
+    raise ValueError(f"unknown driver {name!r}")
+
+
+def noisy_drive(net: Network, track_name: str, sigma: float, seed: int, keep: bool = False):
+    """The ten exam-like starts of ``track_name`` as one batch, behind noisy distance sensors.
+
+    Returns (endings, progress fractions, recording, the NoisySensors wrapper). ``sigma`` 0 is the
+    clean drive (the wrapper then adds errors of size 0).
+    """
+    track = load(track_name)
+    world = World(track, rules(track))
+    s0, lateral = exam_starts(track.length)
+    world.reset(s0=s0, lateral=lateral)
+    sensors = NoisySensors(MLPPolicy(net), sigma, noise_rng(sigma, seed), keep=keep)
+    rec = run_episode(world, sensors)
+    frac = np.minimum(rec.progress[-1] / (world.config.target_laps * track.length), 1.0)
+    endings = [STATUS_NAMES[int(s)] for s in rec.status]
+    return endings, [round(float(f), 4) for f in frac], rec, sensors
+
+
+def survived(levels: list[dict]) -> float | None:
+    """The largest sigma at which this level and every smaller one finish at least 90 % of their
+    drives; 0.0 when even the smallest level does not, None for an empty table."""
+    if not levels:
+        return None
+    best = 0.0
+    for row in sorted(levels, key=lambda r: r["sigma_m"]):
+        if row["finished"] < SURVIVE_SHARE * row["drives"]:
+            break
+        best = row["sigma_m"]
+    return best
+
+
+def reproduce_part4() -> dict:
+    """Step 1: S12's mean progress of the old neuron at every noise size, from S12's streams."""
+    import study_s12 as s12
+
+    stored = json.loads((ROOT / "docs" / "studies" / "S12_results.json").read_text("utf-8"))
+    want = stored["baselines"]["hand_neuron"]["by_size"]["noise"]
+    net = driver_network("hand_neuron")
+    got = []
+    for size in s12.NOISE_M:
+        progress = []
+        for r in range(s12.NOISE_REPEATS):
+            c = s12.Condition("noise", size, repeat=r)
+            world = s12.world_for(c)
+            rec = run_episode(world, s12.sensing(MLPPolicy(net), c))
+            progress += [e["progress_frac"] for e in s12.kept_episodes(rec)]
+        got.append(float(np.mean(progress)))
+    same = [abs(g - w["median"]) < 1e-12 for g, w in zip(got, want, strict=True)]
+    for size, g, ok in zip(s12.NOISE_M, got, same, strict=True):
+        print(f"  reproduce  {'same' if ok else 'DIFFERS'}  S12 noise {size:g} m: {g:.4f}")
+    if not all(same):
+        raise SystemExit("S12's noise numbers did not come back: stop (L1.4 escalation)")
+    return {"all_same": True, "sigma_m": list(s12.NOISE_M), "mean_progress": got}
+
+
+def level_row(sigma: float, per_seed: list[tuple[list[str], list[float]]]) -> dict:
+    endings = [e for ends, _ in per_seed for e in ends]
+    progress = [p for _, prog in per_seed for p in prog]
+    finished_per_seed = [ends.count("finished") for ends, _ in per_seed]
+    return {
+        "sigma_m": sigma,
+        "drives": len(endings),
+        **{k: endings.count(k) for k in COUNTS},
+        "mean_progress": round(float(np.mean(progress)), 4),
+        "finished_per_seed": finished_per_seed,
+        "finished_per_seed_median": float(np.median(finished_per_seed)),
+    }
+
+
+def noise_failure(net: Network, track_name: str, sigma: float, seed: int) -> dict:
+    """Step 5: the first crash of one noisy batch: when, where, and the readings it was shown
+    against the true ones over its last second."""
+    track = load(track_name)
+    endings, _, rec, sensors = noisy_drive(net, track_name, sigma, seed, keep=True)
+    crashed = [i for i, e in enumerate(endings) if e == "crashed"]
+    if not crashed:
+        return {"note": "no crash"}
+    last = {i: int(np.flatnonzero(rec.alive[:, i])[-1]) for i in crashed}
+    car = min(crashed, key=lambda i: last[i])
+    step = last[car]
+    world = World(track, rules(track))
+    report = crash_report(track, rec, world, car)
+    window = range(max(0, step - 29), step + 1)  # the last second
+    true = rec.observation[list(window), car, :5]
+    seen = np.array([sensors.seen[s][car, :5] for s in window])
+    return {
+        "track": track_name,
+        "sigma_m": sigma,
+        "seed": seed,
+        "start_index": car,
+        "time_s": round(step * world.dt, 2),
+        **report,
+        "place": place_of(track, report["lap_position_m"])
+        if track_name.startswith("monza")
+        else None,
+        "last_second_mean_abs_error_m": round(float(np.mean(np.abs(seen - true)) * 50.0), 2),
+        "steer_last_second": [round(float(rec.action[s, car, 0]), 3) for s in window],
+        "throttle_last_second": [round(float(rec.action[s, car, 1]), 3) for s in window],
+    }
+
+
+def drive_part4() -> dict:
+    """Steps 1 and 3 to 5 of the L1.4 Brief."""
+    out = {"reproduce": reproduce_part4(), "levels": {}, "survived": {}}
+    for name in NOISE_DRIVERS:
+        net = driver_network(name)
+        out["levels"][name], out["survived"][name] = {}, {}
+        for track_name in TRAINING_TRACKS:
+            rows = []
+            for sigma in NOISE_LEVELS_M:
+                per_seed = [noisy_drive(net, track_name, sigma, k)[:2] for k in NOISE_SEEDS]
+                rows.append(level_row(sigma, per_seed))
+                print(
+                    f"  noise  {name} {track_name} {sigma:g} m: {rows[-1]['finished']}/100 "
+                    f"finished, progress {rows[-1]['mean_progress']}"
+                )
+            out["levels"][name][track_name] = rows
+            out["survived"][name][track_name] = survived(rows)
+    loop_rows = out["levels"]["two_neurons"][LOOP]
+    first = next((r for r in loop_rows if r["crashed"] > 0), None)
+    if first is not None:
+        seed = next(k for k in NOISE_SEEDS if first["finished_per_seed"][k] < 10)
+        out["failure"] = noise_failure(driver_network("two_neurons"), LOOP, first["sigma_m"], seed)
+    out["hypotheses"] = judge_part4(out)
+    return out
+
+
+def judge_part4(out: dict) -> dict:
+    """The part 4 hypotheses of S1c.md, judged against the numbers."""
+    surv, levels = out["survived"], out["levels"]
+    step = {s: i for i, s in enumerate((0.0, *NOISE_LEVELS_M))}
+
+    def rises(rows: list[dict]) -> float:
+        return max(
+            (b["mean_progress"] - a["mean_progress"] for a, b in zip(rows, rows[1:], strict=False)),
+            default=0.0,
+        )
+
+    at_1m = {n: next(r for r in levels[n][LOOP] if r["sigma_m"] == 1.0) for n in NOISE_DRIVERS}
+    worst_rise = {
+        f"{n} {t}": round(rises(levels[n][t]), 4) for n in NOISE_DRIVERS for t in TRAINING_TRACKS
+    }
+    return {
+        "H1": {
+            "survived": surv["hand_neuron"][LOOP],
+            "supported": surv["hand_neuron"][LOOP] <= 0.25,
+        },
+        "H2": {
+            "old": surv["hand_neuron"][LOOP],
+            "new": surv["two_neurons"][LOOP],
+            "supported": abs(step[surv["two_neurons"][LOOP]] - step[surv["hand_neuron"][LOOP]])
+            <= 1,
+        },
+        "H3": {
+            "loop": surv["two_neurons"][LOOP],
+            "monza_cw": surv["two_neurons"][MONZA],
+            "supported": surv["two_neurons"][MONZA] <= surv["two_neurons"][LOOP],
+        },
+        "H4": {"largest_rise": worst_rise, "supported": max(worst_rise.values()) <= 0.02},
+        "H5": {
+            "finished_at_1m": {n: at_1m[n]["finished"] for n in NOISE_DRIVERS},
+            "supported": at_1m["two_neurons"]["finished"] < at_1m["hand_neuron"]["finished"],
+        },
+    }
+
+
+def figure_part4(part: dict) -> None:
+    """Share finished against sigma, one panel per track, both drivers."""
+    import matplotlib.pyplot as plt
+
+    fig, axes = plt.subplots(1, 2, figsize=(10, 3.6), sharey=True)
+    labels = {"hand_neuron": "old neuron (throttle 0.24)", "two_neurons": "two neurons (brakes)"}
+    for ax, track_name in zip(axes, TRAINING_TRACKS, strict=True):
+        for name in NOISE_DRIVERS:
+            rows = part["levels"][name][track_name]
+            x = [0.0] + [r["sigma_m"] for r in rows]
+            clean = 1.0 if (name, track_name) != ("hand_neuron", MONZA) else 0.0
+            y = [clean] + [r["finished"] / r["drives"] for r in rows]
+            ax.plot(range(len(x)), y, "o-", label=labels[name])
+        ax.axhline(SURVIVE_SHARE, color="grey", ls="--", lw=0.8)
+        ax.set_xticks(range(len(x)), [f"{s:g}" for s in x])
+        ax.set_xlabel("sensor noise σ (m)")
+        ax.set_title(track_name)
+    axes[0].set_ylabel("share of drives finished (100 a level)")
+    axes[0].legend(fontsize=8)
+    fig.suptitle("S1c part 4: sensor noise (dashed: the 90 % 'survived' line)")
+    fig.savefig(FIGURES_DIR / "s1c_sensor_noise.png", dpi=130, bbox_inches="tight")
+    plt.close(fig)
+
+
+def print_part4(part: dict) -> None:
+    for name, by_track in part.get("survived", {}).items():
+        print(f"  part 4 {name}: largest sigma survived {by_track}")
+    for h, v in part.get("hypotheses", {}).items():
+        print(f"  part 4 {h}: {'supported' if v['supported'] else 'not supported'}")
+
+
 # ── figures (need matplotlib) ───────────────────────────────────────────────────────────────
 
 
@@ -1452,6 +1678,9 @@ def main() -> None:
         action="store_true",
         help="part 3, post hoc: sweep on above 0.23 where the first sweep's top censored a limit",
     )
+    parser.add_argument(
+        "--noise", action="store_true", help="part 4's noisy drives (L1.4, about 15 min)"
+    )
     parser.add_argument("--figures", action="store_true", help="draw the figures (matplotlib)")
     args = parser.parse_args()
 
@@ -1482,6 +1711,9 @@ def main() -> None:
             raise SystemExit("run --inputs first: the extension reads its sweep")
         results["parts"][PART3]["ceiling"] = extend_part3(results["parts"][PART3])
         write_results(results)
+    if args.noise:
+        results["parts"][PART4] = drive_part4()
+        write_results(results)
     if args.figures:
         if part.get("drive") and part.get("baselines"):
             make_figures(part)
@@ -1495,9 +1727,15 @@ def main() -> None:
 
             matplotlib.use("Agg")
             figure_part3(results["parts"][PART3])
+        if PART4 in results["parts"]:
+            import matplotlib
+
+            matplotlib.use("Agg")
+            figure_part4(results["parts"][PART4])
     print_part1(part)
     print_part2(results["parts"].get(PART2, {}))
     print_part3(results["parts"].get(PART3, {}))
+    print_part4(results["parts"].get(PART4, {}))
 
 
 if __name__ == "__main__":

@@ -200,3 +200,38 @@ def test_the_fastest_safe_throttle_ignores_time_outs_and_picks_the_best_weight(s
     assert study.fastest_safe_of([r(1.0, 0.2, 5)]) is None
     best = study.best_of(rows)["best"]
     assert best["weight"] == -4.0 and best["fastest_safe"] == 0.19
+
+
+# ── part 4: sensor noise (limitation L1.4) ──────────────────────────────────────────────────
+
+
+def test_the_noise_of_a_seed_is_the_same_every_time_and_differs_between_seeds(study):
+    a = study.noise_rng(1.0, 3).standard_normal(5)
+    assert list(a) == list(study.noise_rng(1.0, 3).standard_normal(5))
+    assert list(a) != list(study.noise_rng(1.0, 4).standard_normal(5))
+    assert list(a) != list(study.noise_rng(2.0, 3).standard_normal(5))
+
+
+def test_a_noisy_drive_repeats_exactly_and_sigma_zero_is_the_clean_drive(study):
+    net = study.driver_network("hand_neuron")
+    first = study.noisy_drive(net, "train_loop_01", 2.0, 0)[:2]
+    assert first == study.noisy_drive(net, "train_loop_01", 2.0, 0)[:2]
+    assert first != study.noisy_drive(net, "train_loop_01", 2.0, 1)[:2]
+    endings, progress, _, _ = study.noisy_drive(net, "train_loop_01", 0.0, 0)
+    assert endings == ["finished"] * 10 and progress == [1.0] * 10  # S1: 10 of 10 when clean
+
+
+def test_the_largest_sigma_survived_needs_every_smaller_level(study):
+    def level(sigma, finished):
+        return {"sigma_m": sigma, "drives": 100, "finished": finished}
+
+    assert study.survived([level(0.25, 95), level(0.5, 90), level(1.0, 89), level(2.0, 99)]) == 0.5
+    assert study.survived([level(0.25, 80), level(0.5, 100)]) == 0.0
+    assert study.survived([]) is None
+
+
+def test_the_worked_example_of_the_l14_brief():
+    one_ray = 0.5 / 50.0  # sigma 0.5 m on a 50 m ray
+    assert one_ray == pytest.approx(0.01)
+    assert 12 * one_ray * math.sqrt(2) == pytest.approx(0.17, abs=5e-3)  # the steering sum
+    assert 16 * one_ray == pytest.approx(0.16)  # the throttle sum

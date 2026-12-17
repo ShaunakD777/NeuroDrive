@@ -489,3 +489,56 @@ A diagnosis of "the model cannot do X" should first rule out "the model is not l
 information X needs". The lesson also runs the other way: an input that carries no information for
 the decision (the centre ray carries no side for steering) does not just fail to help, it hurts,
 because it adds a push in the same direction in every bend.
+
+---
+
+## Part 4 — Sensor noise (limitation L1.4)
+
+### Question and hypotheses
+
+**Question.** Phase 1's world has no noise, so "10 of 10" says nothing about robustness. S12 (task
+12.2) drove the old neuron on the loop with noisy distance sensors and found it the most fragile
+driver in the project (mean progress 0.63 already at σ = 1 m). How much noise do the old neuron and
+the new braking driver of part 1 survive, below 1 m too, and on Monza?
+
+**The noise** is task 12.2's (`env/disturb.NoisySensors`): every step each of the five ray readings
+gets a fresh error, d' = clip(d + (σ / 50) · z, 0, 1), z from the bell curve with spread 1; speed and
+heading error stay exact. The steering sum −12 · d1 + 12 · d5 is then off by a spread of
+12 · (σ / 50) · √2: 0.17 at σ = 0.5 m, 0.34 at 1 m. The new driver's throttle sum 16 · d3 − 12 · v + 1
+is off by 16 · σ / 50: 0.16 at 0.5 m. A driver **survives** a level σ when at least 90 of the 100
+drives at that level, and at every smaller level, finish.
+
+**Hypotheses** (written 2026-12-17, before any run of this part; the L1.4 Brief states the same):
+
+- **H1 (the old neuron is fragile).** On `train_loop_01` the old neuron survives at most σ = 0.25 m.
+- **H2 (the brake does not buy noise robustness).** On `train_loop_01` the new driver's largest σ
+  survived is within one level of the old neuron's: the steering, which carries most of the noise,
+  is unchanged.
+- **H3 (Monza is harder).** On `monza_cw` the new driver's largest σ survived is at most its value
+  on the loop. (The old neuron never finishes `monza_cw`; its Monza numbers are progress only.)
+- **H4 (smooth decline).** For both drivers on both tracks, mean progress never rises by more than
+  0.02 from one level to the next larger one.
+- **H5 (speed costs robustness).** At σ = 1 m on the loop the new driver finishes fewer drives than
+  the old neuron: at higher speed the same steering error carries the car further sideways before
+  the next correction.
+
+**The verdict of L1.4** follows its Brief: ✅ when S12's numbers come back exactly and both drivers
+have their share finished, mean progress and largest σ survived on both tracks, ten seeds a level,
+and the tests pass.
+
+### What changed versus what was held fixed
+
+- **Changed:** the noise size σ (0.25, 0.5, 1, 2, 4, 8 m) and its seed (0 to 9).
+- **Held fixed:** both drivers as in their baseline files, physics v1, observation v1 (the noise is
+  a test condition, ADR-093), the exam's rules and ten exam-like starts.
+
+### Setup
+
+1. **Reproduce:** S12's mean progress of the old neuron at σ = 1, 2, 4, 8, 12 m, from S12's own
+   streams (seed 122, 5 repeats).
+2. **Drive:** per driver, training track, σ and seed k: the ten exam-like starts as one batch of
+   10 cars, behind the noise stream child_rng(seed 1004, "sigma σ seed k"); both drivers meet the
+   same errors. 100 drives a level.
+3. **Replay:** the new driver's first crash on the loop at the smallest σ where it crashes.
+
+Command: `uv run python scripts/study_s1c.py --noise`.
