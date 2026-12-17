@@ -3514,3 +3514,16 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Surprise or difficulty: how close the old default came: a median of 98 % right made it look
   fine in the toy lab, while it solved only 2 seeds.
 - Open question: do the solved networks classify points off the arms sensibly, or only along them?
+
+### 2026-12-18 — Limitation L4.1 — Give RMSProp smaller learning rates, down to 0.0001
+- Concept: the travel budget of a step-size-bounded optimiser. RMSProp moves each weight by about
+  η per step whatever the gradient, so in T steps a weight travels at most about T · η; too large
+  a rate hovers around the minimum, too small a rate never arrives.
+- Key equation(s) in words: v ← ρv + (1 − ρ)g², step = η g / (√v + ε). A steady gradient gives
+  v → g² and a step of η. In 3,000 steps: at most 3 (η 0.001), 0.9 (0.0003), 0.3 (0.0001).
+- What we observed: S3 reproduced (80 runs). RMSProp's median final loss: 0.0073 (0.0001), 0.0021
+  (0.0003), 0.0018 (0.001), 0.0026 (0.003): the best stays 0.001, now inside the grid. S3's ranking
+  stands on the test seeds: Adam, Momentum, RMSProp (3 times better than SGD), SGD.
+- Surprise or difficulty: I expected 0.0003 to win by hovering closer; it arrived (epoch 946) but
+  improved too slowly afterwards. What keeps RMSProp behind Adam is direction, not step size.
+- Open question: would RMSProp with a decaying rate (L4.2) close the gap to Adam?

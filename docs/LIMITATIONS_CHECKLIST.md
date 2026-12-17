@@ -114,7 +114,7 @@ Proposed study: S3b (optimisers, continued).
 
 | ID | Task | Limitation it clears | From | Effect | Size | Status | Verified on / notes |
 |---|---|---|---|---|---|---|---|
-| L4.1 | Give RMSProp smaller learning rates, down to 0.0001 | Its best rate was the smallest one tried, so the comparison may be unfair | 4.8, S3 | High | S | ◐ | Could change S3's ranking |
+| L4.1 | Give RMSProp smaller learning rates, down to 0.0001 | Its best rate was the smallest one tried, so the comparison may be unfair | 4.8, S3 | High | S | ✅ | 2026-12-18: [S3b part 1](studies/S3b.md), commit `limitation L4.1: ...` on `limitations-phase-4`. S3 reproduced (80 runs). RMSProp at 0.0001 and 0.0003 on the tuning seeds: medians 0.0073 and 0.0021 against 0.0018 at 0.001, so the best stays 0.001, now inside the grid; S3's test runs were already at it. Ranking unchanged on the test seeds: Adam − RMSProp −2.29, Momentum − RMSProp −1.37, RMSProp − SGD −0.48 (log₁₀, all intervals below 0). H2 failed (predicted 0.0003) |
 | L4.2 | Add learning-rate decay and weight decay | Neither exists; a fixed rate hovers around the minimum, and weights can grow freely | 4.4, 4.5, 9A.1, 9A.2 | Medium | M | ☐ | L6.4 and L9.3 need it |
 | L4.3 | Repeat S3 on a second task and network, with a larger validation set | One small network on one smooth task; 16 validation points | 4.8, S3 | Medium | M | ☐ | |
 | L4.4 | Run the PyTorch cross-check automatically on GitHub | It runs only by hand, so a later bug could slip past | 4.9 | Medium | S | ☐ | Adds a CI job; `src/` stays PyTorch-free |

@@ -52,3 +52,51 @@ so 0.0001 should be too slow to arrive, and 0.0003 may be the best compromise.
   (lowest median final loss on the tuning seeds, ties to the smaller rate), the statistics (paired
   bootstrap of the difference in medians of log₁₀ final loss, 10,000 resamples, seed 2026).
 - **Reproduce:** `uv run python scripts/study_s3b.py --rmsprop`.
+
+### Results (run 2026-12-18, 90 runs, under a minute on 11 processes)
+
+**Reproduction.** All 80 runs that S3 also made (RMSProp's eight rates on the tuning seeds, the
+four optimisers at their best rates on the test seeds) gave S3's stored numbers exactly.
+
+**RMSProp's sweep on the tuning seeds 0–4** (median [IQR] final loss after 3,000 epochs, solved of
+5, median first epoch below 0.01):
+
+| η | Final loss | Solved | First epoch below 0.01 |
+|---|---|---|---|
+| 0.0001 (new) | 0.0073 [0.0057, 0.0077] | 4 | 2,792 |
+| 0.0003 (new) | 0.0021 [0.0020, 0.0022] | 5 | 946 |
+| **0.001** | **0.0018** [0.0017, 0.0019] | 5 | 289 |
+| 0.003 | 0.0026 [0.0019, 0.0029] | 5 | 133 |
+| 0.01 | 0.0073 [0.0071, 0.0085] | 5 | 1,369 |
+
+The best rate stays 0.001, now with a worse rate on both sides: it lies inside the grid. So S3's
+test runs of RMSProp were already at its best rate, and S3's comparison stands as it was:
+
+| On the test seeds 5–14 | η | Median final loss | Paired bootstrap, log₁₀ difference (95 %) |
+|---|---|---|---|
+| Adam | 0.01 | 0.0000090 | Adam − RMSProp −2.29 [−2.52, −1.76] |
+| Momentum | 0.1 | 0.000080 | Momentum − RMSProp −1.37 [−1.78, −0.91] |
+| RMSProp | 0.001 | 0.0017 | |
+| SGD | 0.03 | 0.0052 | RMSProp − SGD −0.48 [−0.61, −0.42] |
+
+![RMSProp's sweep extended to 0.0001, beside S3's sweeps](figures/s3b_part1_rmsprop.png)
+
+### The hypotheses
+
+- **H1 (reproduction): holds.** 80 of 80.
+- **H2 (the best lies inside the grid at 0.0003): fails.** The best is inside the grid, but at
+  0.001, not 0.0003: 0.0003 ends at 0.0021, a little above 0.001's 0.0018, though it is the most
+  consistent rate (IQR 0.0020–0.0022). The travel argument was right about 0.0001 (it reaches 0.01
+  only at a median epoch of 2,792 and solves 4 of 5) but too pessimistic about 0.0003: it arrives by
+  epoch 946 and then improves slowly.
+- **H3 (RMSProp stays third): holds.** Adam, Momentum, RMSProp, SGD; both intervals below 0.
+- **H4 (RMSProp still beats SGD): holds.** −0.48 [−0.61, −0.42], about 3 times lower.
+
+### Conclusion of part 1
+
+- S3's comparison was fair to RMSProp: its best rate on a grid reaching 0.0001 is still 0.001, the
+  rate S3 used. RMSProp ranks third, about 3 times below SGD, 22 times above Momentum and 190
+  times above Adam (medians on the test seeds).
+- Below 0.001 RMSProp gains nothing: at 0.0003 it settles more consistently but no lower within
+  3,000 epochs, and 0.0001 is too slow to arrive. Its hovering near the minimum is not what keeps
+  it behind Adam; Adam's averaged direction (its first moment) is.
