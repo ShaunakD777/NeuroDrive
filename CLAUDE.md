@@ -213,8 +213,8 @@ and a second one with 2 random starts added (tag `e2ecmp`) for the comparator te
 - `/experiment <study-id or question>` — run an experiment by the protocol and write the report.
 - `/status` — where we are, what is verified, what is next.
 - `/finish-phase <N>` — check a phase is complete, merge it into `main`, tag `phase-<N>`, push after confirmation.
-- `/limitation-brief <N>` — re-check limitations phase N of `docs/LIMITATIONS_CHECKLIST.md` against the code and write its Brief only, no file changes.
-- `/do-limitation <L-id>` — full loop for one limitation task such as `L1.2` on `limitations-phase-<N>`, ending in a verdict (cleared, partly cleared, not cleared), then stop.
+- `/limitation-brief <N>` — re-check limitations phase N of `docs/LIMITATIONS_CHECKLIST.md` against the code and write its Brief only, no file changes (optional: `/do-limitation` writes it when it is missing).
+- `/do-limitation <L-id>` — one limitation task such as `L1.2`: writes its Brief, asks every decision at once and waits; after the answers it does the whole task on `limitations-phase-<N>` without stopping (except the escalations of §3), ending in a verdict (cleared, partly cleared, not cleared) and a commit, then stops.
 - `/finish-limitations-phase <N>` — check every task has a verdict, write the phase Report, merge into `main`, tag `limitations-phase-<N>`, push after confirmation.
 
 ## 8. Where we are

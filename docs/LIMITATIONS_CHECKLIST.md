@@ -22,8 +22,8 @@ time. It works like [CHECKLIST.md](CHECKLIST.md).
 
 Three project commands carry this out (`.claude/commands/`):
 
-1. **`/limitation-brief <N>`.** Before the first task, the phase's list is re-checked against the code and its Brief is written to `task-notes/limitations/phase-<N>-brief.md` (local only, like every task note: ADR-029). No branch, no other file.
-2. **`/do-limitation L<N>.<n>`**, one task at a time, with the usual loop: Brief → build → verify → Report → commit. The first task makes the branch `limitations-phase-<N>` from an up-to-date `main`. Each task gets its verdict here, with the date and the proof, and its Report in `task-notes/limitations/phase-<N>/`. The next task never starts by itself.
+1. **`/limitation-brief <N>`** (optional). The phase's list is re-checked against the code and its Brief is written to `task-notes/limitations/phase-<N>-brief.md` (local only, like every task note: ADR-029). No branch, no other file. `/do-limitation` writes this Brief itself when it is missing.
+2. **`/do-limitation L<N>.<n>`**, one task at a time, in two parts. First it writes the task's Brief, asks every decision at once (including approval of runs over 30 minutes and the branch) and waits. After your answers it records them and does the rest without stopping: build → verify → verdict → Report → commit. It stops only for the escalations of `CLAUDE.md` §3 (two failed fixes, a task larger than its Brief, a decision nobody foresaw). The first task makes the branch `limitations-phase-<N>` from an up-to-date `main`. Each task gets its verdict here, with the date and the proof, and its Brief and Report in `task-notes/limitations/phase-<N>/`. The next task never starts by itself.
 3. **`/finish-limitations-phase <N>`.** When every task has a verdict, `task-notes/limitations/phase-<N>-report.md` sums them up. The branch is merged into `main` and tagged `limitations-phase-<N>`, and pushed only after you confirm. The next phase's branch is not made: you choose the phase.
 
 **Rules that hold for every task**
