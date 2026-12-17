@@ -1482,6 +1482,43 @@ def judge_part4(out: dict) -> dict:
     }
 
 
+def analyse_part4() -> dict:
+    """Post hoc (decided after the drives): why the braking driver stands noise that the old
+    neuron does not, with the same steering neuron. For every crash of the old neuron on the loop
+    at sigma 0.5 m: where, how fast, and the grip speed of that bend; and the speed of the clean
+    braking driver (from the start line) at the same places of the lap."""
+    track = load(LOOP)
+    old = driver_network("hand_neuron")
+    world = World(track, rules(track))
+    crashes = []
+    for k in NOISE_SEEDS:
+        endings, _, rec, _ = noisy_drive(old, LOOP, 0.5, k)
+        for car, ending in enumerate(endings):
+            if ending == "crashed":
+                crashes.append(
+                    {"seed": k, "start_index": car, **crash_report(track, rec, world, car)}
+                )
+    _, clean, _ = single_run(track, MLPPolicy(driver_network("two_neurons")))
+    lap_s = np.mod(clean.progress[: clean.n_steps, 0], track.length)
+    for c in crashes:
+        gap = np.abs(lap_s - c["lap_position_m"])
+        first = int(np.argmin(np.minimum(gap, track.length - gap)[: int(track.length / 5)]))
+        c["two_neurons_clean_speed_m_s"] = round(float(clean.v[first, 0]), 1)
+    speeds = [c["speed_m_s"] for c in crashes]
+    grip = [c["grip_speed_m_s"] for c in crashes]
+    new = [c["two_neurons_clean_speed_m_s"] for c in crashes]
+    return {
+        "note": "post hoc: chosen after the drives were seen",
+        "old_neuron_crashes_at_0_5m": len(crashes),
+        "median_crash_speed_m_s": float(np.median(speeds)),
+        "median_grip_speed_m_s": float(np.median(grip)),
+        "crashes_above_grip_speed": int(sum(s > g for s, g in zip(speeds, grip, strict=True))),
+        "median_two_neurons_clean_speed_there_m_s": float(np.median(new)),
+        "crash_positions_m": sorted(round(c["lap_position_m"]) for c in crashes),
+        "crashes": crashes,
+    }
+
+
 def figure_part4(part: dict) -> None:
     """Share finished against sigma, one panel per track, both drivers."""
     import matplotlib.pyplot as plt
@@ -1681,6 +1718,9 @@ def main() -> None:
     parser.add_argument(
         "--noise", action="store_true", help="part 4's noisy drives (L1.4, about 15 min)"
     )
+    parser.add_argument(
+        "--noise-analyse", action="store_true", help="part 4's post-hoc analysis (seconds)"
+    )
     parser.add_argument("--figures", action="store_true", help="draw the figures (matplotlib)")
     args = parser.parse_args()
 
@@ -1713,6 +1753,11 @@ def main() -> None:
         write_results(results)
     if args.noise:
         results["parts"][PART4] = drive_part4()
+        write_results(results)
+    if args.noise_analyse:
+        if PART4 not in results["parts"]:
+            raise SystemExit("run --noise first")
+        results["parts"][PART4]["analysis"] = analyse_part4()
         write_results(results)
     if args.figures:
         if part.get("drive") and part.get("baselines"):
