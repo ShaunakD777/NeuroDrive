@@ -116,6 +116,8 @@ configs and seeds and gave the same numbers, bit for bit ([REPRODUCIBILITY](REPR
 | [S11](S11.md) | Which methods drive new roads? | Imitation is best. Sharper bends than in training stop everyone. |
 | [S12](S12.md) | Which methods survive a changed world? | Imitation with noise and another car, rewards from odd starts. Sturdier means more general. |
 
+> **Follow-up (2026-12-17):** [Study S1c](S1c.md) refined the S1 and S1b answer above (limitations phase 1). The narrow throttle window comes from the missing brake: a second, hand-wired neuron for the throttle finishes every exam track. A stretched sigmoid steers left and drives exactly like tanh with half the weights; the plain sigmoid still cannot. With the ±30° rays as one more input, a fixed throttle finishes Monza. The window also depends on physics v1's drag and grip, on sensors without noise and on a standing start.
+
 ## The scorecard: one set of networks, every test
 
 S11 picked one network from every run of nine methods: seeds 20–29, at most 10 M experience, chosen on

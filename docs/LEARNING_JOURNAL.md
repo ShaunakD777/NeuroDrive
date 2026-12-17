@@ -3245,3 +3245,143 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   now has its own recorded way of working (ADR-098): one branch per phase, a verdict per task.
 - Conclusions changed: none. The limitation had low effect; no study depended on it.
 - Open questions: none from Phase 0. Phase 1's Brief waits for its decisions.
+
+### 2026-12-17 — Limitation L1.1 — Add a second neuron that controls the throttle
+- Concept: a feedback controller with a set point. The throttle neuron compares the road ahead
+  with the speed and acts on the difference; its aim speed is where the two balance. A fixed
+  throttle has one aim speed everywhere, so it is either too fast for the chicanes or too slow for
+  the straights. What a controller can express comes before how well it is tuned.
+- Key equation(s) in words: throttle = tanh(w_c · c + w_v · v + b), with c the centre ray
+  (distance ahead / 50 m) and v the speed (/ 30 m/s). It is zero at the aim speed
+  30 · (w_c · c + b) / (−w_v) m/s. Example: 4, −4, 0 at 19 m/s gives +0.90 on a clear road and
+  −0.73 with a wall 20 m ahead, a loss of 0.45 m/s in one 1/30 s step.
+- What we observed: the old numbers came back exactly first. Then 47 of 180 throttle neurons
+  finished both training tracks from all ten starts, where no fixed throttle finished Monza. The
+  aim speed with a wall 15 m ahead sorts them: below 6 m/s the car stalls or times out, 6 to
+  14 m/s it finishes, 18 m/s or more it crashes. The chosen one (16, −12, 1) laps Monza in 219 s
+  (limit 363 s) and finishes every exam track: held-out completion 1.00 against 0.25.
+- Surprise or difficulty: how far it generalised. The hairpins and the reversed Monza, never
+  driven while choosing, finished 10 of 10. My aim-speed prediction (below 13 m/s at c = 0.3) was
+  wrong (14.5); the mechanism was right. The best settings differ by seconds because the car sits
+  at its 30 m/s top speed 63 % of the time.
+- Open question: a throttle that sees only straight ahead is fooled in the middle of a chicane:
+  the neighbour with bias 2 brakes, sees open road, goes to full throttle while still turning, and
+  crashes. Would a side ray in the throttle neuron, or a larger w_c, fix that? And how do the
+  learned methods compare with this 5-number baseline on S11's roads?
+
+### 2026-12-17 — Limitation L1.2 — Stretch sigmoid's output to −1…1
+- Concept: an output's range is part of what a network can express. Weights act before the
+  squashing, the range is fixed after it, so no weight can make a sigmoid say "left". Two
+  activations that look different can be the same function once their ranges match.
+- Key equation(s) in words: the stretched sigmoid is 2σ(z) − 1 with σ(z) = 1 / (1 + e^−z), and it
+  equals tanh(z / 2). Example: S1's crash sum z = −5.364 gives σ = 0.0047 ("straight on") but
+  2 × 0.0047 − 1 = −0.991 = tanh(−2.682), almost full left.
+- What we observed: with S1's settings the plain sigmoid finishes 0 of 10 on the loop and the
+  stretched one 10 of 10 (86.43 s, like tanh ±6). In 23 weight pairs on the loop and on Monza the
+  stretched sigmoid ±w and tanh ±w/2 gave the same outcomes, their steering differed by at most
+  5.5 × 10⁻¹⁴, and their exam cards were identical. Monza still finishes nothing at a fixed throttle.
+- Surprise or difficulty: none in the numbers, which was the point: the result was certain on paper,
+  and the drives only confirm the simulator agrees. The rounding gap never changed an outcome.
+- Open question: S1's "sigmoid fails" really meant "the output range was wrong". Are there other
+  places in the project where a choice was blamed on the function when it was the range?
+
+### 2026-12-17 — Limitation L1.3 — Test a bias and extra inputs, one at a time
+- Concept: an input is useful only if it carries the information the decision needs. Steering is
+  a decision about side; the centre ray and the speed read the same whichever side the wall is on,
+  the ±30° rays and the heading error do not.
+- Key equation(s) in words: steer = tanh(−12 · d1 + 12 · d5 + addition) at a fixed throttle, with
+  the addition one of b, w · d3, w · v, −w · d2 + w · d4 or w · h. The fastest safe throttle is the
+  largest throttle at which no start crashes or stalls. About 0.19 × 392.1 / 363 = 0.205 finishes
+  Monza in time.
+- What we observed: S1b's sweep came back exactly. The ±30° rays raised the fastest safe throttle
+  from 0.19 to 0.235 and finished `monza_cw` from all ten starts from 0.205 up, exactly the
+  estimate, fastest 318 s; the held-out `monza_ccw` too. Bias and heading error gained one step,
+  speed two, and the centre ray made it worse. Above 0.235 the car slides wide in Lesmo 1.
+- Surprise or difficulty: H3 failed. I expected steering alone could not finish Monza; it can. The
+  first sweep's top (0.23) censored the result, so a post hoc extension, committed before it ran,
+  measured the real limit.
+- Open question: why does a speed term that leans the car left help in both directions? And how
+  much faster is the braking driver of part 1 once its steering also reads the ±30° rays?
+
+### 2026-12-17 — Limitation L1.4 — Drive with growing sensor noise
+- Concept: robustness and gain. Large weights multiply every sensor error; a controller that can
+  act on a warning (slow down when the wall comes closer) can correct the mistakes noise causes.
+- Key equation(s) in words: each ray reading gets d' = clip(d + (σ / 50) · z, 0, 1), z a fresh
+  bell-curve draw. The steering sum −12 · d1 + 12 · d5 is then off by about 12 · (σ / 50) · √2:
+  0.17 at σ = 0.5 m. A driver survives σ when at least 90 of 100 drives finish at σ and below.
+- What we observed: S12's numbers came back exactly. The old neuron survives 0.25 m on the loop
+  (75 of 100 at 0.5 m, 6 at 1 m); the braking driver, with the same steering neuron, survives 4 m on
+  the loop and on Monza. The old neuron's crashes all sit in the loop's two tightest bends.
+- Surprise or difficulty: H2 and H5 failed. I expected the unchanged steering to make both equally
+  fragile, and speed to make the new one worse. My first explanation, speed margin, was wrong too:
+  the braking driver passes those bends faster. A bug in the first analysis (searching by step count
+  instead of the first lap) gave a speed of 0 there before it was fixed.
+- Open question: does the throttle neuron really catch the slide as it starts (brake when the wall
+  enters the centre ray)? A step-by-step replay of one noisy bend would show it.
+
+### 2026-12-17 — Limitation L1.5 — Measure how much results depend on grip, drag and braking
+- Concept: sensitivity analysis. Change one constant of the simulated world at a time and see which
+  conclusions flip: those are about the constants, the others about the problem.
+- Key equation(s) in words: grip speed √(a_lat_max · r) scales with √(grip factor); a fixed
+  throttle t cruises at t · 8 / k, so with drag × f the same speed needs f times the throttle.
+  Example: radius 22.5 m allows 14.2 m/s, 12.3 m/s with grip × 0.75.
+- What we observed: every known number came back first. Throttle 0.24 is an accident of the values
+  (it fails with any drag change); "no fixed throttle finishes Monza" breaks only with 25 % more
+  grip; the braking driver survives everything but a quarter of the brakes; the ±30° driver fails
+  with 25 % less grip by a hair (0.20 safe, 0.205 needed).
+- Surprise or difficulty: half the drag left no throttle window at all, and my guess (the car spins
+  at low speed) was wrong: the stall rule wants 2 m by 2 s, which no throttle below 0.125 reaches
+  from rest. A sweep capped at 0.40 also cut off drag × 2's windows until a post hoc extension.
+- Open question: should a stall rule give cars a longer run-up? And are physics v1's 9, 0.1 and 16
+  realistic at all (the physics-v2 plans in `future/`)?
+
+### 2026-12-17 — Limitation L1.6 — Start at 0 to 30 m/s
+- Concept: initial conditions. A controller is only tested where its tests put it; one that never
+  leaves its operating point by itself may have no way back to it.
+- Key equation(s) in words: with a fixed throttle the extra speed above the cruising speed
+  u · 8 / 0.1 shrinks by e^(−0.1 · t): from 30 m/s at throttle 0.24, 28.97 m/s after 1 s and
+  25.75 m/s after 5 s. Shedding 5 m/s down to 0.8 m/s takes about 20 s, about 400 m.
+- What we observed: the old neuron finishes the loop from 0 to 20 m/s and crashes every drive from
+  25 and 30 m/s, even from 400 m before the tightest bend, which it reaches at 20 to 21 m/s. The
+  braking driver finishes all 140 drives and is at most 2 s faster from a flying start.
+- Surprise or difficulty: a cliff, not a slope: I expected only the starts just before a bend to
+  crash at 25 m/s. The old neuron's cruising speed sits about 1 m/s under what the tightest bend
+  allows, so any extra speed it cannot shed in time is fatal.
+- Open question: do learned drivers with a throttle output (S7 to S10) recover from a flying start
+  as the braking driver does, or did they also only ever see starts from rest?
+
+### 2026-12-17 — Limitation L1.7 — Measure the radius the car really drove
+- Concept: a proxy measure against the thing itself. S1b used the road's centre line as a stand-in
+  for the path a car can drive; the recording holds the real path, so it can be measured.
+- Key equation(s) in words: grip speed √(9 · r); a car turning as hard as physics v1 allows follows
+  r = v² / 9, so at 18.8 m/s 39.3 m, against T1-T2's 17.5 m centre line (grip speed 12.5 m/s).
+- What we observed: S1b's 22 crash reports came back exactly. Every crashing car was at its grip
+  limit for its whole last second, on an arc of v² / 9, 1.3 to 2.3 times the road's radius. The
+  braking driver takes Monza's tight chicanes on a line tighter than the centre line, at almost
+  exactly S1b's grip speed, and the open bends on a wider line, 2 to 4 m/s faster.
+- Surprise or difficulty: H3 failed. I expected a real line to be wider everywhere; in a chicane two
+  quick changes of direction leave no room to cut across, and the 10 m measure of the car's own path
+  can be sharper than the smoothed centre line.
+- Open question: what is the fastest line through T1-T2 at all? An optimal racing line (the expert's
+  speed plan) would bound every driver's speed there.
+
+### 2026-12-17 — Limitations Phase 1 complete (tag `limitations-phase-1`)
+- What was cleared: ✅ 6 · ◑ 1 · ✗ 0 · ⏸ 1. One study, S1c, in seven parts: a second, hand-wired
+  neuron for the throttle (the braking driver, baseline `two_neurons`), a stretched sigmoid, one
+  more steering input at a time, sensor noise, changed grip, drag and brakes, flying starts, and
+  the radius each crashing car really drove. L1.5 is partly cleared: the physics values were
+  varied, but whether they are realistic is left to the car-model project. L1.8 (optional) was
+  deferred by the user's decision, to be done with L5.6.
+- What was learned: most of what S1 and S1b said about "one neuron" was really about one neuron
+  that cannot brake. Once a second neuron chooses the throttle, the narrow throttle window, the
+  failure on Monza, the fragility to noise and to a flying start all go away. A limit that looks
+  like a property of the learner or the weights can be a missing output. Checking a conclusion
+  against one changed condition at a time showed which of its parts were general and which held
+  only in physics v1, without noise, from a standing start.
+- Conclusions changed: S1's "narrow throttle window" and S1b's "no fixed throttle finishes Monza"
+  are refined (a dated note in `FINAL.md`; the old text stays). The ±30° rays let even a fixed
+  throttle finish Monza; "a sigmoid cannot steer left" holds only for its plain 0…1 range;
+  S1b's crash explanations stand, measured on the car's own path.
+- Open questions: how realistic physics v1's values are; the engine's acceleration was never
+  varied; the braking driver was chosen with one steering setting and never driven on S11's
+  generated roads.

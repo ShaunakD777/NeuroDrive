@@ -16,6 +16,7 @@ const METHOD_LABEL: Record<string, string> = {
   dagger: "DAgger",
   random_network: "random network",
   hand_neuron: "hand-wired neuron",
+  two_neurons: "two hand-wired neurons",
   scripted_expert: "scripted expert",
 };
 

@@ -39,7 +39,8 @@ export const SELECTIONS: { id: Selection; label: string; hint: string }[] = [
   },
 ];
 
-const BASELINES = ["random_network", "hand_neuron", "scripted_expert"];
+// two_neurons: the braking driver of study S1c, made only by name (ADR-100).
+const BASELINES = ["random_network", "hand_neuron", "scripted_expert", "two_neurons"];
 
 /** Whether a method's runs take the Driving Exam (every driving method; toy runs do not). */
 export function takesExam(method: string): boolean {

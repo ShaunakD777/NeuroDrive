@@ -1,0 +1,28 @@
+# Two hand-wired neurons: the braking driver of S1c part 1 (L1.1, ADR-100).
+#
+# The steering neuron is the one of hand_neuron.yaml. With d_left and d_right the far-left
+# (+60 degrees) and far-right (-60 degrees) rays (observation entries 0 and 4):
+#     steer = tanh(w_left * d_left + w_right * d_right + bias)      (positive steers right)
+# The throttle neuron reads the centre ray c (distance ahead / 50 m, entry 2) and the speed
+# v (speed / 30 m/s, entry 5):
+#     throttle = tanh(w_centre * c + w_speed * v + bias)           (negative brakes)
+# It is zero at the aim speed 30 * (w_centre * c + bias) / (-w_speed) m/s: here 42.5 m/s
+# on a clear road (c = 1) and 14.5 m/s with a wall 15 m ahead (c = 0.3).
+#
+# Chosen by scripts/study_s1c.py on the training tracks train_loop_01 and monza_cw only (the
+# fastest of a 180-setting grid that finishes all 10 exam-like starts on both; see
+# docs/studies/S1c.md). Read and checked by experiment/baselines.py; `nd baseline --name
+# two_neurons` examines it. It is not one of the default baselines.
+name: two_neurons
+policy: two_neurons
+inputs: [far_left_ray, far_right_ray]
+neuron:
+  w_left: -12.0
+  w_right: 12.0
+  bias: 0.0
+  activation: tanh
+throttle_inputs: [centre_ray, speed]
+throttle_neuron:
+  w_centre: 16.0
+  w_speed: -12.0
+  bias: 1.0

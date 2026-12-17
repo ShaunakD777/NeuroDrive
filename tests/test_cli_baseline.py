@@ -47,3 +47,16 @@ def test_bad_names_and_seeds_are_refused(tmp_path):
         result = runner.invoke(app, ["baseline", *args, "--runs-dir", str(tmp_path)])
         assert result.exit_code == 2 and message in result.output, result.output
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.slow
+def test_the_braking_driver_is_made_only_by_name(tmp_path):
+    result = runner.invoke(
+        app, ["baseline", "--name", "two_neurons", "--study", "S1c", "--runs-dir", str(tmp_path)]
+    )
+    assert result.exit_code == 0, result.output
+    (folder,) = [p for p in tmp_path.iterdir() if p.is_dir()]
+    meta = RunStore.open(folder).read_meta()
+    assert meta["method"] == "two_neurons" and meta["study"] == "S1c"
+    assert f"{folder.name}  completion: training 1.00, held-out 1.00" in result.stdout
+    assert check(tmp_path) == []

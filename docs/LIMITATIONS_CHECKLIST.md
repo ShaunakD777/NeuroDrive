@@ -37,7 +37,7 @@ Three project commands carry this out (`.claude/commands/`):
 | Phase | Tasks | High effect | Status |
 |---|---|---|---|
 | 0 Foundations | 1 | 0 | ✅ 1 · tag `limitations-phase-0` |
-| 1 One neuron | 8 | 2 | ☐ (Brief written) |
+| 1 One neuron | 8 | 2 | ✅ 6 · ◑ 1 · ⏸ 1 · tag `limitations-phase-1` |
 | 2 Multilayer network | 5 | 1 | ☐ |
 | 3 Backpropagation | 4 | 0 | ☐ |
 | 4 Optimisers | 7 | 1 | ☐ |
@@ -76,14 +76,14 @@ Details, maths and success criteria: the phase's Brief, `task-notes/limitations/
 
 | ID | Task | Limitation it clears | From | Effect | Size | Status | Verified on / notes |
 |---|---|---|---|---|---|---|---|
-| L1.1 | Add a second neuron that controls the throttle | The neuron cannot brake | 1.3, 1.9, 1.10, 1.12, S1, S1b | High | M | ☐ | |
-| L1.2 | Stretch sigmoid's output to −1…1 | Sigmoid can never steer left | 1.1, 1.9, 1.10, 1.12, S1, S1b | High | S | ☐ | |
-| L1.3 | Test a bias and extra inputs, one at a time | The neuron reads only two side rays | S1b | Medium | S | ☐ | |
-| L1.4 | Drive with growing sensor noise | No noise, so "10 of 10" says little | 1.5, 1.10, S1 | Medium | S | ☐ | Half done by 12.2: S12 drove the old neuron with noise of 1–12 m (5 repeats a level); the new driver remains; reuse `env/disturb.py` |
-| L1.5 | Measure how much results depend on grip, drag and braking | Physics values were never tuned | 1.3 | Medium | S | ☐ | S12 has the old neuron on the loop with changed grip, drag and brakes; Phase 1's Monza conclusions remain; partly cleared at best |
-| L1.6 | Start at 0 to 30 m/s | Other starting speeds untested | S1 | Low | S | ☐ | |
-| L1.7 | Measure the radius the car really drove | The bend's grip speed is only an estimate | S1b | Low | S | ☐ | |
-| L1.8 | Save a neuron's drive from the live view (optional) | Only keyboard drives can be saved | 1.7 | Low | M | ☐ | Best done with L5.6 |
+| L1.1 | Add a second neuron that controls the throttle | The neuron cannot brake | 1.3, 1.9, 1.10, 1.12, S1, S1b | High | M | ✅ | 2026-12-17: [S1c part 1](studies/S1c.md). Old numbers reproduced exactly; a hand-wired throttle neuron tanh(16 c − 12 v + 1), chosen on the training tracks, finishes `monza_cw` 10 of 10 in 219 s (limit 363 s) and every exam track (held-out completion 1.00 against 0.25). Baseline `two_neurons` (ADR-100). H2's aim-speed number was wrong (14.5, not below 13 m/s) |
+| L1.2 | Stretch sigmoid's output to −1…1 | Sigmoid can never steer left | 1.1, 1.9, 1.10, 1.12, S1, S1b | High | S | ✅ | 2026-12-17: [S1c part 2](studies/S1c.md). The stretched sigmoid 2σ(z) − 1 with S1's settings (±12, bias 0, throttle 0.24) finishes the loop 10 of 10 where the plain sigmoid finishes 0; it is tanh(z/2): 23 of 23 weight pairs match tanh with half the weights (steering within 5.5e-14), the exam cards are identical, and Monza still needs the brake. A study policy, no new activation (D1 A) |
+| L1.3 | Test a bias and extra inputs, one at a time | The neuron reads only two side rays | S1b | Medium | S | ✅ | 2026-12-17: [S1c part 3](studies/S1c.md). S1b's fine sweep reproduced exactly; every addition measured on `monza_cw` (fastest safe throttle, 0.19 today): bias 0.1925, centre ray 0.185, speed 0.1975, heading error 0.1925, ±30° rays **0.235** (post hoc extension above the sweep's 0.23 top). The ±30° rays finish all ten starts at a fixed throttle (318 s, limit 363 s) and `monza_ccw` too, so S1b's "it is the brake" was too strong |
+| L1.4 | Drive with growing sensor noise | No noise, so "10 of 10" says little | 1.5, 1.10, S1 | Medium | S | ✅ | 2026-12-17: [S1c part 4](studies/S1c.md). S12's numbers reproduced exactly; task 12.2's noise, σ 0.25–8 m, ten seeds a level (100 drives). Largest σ at which ≥ 90 % finish: old neuron 0.25 m on the loop (75 of 100 at 0.5 m, 6 at 1 m; never finishes Monza); braking driver **4 m** on the loop and on `monza_cw`, with the same steering neuron. Not speed margin (it is faster in the old neuron's crash bends) |
+| L1.5 | Measure how much results depend on grip, drag and braking | Physics values were never tuned | 1.3 | Medium | S | ◑ | 2026-12-17: [S1c part 5](studies/S1c.md). Known numbers and S12's reproduced; 10 changed cars × 4 conclusions. Throttle 0.24 holds only with v1 drag and ≥ v1 grip; "no fixed throttle finishes Monza" breaks only with grip × 1.25; the braking driver holds except brakes × 0.25; the ±30° rays fail with grip × 0.75 and drag × 0.5 (the stall rule stops any throttle < 0.125 off the line). **Remains:** whether physics v1's values are realistic (D2 A, `future/physics-v2/`), and the engine's 8 m/s², not varied |
+| L1.6 | Start at 0 to 30 m/s | Other starting speeds untested | S1 | Low | S | ✅ | 2026-12-17: [S1c part 6](studies/S1c.md). Speed 0 reproduces S1b and part 1. The old neuron finishes the loop 10 of 10 from 0 to 20 m/s and crashes all 10 from 25 and 30 m/s (it needs about 400 m of drag to shed 5 m/s); never finishes `monza_cw`. The braking driver finishes all 140 drives, at most 2.1 s faster from a flying start |
+| L1.7 | Measure the radius the car really drove | The bend's grip speed is only an estimate | S1b | Low | S | ✅ | 2026-12-17: [S1c part 7](studies/S1c.md). S1b's 22 baseline crash reports reproduced; both radii reported per crash. Every car was at its grip limit on an arc of v² / 9 (35–41 m, 1.3–2.3 times the centre line). The braking driver's line through the same places is tighter at 10 of 22 (Monza's tight chicanes, taken at S1b's grip speed) and wider at 12 (2–4 m/s faster): the centre-line estimate is right in chicanes, cautious in open bends |
+| L1.8 | Save a neuron's drive from the live view (optional) | Only keyboard drives can be saved | 1.7 | Low | M | ⏸ | 2026-12-17: skipped in this phase by the user's decision; nothing built. Best done with L5.6, which also stores a whole live drive |
 
 ### Phase 2 — Multilayer network and Network view
 

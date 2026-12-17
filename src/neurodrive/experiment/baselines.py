@@ -13,6 +13,14 @@ Three baselines, each examined with the Driving Exam and stored as a run folder 
 - ``scripted_expert``: the pure-pursuit expert of task 5.3. It reads the track itself, which no
   learner can, so it is the ceiling within these physics.
 
+One more, made only when asked for (limitation L1.1, ADR-100), so it is not in the default set
+``BASELINES`` and old study scripts keep making the same three:
+
+- ``two_neurons``: the hand-wired neuron's steering plus a second hand-wired neuron for the
+  throttle (``configs/baselines/two_neurons.yaml``, chosen in study S1c):
+  throttle = tanh(w_c · c + w_v · v + b), with c the centre ray and v the speed reading. It can
+  brake. Stored and examined as a 7 → 2 network (:func:`two_neurons_network`).
+
 A baseline run (run folder v1) has budget 0 units, an empty metrics.jsonl, status completed and
 one exam card ``exams/unit_0.json``. Its ``config.yaml`` describes the policy completely, so
 :func:`baseline_policy` rebuilds it exactly. The random network and the neuron are networks:
@@ -43,14 +51,21 @@ from neurodrive.experiment.db import DB_NAME, Mirror
 from neurodrive.experiment.exam import DEFAULT_TRACKS_DIR, ExamResult, run_exam
 from neurodrive.experiment.store import RunStore
 
-BASELINES = ("random_network", "hand_neuron", "scripted_expert")
+BASELINES = ("random_network", "hand_neuron", "scripted_expert")  # the default set
+OPTIONAL_BASELINES = ("two_neurons",)  # made only when named (limitation L1.1, ADR-100)
+ALL_BASELINES = BASELINES + OPTIONAL_BASELINES
 DEFAULT_SEEDS = tuple(range(10))  # random networks: 10 seeds, the protocol's headline number
 HAND_NEURON_FILE = (
     Path(__file__).resolve().parents[3] / "configs" / "baselines" / "hand_neuron.yaml"
 )
+TWO_NEURONS_FILE = HAND_NEURON_FILE.with_name("two_neurons.yaml")
 RANDOM_INIT = "xavier"
 _NEURON_FIELDS = ("w_left", "w_right", "bias", "activation", "throttle")
 _NEURON_INPUTS = ["far_left_ray", "far_right_ray"]  # observation entries 0 and 4
+_STEER_FIELDS = ("w_left", "w_right", "bias")
+_THROTTLE_FIELDS = ("w_centre", "w_speed", "bias")
+_THROTTLE_INPUTS = ["centre_ray", "speed"]  # observation entries 2 and 5
+THROTTLE_INPUTS = (2, 5)  # the throttle neuron reads the centre ray (o3) and the speed (o6)
 
 PolicyFactory = Callable[[World], Policy]
 
@@ -76,12 +91,54 @@ def load_hand_neuron(path: str | Path = HAND_NEURON_FILE) -> dict[str, Any]:
     return params
 
 
+def _numbers(block: Any, fields: tuple[str, ...], what: str, file: str) -> dict[str, float]:
+    """The finite numbers ``fields`` of one YAML block, or ``ValueError`` naming what is wrong."""
+    if not isinstance(block, dict):
+        raise ValueError(f"{file}: {what} is missing")
+    missing = [f for f in fields if f not in block]
+    if missing:
+        raise ValueError(f"{file}: {what} is missing {', '.join(missing)}")
+    out = {}
+    for f in fields:
+        value = block[f]
+        if isinstance(value, bool) or not isinstance(value, int | float) or not np.isfinite(value):
+            raise ValueError(f"{file}: {what}.{f} must be a finite number")
+        out[f] = float(value)
+    return out
+
+
+def load_two_neurons(path: str | Path = TWO_NEURONS_FILE) -> dict[str, Any]:
+    """The two-neuron driver's parameters from its YAML file, checked (limitation L1.1).
+
+    Returns ``{"neuron": {"w_left", "w_right", "bias", "activation"}, "throttle_neuron":
+    {"w_centre", "w_speed", "bias"}}``. Both neurons use tanh: they become the two outputs of one
+    network, which share one activation. Raises ``ValueError`` if the file is not a two-neuron
+    baseline, reads other inputs, uses another activation, or misses a number.
+    """
+    file = Path(path).name
+    data = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or data.get("policy") != "two_neurons":
+        raise ValueError(f"{file}: not a two-neuron baseline (policy: two_neurons)")
+    if data.get("inputs") != _NEURON_INPUTS:
+        raise ValueError(f"{file}: inputs must be {_NEURON_INPUTS}")
+    if data.get("throttle_inputs") != _THROTTLE_INPUTS:
+        raise ValueError(f"{file}: throttle_inputs must be {_THROTTLE_INPUTS}")
+    neuron = _numbers(data.get("neuron"), _STEER_FIELDS, "neuron", file)
+    if (data["neuron"] or {}).get("activation") != "tanh":
+        raise ValueError(f"{file}: neuron.activation must be tanh")
+    throttle = _numbers(data.get("throttle_neuron"), _THROTTLE_FIELDS, "throttle_neuron", file)
+    return {"neuron": {**neuron, "activation": "tanh"}, "throttle_neuron": throttle}
+
+
 def baseline_config(
-    name: str, seed: int | None = None, neuron_file: str | Path = HAND_NEURON_FILE
+    name: str,
+    seed: int | None = None,
+    neuron_file: str | Path = HAND_NEURON_FILE,
+    two_neurons_file: str | Path = TWO_NEURONS_FILE,
 ) -> dict[str, Any]:
     """The complete description of a baseline, written as the run's config.yaml."""
-    if name not in BASELINES:
-        raise ValueError(f"unknown baseline {name!r}; choose from {', '.join(BASELINES)}")
+    if name not in ALL_BASELINES:
+        raise ValueError(f"unknown baseline {name!r}; choose from {', '.join(ALL_BASELINES)}")
     if (seed is None) == (name == "random_network"):
         raise ValueError(
             "a random network needs a seed" if seed is None else f"{name} takes no seed"
@@ -96,6 +153,14 @@ def baseline_config(
             "source": f"configs/baselines/{Path(neuron_file).name}",
             "inputs": _NEURON_INPUTS,
             "neuron": load_hand_neuron(neuron_file),
+        }
+    if name == "two_neurons":
+        return {
+            "method": name,
+            "source": f"configs/baselines/{Path(two_neurons_file).name}",
+            "inputs": _NEURON_INPUTS,
+            "throttle_inputs": _THROTTLE_INPUTS,
+            **load_two_neurons(two_neurons_file),
         }
     return {"method": name, "expert": asdict(ExpertParams())}
 
@@ -141,19 +206,50 @@ def hand_neuron_network(neuron: dict[str, Any]) -> Network:
     return Network(spec, [weights], [biases])
 
 
+def two_neurons_network(neuron: dict[str, Any], throttle_neuron: dict[str, Any]) -> Network:
+    """The two-neuron driver written as a 7 → 2 tanh network with no hidden layer (ADR-100).
+
+    A layer with no hidden layer is a set of separate neurons, one per output, so the two
+    hand-wired neurons are its two rows:
+
+    - output 0 (steer) = tanh(w_left · o1 + w_right · o5 + bias): weights on observation
+      entries 0 and 4 (far-left and far-right rays), as in :func:`hand_neuron_network`;
+    - output 1 (throttle) = tanh(w_c · o3 + w_v · o6 + b): weights w_c = ``w_centre`` on entry 2
+      (the centre ray, distance ahead / 50 m) and w_v = ``w_speed`` on entry 5 (the speed,
+      v / 30 m/s), bias b. Positive throttle accelerates, negative brakes.
+
+    Every other weight is 0. Example: w_c = 4, w_v = -4, b = 0 at 19 m/s (o6 = 0.633) with
+    the road clear (o3 = 1) gives tanh(4 - 2.533) = +0.90; with a wall 20 m ahead (o3 = 0.4),
+    tanh(1.6 - 2.533) = -0.73, a hard brake. With w_c = w_v = 0 and b = atanh(0.24) the throttle
+    is the old neuron's constant 0.24, so this network is then :func:`hand_neuron_network`.
+    """
+    weights = np.zeros((2, OBSERVATION_SIZE))
+    weights[0, NEURON_INPUTS[0]] = neuron["w_left"]
+    weights[0, NEURON_INPUTS[1]] = neuron["w_right"]
+    weights[1, THROTTLE_INPUTS[0]] = throttle_neuron["w_centre"]
+    weights[1, THROTTLE_INPUTS[1]] = throttle_neuron["w_speed"]
+    biases = np.array([neuron["bias"], throttle_neuron["bias"]], dtype=np.float64)
+    spec = NetworkSpec(
+        layer_sizes=(OBSERVATION_SIZE, 2), hidden_activation="tanh", output_activation="tanh"
+    )
+    return Network(spec, [weights], [biases])
+
+
 def baseline_network(config: dict[str, Any]) -> Network | None:
     """The network a baseline config describes, or None for the expert (not a network)."""
     if config["method"] == "random_network":
         return random_network(config)
     if config["method"] == "hand_neuron":
         return hand_neuron_network(config["neuron"])
+    if config["method"] == "two_neurons":
+        return two_neurons_network(config["neuron"], config["throttle_neuron"])
     return None
 
 
 def baseline_policy(config: dict[str, Any]) -> PolicyFactory:
     """Rebuild a baseline's policy from its config: ``world -> policy``, as the exam takes it."""
     name = config["method"]
-    if name in ("random_network", "hand_neuron"):
+    if name in ("random_network", "hand_neuron", "two_neurons"):
         network = baseline_network(config)
         return lambda world: MLPPolicy(network)
     if name == "scripted_expert":
@@ -178,6 +274,7 @@ def make_baseline_run(
     tracks_dir: str | Path = DEFAULT_TRACKS_DIR,
     neuron_file: str | Path = HAND_NEURON_FILE,
     study: str | None = None,
+    two_neurons_file: str | Path = TWO_NEURONS_FILE,
 ) -> BaselineRun:
     """Examine one baseline and store it as a run folder under ``runs_dir``.
 
@@ -186,7 +283,7 @@ def make_baseline_run(
     exams/unit_0.json; mark the run completed; copy it into the database mirror
     ``<runs_dir>/neurodrive.db``. ``study`` (e.g. "S4") goes into meta.json (ADR-043).
     """
-    config = baseline_config(name, seed, neuron_file)
+    config = baseline_config(name, seed, neuron_file, two_neurons_file)
     tag = "baseline" if seed is None else f"baseline-s{seed}"
     extra = {k: v for k, v in (("sweep", sweep), ("study", study)) if v}
     store = RunStore.create(runs_dir, name, tag, config, extra_meta=extra or None)
@@ -217,9 +314,10 @@ def make_baselines(
     tracks_dir: str | Path = DEFAULT_TRACKS_DIR,
     study: str | None = None,
 ) -> list[BaselineRun]:
-    """Make every baseline in ``names``: one run per seed for the random network (sharing the
-    sweep id ``<YYYYMMDD-HHMMSS>-random_network-baseline``), one run for each other baseline.
-    With ``study``, every run gets ``"study": <study>`` in its meta.json (ADR-043)."""
+    """Make every baseline in ``names`` (default: the three of ``BASELINES``; ``two_neurons`` only
+    when named): one run per seed for the random network (sharing the sweep id
+    ``<YYYYMMDD-HHMMSS>-random_network-baseline``), one run for each other baseline. With
+    ``study``, every run gets ``"study": <study>`` in its meta.json (ADR-043)."""
     when = when or datetime.now(UTC)
     runs = []
     for name in names:

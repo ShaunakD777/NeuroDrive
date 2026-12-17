@@ -57,7 +57,8 @@ EXAM_METRICS = {
     "heldout_crash": ("heldout", "crash_rate"),
 }
 SELECTIONS = ("last", "training")
-BASELINE_METHODS = frozenset({"random_network", "hand_neuron", "scripted_expert"})
+# two_neurons: the braking driver of study S1c, made only when named (ADR-100)
+BASELINE_METHODS = frozenset({"random_network", "hand_neuron", "scripted_expert", "two_neurons"})
 FITNESS_METHODS = frozenset({"ga", "random_search", "es", "neat"})
 LOSS_METHODS = frozenset({"imitation", "dagger"})
 RETURN_METHODS = frozenset({"reinforce", "actor_critic", "ppo"})  # task 10.7b, ADR-085
