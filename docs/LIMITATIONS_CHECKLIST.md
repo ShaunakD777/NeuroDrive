@@ -1,6 +1,7 @@
 # NeuroDrive — Limitations Checklist
 
 > Planned 2026-12-16 in the local task notes; moved here on 2026-12-17, after Phase 12 was merged.
+> Phase 12 added 2026-12-17.
 > **Nothing has been started and no branch exists.**
 
 What every phase's Reports and studies left open, turned into tasks we can clear one phase at a
@@ -47,7 +48,7 @@ time. It works like [CHECKLIST.md](CHECKLIST.md).
 | 9 Advanced evolution | 7 | 1 | ☐ |
 | 10 Reinforcement learning | 7 | 4 | ☐ |
 | 11 Hybrids | 6 | 1 | ☐ |
-| 12 Final study | – | – | Not reviewed yet |
+| 12 Final study | 13 | 3 | ☐ |
 | Visual redesign | 5 | 0 | ☐ |
 
 **Three limitations matter most, because they sit under almost every study:**
@@ -55,7 +56,7 @@ time. It works like [CHECKLIST.md](CHECKLIST.md).
 2. **The rule that picks a network stops at the first lap** and cannot tell good drivers from lucky ones → L5.2
 3. **Evolution is scored on the same 10 starts every time** → L7.1
 
-L5.1 and L5.2 are tools that later phases need. Working in phase order puts them in place before Phases 6 to 11 use them. Two earlier tasks look ahead: L2.1 is better run after L5.2, and L1.8 is best done with L5.6.
+L5.1 and L5.2 are tools that later phases need. Working in phase order puts them in place before Phases 6 to 12 use them. Two earlier tasks look ahead: L2.1 is better run after L5.2, and L1.8 is best done with L5.6.
 
 ---
 
@@ -78,8 +79,8 @@ Details, maths and success criteria: the phase's Brief, `task-notes/limitations/
 | L1.1 | Add a second neuron that controls the throttle | The neuron cannot brake | 1.3, 1.9, 1.10, 1.12, S1, S1b | High | M | ☐ | |
 | L1.2 | Stretch sigmoid's output to −1…1 | Sigmoid can never steer left | 1.1, 1.9, 1.10, 1.12, S1, S1b | High | S | ☐ | |
 | L1.3 | Test a bias and extra inputs, one at a time | The neuron reads only two side rays | S1b | Medium | S | ☐ | |
-| L1.4 | Drive with growing sensor noise | No noise, so "10 of 10" says little | 1.5, 1.10, S1 | Medium | S | ☐ | Needs task 12.2 |
-| L1.5 | Measure how much results depend on grip, drag and braking | Physics values were never tuned | 1.3 | Medium | S | ☐ | Needs task 12.2; partly cleared at best |
+| L1.4 | Drive with growing sensor noise | No noise, so "10 of 10" says little | 1.5, 1.10, S1 | Medium | S | ☐ | Half done by 12.2: S12 drove the old neuron with noise of 1–12 m (5 repeats a level); the new driver remains; reuse `env/disturb.py` |
+| L1.5 | Measure how much results depend on grip, drag and braking | Physics values were never tuned | 1.3 | Medium | S | ☐ | S12 has the old neuron on the loop with changed grip, drag and brakes; Phase 1's Monza conclusions remain; partly cleared at best |
 | L1.6 | Start at 0 to 30 m/s | Other starting speeds untested | S1 | Low | S | ☐ | |
 | L1.7 | Measure the radius the car really drove | The bend's grip speed is only an estimate | S1b | Low | S | ☐ | |
 | L1.8 | Save a neuron's drive from the live view (optional) | Only keyboard drives can be saved | 1.7 | Low | M | ☐ | Best done with L5.6 |
@@ -127,15 +128,15 @@ Proposed study: S3b (optimisers, continued).
 
 | ID | Task | Limitation it clears | From | Effect | Size | Status | Verified on / notes |
 |---|---|---|---|---|---|---|---|
-| L5.1 | Let every method train on several roads, and generate new training roads | One training track: stated in nearly every study | 2.12, 6.4, 7.9, 8.4, 9A.3, 9B.6, 10.9, 11.4, S2a–S10 | High | L | ☐ | Reuses 12.1's road generator with a new seed; changes the config format (ADR) |
-| L5.2 | A checkpoint rule that does not stop at the first lap, read on separate validation roads | The rule saturates: every network that laps looks equally good | 5.7, 8.1, 8.3, 11.2, S7, S8a | High | M | ☐ | Needs L5.1; ADR; the old rule is reported beside it |
-| L5.3 | A second, faster expert that uses the width of the road | The expert follows the centreline, 4.5–10 % slower than the ideal lap | 5.3 | Medium | L | ☐ | The old expert stays the reference |
+| L5.1 | Let every method train on several roads, and generate new training roads | One training track: stated in nearly every study | 2.12, 6.4, 7.9, 8.4, 9A.3, 9B.6, 10.9, 11.4, 12.1, 12.2, S2a–S12, FINAL | High | L | ☐ | Reuses 12.1's road generator with a new seed; changes the config format (ADR) |
+| L5.2 | A checkpoint rule that does not stop at the first lap, read on separate validation roads | The rule saturates: every network that laps looks equally good | 5.7, 8.1, 8.3, 11.2, S7, S8a, FINAL | High | M | ☐ | Needs L5.1; ADR; the old rule is reported beside it |
+| L5.3 | A second, faster expert that uses the width of the road | The expert follows the centreline, 4.5–10 % slower than the ideal lap; every teacher result is about this one expert | 5.3, S12, FINAL | Medium | L | ☐ | The old expert stays the reference |
 | L5.4 | A second smoothness measure | One big correction and constant jitter look the same | 5.2 | Medium | S | ☐ | Reported beside the exam; exam v1 unchanged |
 | L5.5 | Fix the timing-sensitive browser tests and make their ports adjustable | Some tests fail now and then; they take over your own open server | 5.6, 5.7, 6.2, 7.6, R1, X4 | Low | M | ☐ | Re-check first: some were fixed since |
 | L5.6 | Store and scrub a whole drive | Only the last 60 s can be inspected | 2.11, 5.9 | Low | M | ☐ | `POST replay` is planned but not built |
 | L5.7 | Make toy runs resumable | A stopped toy run starts over | 5.5, 5.7 | Low | S | ☐ | |
 | L5.8 | Start sweeps from the app, and remember launched runs after a restart | Only single runs; a restarted server forgets what it launched | 5.8 | Low | M | ☐ | |
-| L5.9 | A clean-up command, and a faster database check | Test runs, logs and datasets pile up; `db check` loads every run at once | 5.5b, 5.8, 6.1b, 6.6, 6.7 | Low | S | ☐ | Lists first, deletes only after you confirm |
+| L5.9 | A clean-up command, and a faster database check | Test runs, logs, datasets and `runs/.repro/` (about 70 retrained runs) pile up; `db check` loads every run at once | 5.5b, 5.8, 6.1b, 6.6, 6.7, 12.6 | Low | S | ☐ | Lists first, deletes only after you confirm |
 
 ### Phase 6 — Supervised imitation
 
@@ -145,13 +146,13 @@ Proposed studies: S5d (what the teacher shows) and S5e (when to stop, and DAgger
 |---|---|---|---|---|---|---|---|
 | L6.1 | Demonstrations from tight roads, wide starts and higher speeds | The expert's data never steers beyond 0.29 of full lock; one dataset, one track | 6.1a, 6.4, 6.5, S5a, S5b, S7 | High | L | ☐ | Needs L5.1; datasets from different tracks cannot be joined today |
 | L6.2 | Test "stop a few epochs after the first lap" on fresh seeds | The best stopping point was found after seeing the results | 6.4, 8.4, S7 | High | M | ☐ | Needs L5.2 |
-| L6.3 | Compare DAgger with cloning, round by round, at equal training | S7 mostly read DAgger as plain cloning, so it was hardly tested | 6.6, 6.7, 8.2, S7 | High | L | ☐ | Includes equal gradient steps |
+| L6.3 | Compare DAgger with cloning, round by round, at equal training | S7 mostly read DAgger as plain cloning, so it was hardly tested; in S12, 7 of its 10 networks come from round 1 | 6.6, 6.7, 8.2, 12.2, S7, S12 | High | L | ☐ | Includes equal gradient steps |
 | L6.4 | Find why driving collapses while the loss falls, in every seed | The cause was shown in one inspected case | 6.4, S5a | Medium | M | ☐ | Also tests weight decay (L4.2) |
 | L6.5 | Failures from moving starts, and the unexplained +30° weakness | All starts were from rest; the asymmetry has no explanation | 6.5, S5b | Medium | M | ☐ | |
-| L6.6 | Another person, or a smoother session, as the human teacher | One person, one sitting, one keyboard | 6.7, S5c | Medium | M | ☐ | **Needs you or a friend to drive** |
+| L6.6 | Another person, or a smoother session, as the human teacher | One person, one sitting, one keyboard | 6.7, S5c, FINAL | Medium | M | ☐ | **Needs you or a friend to drive** |
 | L6.7 | Let the expert relabel your own drives | Only the same starting points were matched, not your own states | 6.7, S5c | Medium | S | ☐ | |
-| L6.8 | Keep the database right after a DAgger run | Its last update is written after the database copy, so the row goes stale | 7.9, 8.3, 8.4 | Low | S | ☐ | A bug; the code still shows it |
-| L6.9 | Browser test for an imitation run; let the app use other dataset folders | No browser test covers one; app launches always use `data/demos/` | 6.3 | Low | S | ☐ | |
+| L6.8 | Keep the database right after a DAgger run | Its last update is written after the database copy, so the row goes stale | 7.9, 8.3, 8.4, 12.1 | Low | S | ☐ | A bug; the code still shows it |
+| L6.9 | Browser test for an imitation run; let the app use other dataset folders | No browser test covers one, so on CI the tour's stops 7 and 8 find no run; app launches always use `data/demos/` | 6.3, 12.4 | Low | S | ☐ | |
 
 ### Phase 7 — Genetic algorithm
 
@@ -164,7 +165,7 @@ Proposed study: S6b (what evolution is scored on).
 | L7.3 | Give S6's comparison arms 10 seeds | Those arms had 5, so many verdicts are "unclear" | 7.9, S6 | Medium | L | ☐ | The first S6 took about 4.5 h |
 | L7.4 | Nudge each weight in proportion to its size, and re-tune the defaults | One nudge size for all weights; S6 found stronger mutation helped | 7.4, 7.9 | Medium | L | ☐ | |
 | L7.5 | Compare selection pressures, and watch diversity | Tournament and rank selection were never matched; diversity collapsed within 6 generations | 7.3, 7.5 | Medium | L | ☐ | |
-| L7.6 | Make the world step faster | It is now a quarter of a generation's time | 7.0b, 7.2 | Low | M | ☐ | Task 12.3 may clear it first |
+| L7.6 | Make the world step faster | It is now a quarter of a generation's time | 7.0b, 7.2 | Low | M | ◑ | 2026-12-17, by 12.3: world step 1.7 times faster, worst-case generation 2.15 → 1.24 s; the sensors are now 66 % of a generation |
 | L7.7 | Race a generation on any road | Only on the road it was trained on | 7.6 | Low | M | ☐ | |
 | L7.8 | Ancestry: load only what is needed; draw mutated biases | It reads every saved generation; changed biases are only counted | 7.8 | Low | S | ☐ | |
 
@@ -198,7 +199,7 @@ Proposed study: S9b.
 
 | ID | Task | Limitation it clears | From | Effect | Size | Status | Verified on / notes |
 |---|---|---|---|---|---|---|---|
-| L10.1 | Shrink the driver's noise to zero by the end, and report both drivers | The exam tests a noise-free driver that PPO never practised with; good drivers can fail it | 10.6, 10.7, 10.7b, 10.9, S9 | High | L | ☐ | Includes a noisy replay (10.8) |
+| L10.1 | Shrink the driver's noise to zero by the end, and report both drivers | The exam tests a noise-free driver that PPO never practised with; good drivers can fail it | 10.6, 10.7, 10.7b, 10.9, S9, FINAL | High | L | ☐ | Includes a noisy replay (10.8) |
 | L10.2 | A crash penalty that starts at 0 and grows | 3 of 10 PPO runs never lapped; the penalty may teach standing still | S9 | High | L | ☐ | Prediction written first |
 | L10.3 | Train PPO on several roads | One training track, weak on unseen roads | 10.5, 10.7, 10.9, S9 | High | L | ☐ | Needs L5.1 |
 | L10.4 | Reward time instead of centreline progress | No racing line appeared: the reward pays for the inside of the loop | 10.1, 10.9, S9 | High | L | ☐ | New reward version (ADR); pairs with L7.2 |
@@ -212,7 +213,7 @@ Proposed study: S10b.
 
 | ID | Task | Limitation it clears | From | Effect | Size | Status | Verified on / notes |
 |---|---|---|---|---|---|---|---|
-| L11.1 | Fine-tune without forgetting: several roads, or the expert's frames kept in training | Fine-tuning made driving on unseen roads worse in 20 of 20 runs | 11.2, 11.4, S10 | High | L | ☐ | Needs L5.1 |
+| L11.1 | Fine-tune without forgetting: several roads, or the expert's frames kept in training | Fine-tuning made driving on unseen roads worse in 20 of 20 runs | 11.2, 11.4, S10, FINAL | High | L | ☐ | Needs L5.1 |
 | L11.2 | Find why PPO keeps an imitation network but loses an evolved one; tune the second stage | Seen twice, never explained; no second stage was tuned | 11.3, 11.4, S10 | Medium | L | ☐ | Start with less noise (L10.1) |
 | L11.3 | Evolve-then-refine where PPO fails alone | PPO never failed in those tests, so evolution had nothing to rescue | 11.3, S10 | Medium | L | ☐ | Needs L5.1 |
 | L11.4 | Find why the expert is harder to copy than a network | Two possible causes were never separated | 11.1 | Medium | M | ☐ | |
@@ -221,10 +222,27 @@ Proposed study: S10b.
 
 ### Phase 12 — Final study and polish
 
-Merged into `main` and tagged `phase-12`, but its Reports are not reviewed yet. Its tasks are added here after that review, which also checks how much of the following it cleared:
-- **12.1** brought the road generator (used by L5.1) and 10 seeds each for REINFORCE and the actor-critic, which had 3.
-- **12.2** brought sensor noise and changed physics (used by L1.4 and L1.5).
-- **12.3** may clear L7.6.
+Reviewed 2026-12-17 from the six Reports, S11, S12, the final report and the reproducibility record.
+Proposed studies: S11b (L12.1) and S12b (L12.2). Phase 12's limitations that earlier phases already
+list (one training road, the checkpoint rule, forgetting while fine-tuning, RL's noise-free exam, one
+expert, DAgger as longer cloning, the DAgger database bug, `runs/.repro/` piling up) are not repeated
+here: 12.x is added to their "From" instead.
+
+| ID | Task | Limitation it clears | From | Effect | Size | Status | Verified on / notes |
+|---|---|---|---|---|---|---|---|
+| L12.1 | Study S11b: train on several roads, test on freshly drawn ones | S11's order of methods rests on learners trained on one loop; its 40 roads are no longer unseen | 12.1, S11, FINAL | High | L | ☐ | Needs L5.1, L5.2; a new road seed; predictions written first |
+| L12.2 | Study S12b: train under change (a little sensor noise, a slightly different car each drive) | No learner ever practised with change, so S12 measured what transfers by accident; "sturdier is more general" (H5) is a link, not a cause | 12.2, S12, FINAL | High | L | ☐ | A training option for `env/disturb.py` (ADR); run with L12.1 to test H5 as a cause |
+| L12.3 | Tune the GA and PPO for generality, choosing their settings on validation roads | Every method ran with one setting, chosen on the training loop or in a small pilot | S11, FINAL | High | L | ☐ | Needs L5.1, L5.2; held-out roads stay untouched |
+| L12.4 | More seeds where S11's and S12's verdicts are narrow | DAgger over the neuron on tight roads and the GA's fastest network (H3) are near-ties among about 30 comparisons; S12 counts only 6 ES and 7 REINFORCE and actor-critic networks, and H2 missed by a hair | 12.1, 12.2, S11, S12, FINAL | Medium | L | ☐ | Fresh seeds; reported beside the old verdicts, which stay |
+| L12.5 | Find why some drivers do better on right-hand roads | Imitation's fastest network, and imitation then GA, drive better on right-turning roads although the loop turns left | 12.1, S11 | Medium | M | ☐ | Works on existing runs; post hoc |
+| L12.6 | Apply S12's changes together, and at other sizes | Changes were tested one at a time, at sizes chosen in a pilot, and the robustness score R depends on them | 12.2, S12 | Medium | M | ☐ | Nothing trained; drives only |
+| L12.7 | Replicate a sample of studies on another machine | Reproduction was shown on one machine; elsewhere last bits differ and a GA can amplify them | 12.6, REPRODUCIBILITY | Medium | L | ☐ | Linux in Docker, like CI; judged on the verdicts, not the numbers |
+| L12.8 | Replay a changed car in the app | Grip, drag and brakes cannot be set there, so S12's weak-brake failure can be read but not watched | 12.2, S12 | Low | M | ☐ | Like the start shift today; API version bump |
+| L12.9 | Record the BLAS thread count in every run folder | Only `scripts/reproduce.py` knows it, study by study, and imitation's diagnostics depend on it | 12.6, REPRODUCIBILITY | Low | S | ☐ | Run-folder contract bump (ADR) |
+| L12.10 | Retrain whole runs, and other seeds, for a sample of arms | Only each arm's lowest seed was retrained, and only its first quarter of units | 12.6, REPRODUCIBILITY | Low | L | ☐ | One full run per method is enough |
+| L12.11 | Final report check: counts too, and each number at its place | Counts such as "79 of 90" are checked by hand; a decimal is matched by value, so an unrelated second 0.56 passes | 12.5 | Low | S | ☐ | |
+| L12.12 | Tour: check its numbers against the study reports, and warn before it replaces what is loaded | The stop text's numbers are hand copies no test checks; only stop 1 says it replaces the loaded drivers and the neuron's settings | 12.4 | Low | S | ☐ | Could reuse `final_report.py`'s quote check |
+| L12.13 | Live view: the network drawer under half busy, and evenly spaced frames | 57 % busy against an aim of 50 %; about twice a second a frame takes 62 ms instead of 31, from Windows' 15.6 ms clock | 12.3 | Low | M | ☐ | A finer server tick once overloaded two open sessions: test with two |
 
 ### Visual redesign
 
@@ -257,6 +275,7 @@ Checked so they are not listed above. Phase 1's full table is in its Brief.
 | 8 | No budget table | 8.2 |
 | 9 | No NEAT learner, files or Network view | 9B.4a, 9B.5 |
 | 10 | No RL configs or views | 10.7b, 10.8 |
+| 10 | REINFORCE and the actor-critic checked on 3 seeds | 12.1, which trained seeds 20–29 of both for S11 |
 | 11 | Hybrids tested on 3 to 7 seeds | S10, with 10 seeds |
 | Visual | Cramped on small windows and phones | R1 |
 
@@ -271,3 +290,9 @@ Checked so they are not listed above. Phase 1's full table is in its Brief.
 | Timings belong to one laptop | 7.0, 7.0b | No conclusion rests on them |
 | Old runs lack data that later versions save | 5.9, 7.6, 7.7, 7.8 | Training again gives the missing data |
 | A few hand-made choices (the 1 % density limit, 0.05 fitness bands) | 6.2, 7.7 | They affect displays only |
+| An exam or expert drive (10 cars) got only about 15 % faster; NEAT's drawing was not changed | 12.3 | With few cars the time is spread over many small steps; NEAT networks have far fewer lines |
+| The tour's study runs exist only on this machine | 12.4 | Run folders are never committed; each stop falls back to the newest run, or names the command that trains one |
+| Prose numbers in the final report trace to a study sentence, not to a results file; "Experience X" is not a cost | 12.5 | Each study's own checks cover the step from results file to sentence; FINAL.md says what X is and keeps costs in their own table |
+| The scorecard figure puts 0.94 and 1.00 in one colour step | 12.5 | The numbers in the cells carry the difference |
+| Figures were not compared byte for byte; the keyboard dataset cannot be recorded again | 12.6 | matplotlib versions draw the same numbers differently, and the figures' numbers are compared; a person's drive cannot be repeated, so its fingerprint was checked |
+| Explanations are readings, not causes | FINAL | Each study inspected one to three failures by a rule fixed in advance; L6.4, L11.2, L11.4 and L12.2 test particular mechanisms |
