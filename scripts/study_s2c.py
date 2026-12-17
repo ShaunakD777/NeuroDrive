@@ -328,6 +328,21 @@ def drive_wiring(network: Network, observations: np.ndarray) -> dict:
     }
 
 
+LAST_SECOND = 30  # steps
+
+
+def flip_details(network: Network, observations: np.ndarray) -> dict:
+    """Where a brain's sign changes fall (post hoc): changes in the last second of the drive, and
+    whether the last decision's signs differ from the drive's majority because of them."""
+    right = right_signs(steer_sensitivities(network, observations))
+    changes = right[1:] != right[:-1]  # (n - 1, 4): a change between step t and t + 1
+    late = changes[-(LAST_SECOND - 1) :] if len(changes) else changes
+    return {
+        "flips_last_second": int(np.count_nonzero(late)),
+        "last_differs_from_majority_rays": int(np.sum(right[-1] != (right.mean(axis=0) > 0.5))),
+    }
+
+
 def wiring_seed(seed: int) -> list[dict]:
     """Every moving base brain of one seed: S2a's description plus its whole-drive wiring."""
     if TRACK not in _TRACKS:
@@ -338,7 +353,9 @@ def wiring_seed(seed: int) -> list[dict]:
         car = describe_car(rec, population, dt, seed, i)
         if not car["moved"]:
             continue
-        car.update(drive_wiring(population.network(i), rec.observation[: car["steps"], i]))
+        obs = rec.observation[: car["steps"], i]
+        car.update(drive_wiring(population.network(i), obs))
+        car.update(flip_details(population.network(i), obs))
         cars.append(car)
     return cars
 
@@ -408,7 +425,51 @@ def run_part2(workers: int) -> dict:
         },
     }
     part["hypotheses"] = judge_part2(part)
+    # Post hoc (after the run): where the 63-odd mismatches of H9 come from, and the case.
+    mismatched = [c for c in ended if c["right_signs"] != c["whole_drive_right"]]
+    part["post_hoc"] = {
+        "mismatched": len(mismatched),
+        "mismatched_by_status": {
+            st: sum(c["status"] == st for c in mismatched) for st in ("crashed", "timeout")
+        },
+        "mismatched_with_a_flip_in_last_second": sum(
+            c["flips_last_second"] > 0 for c in mismatched
+        ),
+        "crashers_with_a_flip_in_last_second": sum(c["flips_last_second"] > 0 for c in crashed),
+        "crashers_with_any_flip": sum(not c["steady"] for c in crashed),
+        "crashers_last_second_share_of_steps": round(
+            sum(min(LAST_SECOND, c["steps"]) for c in crashed) / sum(c["steps"] for c in crashed), 4
+        ),
+        "crashers_last_second_share_of_flips": round(
+            sum(c["flips_last_second"] for c in crashed)
+            / max(1, sum(sum(c["flips"]) for c in crashed)),
+            4,
+        ),
+        "case": most_flipping_case(ended),
+    }
     return part
+
+
+def most_flipping_case(ended: list[dict]) -> dict:
+    """The crasher or long driver with the most sign changes (ties: lowest seed, then car), with
+    the ray that changes most: its |s| over the drive and the ray reading at each change."""
+    c = max(ended, key=lambda c: (sum(c["flips"]), -c["seed"], -c["car"]))
+    rec, population, _ = drive(load_track(TRACK), c["seed"])
+    i = c["car"] - 1
+    obs = rec.observation[: c["steps"], i]
+    s = steer_sensitivities(population.network(i), obs)
+    k = int(np.argmax(c["flips"]))
+    ray = SIDE_RAYS[k]
+    right = right_signs(s)[:, k]
+    at = np.flatnonzero(right[1:] != right[:-1]) + 1
+    return {
+        **{key: c[key] for key in ("seed", "car", "status", "steps", "flips", "share_right")},
+        "ray": ["+60", "+30", "-30", "-60"][k],
+        "s_min_median_max": [round(float(v), 4) for v in np.percentile(s[:, ray], [0, 50, 100])],
+        "change_steps": at.tolist()[:20],
+        "ray_m_at_changes": np.round(obs[at, ray] * RAY_RANGE, 2).tolist()[:20],
+        "ray_m_median_over_drive": round(float(np.median(obs[:, ray]) * RAY_RANGE), 2),
+    }
 
 
 def judge_part2(p: dict) -> dict:
