@@ -3,6 +3,7 @@
 Run from the repository root:
 
     uv run python scripts/study_s3b.py --rmsprop             # part 1 (L4.1): RMSProp's small rates
+    uv run python scripts/study_s3b.py --decay               # part 2 (L4.2): both kinds of decay
     uv run --with matplotlib python scripts/study_s3b.py --figures   # redraw from the results
 
 S3 (task 4.8) trained the sine network [1, 16, 1] with SGD, Momentum, RMSProp and Adam at eight
@@ -12,6 +13,9 @@ with one thing changed at a time, one part per limitation of Phase 4:
 
 * part 1 (L4.1): RMSProp also at 0.0001 and 0.0003, because its best rate in S3 (0.001) was the
   smallest one tried.
+* part 2 (L4.2): learning-rate decay (the rate halves every h steps) on S3's sine runs where a
+  fixed rate hovered, and at each optimiser's best rate; weight decay λ on S3's overfitting
+  network (noisy_sine, [1, 64, 64, 1], Adam 0.01, 5,000 epochs).
 
 Every run is S3's ``run_sine`` (imported), so with S3's settings S3b's numbers are S3's; each part
 checks that before it trusts anything new. Results go to ``docs/studies/S3b_results.json`` (one key
@@ -33,9 +37,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from study_s3 import (  # noqa: E402  (the S3 script sits beside this one)
     BOOTSTRAP_RESAMPLES,
     BOOTSTRAP_SEED,
+    CURVE_EPOCHS,
     EPOCHS,
     LEARNING_RATES,
+    NOISE_LEVEL,
     OPTIMIZERS,
+    OVERFIT_CURVE_EPOCHS,
+    OVERFIT_EPOCHS,
+    OVERFIT_NETWORKS,
+    OVERFIT_SEEDS,
     TEST_SEEDS,
     THRESHOLD,
     TUNE_SEEDS,
@@ -46,6 +56,7 @@ from study_s3 import (  # noqa: E402  (the S3 script sits beside this one)
 
 from neurodrive.core.rng import make_rng  # noqa: E402
 from neurodrive.experiment.stats import bootstrap_median_difference  # noqa: E402
+from neurodrive.learn.supervised.train_toy import ToyConfig, ToyLearner  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 RESULTS_FILE = ROOT / "docs" / "studies" / "S3b_results.json"
@@ -80,12 +91,12 @@ def cell(rows: list[dict]) -> dict:
     }
 
 
-def paired(a: list[dict], b: list[dict]) -> dict:
-    """Median(log10 final of a) - median(log10 final of b), paired by seed, 95 % bootstrap."""
+def paired(a: list[dict], b: list[dict], key: str = "final") -> dict:
+    """Median(log10 ``key`` of a) - median(log10 ``key`` of b), paired by seed, 95 % bootstrap."""
     assert [r["seed"] for r in a] == [r["seed"] for r in b]
     interval = bootstrap_median_difference(
-        [math.log10(r["final"]) for r in a],
-        [math.log10(r["final"]) for r in b],
+        [math.log10(r[key]) for r in a],
+        [math.log10(r[key]) for r in b],
         make_rng(BOOTSTRAP_SEED),
         BOOTSTRAP_RESAMPLES,
         paired=True,
@@ -215,6 +226,324 @@ def judge_part1(p: dict) -> dict:
     }
 
 
+# ── part 2 (L4.2): learning-rate decay and weight decay ─────────────────────────────────────
+
+HALF_LIVES = (250, 500, 1000)
+"""h in optimiser steps (= epochs: the sine runs are full batch). Over S3's 3,000 epochs the rate
+ends 2^-12, 2^-6 and 2^-3 times the start: 1/4096, 1/64 and 1/8."""
+MAIN_HALF_LIFE = 500
+TAIL = 100  # the last epochs over which "hovering" is measured
+WEIGHT_DECAYS = (0.0, 0.001, 0.01, 0.1, 1.0)
+
+
+def hovering_conditions(sweep: dict) -> list[tuple[str, float]]:
+    """S3's (optimiser, rate) pairs where a fixed rate hovered, by a rule fixed before any run:
+    on the tuning seeds no run diverged, the median final loss stayed above 0.01, and the rate is
+    above that optimiser's best rate. (SGD and Momentum have none: above their best they diverge.)
+    """
+    out = []
+    for o in OPTIMIZERS:
+        cells = {lr: sweep[f"{o}|{lr}"] for lr in LEARNING_RATES}
+        finite = {lr: c["final"]["median"] for lr, c in cells.items() if c["diverged"] == 0}
+        best = min(finite, key=lambda lr: (finite[lr], lr))
+        out += [
+            (o, lr)
+            for lr in LEARNING_RATES
+            if lr > best and cells[lr]["diverged"] == 0 and cells[lr]["final"]["median"] > THRESHOLD
+        ]
+    return out
+
+
+def tail_range(curve: list[float]) -> float:
+    """log10(max / min) of the loss over the last ``TAIL`` epochs: 0 = settled, 1 = a factor 10."""
+    tail = np.asarray(curve[-TAIL:], dtype=np.float64)
+    return float(np.log10(tail.max() / tail.min()))
+
+
+def run_decay(key: tuple[str, float, int | None, int]) -> dict:
+    """One sine run as S3's ``run_sine``, with the rate halving every h steps (h None = fixed)."""
+    optimizer, lr, half_life, seed = key
+    settings = {} if half_life is None else {"lr_half_life": half_life}
+    config = ToyConfig.for_task(
+        "sine",
+        optimizer=optimizer,
+        learning_rate=lr,
+        seed=seed,
+        epochs=EPOCHS,
+        optimizer_settings=settings,
+    )
+    learner = ToyLearner(config, make_rng(seed))
+    curve = [learner.loss()]
+    diverged_at = None
+    for epoch in range(1, EPOCHS + 1):
+        result = learner.train_unit()
+        if result.diverged:
+            diverged_at = epoch
+            break
+        curve.append(result.metrics["loss"])
+    below = next((e for e, loss in enumerate(curve) if loss < THRESHOLD), None)
+    return {
+        "optimizer": optimizer,
+        "lr": lr,
+        "half_life": half_life,
+        "seed": seed,
+        "final": math.inf if diverged_at is not None else curve[-1],
+        "diverged_at": diverged_at,
+        "first_below": below,
+        "tail_range": math.inf if diverged_at is not None else tail_range(curve),
+        "curve": [curve[e] for e in CURVE_EPOCHS if e < len(curve)],
+    }
+
+
+def parameter_norm(network) -> float:
+    """‖θ‖: the square root of the sum of every weight and bias squared."""
+    return float(math.sqrt(sum(float(np.sum(a**2)) for a in (*network.weights, *network.biases))))
+
+
+def run_weight_decay(key: tuple[float, int]) -> dict:
+    """One run of S3's overfitting set-up (``run_overfit``, big network) with weight decay λ."""
+    lam, seed = key
+    base = ToyConfig.for_task("noisy_sine")
+    settings = dict(base.optimizer_settings)
+    if lam > 0:
+        settings["weight_decay"] = lam
+    config = ToyConfig.for_task(
+        "noisy_sine",
+        layer_sizes=OVERFIT_NETWORKS["big"],
+        seed=seed,
+        epochs=OVERFIT_EPOCHS,
+        optimizer_settings=settings,
+    )
+    learner = ToyLearner(config, make_rng(seed))
+    start_norm = parameter_norm(learner.network)
+    train, val = [learner.loss()], [learner.val_loss()]
+    for _ in range(OVERFIT_EPOCHS):
+        metrics = learner.train_unit().metrics
+        train.append(metrics["loss"])
+        val.append(metrics["val_loss"])
+    best = int(np.argmin(val))
+    return {
+        "weight_decay": lam,
+        "seed": seed,
+        "best_val_epoch": best,
+        "best_val": val[best],
+        "final_val": val[-1],
+        "final_train": train[-1],
+        "ratio": val[-1] / val[best],
+        "start_norm": start_norm,
+        "final_norm": parameter_norm(learner.network),
+        "train_curve": [train[e] for e in OVERFIT_CURVE_EPOCHS],
+        "val_curve": [val[e] for e in OVERFIT_CURVE_EPOCHS],
+    }
+
+
+def median_curve(rows: list[dict], key: str = "curve") -> list[float]:
+    """The per-epoch median over runs (runs that diverged early are left out where they stop)."""
+    longest = max(len(r[key]) for r in rows)
+    return [float(np.median([r[key][i] for r in rows if len(r[key]) > i])) for i in range(longest)]
+
+
+def run_part2(workers: int) -> dict:
+    """Decay on the hovering and the best rates, seeds 5-14; weight decay on seeds 0-9."""
+    old = s3()
+    hovering = hovering_conditions(old["analysis"]["sweep"])
+    s3_best = {o: float(v) for o, v in old["analysis"]["test"]["best_lr"].items()}
+    best = [(o, s3_best[o]) for o in OPTIMIZERS]
+    conditions = hovering + best
+    keys = [(o, lr, h, s) for o, lr in conditions for h in (None, *HALF_LIVES) for s in TEST_SEEDS]
+    decay_runs = run_all(run_decay, keys, workers)
+    wd_keys = [(lam, s) for lam in WEIGHT_DECAYS for s in OVERFIT_SEEDS]
+    wd_runs = run_all(run_weight_decay, wd_keys, workers)
+
+    # S3 reproduced: the fixed-rate runs at the best rates are S3's test runs; λ = 0 is S3's
+    # overfitting part (big network).
+    s3_test = {(r["optimizer"], float(r["lr"]), r["seed"]): r for r in old["runs"]["test"]}
+    checked = [
+        (r, s3_test[(r["optimizer"], r["lr"], r["seed"])])
+        for r in decay_runs
+        if r["half_life"] is None and (r["optimizer"], r["lr"]) in best
+    ]
+    mismatched = sum(not same_as_s3(r, o) for r, o in checked)
+    s3_over = {r["seed"]: r for r in old["runs"]["overfit"] if r["network"] == "big"}
+    over_keys = ("best_val_epoch", "best_val", "final_val", "final_train", "ratio")
+    wd_checked = [r for r in wd_runs if r["weight_decay"] == 0.0]
+    wd_mismatched = sum(
+        any(sig(r[k]) != s3_over[r["seed"]][k] for k in over_keys) for r in wd_checked
+    )
+
+    def rows(o, lr, h):
+        return sorted(
+            (r for r in decay_runs if (r["optimizer"], r["lr"], r["half_life"]) == (o, lr, h)),
+            key=lambda r: r["seed"],
+        )
+
+    decay_cells = {}
+    for o, lr in conditions:
+        fixed = rows(o, lr, None)
+        entry = {"kind": "hovering" if (o, lr) in hovering else "best"}
+        for h in (None, *HALF_LIVES):
+            rs = rows(o, lr, h)
+            entry["fixed" if h is None else f"h{h}"] = {
+                **cell(rs),
+                "tail_range": summary_dict([r["tail_range"] for r in rs]),
+                "median_curve": median_curve(rs),
+            }
+            if h is not None and all(math.isfinite(r["final"]) for r in rs + fixed):
+                entry[f"h{h}"]["versus_fixed"] = paired(rs, fixed)
+        decay_cells[f"{o}|{lr}"] = entry
+
+    def wd_rows(lam):
+        return sorted((r for r in wd_runs if r["weight_decay"] == lam), key=lambda r: r["seed"])
+
+    wd_cells = {}
+    for lam in WEIGHT_DECAYS:
+        rs = wd_rows(lam)
+        wd_cells[str(lam)] = {
+            k: summary_dict([r[k] for r in rs])
+            for k in (
+                "best_val_epoch",
+                "best_val",
+                "final_val",
+                "final_train",
+                "ratio",
+                "start_norm",
+                "final_norm",
+            )
+        }
+        wd_cells[str(lam)]["median_train_curve"] = median_curve(rs, "train_curve")
+        wd_cells[str(lam)]["median_val_curve"] = median_curve(rs, "val_curve")
+        if lam > 0:
+            wd_cells[str(lam)]["final_val_versus_none"] = paired(rs, wd_rows(0.0), "final_val")
+    part = {
+        "design": {
+            "hovering_rule": "tuning seeds: no run diverged, median final > 0.01, rate above best",
+            "hovering": [[o, lr] for o, lr in hovering],
+            "best": [[o, lr] for o, lr in best],
+            "half_lives": list(HALF_LIVES),
+            "main_half_life": MAIN_HALF_LIFE,
+            "tail_epochs": TAIL,
+            "decay_seeds": list(TEST_SEEDS),
+            "epochs": EPOCHS,
+            "curve_epochs": list(CURVE_EPOCHS),
+            "weight_decays": list(WEIGHT_DECAYS),
+            "weight_decay_seeds": list(OVERFIT_SEEDS),
+            "overfit_epochs": OVERFIT_EPOCHS,
+            "overfit_curve_epochs": list(OVERFIT_CURVE_EPOCHS),
+            "noise_level": NOISE_LEVEL,
+        },
+        "reproduction": {
+            "compared": len(checked) + len(wd_checked),
+            "mismatched": mismatched + wd_mismatched,
+        },
+        "decay": decay_cells,
+        "weight_decay": wd_cells,
+        "runs": {
+            "decay": [{k: v for k, v in r.items() if k != "curve"} for r in decay_runs],
+            "weight_decay": [
+                {k: v for k, v in r.items() if not k.endswith("_curve")} for r in wd_runs
+            ],
+        },
+    }
+    part["hypotheses"] = judge_part2(as_json(part))
+    return as_json(part)
+
+
+def judge_part2(p: dict) -> dict:
+    d, w = p["decay"], p["weight_decay"]
+    h = f"h{MAIN_HALF_LIFE}"
+    hovering = [f"{o}|{lr}" for o, lr in p["design"]["hovering"]]
+    rescuable = [k for k in hovering if k in ("rmsprop|0.1", "rmsprop|0.3", "adam|1.0")]
+    wrecked = [k for k in hovering if k in ("rmsprop|1.0", "rmsprop|3.0")]
+    s3_test = {o: c["final"]["median"] for o, c in s3()["analysis"]["test"]["optimizers"].items()}
+
+    def med(k, which):
+        return d[k][which]["final"]["median"]
+
+    def lower(k, which):
+        v = d[k][which].get("versus_fixed")
+        return v is not None and v["ci95"][1] < 0
+
+    lowered = {k: lower(k, h) for k in hovering}
+    settled = {
+        k: d[k][h]["tail_range"]["median"] < d[k]["fixed"]["tail_range"]["median"] for k in hovering
+    }
+    best_h = {k: min(HALF_LIVES, key=lambda hl: num(med(k, f"h{hl}"))) for k in rescuable + wrecked}
+    rescued = {
+        k: num(med(k, f"h{best_h[k]}")) <= 10 * num(s3_test[k.split("|")[0]]) for k in rescuable
+    }
+    not_rescued = {k: all(num(med(k, f"h{hl}")) > THRESHOLD for hl in HALF_LIVES) for k in wrecked}
+    slow = [f"{o}|{lr}" for o, lr in p["design"]["best"] if o != "adam"]
+    adam_best = next(f"{o}|{lr}" for o, lr in p["design"]["best"] if o == "adam")
+    norms = [w[str(lam)]["final_norm"]["median"] for lam in WEIGHT_DECAYS]
+    val_better = {
+        str(lam): w[str(lam)]["final_val_versus_none"]["ci95"][1] < 0 for lam in WEIGHT_DECAYS[1:]
+    }
+    return {
+        "H5_reproduction": {"holds": p["reproduction"]["mismatched"] == 0, **p["reproduction"]},
+        "H6_decay_lowers_hovering": {
+            "holds": sum(lowered.values()) >= len(hovering) - 1,
+            "lowered": lowered,
+            "median_final_fixed": {k: med(k, "fixed") for k in hovering},
+            f"median_final_{h}": {k: med(k, h) for k in hovering},
+        },
+        "H7_decay_settles": {
+            "holds": all(settled.values()),
+            "settled": settled,
+            "tail_fixed": {k: d[k]["fixed"]["tail_range"]["median"] for k in hovering},
+            f"tail_{h}": {k: d[k][h]["tail_range"]["median"] for k in hovering},
+        },
+        "H8_rescued_within_10x": {
+            "holds": all(rescued.values()),
+            "rescued": rescued,
+            "best_half_life": {k: best_h[k] for k in rescuable},
+            "s3_test_median_at_best_rate": s3_test,
+        },
+        "H9_wrecked_not_rescued": {
+            "holds": all(not_rescued.values()),
+            "not_rescued": not_rescued,
+            "median_final_best_h": {k: med(k, f"h{best_h[k]}") for k in wrecked},
+        },
+        "H10_decay_slows_the_slow": {
+            "holds": all(med(k, h) > med(k, "fixed") for k in slow),
+            "median_final_fixed": {k: med(k, "fixed") for k in slow},
+            f"median_final_{h}": {k: med(k, h) for k in slow},
+        },
+        "H11_adam_best_settles": {
+            "holds": med(adam_best, "h1000") < med(adam_best, "fixed"),
+            "median_final_fixed": med(adam_best, "fixed"),
+            "median_final_h1000": med(adam_best, "h1000"),
+        },
+        "H12_smaller_weights": {
+            "holds": all(a > b for a, b in zip(norms, norms[1:], strict=False)),
+            "median_final_norm": dict(zip(map(str, WEIGHT_DECAYS), norms, strict=True)),
+        },
+        "H13_less_overfitting": {
+            "holds": w["0.1"]["ratio"]["median"] < 1.5
+            and w["0.01"]["ratio"]["median"] < w["0.0"]["ratio"]["median"],
+            "median_ratio": {str(lam): w[str(lam)]["ratio"]["median"] for lam in WEIGHT_DECAYS},
+        },
+        "H14_better_validation": {
+            "holds": any(val_better.values()),
+            "ci_below_zero": val_better,
+            "median_final_val": {
+                str(lam): w[str(lam)]["final_val"]["median"] for lam in WEIGHT_DECAYS
+            },
+        },
+        "H15_too_much_underfits": {
+            "holds": w["1.0"]["final_train"]["median"] > NOISE_LEVEL,
+            "median_final_train": {
+                str(lam): w[str(lam)]["final_train"]["median"] for lam in WEIGHT_DECAYS
+            },
+            "noise_level": NOISE_LEVEL,
+        },
+    }
+
+
+def num(x) -> float:
+    """A JSON number back as a float ("inf" -> inf)."""
+    return math.inf if x == "inf" else float(x)
+
+
 # ── figures ─────────────────────────────────────────────────────────────────────────────────
 
 COLOURS = {"sgd": "#2a78d6", "momentum": "#eb6834", "rmsprop": "#1baf7a", "adam": "#eda100"}
@@ -251,12 +580,89 @@ def figure_part1(p: dict) -> None:
     plt.close(fig)
 
 
+def figure_part2(p: dict) -> None:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    epochs = p["design"]["curve_epochs"]
+    keys = [f"{o}|{lr}" for o, lr in p["design"]["hovering"] + p["design"]["best"]]
+    cols = 5
+    fig, axes = plt.subplots(2, cols, figsize=(16, 6.4), sharex=True)
+    shades = {"fixed": "#555555", "h1000": "#9ecae1", "h500": "#3182bd", "h250": "#08519c"}
+    for ax, k in zip(axes.flat, keys, strict=False):
+        entry = p["decay"][k]
+        for which, colour in shades.items():
+            curve = [num(v) for v in entry[which]["median_curve"]]
+            label = "fixed rate" if which == "fixed" else f"h = {which[1:]}"
+            ax.plot(epochs[: len(curve)], curve, color=colour, lw=1.6, label=label)
+        ax.set_xscale("log")
+        ax.set_yscale("log")
+        o, lr = k.split("|")
+        ax.set_title(f"{o} {lr} ({entry['kind']})", fontsize=9)
+        ax.axhline(THRESHOLD, color="#bbb", lw=0.8, ls="--")
+        ax.grid(True, which="major", color="#eee", lw=0.6)
+    for ax in axes.flat[len(keys) :]:
+        ax.axis("off")
+    axes.flat[0].legend(frameon=False, fontsize=8)
+    fig.supxlabel("epoch (log)")
+    fig.supylabel("median training loss, seeds 5-14 (log)")
+    fig.suptitle("S3b part 2: the rate halving every h steps, against a fixed rate (sine)")
+    fig.tight_layout()
+    fig.savefig(FIGURES_DIR / "s3b_part2_lr_decay.png", dpi=130)
+    plt.close(fig)
+
+    w = p["weight_decay"]
+    lams = WEIGHT_DECAYS
+    fig, axes = plt.subplots(1, 3, figsize=(14, 4.2))
+    epochs = p["design"]["overfit_curve_epochs"]
+    blues = ["#555555", "#c6dbef", "#6baed6", "#2171b5", "#08306b"]
+    for lam, colour in zip(lams, blues, strict=True):
+        axes[0].plot(
+            epochs, w[str(lam)]["median_val_curve"], color=colour, lw=1.6, label=f"λ = {lam}"
+        )
+        axes[0].plot(epochs, w[str(lam)]["median_train_curve"], color=colour, lw=1, ls=":")
+    axes[0].axhline(NOISE_LEVEL, color="#bbb", lw=0.8, ls="--")
+    axes[0].set_xscale("log")
+    axes[0].set_yscale("log")
+    axes[0].set_xlabel("epoch (log)")
+    axes[0].set_ylabel("median loss (solid validation, dotted training)")
+    axes[0].legend(frameon=False, fontsize=8)
+    x = np.arange(len(lams))
+    for ax, key, label in (
+        (axes[1], "final_norm", "‖θ‖ after 5,000 epochs"),
+        (axes[2], "ratio", "overfitting ratio: final / best validation loss"),
+    ):
+        med = [w[str(lam)][key]["median"] for lam in lams]
+        lo = [w[str(lam)][key]["q1"] for lam in lams]
+        hi = [w[str(lam)][key]["q3"] for lam in lams]
+        ax.bar(x, med, color=blues, edgecolor="#333", lw=0.6)
+        ax.errorbar(
+            x,
+            med,
+            yerr=[np.subtract(med, lo), np.subtract(hi, med)],
+            fmt="none",
+            ecolor="#333",
+            capsize=3,
+        )
+        ax.set_xticks(x, [str(lam) for lam in lams])
+        ax.set_xlabel("weight decay λ")
+        ax.set_ylabel(label + " (median, IQR)")
+    axes[2].axhline(1.5, color="#bbb", lw=0.8, ls="--")
+    fig.suptitle("S3b part 2: weight decay on S3's overfitting network (noisy_sine, seeds 0-9)")
+    fig.tight_layout()
+    fig.savefig(FIGURES_DIR / "s3b_part2_weight_decay.png", dpi=130)
+    plt.close(fig)
+
+
 # ── main ────────────────────────────────────────────────────────────────────────────────────
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--rmsprop", action="store_true", help="part 1 (L4.1): RMSProp")
+    parser.add_argument("--decay", action="store_true", help="part 2 (L4.2): both decays")
     parser.add_argument("--figures", action="store_true", help="draw the figures")
     parser.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 1))
     args = parser.parse_args()
@@ -266,7 +672,9 @@ def main() -> None:
         results = json.loads(RESULTS_FILE.read_text(encoding="utf-8"))
     if args.rmsprop:
         results["part1_rmsprop_small_rates"] = run_part1(args.workers)
-    if args.rmsprop:
+    if args.decay:
+        results["part2_decay"] = run_part2(args.workers)
+    if args.rmsprop or args.decay:
         text = json.dumps(results, indent=1) + "\n"
         RESULTS_FILE.write_text(text, encoding="utf-8", newline="\n")
     for key, part in results.items():
@@ -276,6 +684,8 @@ def main() -> None:
         FIGURES_DIR.mkdir(parents=True, exist_ok=True)
         if "part1_rmsprop_small_rates" in results:
             figure_part1(results["part1_rmsprop_small_rates"])
+        if "part2_decay" in results:
+            figure_part2(results["part2_decay"])
         print(f"figures written to {FIGURES_DIR}")
 
 

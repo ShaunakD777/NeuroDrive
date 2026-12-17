@@ -6,6 +6,7 @@ import math
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -55,3 +56,48 @@ def test_paired_difference_is_in_log10(study):
     d = study.paired(a, b)
     assert d["difference_log10"] == pytest.approx(-1.0)
     assert d["ci95"][0] == pytest.approx(-1.0) and d["ci95"][1] == pytest.approx(-1.0)
+
+
+# ── part 2 (L4.2) ──────────────────────────────────────────────────────────────────────────
+
+
+def test_a_fixed_rate_decay_run_is_s3s_run(study):
+    """With no half-life, ``run_decay`` is S3's ``run_sine`` (Adam 0.01, seed 5: S3's test run)."""
+    run = study.run_decay(("adam", 0.01, None, 5))
+    old = {(r["optimizer"], r["lr"], r["seed"]): r for r in study.s3()["runs"]["test"]}
+    assert study.same_as_s3(run, old[("adam", 0.01, 5)])
+    assert run["curve"][0] == study.run_sine(("adam", 0.01, 5))["curve"][0]
+
+
+def test_hovering_rule_on_s3s_sweep(study):
+    """The rule picks RMSProp from 0.1 up and Adam from 1 up; SGD and Momentum diverge instead."""
+    got = study.hovering_conditions(study.s3()["analysis"]["sweep"])
+    assert got == [
+        ("rmsprop", 0.1),
+        ("rmsprop", 0.3),
+        ("rmsprop", 1.0),
+        ("rmsprop", 3.0),
+        ("adam", 1.0),
+        ("adam", 3.0),
+    ]
+
+
+def test_tail_range_and_norm_worked_examples(study):
+    """Tail 0.1 ... 1 → log10(1 / 0.1) = 1; a settled tail → 0. Weights [[3]], bias [4] → 5."""
+    assert study.tail_range([5.0] * 50 + [0.1, 1.0] * 50) == pytest.approx(1.0)
+    assert study.tail_range([0.2] * 200) == 0.0
+
+    class Net:
+        weights = [np.array([[3.0]])]
+        biases = [np.array([4.0])]
+
+    assert study.parameter_norm(Net()) == pytest.approx(5.0)
+
+
+@pytest.mark.slow
+def test_no_weight_decay_is_s3s_overfitting_run(study):
+    """λ = 0, seed 0 gives S3's stored big-network run (about 2 s)."""
+    run = study.run_weight_decay((0.0, 0))
+    old = next(r for r in study.s3()["runs"]["overfit"] if r["network"] == "big" and r["seed"] == 0)
+    for key in ("best_val_epoch", "best_val", "final_val", "final_train", "ratio"):
+        assert study.sig(run[key]) == old[key]

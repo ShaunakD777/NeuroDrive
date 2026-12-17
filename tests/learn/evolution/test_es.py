@@ -6,6 +6,8 @@ sampling, fitness shaping, ES with Adam closing in on a quadratic's best, and th
 track: its scores, its exact update, determinism and an exact resume through the real runner.
 """
 
+import dataclasses
+
 import numpy as np
 import pytest
 
@@ -269,20 +271,27 @@ def test_same_seed_same_run_other_seed_other(four_generations):
     assert not np.array_equal(ESLearner(SMALL, TRACK, make_rng(4)).theta, learner.centre)
 
 
-def test_state_and_restore_continue_exactly():
-    a = ESLearner(SMALL, TRACK, make_rng(11))
+DECAYED = dataclasses.replace(
+    SMALL, optimizer_settings={**SMALL.optimizer_settings, "lr_half_life": 2, "weight_decay": 0.01}
+)
+
+
+@pytest.mark.parametrize("settings", [SMALL, DECAYED], ids=["plain", "with-decay"])
+def test_state_and_restore_continue_exactly(settings):
+    """Also with learning-rate decay and weight decay on (L4.2): the schedule resumes too."""
+    a = ESLearner(settings, TRACK, make_rng(11))
     a.train_unit()
     a.train_unit()
     saved = a.state()
-    b = ESLearner(SMALL, TRACK, make_rng(999))  # different generators and θ, then restored
+    b = ESLearner(settings, TRACK, make_rng(999))  # different generators and θ, then restored
     b.restore(saved)
     for _ in range(2):
         ra, rb = a.train_unit(), b.train_unit()
         assert ra.metrics == rb.metrics and ra.extra == rb.extra and ra.env_steps == rb.env_steps
     assert np.array_equal(a.theta, b.theta) and a.optimizer.t == b.optimizer.t == 4
     assert a.current_networks()[0].equals(b.current_networks()[0])
-    fresh = ESLearner(SMALL, TRACK, make_rng(11))
-    fresh.restore(ESLearner(SMALL, TRACK, make_rng(11)).state())  # an untrained learner too
+    fresh = ESLearner(settings, TRACK, make_rng(11))
+    fresh.restore(ESLearner(settings, TRACK, make_rng(11)).state())  # an untrained learner too
     assert fresh.best_fitness is None and fresh.optimizer.t == 0
 
 

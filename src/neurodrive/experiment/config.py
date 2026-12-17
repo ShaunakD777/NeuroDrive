@@ -196,25 +196,42 @@ Decay = Annotated[float, Field(ge=0.0, lt=1.0)]
 Epsilon = Annotated[float, Field(gt=0.0)]
 
 
-class SGDSection(_Section):
+HalfLife = Annotated[float, Field(gt=0.0)]
+WeightDecay = Annotated[float, Field(ge=0.0)]
+
+DECAY_DEFAULTS: dict[str, Any] = {"lr_half_life": None, "weight_decay": 0.0}
+"""The two settings every optimizer section has (ADR-103) and their defaults, which mean "off".
+At their defaults they are left out of the learner's settings and of a run folder's resolved
+config, so a run that does not use them is exactly what it was before they existed."""
+
+
+class _OptimizerSection(_Section):
+    """What every optimizer section has: ``lr_half_life`` h (the rate halves every h steps; null
+    = constant) and ``weight_decay`` λ (decoupled, every parameter; 0 = none). ADR-103."""
+
+    lr_half_life: HalfLife | None = None
+    weight_decay: WeightDecay = 0.0
+
+
+class SGDSection(_OptimizerSection):
     name: Literal["sgd"]
     learning_rate: LearningRate
 
 
-class MomentumSection(_Section):
+class MomentumSection(_OptimizerSection):
     name: Literal["momentum"]
     learning_rate: LearningRate
     beta: Decay = 0.9
 
 
-class RMSPropSection(_Section):
+class RMSPropSection(_OptimizerSection):
     name: Literal["rmsprop"]
     learning_rate: LearningRate
     rho: Decay = 0.9
     eps: Epsilon = 1e-8
 
 
-class AdamSection(_Section):
+class AdamSection(_OptimizerSection):
     name: Literal["adam"]
     learning_rate: LearningRate
     beta1: Decay = 0.9
@@ -995,14 +1012,44 @@ def load_config(
 
 
 def resolved(config: RunConfig) -> dict[str, Any]:
-    """The config as plain data with every default written out (what a run folder stores)."""
-    return config.model_dump(mode="json")
+    """The config as plain data with every default written out (what a run folder stores).
+
+    The one exception: an optimizer section's ``lr_half_life`` and ``weight_decay`` are written
+    only when they are switched on (``DECAY_DEFAULTS``), so a run without them stores the same
+    config as before they existed (ADR-103).
+    """
+    return _drop_decay_defaults(config.model_dump(mode="json"))
+
+
+def _drop_decay_defaults(data: Any) -> Any:
+    """``data`` with every optimizer section's decay settings removed where they are off."""
+    if isinstance(data, dict):
+        out = {k: _drop_decay_defaults(v) for k, v in data.items()}
+        if out.get("name") in OPTIMIZER_SECTIONS and "learning_rate" in out:
+            for key, default in DECAY_DEFAULTS.items():
+                if key in out and out[key] == default:
+                    del out[key]
+        return out
+    if isinstance(data, list):
+        return [_drop_decay_defaults(v) for v in data]
+    return data
+
+
+def optimizer_settings(opt: _OptimizerSection) -> dict[str, Any]:
+    """An optimizer section's settings besides its name and rate, for ``make_optimizer``: its own
+    (such as Adam's betas), plus ``lr_half_life`` and ``weight_decay`` only when they are on."""
+    return {
+        k: v
+        for k, v in opt.model_dump().items()
+        if k not in ("name", "learning_rate")
+        and not (k in DECAY_DEFAULTS and v == DECAY_DEFAULTS[k])
+    }
 
 
 def to_toy_config(config: ToyRunConfig) -> ToyConfig:
     """The learner's flat ``ToyConfig`` for this config."""
     opt = config.optimizer
-    settings = {k: v for k, v in opt.model_dump().items() if k not in ("name", "learning_rate")}
+    settings = optimizer_settings(opt)
     return ToyConfig(
         task=config.task,
         layer_sizes=tuple(config.network.layer_sizes),
@@ -1070,7 +1117,7 @@ def to_es_settings(config: ESRunConfig) -> ESSettings:
     """The learner's ``ESSettings`` for this config (the optimizer's own settings, such as Adam's
     beta1, beta2 and eps, pass through as ``optimizer_settings``)."""
     net, es, opt = config.network, config.es, config.optimizer
-    settings = {k: v for k, v in opt.model_dump().items() if k not in ("name", "learning_rate")}
+    settings = optimizer_settings(opt)
     return ESSettings(
         spec=NetworkSpec(
             layer_sizes=tuple(net.layer_sizes),
@@ -1094,7 +1141,7 @@ def to_es_settings(config: ESRunConfig) -> ESSettings:
 
 def _optimizer_parts(opt) -> tuple[str, float, dict[str, float]]:
     """An optimizer section as (name, learning rate, its own settings such as Adam's betas)."""
-    settings = {k: v for k, v in opt.model_dump().items() if k not in ("name", "learning_rate")}
+    settings = optimizer_settings(opt)
     return opt.name, opt.learning_rate, settings
 
 
@@ -1192,7 +1239,7 @@ def to_neat_settings(config: NeatRunConfig) -> NeatSettings:
 def to_imitation_settings(config: ImitationRunConfig) -> ImitationSettings:
     """The learner's ``ImitationSettings`` for this config."""
     net, opt = config.network, config.optimizer
-    settings = {k: v for k, v in opt.model_dump().items() if k not in ("name", "learning_rate")}
+    settings = optimizer_settings(opt)
     return ImitationSettings(
         spec=NetworkSpec(
             layer_sizes=tuple(net.layer_sizes),
@@ -1212,7 +1259,7 @@ def to_imitation_settings(config: ImitationRunConfig) -> ImitationSettings:
 def to_dagger_settings(config: DaggerRunConfig) -> DaggerSettings:
     """The learner's ``DaggerSettings`` for this config (the expert labels with its defaults)."""
     net, opt = config.network, config.optimizer
-    settings = {k: v for k, v in opt.model_dump().items() if k not in ("name", "learning_rate")}
+    settings = optimizer_settings(opt)
     return DaggerSettings(
         imitation=ImitationSettings(
             spec=NetworkSpec(
