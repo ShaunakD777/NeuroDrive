@@ -266,3 +266,52 @@ tanh brains it is also a good global one, because a ray's sign changes only when
 near zero, and then the ray hardly matters anyway. The moment the explanation is least reliable
 is the moment people look hardest: just before a crash, when the inputs change fastest. Reading
 the Network view at several steps, not one, is cheap insurance.
+
+---
+
+## Part 3 — The straight-line breakdown on every drive (limitation L2.5)
+
+### Question and hypotheses
+
+**Question.** To explain why an output changed between two steps a and b, S2a gave each input k
+the share s_k(b) × (o_k(b) − o_k(a)), with s_k(b) the output's sensitivity to input k at the later
+step and o_k the inputs; the shares add up to a predicted change. This is the what-if panel's
+prediction read backwards. It treats the network as a flat slope, and S2a checked it on four cars
+(within 0.06 of the actual change). How good is it over every stretch of every drive?
+
+**Measures.** For S2a's 1,038 moving tanh/Xavier brains, every pair of steps (a, b = a + Δ) with
+Δ = 1, 10 and 30 steps (1/30 s, 1/3 s, 1 s), for steer and for throttle: the error, predicted
+minus actual change. Reported: the median, 95th percentile and largest |error|; the share within
+S2a's 0.06; and, where the output really moved (|actual| ≥ 0.05), the share within a quarter of
+the actual change. A second prediction uses the mean of the slopes at a and at b (the trapezoid
+rule). A window **has a ray jump** when some ray reading changes by more than 10 m between two
+consecutive steps inside it (a ray grazing a corner, S2a's "chattering").
+
+**Worked example** (S2a's): steer's slope to the centre ray is −0.5 at b and the ray grows by 0.3;
+its slope to the +60° ray is −0.01 and that ray shrinks by 0.05. Predicted change:
+−0.5 × 0.3 + (−0.01) × (−0.05) = −0.15 + 0.0005 = −0.1495. If the actual change was −0.16, the
+error is +0.0105, within 0.06. If the slope to the centre ray was −0.3 at a, the trapezoid uses
+(−0.3 − 0.5) / 2 = −0.4 and predicts −0.12 + 0.00025 = −0.1198.
+
+**Why the error should grow with Δ.** Over a short stretch the network is nearly flat; the error of
+the end-slope rule grows with the square of the input change (the curvature times the change,
+times the change), while the trapezoid's grows with its cube when the inputs move along a nearly
+straight line.
+
+**Hypotheses** (written before any run of part 3):
+
+- **H12 (one step).** Over one step the end-slope breakdown is within 0.06 of the actual change in
+  at least 99 % of the windows, for steer and for throttle.
+- **H13 (one second).** Over 30 steps it is within 0.06 in at least 90 % of the windows, for both
+  outputs, and its median error grows from 1 to 10 to 30 steps.
+- **H14 (big misses come with jumps).** Of the 30-step windows it misses by more than 0.06, at
+  least 80 % contain a ray jump, for both outputs, while fewer than half of all 30-step windows do.
+- **H15 (both ends are better).** Over 30 steps the trapezoid's median error is at most half the
+  end-slope's, for both outputs.
+
+### Setup
+
+- The brains and drives are S2a's; brains that never moved are left out (their inputs and outputs
+  never change). The recorded actions are exactly the brains' outputs at the recorded
+  observations, and the slopes are the Network view's (both checked by tests).
+- Run: `uv run python scripts/study_s2c.py --breakdown`.

@@ -97,3 +97,35 @@ def test_whole_drive_wiring_worked_example(study):
     assert w["whole_drive_right"] == 0  # right at 2 of 5 steps is not "more than half"
     always = s2c.drive_wiring(wired([-0.2, -0.4, 0.4, 0.2]).network(0), obs)
     assert always["whole_drive_right"] == 4 and always["steady"]
+
+
+def test_breakdown_worked_example(study):
+    s2c, _ = study
+    # S2a's example: steer's slope -0.5 to the centre ray, which grows by 0.3 (15 m, a jump),
+    # and -0.01 to the +60 degree ray, which shrinks by 0.05: predicted -0.15 + 0.0005 = -0.1495.
+    jac = np.zeros((2, 2, 7))
+    jac[1, 0, 2], jac[1, 0, 0] = -0.5, -0.01  # the slopes at the later step b
+    jac[0, 0, 2] = -0.3  # at a: the trapezoid uses (-0.3 - 0.5) / 2 = -0.4 for the centre ray
+    obs = np.full((2, 7), 0.5)
+    obs[1, 2] += 0.3
+    obs[1, 0] -= 0.05
+    actions = np.array([[0.2, 0.1], [0.04, 0.1]])
+    b = s2c.breakdown(jac, obs, actions, 1)
+    assert b["actual"][0, 0] == pytest.approx(-0.16)
+    assert b["end"][0, 0] == pytest.approx(-0.1495)
+    assert b["trapezoid"][0, 0] == pytest.approx(-0.4 * 0.3 + (-0.005) * -0.05)
+    assert b["jumped"].tolist() == [True]
+
+
+def test_recorded_actions_are_the_brains_outputs_and_jacobians_match(study):
+    from neurodrive.core.nn.forward import forward
+    from neurodrive.explain.sensitivity import sensitivity
+
+    s2c, s2a = study
+    rec, population, _ = s2c.drive(s2a.load_track(), 1)
+    i = 11  # S2a's crash car (seed 1, car 12)
+    obs = rec.observation[:50, i]
+    assert np.allclose(rec.action[:50, i], forward(population.network(i), obs).output)
+    jac = s2c.jacobians(population.network(i), obs)
+    for t in (0, 25, 49):
+        assert np.allclose(jac[t], sensitivity(population.network(i), obs[t]), atol=1e-12)

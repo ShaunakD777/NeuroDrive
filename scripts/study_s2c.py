@@ -4,6 +4,7 @@ Run from the repository root:
 
     uv run python scripts/study_s2c.py --grid                         # part 1 (L2.3)
     uv run python scripts/study_s2c.py --wiring                       # part 2 (L2.4)
+    uv run python scripts/study_s2c.py --breakdown                    # part 3 (L2.5)
     uv run --with matplotlib python scripts/study_s2c.py --figures    # redraw from the results
 
 Study S2a drove 2,000 untrained [7, 16, 16, 2] networks ("random brains") on ``train_loop_01``,
@@ -55,7 +56,7 @@ from neurodrive.core.nn.spec import NetworkSpec
 from neurodrive.core.rng import child_rng, make_rng
 from neurodrive.env.episode import EpisodeRecording, run_episode
 from neurodrive.env.policies import PopulationPolicy
-from neurodrive.env.sensors import RAY_RANGE
+from neurodrive.env.sensors import OBSERVATION_NAMES, RAY_RANGE
 from neurodrive.env.track import Track
 from neurodrive.env.world import World, WorldConfig
 from neurodrive.explain.sensitivity import sensitivity
@@ -484,6 +485,180 @@ def judge_part2(p: dict) -> dict:
     }
 
 
+# ── part 3: the straight-line breakdown on every drive (L2.5) ──────────────────────────────
+
+WINDOWS = (1, 10, 30)  # steps between a and b: 1/30 s, 1/3 s, 1 s
+TOLERANCE = 0.06  # S2a: "within 0.06 of the actual change"
+JUMP = 10.0 / RAY_RANGE  # a ray reading that changes by more than 10 m in one step
+OUTPUTS = ("steer", "throttle")
+
+
+def jacobians(network: Network, observations: np.ndarray) -> np.ndarray:
+    """The full sensitivity table at each of ``observations``: shape (n, 2, 7), entry [t, m, k] =
+    d output_m / d input_k at step t, by two batched backward passes."""
+    trace = forward(network, observations)
+    rows = []
+    for m in range(trace.output.shape[1]):
+        grad = np.zeros_like(trace.output)
+        grad[:, m] = 1.0
+        rows.append(backward(network, trace, grad).inputs)
+    return np.stack(rows, axis=1)
+
+
+def breakdown(
+    jac: np.ndarray, observations: np.ndarray, actions: np.ndarray, gap: int
+) -> dict[str, np.ndarray]:
+    """For every pair of steps (a, b = a + gap): the real change of each output, the predicted
+    change by the slope at b (sum_k s_k(b) (o_k(b) - o_k(a)), as S2a and the what-if panel), and
+    by the mean of the slopes at a and b (the trapezoid rule); and whether a ray jumped."""
+    d_obs = observations[gap:] - observations[:-gap]  # (w, 7)
+    actual = actions[gap:] - actions[:-gap]  # (w, 2)
+    end = np.einsum("wmk,wk->wm", jac[gap:], d_obs)
+    trapezoid = np.einsum("wmk,wk->wm", 0.5 * (jac[gap:] + jac[:-gap]), d_obs)
+    step_jump = np.abs(np.diff(observations[:, :5], axis=0)).max(axis=1) > JUMP  # (n - 1,)
+    cum = np.concatenate([[0], np.cumsum(step_jump)])
+    jumped = (cum[gap:] - cum[:-gap]) > 0  # a jump between a and b
+    return {"actual": actual, "end": end, "trapezoid": trapezoid, "jumped": jumped}
+
+
+def breakdown_seed(seed: int) -> dict:
+    """Every window of every moving base brain of one seed, flattened (a worker's job), plus the
+    worst 30-step steer window's location."""
+    if TRACK not in _TRACKS:
+        _TRACKS[TRACK] = load_track(TRACK)
+    rec, population, dt = drive(_TRACKS[TRACK], seed)
+    out: dict = {gap: {k: [] for k in ("actual", "end", "trapezoid", "jumped")} for gap in WINDOWS}
+    worst = (-1.0, None)
+    for i in range(N_CARS):
+        car = describe_car(rec, population, dt, seed, i)
+        n = car["steps"]
+        if not car["moved"] or n < 2:
+            continue
+        obs, act = rec.observation[:n, i], rec.action[:n, i]
+        jac = jacobians(population.network(i), obs)
+        for gap in WINDOWS:
+            if n <= gap:
+                continue
+            b = breakdown(jac, obs, act, gap)
+            for k, v in b.items():
+                out[gap][k].append(v)
+            if gap == WINDOWS[-1]:
+                err = np.abs(b["end"][:, 0] - b["actual"][:, 0])
+                j = int(np.argmax(err))
+                if err[j] > worst[0]:
+                    worst = (float(err[j]), (seed, i + 1, j, j + gap))
+    flat = {
+        gap: {k: np.concatenate(v) if v else np.zeros(0) for k, v in d.items()}
+        for gap, d in out.items()
+    }
+    return {"windows": flat, "worst": worst}
+
+
+def accuracy(err: np.ndarray, actual: np.ndarray) -> dict:
+    """How close a breakdown came: |error| quartiles, 95th percentile and max, the share within
+    the tolerance, and, where the output really moved (|actual| >= 0.05), the share within a
+    quarter of the actual change."""
+    a = np.abs(err)
+    moved = np.abs(actual) >= 0.05
+    return {
+        "median": round(float(np.median(a)), 5),
+        "p75": round(float(np.percentile(a, 75)), 5),
+        "p95": round(float(np.percentile(a, 95)), 5),
+        "max": round(float(a.max()), 4),
+        "within_tolerance": round(float(np.mean(a <= TOLERANCE)), 5),
+        "moved_windows": int(moved.sum()),
+        "moved_within_quarter": round(float(np.mean(a[moved] <= 0.25 * np.abs(actual[moved]))), 4),
+    }
+
+
+def run_part3(workers: int) -> dict:
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        per_seed = list(pool.map(breakdown_seed, SEEDS))
+    part: dict = {"track": TRACK, "tolerance": TOLERANCE, "jump_m": 10.0, "windows": {}}
+    for gap in WINDOWS:
+        d = {
+            k: np.concatenate([p["windows"][gap][k] for p in per_seed])
+            for k in per_seed[0]["windows"][gap]
+        }
+        entry: dict = {"steps": gap, "seconds": round(gap / 30, 3), "count": len(d["jumped"])}
+        for m, name in enumerate(OUTPUTS):
+            actual = d["actual"][:, m]
+            end_err = d["end"][:, m] - actual
+            trap_err = d["trapezoid"][:, m] - actual
+            big = np.abs(end_err) > TOLERANCE
+            entry[name] = {
+                "actual_abs_median": round(float(np.median(np.abs(actual))), 5),
+                "end_slope": accuracy(end_err, actual),
+                "trapezoid": accuracy(trap_err, actual),
+                "misses": int(big.sum()),
+                "misses_with_ray_jump": int((big & d["jumped"]).sum()),
+            }
+        entry["windows_with_ray_jump"] = int(d["jumped"].sum())
+        part["windows"][str(gap)] = entry
+    worst = max((p["worst"] for p in per_seed), key=lambda w: w[0])
+    part["worst_case"] = worst_case(*worst[1])
+    part["hypotheses"] = judge_part3(part)
+    return part
+
+
+def worst_case(seed: int, car: int, a: int, b: int) -> dict:
+    """Failure analysis (rule fixed before the run): the 30-step window whose steer the end-slope
+    breakdown missed by most. Each input's share, and the readings at both ends."""
+    rec, population, _ = drive(load_track(TRACK), seed)
+    i = car - 1
+    network = population.network(i)
+    o_a, o_b = rec.observation[a, i], rec.observation[b, i]
+    s_a, s_b = sensitivity(network, o_a), sensitivity(network, o_b)
+    shares = s_b[0] * (o_b - o_a)
+    steps = rec.observation[a : b + 1, i, :5]
+    return {
+        "seed": seed,
+        "car": car,
+        "from_step": a,
+        "to_step": b,
+        "steer_actual_change": round(float(rec.action[b, i, 0] - rec.action[a, i, 0]), 4),
+        "steer_predicted_end": round(float(shares.sum()), 4),
+        "steer_predicted_trapezoid": round(float((0.5 * (s_a[0] + s_b[0]) * (o_b - o_a)).sum()), 4),
+        "steer_at_a_b": [round(float(rec.action[t, i, 0]), 4) for t in (a, b)],
+        "shares_end": dict(zip(OBSERVATION_NAMES, np.round(shares, 4).tolist(), strict=True)),
+        "steer_sensitivity_a": np.round(s_a[0], 4).tolist(),
+        "steer_sensitivity_b": np.round(s_b[0], 4).tolist(),
+        "rays_m_a": np.round(o_a[:5] * RAY_RANGE, 2).tolist(),
+        "rays_m_b": np.round(o_b[:5] * RAY_RANGE, 2).tolist(),
+        "largest_one_step_ray_change_m": round(
+            float(np.abs(np.diff(steps, axis=0)).max() * RAY_RANGE), 2
+        ),
+    }
+
+
+def judge_part3(p: dict) -> dict:
+    """Each prediction of part 3 (S2c.md), judged on the numbers. True = supported."""
+    w = p["windows"]
+    one, sec = w[str(WINDOWS[0])], w[str(WINDOWS[-1])]
+    h14 = all(
+        sec[o]["misses_with_ray_jump"] >= 0.8 * sec[o]["misses"]
+        and sec["windows_with_ray_jump"] < 0.5 * sec["count"]
+        for o in OUTPUTS
+    )
+    return {
+        "H12_one_step_is_within_tolerance": all(
+            one[o]["end_slope"]["within_tolerance"] >= 0.99 for o in OUTPUTS
+        ),
+        "H13_one_second_is_within_tolerance": all(
+            sec[o]["end_slope"]["within_tolerance"] >= 0.90 for o in OUTPUTS
+        )
+        and all(
+            w[str(a)][o]["end_slope"]["median"] < w[str(b)][o]["end_slope"]["median"]
+            for o in OUTPUTS
+            for a, b in zip(WINDOWS, WINDOWS[1:], strict=False)
+        ),
+        "H14_big_misses_come_with_ray_jumps": h14,
+        "H15_trapezoid_halves_the_error": all(
+            sec[o]["trapezoid"]["median"] <= 0.5 * sec[o]["end_slope"]["median"] for o in OUTPUTS
+        ),
+    }
+
+
 # ── figures ────────────────────────────────────────────────────────────────────────────────
 
 
@@ -563,6 +738,35 @@ def figure_part2(part: dict) -> None:
     plt.close(fig)
 
 
+def figure_part3(part: dict) -> None:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4.2), sharey=True)
+    gaps = [part["windows"][str(g)] for g in WINDOWS]
+    x = np.arange(len(WINDOWS))
+    for ax, name in zip(axes, OUTPUTS, strict=True):
+        for key, colour, dx, label in (
+            ("end_slope", "#1f77b4", -0.2, "slope at the end (S2a, what-if panel)"),
+            ("trapezoid", "#2e7d32", 0.2, "mean of the slopes at both ends"),
+        ):
+            med = [g[name][key]["median"] for g in gaps]
+            p95 = [g[name][key]["p95"] for g in gaps]
+            ax.bar(x + dx, p95, 0.36, color=colour, alpha=0.35)
+            ax.bar(x + dx, med, 0.36, color=colour, label=f"{label}: median (dark), 95th pct")
+        ax.axhline(TOLERANCE, color="#d9534f", lw=1, ls="--", label="S2a's tolerance 0.06")
+        ax.set_yscale("log")
+        ax.set_xticks(x, [f"{g['steps']} step{'s' if g['steps'] > 1 else ''}" for g in gaps])
+        ax.set_title(f"{name}: |predicted − actual change|")
+        ax.legend(fontsize=7, loc="upper left")
+    fig.tight_layout()
+    FIGURES_DIR.mkdir(parents=True, exist_ok=True)
+    fig.savefig(FIGURES_DIR / "s2c_part3_breakdown.png", dpi=130)
+    plt.close(fig)
+
+
 # ── main ───────────────────────────────────────────────────────────────────────────────────
 
 
@@ -570,6 +774,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--grid", action="store_true", help="part 1 (L2.3): the 3 x 3 grid")
     parser.add_argument("--wiring", action="store_true", help="part 2 (L2.4): whole-drive wiring")
+    parser.add_argument(
+        "--breakdown", action="store_true", help="part 3 (L2.5): the straight-line breakdown"
+    )
     parser.add_argument("--figures", action="store_true", help="draw the figures")
     parser.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 1))
     args = parser.parse_args()
@@ -581,7 +788,9 @@ def main() -> None:
         results["part1_activations_inits"] = run_part1(args.workers)
     if args.wiring:
         results["part2_whole_drive_wiring"] = as_json(run_part2(args.workers))
-    if args.grid or args.wiring:
+    if args.breakdown:
+        results["part3_straight_line_breakdown"] = as_json(run_part3(args.workers))
+    if args.grid or args.wiring or args.breakdown:
         text = json.dumps(results, indent=1) + "\n"
         RESULTS_FILE.write_text(text, encoding="utf-8", newline="\n")
     for key, part in results.items():
@@ -591,6 +800,8 @@ def main() -> None:
         figure_part1(results["part1_activations_inits"])
     if args.figures and "part2_whole_drive_wiring" in results:
         figure_part2(results["part2_whole_drive_wiring"])
+    if args.figures and "part3_straight_line_breakdown" in results:
+        figure_part3(results["part3_straight_line_breakdown"])
     if args.figures:
         print(f"figures written to {FIGURES_DIR}")
 
