@@ -2,7 +2,7 @@
 
 > Planned 2026-12-16 in the local task notes; moved here on 2026-12-17, after Phase 12 was merged.
 > Phase 12 added 2026-12-17.
-> Started 2026-12-17: Phase 0 on `limitations-phase-0` (ADR-098).
+> Phase 0 complete 2026-12-17 (tag `limitations-phase-0`, ADR-098). The next phase is chosen by you.
 
 What every phase's Reports and studies left open, turned into tasks we can clear one phase at a
 time. It works like [CHECKLIST.md](CHECKLIST.md).
@@ -36,7 +36,7 @@ Three project commands carry this out (`.claude/commands/`):
 
 | Phase | Tasks | High effect | Status |
 |---|---|---|---|
-| 0 Foundations | 1 | 0 | ◐ (L0.1 ✅; phase not yet finished) |
+| 0 Foundations | 1 | 0 | ✅ 1 · tag `limitations-phase-0` |
 | 1 One neuron | 8 | 2 | ☐ (Brief written) |
 | 2 Multilayer network | 5 | 1 | ☐ |
 | 3 Backpropagation | 4 | 0 | ☐ |

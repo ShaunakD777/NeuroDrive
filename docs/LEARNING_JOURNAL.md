@@ -3234,3 +3234,14 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   a dishonest file can itself make a new false claim, which is why each claim was checked.
 - Open question: the guard checks that a name is quoted in the source, not that it is really read;
   is that enough once a real variable exists?
+
+### 2026-12-17 — Limitations Phase 0 complete (tag `limitations-phase-0`)
+- What was cleared: ✅ 1 · ◑ 0 · ✗ 0. L0.1 made `.env.example` honest: the two variables no code
+  read are gone, the header says what is true (nothing is read, no `.env` is loaded, the settings
+  are `serve --port` and `--runs-dir`), and a guard test fails if the file ever lists a variable
+  that no code under `src/neurodrive` reads.
+- What was learned: a document that makes promises about the code drifts unless something checks
+  it; the fix was half done for two months because only a person could notice. The limitations work
+  now has its own recorded way of working (ADR-098): one branch per phase, a verdict per task.
+- Conclusions changed: none. The limitation had low effect; no study depended on it.
+- Open questions: none from Phase 0. Phase 1's Brief waits for its decisions.
