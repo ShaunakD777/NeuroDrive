@@ -20,11 +20,11 @@ time. It works like [CHECKLIST.md](CHECKLIST.md).
 
 ## How we clear a phase
 
-1. You name the phase. Its branch `limitations-phase-<N>` is made from an up-to-date `main`.
-2. Before the first task, I re-check the phase's list against the code and write its Brief, `task-notes/limitations/phase-<N>-brief.md` (local only, like every task note: ADR-029).
-3. One task at a time, with the usual loop: Brief → build → verify → Report → commit. The next task never starts by itself.
-4. Each task gets its verdict here, with the date and the proof.
-5. When all tasks have a verdict, `task-notes/limitations/phase-<N>-report.md` sums them up. The branch is merged into `main`, and pushed only after you confirm.
+Three project commands carry this out (`.claude/commands/`):
+
+1. **`/limitation-brief <N>`.** Before the first task, the phase's list is re-checked against the code and its Brief is written to `task-notes/limitations/phase-<N>-brief.md` (local only, like every task note: ADR-029). No branch, no other file.
+2. **`/do-limitation L<N>.<n>`**, one task at a time, with the usual loop: Brief → build → verify → Report → commit. The first task makes the branch `limitations-phase-<N>` from an up-to-date `main`. Each task gets its verdict here, with the date and the proof, and its Report in `task-notes/limitations/phase-<N>/`. The next task never starts by itself.
+3. **`/finish-limitations-phase <N>`.** When every task has a verdict, `task-notes/limitations/phase-<N>-report.md` sums them up. The branch is merged into `main` and tagged `limitations-phase-<N>`, and pushed only after you confirm. The next phase's branch is not made: you choose the phase.
 
 **Rules that hold for every task**
 - **Old studies are never rewritten.** A repeat is a new study with its own name, linked from the old one.
