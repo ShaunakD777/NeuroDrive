@@ -3385,3 +3385,86 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Open questions: how realistic physics v1's values are; the engine's acceleration was never
   varied; the braking driver was chosen with one steering setting and never driven on S11's
   generated roads.
+
+### 2026-12-17 — Limitation L2.2 — Add He initialisation
+- Concept: a starting-weight rule is a promise that a layer's output is about as big as its input.
+  The promise depends on the activation: tanh passes both signs, ReLU only the positive half, so
+  ReLU needs twice the weight variance to keep the signal's size.
+- Key equation(s) in words: He draws every weight evenly from [−a, a] with a = √(6 / n_in), so its
+  variance is a² / 3 = 2 / n_in; Xavier's is 2 / (n_in + n_out). For the app's first layer
+  (7 inputs, 16 neurons): He a = 0.926 and variance 0.286, Xavier 0.511 and 0.087.
+- What we observed: through three square ReLU layers of 256, the mean square of the weighted sums
+  stays at its first value under He and falls to a quarter under Xavier, as the formula says
+  (16 × 2/16 × 0.5 = 1 against 16 × 1/16 × 0.5 = 0.5 per layer).
+- Surprise or difficulty: none; the work is one formula. The "unknown scheme" test had used `he`
+  as its made-up name and had to change.
+- Open question: does He change what random ReLU brains do on the road (L2.3), and does it rescue
+  ReLU's learning on the toys (L3.1)?
+
+### 2026-12-17 — Limitation L2.3 — Repeat the random-brain study with other activations and starting weights
+- Concept: a random network is a sample from an initial distribution we choose. The activation
+  and the weight scale decide how big its random decisions are and, separately, how much they
+  depend on what it sees.
+- Key equation(s) in words: the first layer's sum has variance n_in × Var(w) × (mean square of the
+  inputs): with 7 inputs of mean square 0.25, Xavier's 2/23 gives 0.15 and He's 2/7 gives 0.50. A
+  sigmoid layer passes on a constant 0.5 plus a quarter of the wobble (slope 1/4), so two of them
+  leave about 1/16 of tanh's input-sensitivity.
+- What we observed: tanh/Xavier gave S2a's numbers exactly. In all nine kinds about half the brains
+  never move (the first throttle's sign is a coin flip), none circles, and crashers are wired like
+  coin flips. He doubled tanh's starting steer and gave 7 finishers against 1. Sigmoid brains steer
+  hard (median 0.44) but react 14–19 times less to the walls; the inspected one held −0.76 for its
+  whole 2.8 s drive into the left wall.
+- Surprise or difficulty: a judge that read 2-decimal medians would have called a tie (ReLU with
+  Xavier or uniform weights, 0.0988 and 0.0968) in the prediction's favour by list order; reading
+  4 decimals turned H3 into "partly". ReLU/He's few long drivers were less well wired than tanh's.
+- Open question: does the near-blindness of sigmoid brains explain S2b's slow sigmoid learning on
+  the toys, and does He rescue ReLU there (L3.1)?
+
+### 2026-12-17 — Limitation L2.4 — Measure a brain's wiring over its whole drive
+- Concept: a sensitivity is a local explanation, the slope at one point of a curved function.
+  Reading it at every step of a drive tests whether it describes the brain or only the moment.
+- Key equation(s) in words: for one hidden layer, s_k = (1 − steer²) × Σ_j u_j (1 − h_j²) w_jk.
+  The first factor is always positive, so the sign comes from a sum whose terms change size with
+  the hidden outputs; it can change only when the sum is near zero. Example: with h1 = tanh(x),
+  h2 = tanh(10x − 5), steer = tanh(h1 − h2), the slope is +0.998 at x = 0 and −9.2 at x = 0.5.
+- What we observed: 82 % of 1,038 moving random brains keep all four signs for their whole
+  drive; the 5 % of rays that change sign have a ninth of the others' slope. Crashers' wiring is
+  the same coin flip over the drive (mean 1.957 rays right, as at the last decision). The worst
+  case, a +60° ray with a slope never larger than 0.042, changed sign 57 times in its last 4.3 s.
+- Surprise or difficulty: the last decision is the least typical moment: a crasher's last second
+  is 14 % of its steps but holds 40 % of its sign changes, so H9 missed (89 % against 90 %).
+- Open question: do trained networks, whose slopes are larger, keep their wiring even more
+  steadily, or does learning create rays that switch on purpose (for example in bends)?
+
+### 2026-12-17 — Limitation L2.5 — Check the straight-line breakdown on many drives
+- Concept: a linear approximation and its error. A smooth network looks flat over a short
+  stretch; the end-slope breakdown's error grows with the square of the input change, and averaging
+  the slopes at both ends (the trapezoid rule) cancels most of it.
+- Key equation(s) in words: predicted change = Σ_k s_k(b) × (o_k(b) − o_k(a)); trapezoid
+  Σ_k ½ (s_k(a) + s_k(b)) × (o_k(b) − o_k(a)). For tanh from 0 to 0.5 the true change is 0.4621,
+  the end slope gives 0.3932 (error 0.069), the trapezoid 0.4466 (error 0.016).
+- What we observed: on S2a's 1,038 moving brains the breakdown is within S2a's 0.06 for 99.9 % of
+  one-step and 97.8 % of one-second windows; a window with a ray jump is missed about 15 times as
+  often as one without. The trapezoid is within 0.06 for 99.7–99.9 %. The worst miss (0.57) came
+  from a ray jumping 26 m while steer left tanh's flat top for its steep middle.
+- Surprise or difficulty: the plain "within 0.06" share flatters the breakdown, because most
+  windows hardly change at all; the share within a quarter of a real change (86 %) is the honest
+  number. 21 % of steer misses had no jump, so H14 missed narrowly.
+- Open question: should the what-if panel's backward reading use the slopes at both ends? It
+  needs one more table per step and would remove most of the error.
+
+### 2026-12-18 — Limitations Phase 2 complete (tag `limitations-phase-2`)
+- What was cleared: ✅ 4 · ◑ 0 · ✗ 0 · ⏸ 1. He initialisation (ADR-101) and one study, S2c, in
+  three parts: S2a's 2,000 random brains with nine kinds of activation and starting weights, their
+  wiring read at every step of the drive, and the straight-line breakdown checked on every window
+  of every drive. L2.1 (training with and without the heading-error input) was deferred by the
+  user's decision to limitations Phase 5, after L5.2, which gives it a better checkpoint rule.
+- What was learned: S2a's main findings were not accidents of tanh, of the moment read or of four
+  cars. Whether a random brain drives forward is a coin flip for every kind; its wiring is a fixed
+  trait (82 % never change a sign over the drive); the breakdown is right within 0.06 for 97.8 %
+  of one-second windows. What does depend on the kind is how hard brains steer and how soon they
+  crash, and sigmoid brains hardly react to the side rays at all.
+- Conclusions changed: none overturned; S2a gained three dated follow-up lines; `FINAL.md` needs
+  no note (its S2a line is confirmed).
+- Open questions: L2.1; whether ReLU/He brains survive by something other than good wiring (only
+  5 long drivers); whether the what-if panel should use the slopes at both ends.

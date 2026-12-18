@@ -54,6 +54,17 @@ def test_minimal_config_fills_defaults():
     assert (toy.hidden_activation, toy.output_activation) == ("tanh", "linear")
 
 
+def test_he_init_scheme_is_accepted_and_reaches_the_learner():
+    toy = to_toy_config(
+        parse_config(minimal(network={"layer_sizes": [2, 4, 1], "init_scheme": "he"}))
+    )
+    assert toy.init_scheme == "he"
+    assert any(
+        "init scheme" in p
+        for p in problems(minimal(network={"layer_sizes": [2, 4, 1], "init_scheme": "kaiming"}))
+    )
+
+
 def test_optimizer_settings_reach_the_learner_with_defaults_filled():
     config = parse_config(minimal(optimizer={"name": "adam", "learning_rate": 0.01, "beta1": 0.8}))
     toy = to_toy_config(config)

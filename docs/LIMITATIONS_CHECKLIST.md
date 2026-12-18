@@ -38,7 +38,7 @@ Three project commands carry this out (`.claude/commands/`):
 |---|---|---|---|
 | 0 Foundations | 1 | 0 | ✅ 1 · tag `limitations-phase-0` |
 | 1 One neuron | 8 | 2 | ✅ 6 · ◑ 1 · ⏸ 1 · tag `limitations-phase-1` |
-| 2 Multilayer network | 5 | 1 | ☐ |
+| 2 Multilayer network | 5 | 1 | ✅ 4 · ⏸ 1 · tag `limitations-phase-2` |
 | 3 Backpropagation | 4 | 0 | ☐ |
 | 4 Optimisers | 7 | 1 | ☐ |
 | 5 Exam and training tools | 9 | 2 | ☐ |
@@ -91,11 +91,11 @@ Proposed study: S2c (random brains, continued).
 
 | ID | Task | Limitation it clears | From | Effect | Size | Status | Verified on / notes |
 |---|---|---|---|---|---|---|---|
-| L2.1 | Train with and without the heading-error input | Nobody checked whether being told the road's direction is a fair input, or how much it helps | 2.5 | High | L | ☐ | The input is set to 0, so the contract stays; better after L5.2 |
-| L2.2 | Add He initialisation | Only Xavier and uniform starting weights exist | 2.4, S2b | Low | S | ☐ | L2.3 and L3.1 need it |
-| L2.3 | Repeat the random-brain study with other activations and starting weights | Only tanh with Xavier was tried | S2a | Medium | M | ☐ | Needs L2.2 |
-| L2.4 | Measure a brain's wiring over its whole drive | Wiring was read at one moment, the last decision | 2.12, S2a | Medium | S | ☐ | |
-| L2.5 | Check the straight-line breakdown on many drives | It was checked on four cars only | 2.12, S2a | Medium | S | ☐ | |
+| L2.1 | Train with and without the heading-error input | Nobody checked whether being told the road's direction is a fair input, or how much it helps | 2.5 | High | L | ⏸ | 2026-12-17: deferred by the user's decision to limitations Phase 5, after L5.2 (the checkpoint rule it needs); nothing built. The input is set to 0, so the contract stays |
+| L2.2 | Add He initialisation | Only Xavier and uniform starting weights exist | 2.4, S2b | Low | S | ✅ | 2026-12-17, commit `limitation L2.2: add He initialisation` on `limitations-phase-2`. Scheme `he` (ADR-101): weights evenly from ±√(6 / n_in), variance 2 / n_in; every config's `init_scheme` accepts it, every default stays `xavier`. Tests: the worked example (a = 0.9258 for 7 inputs), the variance, and a 3-layer ReLU stack whose signal keeps its size under He and falls to 0.25 under Xavier. A planted bug (Xavier's formula under `he`) failed 3 tests. L2.3 and L3.1 can use it |
+| L2.3 | Repeat the random-brain study with other activations and starting weights | Only tanh with Xavier was tried | S2a | Medium | M | ✅ | 2026-12-17: [S2c part 1](studies/S2c.md). Tanh/Xavier reproduced S2a's summary exactly; 9 kinds × 2,000 brains (hidden tanh, ReLU, sigmoid × Xavier, He, uniform 0.5). General to all nine: the start's coin flip (48–50 % never move), no circling (≤ 104°), crashers wired like coin flips (1.87–2.02 of 4 signs right). Kind-specific: He doubles tanh's starting steer (0.399 against 0.192) and finishes 7 against 1; sigmoid hidden layers steer hard but 14–19 times less sensitive to the walls, crash soonest (2.5–2.9 s), never last. H3 partly (ReLU/uniform, not ReLU/Xavier, is softest, a near tie), H7 not (ReLU/He: 3 of 5 long drivers well wired) |
+| L2.4 | Measure a brain's wiring over its whole drive | Wiring was read at one moment, the last decision | 2.12, S2a | Medium | S | ✅ | 2026-12-17: [S2c part 2](studies/S2c.md). Steer's side-ray signs at every step of S2a's 1,038 moving brains (201,979 steps): 82 % keep all four signs the whole drive; only 5 % of rays change, and those are weak (median \|s\| 0.025 against 0.222). S2a's H4 stands: crashers average 1.957 rays right over the drive, the same as at the last decision; long drivers 13 of 14. The last decision matches the drive for 89 % (H9 predicted ≥ 90 %); all 63 misses are crashers, whose last second holds 40 % of their sign changes |
+| L2.5 | Check the straight-line breakdown on many drives | It was checked on four cars only | 2.12, S2a | Medium | S | ✅ | 2026-12-17: [S2c part 3](studies/S2c.md). The breakdown on every window of S2a's 1,038 moving brains (171,000–201,000 windows per length): within 0.06 for 99.9 % of one-step and 97.8 % of one-second windows; where an output moved by ≥ 0.05 in a second, within a quarter of the change 86 % of the time. Misses are mostly ray jumps (78.5 % of steer misses, 82.7 % of throttle, in 19 % of windows; H14 predicted ≥ 80 %); the rest cross tanh's bend. The mean of the slopes at both ends is within 0.06 for 99.7–99.9 %. The what-if panel is unchanged |
 
 ### Phase 3 — Loss, derivatives and backpropagation
 

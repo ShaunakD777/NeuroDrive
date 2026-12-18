@@ -1,0 +1,3314 @@
+{
+ "part1_activations_inits": {
+  "track": "train_loop_01",
+  "shape": [
+   7,
+   16,
+   16,
+   2
+  ],
+  "output_activation": "tanh",
+  "uniform_scale": 0.5,
+  "seeds": [
+   0,
+   99
+  ],
+  "cars_per_seed": 20,
+  "reproduces_s2a": true,
+  "configs": {
+   "tanh / xavier": {
+    "brains": 2000,
+    "status": {
+     "stalled": 1433,
+     "crashed": 553,
+     "finished": 1,
+     "timeout": 13
+    },
+    "stall_kinds": {
+     "too_slow_at_2s": 339,
+     "never_moved": 962,
+     "stopped_itself": 118,
+     "crawling": 14
+    },
+    "never_moved_braking_at_step_0": 956,
+    "stopped_itself_braking": 118,
+    "stopped_itself_top_speed_quartiles": [
+     3.46,
+     2.75,
+     4.71
+    ],
+    "first_throttle_positive": 1044,
+    "crash_steering_towards_wall": 341,
+    "crash_wall_side": {
+     "right": 318,
+     "left": 235
+    },
+    "crash_right_signs_histogram": [
+     45,
+     128,
+     214,
+     138,
+     28
+    ],
+    "crash_inner_pair_right": 128,
+    "long_drivers_inner_pair_right": 13,
+    "long_drivers_right_signs": [
+     4,
+     4,
+     3,
+     3,
+     4,
+     4,
+     3,
+     4,
+     4,
+     3,
+     4,
+     4,
+     2,
+     3
+    ],
+    "coin_flip_histogram": [
+     34.6,
+     138.2,
+     207.4,
+     138.2,
+     34.6
+    ],
+    "crash_speed_quartiles": [
+     7.49,
+     5.55,
+     10.01
+    ],
+    "crash_seconds_quartiles": [
+     4.57,
+     3.43,
+     6.57
+    ],
+    "first_abs_steer_quartiles": [
+     0.19,
+     0.09,
+     0.33
+    ],
+    "first_abs_steer_over_full_lock": 0,
+    "mover_distance_quartiles": [
+     11.63,
+     1.49,
+     21.48
+    ],
+    "mover_top_speed_quartiles": [
+     4.96,
+     1.41,
+     8.05
+    ],
+    "movers_full_lock_share_max": 0.0,
+    "movers_full_lock_share_mean": 0.0,
+    "spin_deg_max": 76.2,
+    "most_full_lock": {
+     "seed": 0,
+     "car": 1,
+     "status": "stalled",
+     "steps": 60,
+     "seconds": 2.0,
+     "distance": 1.87,
+     "progress": 1.91,
+     "top_speed": 1.63,
+     "final_speed": 1.548,
+     "moved": true,
+     "first_throttle": 0.1382,
+     "first_abs_steer": 0.1672,
+     "full_lock_share": 0.0,
+     "spin_deg": 3.9,
+     "stall_kind": "too_slow_at_2s",
+     "first_abs_throttle": 0.1382,
+     "start_side_sensitivity": 0.2093,
+     "steer_std": 0.0182
+    },
+    "circling": 0,
+    "finished": [
+     {
+      "seed": 10,
+      "car": 11,
+      "status": "finished",
+      "steps": 2491,
+      "seconds": 83.03,
+      "distance": 1446.06,
+      "progress": 1462.02,
+      "top_speed": 20.95,
+      "final_speed": 17.622,
+      "moved": true,
+      "first_throttle": 0.3569,
+      "first_abs_steer": 0.0893,
+      "full_lock_share": 0.0,
+      "spin_deg": 13.0,
+      "steer_sensitivity": [
+       -0.1266,
+       -0.1409,
+       -0.0224,
+       0.6212,
+       0.4273,
+       -0.2968,
+       0.2409
+      ],
+      "right_signs": 4,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.3569,
+      "start_side_sensitivity": 0.3195,
+      "steer_std": 0.0632
+     }
+    ],
+    "timeout": [
+     {
+      "seed": 18,
+      "car": 5,
+      "status": "timeout",
+      "steps": 2760,
+      "seconds": 92.0,
+      "distance": 863.52,
+      "progress": 859.8,
+      "top_speed": 11.18,
+      "final_speed": 10.673,
+      "moved": true,
+      "first_throttle": 0.2089,
+      "first_abs_steer": 0.0172,
+      "full_lock_share": 0.0,
+      "spin_deg": 12.3,
+      "steer_sensitivity": [
+       -0.036,
+       -0.5376,
+       -0.1595,
+       0.5292,
+       0.8479,
+       0.0782,
+       0.3197
+      ],
+      "right_signs": 4,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.2089,
+      "start_side_sensitivity": 0.4612,
+      "steer_std": 0.0587
+     },
+     {
+      "seed": 22,
+      "car": 17,
+      "status": "timeout",
+      "steps": 2760,
+      "seconds": 92.0,
+      "distance": 1282.45,
+      "progress": 1270.12,
+      "top_speed": 16.43,
+      "final_speed": 15.163,
+      "moved": true,
+      "first_throttle": 0.3531,
+      "first_abs_steer": 0.1275,
+      "full_lock_share": 0.0,
+      "spin_deg": 15.2,
+      "steer_sensitivity": [
+       -0.2679,
+       -0.3085,
+       -0.0266,
+       0.287,
+       -0.2675,
+       0.2444,
+       0.4116
+      ],
+      "right_signs": 3,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.3531,
+      "start_side_sensitivity": 0.2836,
+      "steer_std": 0.056
+     },
+     {
+      "seed": 27,
+      "car": 13,
+      "status": "timeout",
+      "steps": 2760,
+      "seconds": 92.0,
+      "distance": 749.53,
+      "progress": 739.86,
+      "top_speed": 13.29,
+      "final_speed": 6.272,
+      "moved": true,
+      "first_throttle": 0.2127,
+      "first_abs_steer": 0.171,
+      "full_lock_share": 0.0,
+      "spin_deg": 20.6,
+      "steer_sensitivity": [
+       0.3845,
+       -0.5151,
+       0.0734,
+       0.5213,
+       0.5313,
+       -0.2745,
+       -0.3197
+      ],
+      "right_signs": 3,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.2127,
+      "start_side_sensitivity": 0.4612,
+      "steer_std": 0.0587
+     },
+     {
+      "seed": 40,
+      "car": 11,
+      "status": "timeout",
+      "steps": 2760,
+      "seconds": 92.0,
+      "distance": 1259.36,
+      "progress": 1239.97,
+      "top_speed": 17.84,
+      "final_speed": 13.238,
+      "moved": true,
+      "first_throttle": 0.3467,
+      "first_abs_steer": 0.2423,
+      "full_lock_share": 0.0,
+      "spin_deg": 32.7,
+      "steer_sensitivity": [
+       -0.1999,
+       -0.4184,
+       -0.2683,
+       0.3437,
+       0.1332,
+       0.5274,
+       -0.2698
+      ],
+      "right_signs": 4,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.3467,
+      "start_side_sensitivity": 0.2478,
+      "steer_std": 0.077
+     },
+     {
+      "seed": 49,
+      "car": 18,
+      "status": "timeout",
+      "steps": 2760,
+      "seconds": 92.0,
+      "distance": 1032.99,
+      "progress": 1023.14,
+      "top_speed": 15.17,
+      "final_speed": 9.719,
+      "moved": true,
+      "first_throttle": 0.1711,
+      "first_abs_steer": 0.2349,
+      "full_lock_share": 0.0,
+      "spin_deg": 22.7,
+      "steer_sensitivity": [
+       -0.1742,
+       -0.2774,
+       0.2053,
+       0.2543,
+       0.283,
+       -0.3643,
+       0.2029
+      ],
+      "right_signs": 4,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.1711,
+      "start_side_sensitivity": 0.2246,
+      "steer_std": 0.0652
+     },
+     {
+      "seed": 51,
+      "car": 8,
+      "status": "timeout",
+      "steps": 2760,
+      "seconds": 92.0,
+      "distance": 1172.79,
+      "progress": 1165.72,
+      "top_speed": 15.29,
+      "final_speed": 13.327,
+      "moved": true,
+      "first_throttle": 0.45,
+      "first_abs_steer": 0.6599,
+      "full_lock_share": 0.0,
+      "spin_deg": 21.2,
+      "steer_sensitivity": [
+       0.8229,
+       -1.1545,
+       0.4097,
+       0.3106,
+       0.2731,
+       -0.2304,
+       0.5505
+      ],
+      "right_signs": 3,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.45,
+      "start_side_sensitivity": 0.3104,
+      "steer_std": 0.0514
+     },
+     {
+      "seed": 59,
+      "car": 8,
+      "status": "timeout",
+      "steps": 2760,
+      "seconds": 92.0,
+      "distance": 1369.14,
+      "progress": 1387.15,
+      "top_speed": 17.28,
+      "final_speed": 15.949,
+      "moved": true,
+      "first_throttle": 0.2307,
+      "first_abs_steer": 0.0501,
+      "full_lock_share": 0.0,
+      "spin_deg": 27.6,
+      "steer_sensitivity": [
+       -0.1396,
+       -0.1274,
+       -0.2445,
+       0.5758,
+       0.6611,
+       -0.1955,
+       0.5405
+      ],
+      "right_signs": 4,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.2307,
+      "start_side_sensitivity": 0.4251,
+      "steer_std": 0.0653
+     },
+     {
+      "seed": 75,
+      "car": 8,
+      "status": "timeout",
+      "steps": 2760,
+      "seconds": 92.0,
+      "distance": 1166.71,
+      "progress": 1197.57,
+      "top_speed": 14.65,
+      "final_speed": 9.914,
+      "moved": true,
+      "first_throttle": 0.3516,
+      "first_abs_steer": 0.1366,
+      "full_lock_share": 0.0,
+      "spin_deg": 14.9,
+      "steer_sensitivity": [
+       -0.8088,
+       -0.29,
+       0.157,
+       0.4136,
+       0.0769,
+       -0.5761,
+       0.36
+      ],
+      "right_signs": 4,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.3516,
+      "start_side_sensitivity": 0.3476,
+      "steer_std": 0.0604
+     },
+     {
+      "seed": 79,
+      "car": 2,
+      "status": "timeout",
+      "steps": 2760,
+      "seconds": 92.0,
+      "distance": 631.19,
+      "progress": 631.46,
+      "top_speed": 9.22,
+      "final_speed": 7.377,
+      "moved": true,
+      "first_throttle": 0.1757,
+      "first_abs_steer": 0.2448,
+      "full_lock_share": 0.0,
+      "spin_deg": 19.6,
+      "steer_sensitivity": [
+       -0.3838,
+       -0.9504,
+       0.5332,
+       0.4455,
+       -0.1645,
+       -0.4269,
+       0.7375
+      ],
+      "right_signs": 3,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.1757,
+      "start_side_sensitivity": 0.4258,
+      "steer_std": 0.0632
+     },
+     {
+      "seed": 79,
+      "car": 16,
+      "status": "timeout",
+      "steps": 2760,
+      "seconds": 92.0,
+      "distance": 638.69,
+      "progress": 627.16,
+      "top_speed": 7.69,
+      "final_speed": 7.481,
+      "moved": true,
+      "first_throttle": 0.2263,
+      "first_abs_steer": 0.0172,
+      "full_lock_share": 0.0,
+      "spin_deg": 16.2,
+      "steer_sensitivity": [
+       -0.3321,
+       -0.4361,
+       -0.0044,
+       0.7077,
+       0.3539,
+       0.4259,
+       -0.3481
+      ],
+      "right_signs": 4,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.2263,
+      "start_side_sensitivity": 0.4492,
+      "steer_std": 0.0639
+     },
+     {
+      "seed": 87,
+      "car": 8,
+      "status": "timeout",
+      "steps": 2760,
+      "seconds": 92.0,
+      "distance": 1048.48,
+      "progress": 1029.48,
+      "top_speed": 15.23,
+      "final_speed": 11.592,
+      "moved": true,
+      "first_throttle": 0.2256,
+      "first_abs_steer": 0.0887,
+      "full_lock_share": 0.0,
+      "spin_deg": 18.1,
+      "steer_sensitivity": [
+       -0.2651,
+       -0.4922,
+       -0.0259,
+       0.0798,
+       0.571,
+       0.4621,
+       -0.08
+      ],
+      "right_signs": 4,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.2256,
+      "start_side_sensitivity": 0.3581,
+      "steer_std": 0.0691
+     },
+     {
+      "seed": 90,
+      "car": 5,
+      "status": "timeout",
+      "steps": 2760,
+      "seconds": 92.0,
+      "distance": 518.44,
+      "progress": 514.82,
+      "top_speed": 6.96,
+      "final_speed": 6.165,
+      "moved": true,
+      "first_throttle": 0.1447,
+      "first_abs_steer": 0.0156,
+      "full_lock_share": 0.0,
+      "spin_deg": 9.3,
+      "steer_sensitivity": [
+       0.1342,
+       -0.239,
+       0.0897,
+       -0.0359,
+       0.2962,
+       -0.3627,
+       -0.3588
+      ],
+      "right_signs": 2,
+      "inner_pair_right": false,
+      "first_abs_throttle": 0.1447,
+      "start_side_sensitivity": 0.1869,
+      "steer_std": 0.0272
+     },
+     {
+      "seed": 92,
+      "car": 15,
+      "status": "timeout",
+      "steps": 2760,
+      "seconds": 92.0,
+      "distance": 798.66,
+      "progress": 784.87,
+      "top_speed": 14.46,
+      "final_speed": 9.606,
+      "moved": true,
+      "first_throttle": 0.1558,
+      "first_abs_steer": 0.1576,
+      "full_lock_share": 0.0,
+      "spin_deg": 15.2,
+      "steer_sensitivity": [
+       -1.1833,
+       -0.0821,
+       -0.0535,
+       0.4354,
+       -0.1486,
+       0.5503,
+       0.2165
+      ],
+      "right_signs": 3,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.1558,
+      "start_side_sensitivity": 0.441,
+      "steer_std": 0.0589
+     }
+    ],
+    "start_side_sensitivity_quartiles": [
+     0.23,
+     0.17,
+     0.3
+    ],
+    "first_abs_steer_median": 0.1921,
+    "start_side_sensitivity_median": 0.229,
+    "first_abs_throttle_quartiles": [
+     0.2,
+     0.1,
+     0.34
+    ],
+    "mover_steer_std_quartiles": [
+     0.05,
+     0.01,
+     0.11
+    ],
+    "crash_mean_right_signs": 1.957,
+    "long_drivers": 14,
+    "long_drivers_three_or_more_right": 13
+   },
+   "tanh / he": {
+    "brains": 2000,
+    "status": {
+     "stalled": 1342,
+     "crashed": 644,
+     "finished": 7,
+     "timeout": 7
+    },
+    "stall_kinds": {
+     "stopped_itself": 237,
+     "never_moved": 958,
+     "too_slow_at_2s": 142,
+     "crawling": 5
+    },
+    "never_moved_braking_at_step_0": 957,
+    "stopped_itself_braking": 237,
+    "stopped_itself_top_speed_quartiles": [
+     3.8,
+     2.23,
+     5.09
+    ],
+    "first_throttle_positive": 1043,
+    "crash_steering_towards_wall": 364,
+    "crash_wall_side": {
+     "right": 358,
+     "left": 286
+    },
+    "crash_right_signs_histogram": [
+     43,
+     153,
+     247,
+     167,
+     34
+    ],
+    "crash_inner_pair_right": 159,
+    "long_drivers_inner_pair_right": 12,
+    "long_drivers_right_signs": [
+     3,
+     3,
+     3,
+     3,
+     3,
+     4,
+     3,
+     2,
+     4,
+     3,
+     2,
+     3,
+     4,
+     3
+    ],
+    "coin_flip_histogram": [
+     40.2,
+     161.0,
+     241.5,
+     161.0,
+     40.2
+    ],
+    "crash_speed_quartiles": [
+     8.78,
+     6.55,
+     12.65
+    ],
+    "crash_seconds_quartiles": [
+     3.23,
+     2.39,
+     4.84
+    ],
+    "first_abs_steer_quartiles": [
+     0.4,
+     0.19,
+     0.62
+    ],
+    "first_abs_steer_over_full_lock": 47,
+    "mover_distance_quartiles": [
+     10.45,
+     5.38,
+     20.08
+    ],
+    "mover_top_speed_quartiles": [
+     6.92,
+     3.42,
+     10.31
+    ],
+    "movers_full_lock_share_max": 1.0,
+    "movers_full_lock_share_mean": 0.015,
+    "spin_deg_max": 97.2,
+    "most_full_lock": {
+     "seed": 3,
+     "car": 18,
+     "status": "stalled",
+     "steps": 60,
+     "seconds": 2.0,
+     "distance": 0.0,
+     "progress": 0.0,
+     "top_speed": 0.0,
+     "final_speed": 0.0,
+     "moved": false,
+     "first_throttle": -0.5806,
+     "first_abs_steer": 0.9568,
+     "full_lock_share": 1.0,
+     "spin_deg": 0.0,
+     "stall_kind": "never_moved",
+     "first_abs_throttle": 0.5806,
+     "start_side_sensitivity": 0.0358
+    },
+    "circling": 0,
+    "finished": [
+     {
+      "seed": 10,
+      "car": 11,
+      "status": "finished",
+      "steps": 2471,
+      "seconds": 82.37,
+      "distance": 1451.71,
+      "progress": 1461.82,
+      "top_speed": 22.29,
+      "final_speed": 17.523,
+      "moved": true,
+      "first_throttle": 0.2461,
+      "first_abs_steer": 0.2666,
+      "full_lock_share": 0.0,
+      "spin_deg": 9.2,
+      "steer_sensitivity": [
+       0.1419,
+       -0.3364,
+       0.1026,
+       1.2195,
+       0.6915,
+       -0.3569,
+       0.5749
+      ],
+      "right_signs": 3,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.2461,
+      "start_side_sensitivity": 0.508,
+      "steer_std": 0.0623
+     },
+     {
+      "seed": 18,
+      "car": 5,
+      "status": "finished",
+      "steps": 2472,
+      "seconds": 82.4,
+      "distance": 1464.4,
+      "progress": 1461.67,
+      "top_speed": 20.98,
+      "final_speed": 19.125,
+      "moved": true,
+      "first_throttle": 0.4931,
+      "first_abs_steer": 0.0328,
+      "full_lock_share": 0.0,
+      "spin_deg": 16.5,
+      "steer_sensitivity": [
+       0.0059,
+       -0.7997,
+       -0.6848,
+       0.848,
+       1.2783,
+       0.0865,
+       0.3222
+      ],
+      "right_signs": 3,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.4931,
+      "start_side_sensitivity": 0.9709,
+      "steer_std": 0.1202
+     },
+     {
+      "seed": 22,
+      "car": 17,
+      "status": "finished",
+      "steps": 2574,
+      "seconds": 85.8,
+      "distance": 1473.81,
+      "progress": 1461.61,
+      "top_speed": 18.83,
+      "final_speed": 17.026,
+      "moved": true,
+      "first_throttle": 0.6486,
+      "first_abs_steer": 0.2137,
+      "full_lock_share": 0.0,
+      "spin_deg": 13.4,
+      "steer_sensitivity": [
+       -0.5892,
+       -0.6373,
+       -0.0139,
+       0.5812,
+       -0.511,
+       0.4007,
+       0.7081
+      ],
+      "right_signs": 3,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.6486,
+      "start_side_sensitivity": 0.5746,
+      "steer_std": 0.0615
+     },
+     {
+      "seed": 34,
+      "car": 3,
+      "status": "finished",
+      "steps": 2386,
+      "seconds": 79.53,
+      "distance": 1492.94,
+      "progress": 1461.91,
+      "top_speed": 22.66,
+      "final_speed": 18.396,
+      "moved": true,
+      "first_throttle": 0.701,
+      "first_abs_steer": 0.0468,
+      "full_lock_share": 0.0,
+      "spin_deg": 15.4,
+      "steer_sensitivity": [
+       -0.2209,
+       -0.8508,
+       -0.3428,
+       -0.4531,
+       0.7219,
+       0.6323,
+       0.6277
+      ],
+      "right_signs": 3,
+      "inner_pair_right": false,
+      "first_abs_throttle": 0.701,
+      "start_side_sensitivity": 0.4363,
+      "steer_std": 0.0892
+     },
+     {
+      "seed": 51,
+      "car": 8,
+      "status": "finished",
+      "steps": 2354,
+      "seconds": 78.47,
+      "distance": 1465.44,
+      "progress": 1461.81,
+      "top_speed": 21.78,
+      "final_speed": 19.354,
+      "moved": true,
+      "first_throttle": 0.7527,
+      "first_abs_steer": 0.938,
+      "full_lock_share": 0.0017,
+      "spin_deg": 27.8,
+      "steer_sensitivity": [
+       1.991,
+       -2.5117,
+       1.0872,
+       0.8147,
+       0.8587,
+       -0.3955,
+       0.984
+      ],
+      "right_signs": 3,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.7527,
+      "start_side_sensitivity": 0.1097,
+      "steer_std": 0.0975
+     },
+     {
+      "seed": 66,
+      "car": 16,
+      "status": "finished",
+      "steps": 2511,
+      "seconds": 83.7,
+      "distance": 1439.73,
+      "progress": 1462.04,
+      "top_speed": 21.92,
+      "final_speed": 21.091,
+      "moved": true,
+      "first_throttle": 0.159,
+      "first_abs_steer": 0.2219,
+      "full_lock_share": 0.0,
+      "spin_deg": 14.0,
+      "steer_sensitivity": [
+       0.2708,
+       -1.3756,
+       0.0592,
+       0.587,
+       0.4706,
+       0.0061,
+       0.2314
+      ],
+      "right_signs": 3,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.159,
+      "start_side_sensitivity": 0.8722,
+      "steer_std": 0.118
+     },
+     {
+      "seed": 73,
+      "car": 13,
+      "status": "finished",
+      "steps": 2339,
+      "seconds": 77.97,
+      "distance": 1433.1,
+      "progress": 1461.91,
+      "top_speed": 22.36,
+      "final_speed": 20.16,
+      "moved": true,
+      "first_throttle": 0.1544,
+      "first_abs_steer": 0.228,
+      "full_lock_share": 0.0,
+      "spin_deg": 22.5,
+      "steer_sensitivity": [
+       0.4022,
+       -0.6642,
+       0.2376,
+       1.4548,
+       -0.5418,
+       -0.7636,
+       -0.7659
+      ],
+      "right_signs": 2,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.1544,
+      "start_side_sensitivity": 0.5222,
+      "steer_std": 0.0913
+     }
+    ],
+    "timeout": [
+     {
+      "seed": 39,
+      "car": 19,
+      "status": "timeout",
+      "steps": 2760,
+      "seconds": 92.0,
+      "distance": 447.27,
+      "progress": 453.84,
+      "top_speed": 5.27,
+      "final_speed": 5.051,
+      "moved": true,
+      "first_throttle": 0.1848,
+      "first_abs_steer": 0.4267,
+      "full_lock_share": 0.0,
+      "spin_deg": 9.7,
+      "steer_sensitivity": [
+       -0.3144,
+       -1.8685,
+       0.5072,
+       -1.1142,
+       0.6875,
+       1.0808,
+       0.1513
+      ],
+      "right_signs": 3,
+      "inner_pair_right": false,
+      "first_abs_throttle": 0.1848,
+      "start_side_sensitivity": 0.806,
+      "steer_std": 0.0489
+     },
+     {
+      "seed": 49,
+      "car": 18,
+      "status": "timeout",
+      "steps": 2760,
+      "seconds": 92.0,
+      "distance": 1125.95,
+      "progress": 1126.57,
+      "top_speed": 17.41,
+      "final_speed": 11.456,
+      "moved": true,
+      "first_throttle": 0.3366,
+      "first_abs_steer": 0.4239,
+      "full_lock_share": 0.0,
+      "spin_deg": 32.2,
+      "steer_sensitivity": [
+       -0.2052,
+       -0.4831,
+       0.5392,
+       0.4618,
+       0.7417,
+       -0.8219,
+       0.4454
+      ],
+      "right_signs": 4,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.3366,
+      "start_side_sensitivity": 0.3454,
+      "steer_std": 0.0904
+     },
+     {
+      "seed": 57,
+      "car": 18,
+      "status": "timeout",
+      "steps": 2760,
+      "seconds": 92.0,
+      "distance": 784.24,
+      "progress": 789.27,
+      "top_speed": 13.43,
+      "final_speed": 6.773,
+      "moved": true,
+      "first_throttle": 0.1896,
+      "first_abs_steer": 0.4204,
+      "full_lock_share": 0.0,
+      "spin_deg": 11.6,
+      "steer_sensitivity": [
+       0.1362,
+       -1.8421,
+       -0.1223,
+       1.0187,
+       -0.9015,
+       0.8043,
+       -0.2485
+      ],
+      "right_signs": 2,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.1896,
+      "start_side_sensitivity": 0.7293,
+      "steer_std": 0.0647
+     },
+     {
+      "seed": 58,
+      "car": 17,
+      "status": "timeout",
+      "steps": 2760,
+      "seconds": 92.0,
+      "distance": 1383.26,
+      "progress": 1379.67,
+      "top_speed": 21.25,
+      "final_speed": 12.967,
+      "moved": true,
+      "first_throttle": 0.7353,
+      "first_abs_steer": 0.4845,
+      "full_lock_share": 0.0,
+      "spin_deg": 25.4,
+      "steer_sensitivity": [
+       -0.2063,
+       -0.8537,
+       0.493,
+       0.6625,
+       1.3613,
+       -0.555,
+       0.1857
+      ],
+      "right_signs": 4,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.7353,
+      "start_side_sensitivity": 0.5515,
+      "steer_std": 0.0815
+     },
+     {
+      "seed": 79,
+      "car": 2,
+      "status": "timeout",
+      "steps": 2760,
+      "seconds": 92.0,
+      "distance": 801.72,
+      "progress": 803.55,
+      "top_speed": 11.82,
+      "final_speed": 8.664,
+      "moved": true,
+      "first_throttle": 0.3113,
+      "first_abs_steer": 0.5202,
+      "full_lock_share": 0.0,
+      "spin_deg": 19.8,
+      "steer_sensitivity": [
+       -0.9623,
+       -2.0256,
+       1.2225,
+       0.9476,
+       -0.4623,
+       -0.9621,
+       1.3891
+      ],
+      "right_signs": 3,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.3113,
+      "start_side_sensitivity": 0.6643,
+      "steer_std": 0.0788
+     },
+     {
+      "seed": 79,
+      "car": 16,
+      "status": "timeout",
+      "steps": 2760,
+      "seconds": 92.0,
+      "distance": 980.91,
+      "progress": 959.0,
+      "top_speed": 11.94,
+      "final_speed": 11.368,
+      "moved": true,
+      "first_throttle": 0.4338,
+      "first_abs_steer": 0.0095,
+      "full_lock_share": 0.0,
+      "spin_deg": 20.4,
+      "steer_sensitivity": [
+       -0.5336,
+       -0.9033,
+       0.0884,
+       1.5211,
+       0.7651,
+       1.0418,
+       -0.9195
+      ],
+      "right_signs": 4,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.4338,
+      "start_side_sensitivity": 0.8097,
+      "steer_std": 0.0935
+     },
+     {
+      "seed": 92,
+      "car": 15,
+      "status": "timeout",
+      "steps": 2760,
+      "seconds": 92.0,
+      "distance": 1077.28,
+      "progress": 1059.74,
+      "top_speed": 18.14,
+      "final_speed": 13.712,
+      "moved": true,
+      "first_throttle": 0.3404,
+      "first_abs_steer": 0.353,
+      "full_lock_share": 0.0,
+      "spin_deg": 21.0,
+      "steer_sensitivity": [
+       -2.3975,
+       -0.1199,
+       -0.3347,
+       1.0243,
+       -0.3952,
+       1.1039,
+       0.5168
+      ],
+      "right_signs": 3,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.3404,
+      "start_side_sensitivity": 0.8504,
+      "steer_std": 0.0721
+     }
+    ],
+    "start_side_sensitivity_quartiles": [
+     0.39,
+     0.25,
+     0.56
+    ],
+    "first_abs_steer_median": 0.399,
+    "start_side_sensitivity_median": 0.3904,
+    "first_abs_throttle_quartiles": [
+     0.41,
+     0.21,
+     0.63
+    ],
+    "mover_steer_std_quartiles": [
+     0.13,
+     0.06,
+     0.21
+    ],
+    "crash_mean_right_signs": 1.994,
+    "long_drivers": 14,
+    "long_drivers_three_or_more_right": 12
+   },
+   "tanh / uniform": {
+    "brains": 2000,
+    "status": {
+     "stalled": 1439,
+     "crashed": 547,
+     "finished": 1,
+     "timeout": 13
+    },
+    "stall_kinds": {
+     "too_slow_at_2s": 350,
+     "never_moved": 962,
+     "stopped_itself": 116,
+     "crawling": 11
+    },
+    "never_moved_braking_at_step_0": 955,
+    "stopped_itself_braking": 116,
+    "stopped_itself_top_speed_quartiles": [
+     3.44,
+     2.79,
+     4.75
+    ],
+    "first_throttle_positive": 1045,
+    "crash_steering_towards_wall": 330,
+    "crash_wall_side": {
+     "right": 312,
+     "left": 235
+    },
+    "crash_right_signs_histogram": [
+     45,
+     131,
+     208,
+     133,
+     30
+    ],
+    "crash_inner_pair_right": 126,
+    "long_drivers_inner_pair_right": 12,
+    "long_drivers_right_signs": [
+     4,
+     4,
+     3,
+     3,
+     3,
+     4,
+     3,
+     4,
+     4,
+     3,
+     4,
+     4,
+     2,
+     3
+    ],
+    "coin_flip_histogram": [
+     34.2,
+     136.8,
+     205.1,
+     136.8,
+     34.2
+    ],
+    "crash_speed_quartiles": [
+     7.44,
+     5.52,
+     9.75
+    ],
+    "crash_seconds_quartiles": [
+     4.63,
+     3.5,
+     6.67
+    ],
+    "first_abs_steer_quartiles": [
+     0.19,
+     0.08,
+     0.32
+    ],
+    "first_abs_steer_over_full_lock": 0,
+    "mover_distance_quartiles": [
+     11.69,
+     1.43,
+     21.53
+    ],
+    "mover_top_speed_quartiles": [
+     4.91,
+     1.35,
+     7.94
+    ],
+    "movers_full_lock_share_max": 0.0,
+    "movers_full_lock_share_mean": 0.0,
+    "spin_deg_max": 75.4,
+    "most_full_lock": {
+     "seed": 0,
+     "car": 1,
+     "status": "stalled",
+     "steps": 60,
+     "seconds": 2.0,
+     "distance": 1.89,
+     "progress": 1.93,
+     "top_speed": 1.66,
+     "final_speed": 1.585,
+     "moved": true,
+     "first_throttle": 0.1391,
+     "first_abs_steer": 0.1618,
+     "full_lock_share": 0.0,
+     "spin_deg": 3.8,
+     "stall_kind": "too_slow_at_2s",
+     "first_abs_throttle": 0.1391,
+     "start_side_sensitivity": 0.2018,
+     "steer_std": 0.0166
+    },
+    "circling": 0,
+    "finished": [
+     {
+      "seed": 10,
+      "car": 11,
+      "status": "finished",
+      "steps": 2582,
+      "seconds": 86.07,
+      "distance": 1447.23,
+      "progress": 1461.68,
+      "top_speed": 20.27,
+      "final_speed": 17.054,
+      "moved": true,
+      "first_throttle": 0.3234,
+      "first_abs_steer": 0.1029,
+      "full_lock_share": 0.0,
+      "spin_deg": 13.3,
+      "steer_sensitivity": [
+       -0.1133,
+       -0.1499,
+       -0.0286,
+       0.5913,
+       0.4027,
+       -0.2744,
+       0.2315
+      ],
+      "right_signs": 4,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.3234,
+      "start_side_sensitivity": 0.3064,
+      "steer_std": 0.0623
+     }
+    ],
+    "timeout": [
+     {
+      "seed": 18,
+      "car": 5,
+      "status": "timeout",
+      "steps": 2760,
+      "seconds": 92.0,
+      "distance": 856.81,
+      "progress": 853.08,
+      "top_speed": 11.1,
+      "final_speed": 10.819,
+      "moved": true,
+      "first_throttle": 0.2101,
+      "first_abs_steer": 0.0163,
+      "full_lock_share": 0.0,
+      "spin_deg": 12.4,
+      "steer_sensitivity": [
+       -0.0396,
+       -0.527,
+       -0.1616,
+       0.5195,
+       0.8353,
+       0.0765,
+       0.306
+      ],
+      "right_signs": 4,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.2101,
+      "start_side_sensitivity": 0.4497,
+      "steer_std": 0.0586
+     },
+     {
+      "seed": 22,
+      "car": 17,
+      "status": "timeout",
+      "steps": 2760,
+      "seconds": 92.0,
+      "distance": 1256.89,
+      "progress": 1244.71,
+      "top_speed": 16.23,
+      "final_speed": 15.406,
+      "moved": true,
+      "first_throttle": 0.3435,
+      "first_abs_steer": 0.1219,
+      "full_lock_share": 0.0,
+      "spin_deg": 15.4,
+      "steer_sensitivity": [
+       -0.2646,
+       -0.3106,
+       -0.0131,
+       0.2802,
+       -0.2583,
+       0.2243,
+       0.3852
+      ],
+      "right_signs": 3,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.3435,
+      "start_side_sensitivity": 0.2735,
+      "steer_std": 0.0557
+     },
+     {
+      "seed": 27,
+      "car": 13,
+      "status": "timeout",
+      "steps": 2760,
+      "seconds": 92.0,
+      "distance": 735.09,
+      "progress": 725.48,
+      "top_speed": 13.08,
+      "final_speed": 6.326,
+      "moved": true,
+      "first_throttle": 0.2078,
+      "first_abs_steer": 0.1664,
+      "full_lock_share": 0.0,
+      "spin_deg": 20.8,
+      "steer_sensitivity": [
+       0.3731,
+       -0.4898,
+       0.0656,
+       0.5101,
+       0.5145,
+       -0.2655,
+       -0.3063
+      ],
+      "right_signs": 3,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.2078,
+      "start_side_sensitivity": 0.4497,
+      "steer_std": 0.0583
+     },
+     {
+      "seed": 34,
+      "car": 3,
+      "status": "timeout",
+      "steps": 2760,
+      "seconds": 92.0,
+      "distance": 1191.12,
+      "progress": 1159.84,
+      "top_speed": 16.92,
+      "final_speed": 13.372,
+      "moved": true,
+      "first_throttle": 0.4091,
+      "first_abs_steer": 0.0022,
+      "full_lock_share": 0.0,
+      "spin_deg": 28.7,
+      "steer_sensitivity": [
+       -0.073,
+       -0.2583,
+       -0.0648,
+       -0.0788,
+       0.2881,
+       0.2281,
+       0.2699
+      ],
+      "right_signs": 3,
+      "inner_pair_right": false,
+      "first_abs_throttle": 0.4091,
+      "start_side_sensitivity": 0.1895,
+      "steer_std": 0.0591
+     },
+     {
+      "seed": 49,
+      "car": 18,
+      "status": "timeout",
+      "steps": 2760,
+      "seconds": 92.0,
+      "distance": 1026.26,
+      "progress": 1015.17,
+      "top_speed": 15.06,
+      "final_speed": 12.925,
+      "moved": true,
+      "first_throttle": 0.1691,
+      "first_abs_steer": 0.2259,
+      "full_lock_share": 0.0,
+      "spin_deg": 23.3,
+      "steer_sensitivity": [
+       -0.1921,
+       -0.2371,
+       0.1596,
+       0.2171,
+       0.2144,
+       -0.3311,
+       0.1322
+      ],
+      "right_signs": 4,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.1691,
+      "start_side_sensitivity": 0.2161,
+      "steer_std": 0.0629
+     },
+     {
+      "seed": 51,
+      "car": 8,
+      "status": "timeout",
+      "steps": 2760,
+      "seconds": 92.0,
+      "distance": 1154.89,
+      "progress": 1147.48,
+      "top_speed": 15.04,
+      "final_speed": 13.4,
+      "moved": true,
+      "first_throttle": 0.4386,
+      "first_abs_steer": 0.6455,
+      "full_lock_share": 0.0,
+      "spin_deg": 21.4,
+      "steer_sensitivity": [
+       0.8,
+       -1.1256,
+       0.3986,
+       0.3007,
+       0.2646,
+       -0.2257,
+       0.5368
+      ],
+      "right_signs": 3,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.4386,
+      "start_side_sensitivity": 0.3031,
+      "steer_std": 0.0509
+     },
+     {
+      "seed": 59,
+      "car": 8,
+      "status": "timeout",
+      "steps": 2760,
+      "seconds": 92.0,
+      "distance": 1339.8,
+      "progress": 1354.59,
+      "top_speed": 16.93,
+      "final_speed": 15.722,
+      "moved": true,
+      "first_throttle": 0.2247,
+      "first_abs_steer": 0.0472,
+      "full_lock_share": 0.0,
+      "spin_deg": 28.3,
+      "steer_sensitivity": [
+       -0.1589,
+       -0.1485,
+       -0.2725,
+       0.5878,
+       0.6914,
+       -0.2369,
+       0.5594
+      ],
+      "right_signs": 4,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.2247,
+      "start_side_sensitivity": 0.4118,
+      "steer_std": 0.0641
+     },
+     {
+      "seed": 75,
+      "car": 8,
+      "status": "timeout",
+      "steps": 2760,
+      "seconds": 92.0,
+      "distance": 1156.59,
+      "progress": 1187.12,
+      "top_speed": 14.47,
+      "final_speed": 10.634,
+      "moved": true,
+      "first_throttle": 0.3449,
+      "first_abs_steer": 0.1294,
+      "full_lock_share": 0.0,
+      "spin_deg": 14.8,
+      "steer_sensitivity": [
+       -0.7848,
+       -0.274,
+       0.1552,
+       0.4136,
+       0.0844,
+       -0.5593,
+       0.355
+      ],
+      "right_signs": 4,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.3449,
+      "start_side_sensitivity": 0.3379,
+      "steer_std": 0.0593
+     },
+     {
+      "seed": 79,
+      "car": 2,
+      "status": "timeout",
+      "steps": 2760,
+      "seconds": 92.0,
+      "distance": 599.96,
+      "progress": 599.86,
+      "top_speed": 8.83,
+      "final_speed": 6.546,
+      "moved": true,
+      "first_throttle": 0.1689,
+      "first_abs_steer": 0.243,
+      "full_lock_share": 0.0,
+      "spin_deg": 20.3,
+      "steer_sensitivity": [
+       -0.3693,
+       -0.9146,
+       0.5298,
+       0.4337,
+       -0.1584,
+       -0.4112,
+       0.7084
+      ],
+      "right_signs": 3,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.1689,
+      "start_side_sensitivity": 0.4086,
+      "steer_std": 0.0642
+     },
+     {
+      "seed": 79,
+      "car": 16,
+      "status": "timeout",
+      "steps": 2760,
+      "seconds": 92.0,
+      "distance": 635.36,
+      "progress": 623.7,
+      "top_speed": 7.65,
+      "final_speed": 7.422,
+      "moved": true,
+      "first_throttle": 0.2216,
+      "first_abs_steer": 0.0149,
+      "full_lock_share": 0.0,
+      "spin_deg": 16.5,
+      "steer_sensitivity": [
+       -0.3144,
+       -0.4129,
+       -0.0059,
+       0.6791,
+       0.3447,
+       0.4096,
+       -0.3442
+      ],
+      "right_signs": 4,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.2216,
+      "start_side_sensitivity": 0.4279,
+      "steer_std": 0.0634
+     },
+     {
+      "seed": 87,
+      "car": 8,
+      "status": "timeout",
+      "steps": 2760,
+      "seconds": 92.0,
+      "distance": 1016.8,
+      "progress": 998.48,
+      "top_speed": 14.82,
+      "final_speed": 10.704,
+      "moved": true,
+      "first_throttle": 0.2193,
+      "first_abs_steer": 0.0853,
+      "full_lock_share": 0.0,
+      "spin_deg": 18.5,
+      "steer_sensitivity": [
+       -0.2625,
+       -0.4886,
+       -0.0148,
+       0.0799,
+       0.5553,
+       0.4586,
+       -0.0724
+      ],
+      "right_signs": 4,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.2193,
+      "start_side_sensitivity": 0.3411,
+      "steer_std": 0.0686
+     },
+     {
+      "seed": 90,
+      "car": 5,
+      "status": "timeout",
+      "steps": 2760,
+      "seconds": 92.0,
+      "distance": 520.25,
+      "progress": 516.22,
+      "top_speed": 6.99,
+      "final_speed": 6.196,
+      "moved": true,
+      "first_throttle": 0.141,
+      "first_abs_steer": 0.0153,
+      "full_lock_share": 0.0,
+      "spin_deg": 9.3,
+      "steer_sensitivity": [
+       0.1267,
+       -0.2327,
+       0.0908,
+       -0.0353,
+       0.2907,
+       -0.3511,
+       -0.3489
+      ],
+      "right_signs": 2,
+      "inner_pair_right": false,
+      "first_abs_throttle": 0.141,
+      "start_side_sensitivity": 0.1821,
+      "steer_std": 0.0271
+     },
+     {
+      "seed": 92,
+      "car": 15,
+      "status": "timeout",
+      "steps": 2760,
+      "seconds": 92.0,
+      "distance": 785.22,
+      "progress": 771.22,
+      "top_speed": 14.22,
+      "final_speed": 8.493,
+      "moved": true,
+      "first_throttle": 0.1523,
+      "first_abs_steer": 0.1534,
+      "full_lock_share": 0.0,
+      "spin_deg": 16.6,
+      "steer_sensitivity": [
+       -1.1353,
+       -0.0832,
+       -0.0481,
+       0.4227,
+       -0.1472,
+       0.531,
+       0.2137
+      ],
+      "right_signs": 3,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.1523,
+      "start_side_sensitivity": 0.4284,
+      "steer_std": 0.0569
+     }
+    ],
+    "start_side_sensitivity_quartiles": [
+     0.22,
+     0.17,
+     0.3
+    ],
+    "first_abs_steer_median": 0.1865,
+    "start_side_sensitivity_median": 0.2233,
+    "first_abs_throttle_quartiles": [
+     0.19,
+     0.1,
+     0.33
+    ],
+    "mover_steer_std_quartiles": [
+     0.05,
+     0.01,
+     0.1
+    ],
+    "crash_mean_right_signs": 1.949,
+    "long_drivers": 14,
+    "long_drivers_three_or_more_right": 13
+   },
+   "relu / xavier": {
+    "brains": 2000,
+    "status": {
+     "stalled": 1647,
+     "crashed": 352,
+     "timeout": 1
+    },
+    "stall_kinds": {
+     "too_slow_at_2s": 641,
+     "never_moved": 993,
+     "stopped_itself": 12,
+     "crawling": 1
+    },
+    "never_moved_braking_at_step_0": 974,
+    "stopped_itself_braking": 12,
+    "stopped_itself_top_speed_quartiles": [
+     3.05,
+     2.64,
+     4.04
+    ],
+    "first_throttle_positive": 1026,
+    "crash_steering_towards_wall": 254,
+    "crash_wall_side": {
+     "right": 214,
+     "left": 138
+    },
+    "crash_right_signs_histogram": [
+     29,
+     82,
+     154,
+     69,
+     18
+    ],
+    "crash_inner_pair_right": 81,
+    "long_drivers_inner_pair_right": 1,
+    "long_drivers_right_signs": [
+     2
+    ],
+    "coin_flip_histogram": [
+     22.0,
+     88.0,
+     132.0,
+     88.0,
+     22.0
+    ],
+    "crash_speed_quartiles": [
+     6.81,
+     5.19,
+     9.0
+    ],
+    "crash_seconds_quartiles": [
+     5.62,
+     4.4,
+     7.52
+    ],
+    "first_abs_steer_quartiles": [
+     0.1,
+     0.04,
+     0.18
+    ],
+    "first_abs_steer_over_full_lock": 0,
+    "mover_distance_quartiles": [
+     1.42,
+     0.73,
+     16.07
+    ],
+    "mover_top_speed_quartiles": [
+     1.38,
+     0.71,
+     5.64
+    ],
+    "movers_full_lock_share_max": 0.0,
+    "movers_full_lock_share_mean": 0.0,
+    "spin_deg_max": 70.0,
+    "most_full_lock": {
+     "seed": 0,
+     "car": 1,
+     "status": "stalled",
+     "steps": 60,
+     "seconds": 2.0,
+     "distance": 0.07,
+     "progress": 0.07,
+     "top_speed": 0.06,
+     "final_speed": 0.062,
+     "moved": true,
+     "first_throttle": 0.0047,
+     "first_abs_steer": 0.0184,
+     "full_lock_share": 0.0,
+     "spin_deg": 0.0,
+     "stall_kind": "too_slow_at_2s",
+     "first_abs_throttle": 0.0047,
+     "start_side_sensitivity": 0.1902,
+     "steer_std": 0.0001
+    },
+    "circling": 0,
+    "finished": [],
+    "timeout": [
+     {
+      "seed": 90,
+      "car": 14,
+      "status": "timeout",
+      "steps": 2760,
+      "seconds": 92.0,
+      "distance": 394.96,
+      "progress": 389.14,
+      "top_speed": 4.88,
+      "final_speed": 4.377,
+      "moved": true,
+      "first_throttle": 0.1576,
+      "first_abs_steer": 0.1477,
+      "full_lock_share": 0.0,
+      "spin_deg": 8.2,
+      "steer_sensitivity": [
+       0.161,
+       -0.5253,
+       0.1613,
+       0.1786,
+       -0.1656,
+       0.102,
+       0.0206
+      ],
+      "right_signs": 2,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.1576,
+      "start_side_sensitivity": 0.1143,
+      "steer_std": 0.0331
+     }
+    ],
+    "start_side_sensitivity_quartiles": [
+     0.13,
+     0.09,
+     0.18
+    ],
+    "first_abs_steer_median": 0.0988,
+    "start_side_sensitivity_median": 0.1325,
+    "first_abs_throttle_quartiles": [
+     0.09,
+     0.04,
+     0.17
+    ],
+    "mover_steer_std_quartiles": [
+     0.0,
+     0.0,
+     0.04
+    ],
+    "crash_mean_right_signs": 1.901,
+    "long_drivers": 1,
+    "long_drivers_three_or_more_right": 0
+   },
+   "relu / he": {
+    "brains": 2000,
+    "status": {
+     "stalled": 1344,
+     "crashed": 651,
+     "timeout": 5
+    },
+    "stall_kinds": {
+     "too_slow_at_2s": 265,
+     "stopped_itself": 90,
+     "never_moved": 982,
+     "crawling": 7
+    },
+    "never_moved_braking_at_step_0": 973,
+    "stopped_itself_braking": 90,
+    "stopped_itself_top_speed_quartiles": [
+     3.13,
+     2.31,
+     4.84
+    ],
+    "first_throttle_positive": 1027,
+    "crash_steering_towards_wall": 456,
+    "crash_wall_side": {
+     "right": 353,
+     "left": 298
+    },
+    "crash_right_signs_histogram": [
+     54,
+     176,
+     254,
+     128,
+     39
+    ],
+    "crash_inner_pair_right": 148,
+    "long_drivers_inner_pair_right": 5,
+    "long_drivers_right_signs": [
+     4,
+     3,
+     2,
+     3,
+     2
+    ],
+    "coin_flip_histogram": [
+     40.7,
+     162.8,
+     244.1,
+     162.8,
+     40.7
+    ],
+    "crash_speed_quartiles": [
+     8.19,
+     6.31,
+     11.07
+    ],
+    "crash_seconds_quartiles": [
+     3.7,
+     2.77,
+     5.27
+    ],
+    "first_abs_steer_quartiles": [
+     0.26,
+     0.11,
+     0.45
+    ],
+    "first_abs_steer_over_full_lock": 12,
+    "mover_distance_quartiles": [
+     11.31,
+     1.83,
+     18.25
+    ],
+    "mover_top_speed_quartiles": [
+     6.42,
+     1.83,
+     9.4
+    ],
+    "movers_full_lock_share_max": 1.0,
+    "movers_full_lock_share_mean": 0.0083,
+    "spin_deg_max": 87.2,
+    "most_full_lock": {
+     "seed": 14,
+     "car": 1,
+     "status": "stalled",
+     "steps": 60,
+     "seconds": 2.0,
+     "distance": 0.0,
+     "progress": 0.0,
+     "top_speed": 0.0,
+     "final_speed": 0.0,
+     "moved": false,
+     "first_throttle": -0.4192,
+     "first_abs_steer": 0.9088,
+     "full_lock_share": 1.0,
+     "spin_deg": 0.0,
+     "stall_kind": "never_moved",
+     "first_abs_throttle": 0.4192,
+     "start_side_sensitivity": 0.1404
+    },
+    "circling": 0,
+    "finished": [],
+    "timeout": [
+     {
+      "seed": 13,
+      "car": 11,
+      "status": "timeout",
+      "steps": 2760,
+      "seconds": 92.0,
+      "distance": 759.23,
+      "progress": 754.34,
+      "top_speed": 14.42,
+      "final_speed": 7.929,
+      "moved": true,
+      "first_throttle": 0.1506,
+      "first_abs_steer": 0.0403,
+      "full_lock_share": 0.0,
+      "spin_deg": 13.4,
+      "steer_sensitivity": [
+       -0.6545,
+       -0.8653,
+       -0.2069,
+       2.005,
+       1.0095,
+       -0.0697,
+       -0.0783
+      ],
+      "right_signs": 4,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.1506,
+      "start_side_sensitivity": 0.4785,
+      "steer_std": 0.0722
+     },
+     {
+      "seed": 22,
+      "car": 17,
+      "status": "timeout",
+      "steps": 2760,
+      "seconds": 92.0,
+      "distance": 951.65,
+      "progress": 952.29,
+      "top_speed": 13.27,
+      "final_speed": 12.123,
+      "moved": true,
+      "first_throttle": 0.3564,
+      "first_abs_steer": 0.0513,
+      "full_lock_share": 0.0,
+      "spin_deg": 20.4,
+      "steer_sensitivity": [
+       -0.3757,
+       -0.3623,
+       0.0884,
+       0.2137,
+       -0.3244,
+       0.0578,
+       -0.2963
+      ],
+      "right_signs": 3,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.3564,
+      "start_side_sensitivity": 0.5665,
+      "steer_std": 0.0594
+     },
+     {
+      "seed": 48,
+      "car": 15,
+      "status": "timeout",
+      "steps": 2760,
+      "seconds": 92.0,
+      "distance": 1197.63,
+      "progress": 1199.21,
+      "top_speed": 17.0,
+      "final_speed": 13.81,
+      "moved": true,
+      "first_throttle": 0.2584,
+      "first_abs_steer": 0.0446,
+      "full_lock_share": 0.0,
+      "spin_deg": 10.1,
+      "steer_sensitivity": [
+       0.0284,
+       -0.7783,
+       -0.0872,
+       0.6417,
+       -0.3729,
+       0.2904,
+       0.6451
+      ],
+      "right_signs": 2,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.2584,
+      "start_side_sensitivity": 0.4972,
+      "steer_std": 0.056
+     },
+     {
+      "seed": 60,
+      "car": 12,
+      "status": "timeout",
+      "steps": 2760,
+      "seconds": 92.0,
+      "distance": 797.59,
+      "progress": 809.18,
+      "top_speed": 11.58,
+      "final_speed": 11.308,
+      "moved": true,
+      "first_throttle": 0.3851,
+      "first_abs_steer": 0.0938,
+      "full_lock_share": 0.0,
+      "spin_deg": 13.0,
+      "steer_sensitivity": [
+       -1.0635,
+       -1.0593,
+       0.0263,
+       1.1771,
+       -0.4594,
+       -0.106,
+       -0.5302
+      ],
+      "right_signs": 3,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.3851,
+      "start_side_sensitivity": 0.8514,
+      "steer_std": 0.0599
+     },
+     {
+      "seed": 90,
+      "car": 14,
+      "status": "timeout",
+      "steps": 2760,
+      "seconds": 92.0,
+      "distance": 649.76,
+      "progress": 645.27,
+      "top_speed": 8.28,
+      "final_speed": 7.284,
+      "moved": true,
+      "first_throttle": 0.4072,
+      "first_abs_steer": 0.3839,
+      "full_lock_share": 0.0,
+      "spin_deg": 24.5,
+      "steer_sensitivity": [
+       0.4347,
+       -1.4183,
+       0.4356,
+       0.4822,
+       -0.4471,
+       0.2755,
+       0.0555
+      ],
+      "right_signs": 2,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.4072,
+      "start_side_sensitivity": 0.2708,
+      "steer_std": 0.0469
+     }
+    ],
+    "start_side_sensitivity_quartiles": [
+     0.3,
+     0.21,
+     0.43
+    ],
+    "first_abs_steer_median": 0.2631,
+    "start_side_sensitivity_median": 0.3034,
+    "first_abs_throttle_quartiles": [
+     0.25,
+     0.12,
+     0.44
+    ],
+    "mover_steer_std_quartiles": [
+     0.08,
+     0.03,
+     0.14
+    ],
+    "crash_mean_right_signs": 1.88,
+    "long_drivers": 5,
+    "long_drivers_three_or_more_right": 3
+   },
+   "relu / uniform": {
+    "brains": 2000,
+    "status": {
+     "stalled": 1657,
+     "crashed": 342,
+     "timeout": 1
+    },
+    "stall_kinds": {
+     "too_slow_at_2s": 651,
+     "never_moved": 993,
+     "stopped_itself": 12,
+     "crawling": 1
+    },
+    "never_moved_braking_at_step_0": 974,
+    "stopped_itself_braking": 12,
+    "stopped_itself_top_speed_quartiles": [
+     3.04,
+     2.62,
+     4.11
+    ],
+    "first_throttle_positive": 1026,
+    "crash_steering_towards_wall": 249,
+    "crash_wall_side": {
+     "right": 211,
+     "left": 131
+    },
+    "crash_right_signs_histogram": [
+     30,
+     80,
+     150,
+     67,
+     15
+    ],
+    "crash_inner_pair_right": 75,
+    "long_drivers_inner_pair_right": 1,
+    "long_drivers_right_signs": [
+     2
+    ],
+    "coin_flip_histogram": [
+     21.4,
+     85.5,
+     128.2,
+     85.5,
+     21.4
+    ],
+    "crash_speed_quartiles": [
+     6.8,
+     5.12,
+     9.0
+    ],
+    "crash_seconds_quartiles": [
+     5.65,
+     4.44,
+     7.66
+    ],
+    "first_abs_steer_quartiles": [
+     0.1,
+     0.04,
+     0.17
+    ],
+    "first_abs_steer_over_full_lock": 0,
+    "mover_distance_quartiles": [
+     1.39,
+     0.71,
+     15.85
+    ],
+    "mover_top_speed_quartiles": [
+     1.36,
+     0.7,
+     5.52
+    ],
+    "movers_full_lock_share_max": 0.0,
+    "movers_full_lock_share_mean": 0.0,
+    "spin_deg_max": 70.3,
+    "most_full_lock": {
+     "seed": 0,
+     "car": 1,
+     "status": "stalled",
+     "steps": 60,
+     "seconds": 2.0,
+     "distance": 0.06,
+     "progress": 0.07,
+     "top_speed": 0.06,
+     "final_speed": 0.061,
+     "moved": true,
+     "first_throttle": 0.0046,
+     "first_abs_steer": 0.018,
+     "full_lock_share": 0.0,
+     "spin_deg": 0.0,
+     "stall_kind": "too_slow_at_2s",
+     "first_abs_throttle": 0.0046,
+     "start_side_sensitivity": 0.1862,
+     "steer_std": 0.0001
+    },
+    "circling": 0,
+    "finished": [],
+    "timeout": [
+     {
+      "seed": 90,
+      "car": 14,
+      "status": "timeout",
+      "steps": 2760,
+      "seconds": 92.0,
+      "distance": 390.53,
+      "progress": 384.72,
+      "top_speed": 4.82,
+      "final_speed": 4.337,
+      "moved": true,
+      "first_throttle": 0.1544,
+      "first_abs_steer": 0.1447,
+      "full_lock_share": 0.0,
+      "spin_deg": 8.3,
+      "steer_sensitivity": [
+       0.1576,
+       -0.5143,
+       0.158,
+       0.1749,
+       -0.1621,
+       0.0999,
+       0.0201
+      ],
+      "right_signs": 2,
+      "inner_pair_right": true,
+      "first_abs_throttle": 0.1544,
+      "start_side_sensitivity": 0.112,
+      "steer_std": 0.033
+     }
+    ],
+    "start_side_sensitivity_quartiles": [
+     0.13,
+     0.09,
+     0.18
+    ],
+    "first_abs_steer_median": 0.0968,
+    "start_side_sensitivity_median": 0.1298,
+    "first_abs_throttle_quartiles": [
+     0.09,
+     0.04,
+     0.17
+    ],
+    "mover_steer_std_quartiles": [
+     0.0,
+     0.0,
+     0.03
+    ],
+    "crash_mean_right_signs": 1.874,
+    "long_drivers": 1,
+    "long_drivers_three_or_more_right": 0
+   },
+   "sigmoid / xavier": {
+    "brains": 2000,
+    "status": {
+     "stalled": 1145,
+     "crashed": 855
+    },
+    "stall_kinds": {
+     "never_moved": 995,
+     "too_slow_at_2s": 150
+    },
+    "never_moved_braking_at_step_0": 991,
+    "stopped_itself_braking": 0,
+    "stopped_itself_top_speed_quartiles": null,
+    "first_throttle_positive": 1009,
+    "crash_steering_towards_wall": 816,
+    "crash_wall_side": {
+     "left": 411,
+     "right": 444
+    },
+    "crash_right_signs_histogram": [
+     54,
+     214,
+     301,
+     233,
+     53
+    ],
+    "crash_inner_pair_right": 221,
+    "long_drivers_inner_pair_right": 0,
+    "long_drivers_right_signs": [],
+    "coin_flip_histogram": [
+     53.4,
+     213.8,
+     320.6,
+     213.8,
+     53.4
+    ],
+    "crash_speed_quartiles": [
+     8.47,
+     6.65,
+     10.75
+    ],
+    "crash_seconds_quartiles": [
+     2.63,
+     2.12,
+     3.58
+    ],
+    "first_abs_steer_quartiles": [
+     0.44,
+     0.21,
+     0.66
+    ],
+    "first_abs_steer_over_full_lock": 56,
+    "mover_distance_quartiles": [
+     9.98,
+     8.18,
+     13.93
+    ],
+    "mover_top_speed_quartiles": [
+     7.9,
+     5.55,
+     10.43
+    ],
+    "movers_full_lock_share_max": 1.0,
+    "movers_full_lock_share_mean": 0.0217,
+    "spin_deg_max": 103.8,
+    "most_full_lock": {
+     "seed": 4,
+     "car": 7,
+     "status": "stalled",
+     "steps": 60,
+     "seconds": 2.0,
+     "distance": 0.0,
+     "progress": 0.0,
+     "top_speed": 0.0,
+     "final_speed": 0.0,
+     "moved": false,
+     "first_throttle": -0.4469,
+     "first_abs_steer": 0.9035,
+     "full_lock_share": 1.0,
+     "spin_deg": 0.0,
+     "stall_kind": "never_moved",
+     "first_abs_throttle": 0.4469,
+     "start_side_sensitivity": 0.0028
+    },
+    "circling": 0,
+    "finished": [],
+    "timeout": [],
+    "start_side_sensitivity_quartiles": [
+     0.01,
+     0.01,
+     0.02
+    ],
+    "first_abs_steer_median": 0.4359,
+    "start_side_sensitivity_median": 0.0119,
+    "first_abs_throttle_quartiles": [
+     0.43,
+     0.21,
+     0.66
+    ],
+    "mover_steer_std_quartiles": [
+     0.0,
+     0.0,
+     0.01
+    ],
+    "crash_mean_right_signs": 2.02,
+    "long_drivers": 0,
+    "long_drivers_three_or_more_right": 0
+   },
+   "sigmoid / he": {
+    "brains": 2000,
+    "status": {
+     "stalled": 1135,
+     "crashed": 865
+    },
+    "stall_kinds": {
+     "never_moved": 992,
+     "too_slow_at_2s": 143
+    },
+    "never_moved_braking_at_step_0": 989,
+    "stopped_itself_braking": 0,
+    "stopped_itself_top_speed_quartiles": null,
+    "first_throttle_positive": 1011,
+    "crash_steering_towards_wall": 815,
+    "crash_wall_side": {
+     "left": 421,
+     "right": 444
+    },
+    "crash_right_signs_histogram": [
+     57,
+     210,
+     319,
+     225,
+     54
+    ],
+    "crash_inner_pair_right": 228,
+    "long_drivers_inner_pair_right": 0,
+    "long_drivers_right_signs": [],
+    "coin_flip_histogram": [
+     54.1,
+     216.2,
+     324.4,
+     216.2,
+     54.1
+    ],
+    "crash_speed_quartiles": [
+     8.72,
+     6.8,
+     10.9
+    ],
+    "crash_seconds_quartiles": [
+     2.53,
+     2.07,
+     3.47
+    ],
+    "first_abs_steer_quartiles": [
+     0.46,
+     0.23,
+     0.7
+    ],
+    "first_abs_steer_over_full_lock": 84,
+    "mover_distance_quartiles": [
+     9.86,
+     8.07,
+     13.57
+    ],
+    "mover_top_speed_quartiles": [
+     8.18,
+     5.75,
+     10.58
+    ],
+    "movers_full_lock_share_max": 1.0,
+    "movers_full_lock_share_mean": 0.0418,
+    "spin_deg_max": 103.9,
+    "most_full_lock": {
+     "seed": 0,
+     "car": 15,
+     "status": "stalled",
+     "steps": 60,
+     "seconds": 2.0,
+     "distance": 0.62,
+     "progress": 0.63,
+     "top_speed": 0.51,
+     "final_speed": 0.513,
+     "moved": true,
+     "first_throttle": 0.0452,
+     "first_abs_steer": 0.9247,
+     "full_lock_share": 1.0,
+     "spin_deg": 7.7,
+     "stall_kind": "too_slow_at_2s",
+     "first_abs_throttle": 0.0452,
+     "start_side_sensitivity": 0.0102,
+     "steer_std": 0.0055
+    },
+    "circling": 0,
+    "finished": [],
+    "timeout": [],
+    "start_side_sensitivity_quartiles": [
+     0.03,
+     0.02,
+     0.04
+    ],
+    "first_abs_steer_median": 0.4576,
+    "start_side_sensitivity_median": 0.0288,
+    "first_abs_throttle_quartiles": [
+     0.46,
+     0.23,
+     0.69
+    ],
+    "mover_steer_std_quartiles": [
+     0.01,
+     0.01,
+     0.02
+    ],
+    "crash_mean_right_signs": 2.01,
+    "long_drivers": 0,
+    "long_drivers_three_or_more_right": 0
+   },
+   "sigmoid / uniform": {
+    "brains": 2000,
+    "status": {
+     "stalled": 1170,
+     "crashed": 830
+    },
+    "stall_kinds": {
+     "never_moved": 989,
+     "too_slow_at_2s": 181
+    },
+    "never_moved_braking_at_step_0": 986,
+    "stopped_itself_braking": 0,
+    "stopped_itself_top_speed_quartiles": null,
+    "first_throttle_positive": 1014,
+    "crash_steering_towards_wall": 790,
+    "crash_wall_side": {
+     "left": 399,
+     "right": 431
+    },
+    "crash_right_signs_histogram": [
+     55,
+     203,
+     296,
+     224,
+     52
+    ],
+    "crash_inner_pair_right": 220,
+    "long_drivers_inner_pair_right": 0,
+    "long_drivers_right_signs": [],
+    "coin_flip_histogram": [
+     51.9,
+     207.5,
+     311.2,
+     207.5,
+     51.9
+    ],
+    "crash_speed_quartiles": [
+     8.28,
+     6.51,
+     10.64
+    ],
+    "crash_seconds_quartiles": [
+     2.87,
+     2.28,
+     3.8
+    ],
+    "first_abs_steer_quartiles": [
+     0.39,
+     0.19,
+     0.6
+    ],
+    "first_abs_steer_over_full_lock": 28,
+    "mover_distance_quartiles": [
+     10.42,
+     8.19,
+     14.79
+    ],
+    "mover_top_speed_quartiles": [
+     7.52,
+     5.24,
+     10.23
+    ],
+    "movers_full_lock_share_max": 1.0,
+    "movers_full_lock_share_mean": 0.0119,
+    "spin_deg_max": 102.6,
+    "most_full_lock": {
+     "seed": 11,
+     "car": 3,
+     "status": "stalled",
+     "steps": 60,
+     "seconds": 2.0,
+     "distance": 0.0,
+     "progress": 0.0,
+     "top_speed": 0.0,
+     "final_speed": 0.0,
+     "moved": false,
+     "first_throttle": -0.2887,
+     "first_abs_steer": 0.9351,
+     "full_lock_share": 1.0,
+     "spin_deg": 0.0,
+     "stall_kind": "never_moved",
+     "first_abs_throttle": 0.2887,
+     "start_side_sensitivity": 0.002
+    },
+    "circling": 0,
+    "finished": [],
+    "timeout": [],
+    "start_side_sensitivity_quartiles": [
+     0.01,
+     0.01,
+     0.02
+    ],
+    "first_abs_steer_median": 0.3853,
+    "start_side_sensitivity_median": 0.0121,
+    "first_abs_throttle_quartiles": [
+     0.38,
+     0.19,
+     0.59
+    ],
+    "mover_steer_std_quartiles": [
+     0.0,
+     0.0,
+     0.01
+    ],
+    "crash_mean_right_signs": 2.018,
+    "long_drivers": 0,
+    "long_drivers_three_or_more_right": 0
+   }
+  },
+  "hypotheses": {
+   "H1_reproduces_s2a": true,
+   "H2_start_is_a_coin_flip_everywhere": true,
+   "H3_he_steers_hardest_relu_xavier_softest": false,
+   "H4_he_crashes_more_and_sooner": true,
+   "H5_sigmoid_hidden_layers_are_nearly_blind": true,
+   "H6_still_no_circling": true,
+   "H7_wiring_decides_survival_everywhere": false
+  },
+  "sigmoid_case": {
+   "seed": 0,
+   "car": 2,
+   "status": "crashed",
+   "steps": 83,
+   "seconds": 2.77,
+   "distance": 9.47,
+   "progress": 6.67,
+   "top_speed": 6.64,
+   "final_speed": 6.641,
+   "moved": true,
+   "first_throttle": 0.3452,
+   "first_abs_steer": 0.7659,
+   "full_lock_share": 0.0,
+   "spin_deg": 85.4,
+   "wall": "left",
+   "last_steer": -0.7537,
+   "steering_towards_wall": true,
+   "crash_speed": 6.57,
+   "steer_sensitivity": [
+    -0.0064,
+    -0.0134,
+    -0.0052,
+    -0.0046,
+    -0.0219,
+    0.0191,
+    -0.0026
+   ],
+   "right_signs": 2,
+   "inner_pair_right": false,
+   "steer_first_last_min_max": [
+    -0.7659,
+    -0.7537,
+    -0.7734,
+    -0.7537
+   ],
+   "side_sensitivity_max_over_drive": 0.0116,
+   "hidden2_mean_quartiles": [
+    0.57,
+    0.47,
+    0.65
+   ],
+   "hidden2_spread_max": 0.0226,
+   "rays_m_first_last": [
+    [
+     8.08,
+     17.21,
+     9.32,
+     5.9
+    ],
+    [
+     1.95,
+     1.29,
+     1.54,
+     3.46
+    ]
+   ]
+  }
+ },
+ "part2_whole_drive_wiring": {
+  "track": "train_loop_01",
+  "movers": 1038,
+  "steps": 201979,
+  "steady": 856,
+  "rays_flipping": 206,
+  "ray_flips_per_car_histogram": [
+   856,
+   160,
+   20,
+   2,
+   0
+  ],
+  "flips_quartiles_of_flipping_rays": [
+   1.0,
+   1.0,
+   2.0
+  ],
+  "median_abs_s_flipping_rays": 0.02508,
+  "median_abs_s_steady_rays": 0.22238,
+  "share_right_histogram": [
+   1997,
+   20,
+   19,
+   16,
+   16,
+   19,
+   15,
+   19,
+   22,
+   2009
+  ],
+  "share_right_strictly_between": 206,
+  "ended": 567,
+  "last_equals_whole_drive": 504,
+  "crash_histogram_last_decision": [
+   45,
+   128,
+   214,
+   138,
+   28
+  ],
+  "crash_histogram_whole_drive": [
+   49,
+   129,
+   204,
+   139,
+   32
+  ],
+  "coin_flip_histogram": [
+   34.6,
+   138.2,
+   207.4,
+   138.2,
+   34.6
+  ],
+  "crash_mean_whole_drive": 1.957,
+  "long_drivers": [
+   {
+    "seed": 10,
+    "car": 11,
+    "status": "finished",
+    "steps": 2491,
+    "right_signs": 4,
+    "whole_drive_right": 4,
+    "share_right": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "flips": [
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "seed": 18,
+    "car": 5,
+    "status": "timeout",
+    "steps": 2760,
+    "right_signs": 4,
+    "whole_drive_right": 4,
+    "share_right": [
+     0.9551,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "flips": [
+     3,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "seed": 22,
+    "car": 17,
+    "status": "timeout",
+    "steps": 2760,
+    "right_signs": 3,
+    "whole_drive_right": 3,
+    "share_right": [
+     1.0,
+     1.0,
+     1.0,
+     0.0
+    ],
+    "flips": [
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "seed": 27,
+    "car": 13,
+    "status": "timeout",
+    "steps": 2760,
+    "right_signs": 3,
+    "whole_drive_right": 3,
+    "share_right": [
+     0.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "flips": [
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "seed": 40,
+    "car": 11,
+    "status": "timeout",
+    "steps": 2760,
+    "right_signs": 4,
+    "whole_drive_right": 4,
+    "share_right": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "flips": [
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "seed": 49,
+    "car": 18,
+    "status": "timeout",
+    "steps": 2760,
+    "right_signs": 4,
+    "whole_drive_right": 4,
+    "share_right": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "flips": [
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "seed": 51,
+    "car": 8,
+    "status": "timeout",
+    "steps": 2760,
+    "right_signs": 3,
+    "whole_drive_right": 3,
+    "share_right": [
+     0.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "flips": [
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "seed": 59,
+    "car": 8,
+    "status": "timeout",
+    "steps": 2760,
+    "right_signs": 4,
+    "whole_drive_right": 4,
+    "share_right": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "flips": [
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "seed": 75,
+    "car": 8,
+    "status": "timeout",
+    "steps": 2760,
+    "right_signs": 4,
+    "whole_drive_right": 4,
+    "share_right": [
+     1.0,
+     1.0,
+     1.0,
+     0.9721
+    ],
+    "flips": [
+     0,
+     0,
+     0,
+     13
+    ]
+   },
+   {
+    "seed": 79,
+    "car": 2,
+    "status": "timeout",
+    "steps": 2760,
+    "right_signs": 3,
+    "whole_drive_right": 3,
+    "share_right": [
+     1.0,
+     1.0,
+     1.0,
+     0.0
+    ],
+    "flips": [
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "seed": 79,
+    "car": 16,
+    "status": "timeout",
+    "steps": 2760,
+    "right_signs": 4,
+    "whole_drive_right": 4,
+    "share_right": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "flips": [
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "seed": 87,
+    "car": 8,
+    "status": "timeout",
+    "steps": 2760,
+    "right_signs": 4,
+    "whole_drive_right": 4,
+    "share_right": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "flips": [
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "seed": 90,
+    "car": 5,
+    "status": "timeout",
+    "steps": 2760,
+    "right_signs": 2,
+    "whole_drive_right": 2,
+    "share_right": [
+     0.0,
+     1.0,
+     0.0,
+     1.0
+    ],
+    "flips": [
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "seed": 92,
+    "car": 15,
+    "status": "timeout",
+    "steps": 2760,
+    "right_signs": 3,
+    "whole_drive_right": 3,
+    "share_right": [
+     1.0,
+     1.0,
+     1.0,
+     0.0
+    ],
+    "flips": [
+     0,
+     0,
+     0,
+     0
+    ]
+   }
+  ],
+  "long_whole_drive_three_or_more": 13,
+  "steady_by_status": {
+   "stalled": [
+    433,
+    471
+   ],
+   "crashed": [
+    411,
+    553
+   ],
+   "timeout": [
+    11,
+    13
+   ],
+   "finished": [
+    1,
+    1
+   ]
+  },
+  "hypotheses": {
+   "H8_signs_are_steady": true,
+   "H9_the_last_decision_is_typical": false,
+   "H10_s2a_h4_holds_over_the_drive": true,
+   "H11_flipping_rays_are_weak": true
+  },
+  "post_hoc": {
+   "mismatched": 63,
+   "mismatched_by_status": {
+    "crashed": 63,
+    "timeout": 0
+   },
+   "mismatched_with_a_flip_in_last_second": 42,
+   "crashers_with_a_flip_in_last_second": 73,
+   "crashers_with_any_flip": 142,
+   "crashers_last_second_share_of_steps": 0.1419,
+   "crashers_last_second_share_of_flips": 0.4036,
+   "case": {
+    "seed": 35,
+    "car": 12,
+    "status": "crashed",
+    "steps": 1982,
+    "flips": [
+     57,
+     0,
+     0,
+     0
+    ],
+    "share_right": [
+     0.9506,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "ray": "+60",
+    "s_min_median_max": [
+     -0.0416,
+     -0.0342,
+     0.0258
+    ],
+    "change_steps": [
+     1852,
+     1853,
+     1856,
+     1857,
+     1859,
+     1860,
+     1862,
+     1863,
+     1864,
+     1865,
+     1866,
+     1867,
+     1868,
+     1869,
+     1870,
+     1871,
+     1872,
+     1873,
+     1874,
+     1875
+    ],
+    "ray_m_at_changes": [
+     8.22,
+     8.28,
+     8.35,
+     8.41,
+     8.46,
+     8.52,
+     8.57,
+     8.63,
+     8.66,
+     8.72,
+     8.74,
+     8.8,
+     8.82,
+     8.89,
+     8.91,
+     8.97,
+     8.99,
+     9.06,
+     9.07,
+     9.14
+    ],
+    "ray_m_median_over_drive": 8.79
+   }
+  }
+ },
+ "part3_straight_line_breakdown": {
+  "track": "train_loop_01",
+  "tolerance": 0.06,
+  "jump_m": 10.0,
+  "windows": {
+   "1": {
+    "steps": 1,
+    "seconds": 0.033,
+    "count": 200941,
+    "steer": {
+     "actual_abs_median": 0.0005,
+     "end_slope": {
+      "median": 0.0,
+      "p75": 0.0,
+      "p95": 0.00013,
+      "max": 0.2686,
+      "within_tolerance": 0.99943,
+      "moved_windows": 6266,
+      "moved_within_quarter": 0.9698
+     },
+     "trapezoid": {
+      "median": 0.0,
+      "p75": 0.0,
+      "p95": 0.0,
+      "max": 0.0626,
+      "within_tolerance": 1.0,
+      "moved_windows": 6266,
+      "moved_within_quarter": 1.0
+     },
+     "misses": 114,
+     "misses_with_ray_jump": 114
+    },
+    "throttle": {
+     "actual_abs_median": 0.00056,
+     "end_slope": {
+      "median": 0.0,
+      "p75": 0.0,
+      "p95": 0.00013,
+      "max": 0.251,
+      "within_tolerance": 0.99838,
+      "moved_windows": 4448,
+      "moved_within_quarter": 0.8345
+     },
+     "trapezoid": {
+      "median": 0.0,
+      "p75": 0.0,
+      "p95": 0.0,
+      "max": 0.0426,
+      "within_tolerance": 1.0,
+      "moved_windows": 4448,
+      "moved_within_quarter": 1.0
+     },
+     "misses": 325,
+     "misses_with_ray_jump": 325
+    },
+    "windows_with_ray_jump": 6561
+   },
+   "10": {
+    "steps": 10,
+    "seconds": 0.333,
+    "count": 191599,
+    "steer": {
+     "actual_abs_median": 0.00491,
+     "end_slope": {
+      "median": 2e-05,
+      "p75": 0.00021,
+      "p95": 0.01057,
+      "max": 0.3198,
+      "within_tolerance": 0.99363,
+      "moved_windows": 18741,
+      "moved_within_quarter": 0.8773
+     },
+     "trapezoid": {
+      "median": 0.0,
+      "p75": 0.0,
+      "p95": 0.00079,
+      "max": 0.0738,
+      "within_tolerance": 0.99998,
+      "moved_windows": 18741,
+      "moved_within_quarter": 1.0
+     },
+     "misses": 1221,
+     "misses_with_ray_jump": 996
+    },
+    "throttle": {
+     "actual_abs_median": 0.00541,
+     "end_slope": {
+      "median": 4e-05,
+      "p75": 0.00029,
+      "p95": 0.01011,
+      "max": 0.3389,
+      "within_tolerance": 0.99442,
+      "moved_windows": 17259,
+      "moved_within_quarter": 0.8652
+     },
+     "trapezoid": {
+      "median": 0.0,
+      "p75": 0.0,
+      "p95": 0.0007,
+      "max": 0.0933,
+      "within_tolerance": 0.99997,
+      "moved_windows": 17259,
+      "moved_within_quarter": 1.0
+     },
+     "misses": 1069,
+     "misses_with_ray_jump": 946
+    },
+    "windows_with_ray_jump": 18049
+   },
+   "30": {
+    "steps": 30,
+    "seconds": 1.0,
+    "count": 170839,
+    "steer": {
+     "actual_abs_median": 0.01497,
+     "end_slope": {
+      "median": 0.00022,
+      "p75": 0.00232,
+      "p95": 0.03311,
+      "max": 0.5723,
+      "within_tolerance": 0.97793,
+      "moved_windows": 41546,
+      "moved_within_quarter": 0.8654
+     },
+     "trapezoid": {
+      "median": 1e-05,
+      "p75": 0.00016,
+      "p95": 0.00505,
+      "max": 0.1382,
+      "within_tolerance": 0.99925,
+      "moved_windows": 41546,
+      "moved_within_quarter": 0.9981
+     },
+     "misses": 3771,
+     "misses_with_ray_jump": 2959
+    },
+    "throttle": {
+     "actual_abs_median": 0.01633,
+     "end_slope": {
+      "median": 0.00034,
+      "p75": 0.00298,
+      "p95": 0.03515,
+      "max": 0.508,
+      "within_tolerance": 0.97825,
+      "moved_windows": 41688,
+      "moved_within_quarter": 0.8569
+     },
+     "trapezoid": {
+      "median": 1e-05,
+      "p75": 0.00014,
+      "p95": 0.00564,
+      "max": 0.2284,
+      "within_tolerance": 0.99651,
+      "moved_windows": 41688,
+      "moved_within_quarter": 0.9986
+     },
+     "misses": 3716,
+     "misses_with_ray_jump": 3074
+    },
+    "windows_with_ray_jump": 32907
+   }
+  },
+  "worst_case": {
+   "seed": 6,
+   "car": 3,
+   "from_step": 20,
+   "to_step": 50,
+   "steer_actual_change": -0.7572,
+   "steer_predicted_end": -1.3295,
+   "steer_predicted_trapezoid": -0.7844,
+   "steer_at_a_b": [
+    0.815,
+    0.0578
+   ],
+   "shares_end": {
+    "ray_far_left": 0.0545,
+    "ray_left": -1.1575,
+    "ray_centre": -0.0714,
+    "ray_right": 0.0495,
+    "ray_far_right": -0.024,
+    "speed": -0.073,
+    "heading_error": -0.1076
+   },
+   "steer_sensitivity_a": [
+    0.2144,
+    0.2217,
+    0.0428,
+    -0.1398,
+    0.0487,
+    -0.115,
+    0.1053
+   ],
+   "steer_sensitivity_b": [
+    1.0602,
+    1.2149,
+    0.2821,
+    -0.4383,
+    0.3115,
+    -0.5762,
+    0.4423
+   ],
+   "rays_m_a": [
+    10.61,
+    50.0,
+    14.06,
+    6.88,
+    5.28
+   ],
+   "rays_m_b": [
+    13.18,
+    2.36,
+    1.41,
+    1.23,
+    1.43
+   ],
+   "largest_one_step_ray_change_m": 25.94
+  },
+  "hypotheses": {
+   "H12_one_step_is_within_tolerance": true,
+   "H13_one_second_is_within_tolerance": true,
+   "H14_big_misses_come_with_ray_jumps": false,
+   "H15_trapezoid_halves_the_error": true
+  }
+ }
+}

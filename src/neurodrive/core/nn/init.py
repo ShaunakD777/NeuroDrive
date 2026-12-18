@@ -15,6 +15,11 @@ Schemes (biases always start at 0). For a layer with ``n_in`` inputs and ``n_out
   every layer. Its variance is s^2 / 3.
 * ``"xavier"`` : every weight is drawn evenly from [-a, a] with a = sqrt(6 / (n_in + n_out)).
   Its variance is a^2 / 3 = 2 / (n_in + n_out), so wide layers get smaller weights.
+* ``"he"``     : every weight is drawn evenly from [-a, a] with a = sqrt(6 / n_in) (limitation
+  L2.2, ADR-101). Its variance is 2 / n_in, the scale for ReLU layers: a ReLU passes on only the
+  positive half of its sum, so the mean square of its output is half its sum's variance q, and
+  the next sum's variance n_in * (2 / n_in) * q / 2 = q keeps the signal's size. For the app's
+  first layer (7 inputs) a = 0.926 against Xavier's 0.511.
 
 Every random number comes from the generator passed in (``neurodrive.core.rng``).
 """
@@ -28,7 +33,7 @@ from neurodrive.core.nn.population import Population
 from neurodrive.core.nn.spec import NetworkSpec
 from neurodrive.core.rng import Rng
 
-SCHEMES = ("zeros", "uniform", "xavier")
+SCHEMES = ("zeros", "uniform", "xavier", "he")
 DEFAULT_SCALE = 0.5
 
 
@@ -46,6 +51,8 @@ def weight_limit(scheme: str, n_in: int, n_out: int, scale: float = DEFAULT_SCAL
         return float(scale)
     if scheme == "xavier":
         return math.sqrt(6.0 / (n_in + n_out))
+    if scheme == "he":
+        return math.sqrt(6.0 / n_in)
     raise ValueError(f"unknown init scheme {scheme!r}; valid names: {', '.join(SCHEMES)}")
 
 

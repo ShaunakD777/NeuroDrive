@@ -533,7 +533,7 @@ network:
   layer_sizes: [1, 16, 1]  # inputs first, outputs last; must fit the task
   hidden_activation: tanh  # default tanh
   output_activation: linear  # default linear
-  init_scheme: xavier      # xavier | uniform | zeros (default xavier)
+  init_scheme: xavier      # xavier | he | uniform | zeros (default xavier; he: L2.2, ADR-101)
 training:
   epochs: 3000             # required, >= 1
   loss: mse                # mse | huber (default mse)
