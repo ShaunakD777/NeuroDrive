@@ -118,7 +118,7 @@ configs and seeds and gave the same numbers, bit for bit ([REPRODUCIBILITY](REPR
 
 > **Follow-up (2026-12-17):** [Study S1c](S1c.md) refined the S1 and S1b answer above (limitations phase 1). The narrow throttle window comes from the missing brake: a second, hand-wired neuron for the throttle finishes every exam track. A stretched sigmoid steers left and drives exactly like tanh with half the weights; the plain sigmoid still cannot. With the ±30° rays as one more input, a fixed throttle finishes Monza. The window also depends on physics v1's drag and grip, on sensors without noise and on a standing start.
 
-> **Follow-up (2026-12-18):** [Study S2d](S2d.md) refined the S2b answer above (limitations phase 3). Deep sigmoid networks are not stuck for good: with ten times the epochs (30,000) every depth solves sine and XOR, but 20 to 120 times more slowly than tanh, and a larger learning rate cannot fix it, because the signal is lost in a ratio between layers. The design lesson, tanh for the driving networks, stays. S2b's table also held on 30 fresh seeds and at every width from 4 to 64; He starting weights did not make small ReLU networks better.
+> **Follow-up (2026-12-18):** [Study S2d](S2d.md) refined the S2b answer above (limitations phase 3). Deep sigmoid networks are not stuck for good: with ten times the epochs every depth solves sine and XOR, but 20 to 120 times more slowly than tanh, and a larger learning rate cannot fix it, because the signal is lost in a ratio between layers. The design lesson, tanh for the driving networks, stays. S2b's table also held on 30 fresh seeds and at every width from 4 to 64; He starting weights did not make small ReLU networks better.
 
 ## The scorecard: one set of networks, every test
 
