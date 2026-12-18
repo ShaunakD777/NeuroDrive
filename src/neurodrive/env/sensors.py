@@ -408,7 +408,11 @@ def ray_distances(
         nearest = t.min(axis=2) if t.shape[2] else np.full(heading.shape, np.inf)
     else:  # each ray tests its own list only
         nearest = grid.nearest(x_, y_, heading)
-    return np.minimum(nearest, max_range)
+    # + 0.0 turns a distance of -0.0 into +0.0 and leaves every other number as it is. A car whose
+    # origin lies exactly on two walls gets t = -0.0 from one and +0.0 from the other, and which
+    # one the minimum keeps depended on the order the walls were tested in, so the grid and the
+    # full search could differ in the sign bit of a zero.
+    return np.minimum(nearest, max_range) + 0.0
 
 
 def _hit_distance(d_x: Array, d_y: Array, w_x: Array, w_y: Array, e_x: Array, e_y: Array) -> Array:
