@@ -3652,3 +3652,21 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   text stays); S2b gained three dated follow-up lines; the two-spirals default changed.
 - Open questions: tanh with the same long budget; why single-example steps stop deep sigmoid on
   XOR; two spirals judged off the arms.
+
+### 2026-12-18 — Limitations Phase 4 complete (tag `limitations-phase-4`)
+- What was cleared: ✅ 7 · ◑ 0 · ✗ 0 · ⏸ 0. One study, S3b, in three parts (RMSProp's smaller
+  rates, learning-rate and weight decay, a second task with 192 validation points); decay settings
+  for every optimiser (ADR-103); a class-balanced split (ADR-104); the PyTorch cross-check in CI
+  and extended to minibatches, the explanation maths and decay; Compare-runs labels, curve
+  thinning and pinch zoom.
+- What was learned: S3's ranking holds on a second task and with a fair grid for RMSProp. Decay is
+  a repair for a rate that is too large at the end of training, not a free improvement; weight
+  decay curbs overfitting only when strong enough, and never finds a better fit than the best
+  epoch. A loss ranking among classifiers that are already right measures confidence. And a
+  check that runs by itself is worth more than one that waits to be remembered.
+- Conclusions changed: S3's "too large a rate spoils every run" is refined (a dated note in
+  `FINAL.md`; the old text stays); S3 gained dated follow-up lines.
+- Also fixed while finishing: a car exactly on a wall corner read as −0.0 by one sensor search and
+  +0.0 by the other (pre-existing, found by Hypothesis; now always +0.0).
+- Open questions: decay settings for the driving learners (L6.4, L9.3); a smaller compare answer
+  from the server for large comparisons.
