@@ -88,15 +88,34 @@ def test_unlike_datasets_are_refused():
     with pytest.raises(ValueError, match="different teachers"):
         merge_datasets([a, b])
     c = keyboard_dataset([3], "c")
-    c.meta["track"] = "somewhere_else"
-    with pytest.raises(ValueError, match="'track'"):
-        merge_datasets([a, c])
+    c.meta["world_config"] = {**c.meta["world_config"], "target_laps": 5}
+    with pytest.raises(ValueError, match="'world_config' on 'train_loop_01'"):
+        merge_datasets([a, c])  # one road with two sets of rules
     d = keyboard_dataset([3], "d")
     d.meta["physics_version"] = 99
     with pytest.raises(ValueError, match="physics_version"):
         merge_datasets([a, d])
     with pytest.raises(ValueError, match="nothing to merge"):
         merge_datasets([])
+
+
+def test_datasets_on_different_roads_merge_into_a_dataset_v2(tmp_path):
+    """Limitation L5.1b, ADR-108: the roads in order of first appearance, every episode keeps
+    its road; a dataset v2 saves and loads."""
+    a = keyboard_dataset([3, 5], "20261111-000001-keyboard-a")
+    b = keyboard_dataset([4], "20261111-000002-keyboard-b")
+    b.meta["track"] = "train_loop_01_mirror"
+    merged = merge_datasets([a, b, a])
+    assert merged.meta["dataset_version"] == 2
+    assert merged.roads == ["train_loop_01", "train_loop_01_mirror"]
+    assert "track" not in merged.meta and "world_config" not in merged.meta
+    assert set(merged.meta["world_configs"]) == {"train_loop_01", "train_loop_01_mirror"}
+    roads = [e["track"] for e in merged.meta["episodes"]]
+    assert (
+        roads == ["train_loop_01", "train_loop_01", "train_loop_01_mirror"] + ["train_loop_01"] * 2
+    )
+    assert merged.n_frames == 3 + 5 + 4 + 3 + 5
+    assert DemoDataset.load(save_dataset(merged, tmp_path, "m")).identical_to(merged)
 
 
 def test_a_merged_dataset_saves_and_loads(tmp_path):

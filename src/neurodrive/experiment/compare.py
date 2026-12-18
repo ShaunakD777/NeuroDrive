@@ -205,17 +205,21 @@ def run_series(
         ),
         native=native_series(meta["method"], config, meta, records),
         total=run_total(records),
-        several_roads=trained_on_several_roads(config),
+        several_roads=trained_on_several_roads(config, meta),
     )
 
 
-def trained_on_several_roads(config: dict[str, Any]) -> bool:
-    """True when a run's config lists its training roads (``fitness.tracks`` or
-    ``environment.tracks``, limitation L5.1a) instead of naming the one training track."""
-    return any(
+def trained_on_several_roads(config: dict[str, Any], meta: dict[str, Any] | None = None) -> bool:
+    """True when a run learned on several roads: its config lists them (``fitness.tracks`` or
+    ``environment.tracks``, limitation L5.1a; DAgger's ``dagger.tracks``, L5.1b) instead of
+    naming the one training track, or its demonstration dataset spans several (``meta.json``'s
+    ``dataset.tracks``, L5.1b, ADR-108)."""
+    listed = any(
         isinstance(config.get(section), dict) and config[section].get("tracks") is not None
-        for section in ("fitness", "environment")
+        for section in ("fitness", "environment", "dagger")
     )
+    dataset = (meta or {}).get("dataset")
+    return listed or (isinstance(dataset, dict) and len(dataset.get("tracks") or []) > 1)
 
 
 def step_hold(series: RunSeries, budget: str, metric: str, x: float) -> float | None:

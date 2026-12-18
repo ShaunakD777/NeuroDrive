@@ -73,7 +73,7 @@ from neurodrive.core.rng import make_rng
 from neurodrive.env.car import ACTION_SIZE
 from neurodrive.env.policies import network_policy
 from neurodrive.env.sensors import OBSERVATION_SIZE
-from neurodrive.env.track import Track, load_tracks
+from neurodrive.env.track import load_tracks
 from neurodrive.experiment.config import (
     ActorCriticRunConfig,
     DaggerRunConfig,
@@ -593,10 +593,18 @@ def learner_from_config(
         return ImitationLearner(to_imitation_settings(config), dataset, make_rng(config.seed))
     if isinstance(config, DaggerRunConfig):
         _, dataset = pin_dataset(config, datasets_dir)
-        track = Track.from_json(Path(tracks_dir) / f"{config.dagger.track}.json")
-        return DaggerLearner(to_dagger_settings(config), dataset, track, make_rng(config.seed))
+        roads = load_tracks(config.dagger.roads, tracks_dir)
+        return DaggerLearner(to_dagger_settings(config), dataset, roads, make_rng(config.seed))
     toy = to_toy_config(config)
     return ToyLearner(toy, make_rng(toy.seed))
+
+
+def dataset_roads_meta(dataset: DemoDataset) -> dict[str, Any]:
+    """``{"tracks": [...]}`` for a dataset on several roads (v2, limitation L5.1b, ADR-108), to go
+    into a run's ``meta.json`` beside the dataset's id; nothing for a dataset on one road, so such
+    a run's ``meta.json`` stays as before."""
+    roads = dataset.roads
+    return {"tracks": roads} if len(roads) > 1 else {}
 
 
 def rl_env(
@@ -656,6 +664,7 @@ def train_imitation_run(
             "demo_frames": dataset.n_frames,
             "train_frames": int(learner.x_train.shape[0]),
             "val_episodes": learner.val_episodes,
+            **dataset_roads_meta(dataset),
         },
     }
     store = RunStore.create(runs_dir, learner.name, pinned.tag, resolved(pinned), extra_meta=meta)
@@ -742,8 +751,8 @@ def train_dagger_run(
     (:func:`save_dagger_dataset`).
     """
     pinned, dataset = pin_dataset(config, datasets_dir)
-    track = Track.from_json(Path(tracks_dir) / f"{pinned.dagger.track}.json")
-    learner = DaggerLearner(to_dagger_settings(pinned), dataset, track, make_rng(pinned.seed))
+    roads = load_tracks(pinned.dagger.roads, tracks_dir)
+    learner = DaggerLearner(to_dagger_settings(pinned), dataset, roads, make_rng(pinned.seed))
     meta = {
         **(extra_meta or {}),
         "dataset": {
@@ -752,6 +761,7 @@ def train_dagger_run(
             "demo_frames": dataset.n_frames,
             "train_frames": int(learner.x_train.shape[0]),
             "val_episodes": learner.val_episodes,
+            **dataset_roads_meta(dataset),
         },
     }
     store = RunStore.create(runs_dir, learner.name, pinned.tag, resolved(pinned), extra_meta=meta)

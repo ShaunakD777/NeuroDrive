@@ -3,7 +3,8 @@ import { expect, test } from "@playwright/test";
 // The dataset inspector (task 6.2, ADR-045): the Datasets tab shows a demonstration dataset's
 // label and observation histograms and its frames on the track map, all numbers as the server
 // computed them. global-setup.ts records an expert dataset tagged "e2e" (the exam's 10 starts)
-// and one tagged "e2ecmp" (the same plus 2 random starts) for the comparator (6.2 follow-up).
+// and one tagged "e2ecmp" (the same plus 2 random starts) for the comparator (6.2 follow-up), and
+// one tagged "e2eroads" on the 10 training roads (dataset v2, limitation L5.1b).
 
 interface Summary {
   dataset_id: string;
@@ -108,4 +109,47 @@ test("Compare with shows a second dataset in every chart and on the map", async 
   await expect(map).toHaveAttribute("data-points-b", "0");
   await expect(page.getByTestId("dataset-colour-dataset")).toHaveCount(0);
   await expect(histograms.first().locator("g.ds-side-b rect")).toHaveCount(0);
+});
+
+test("a dataset on several roads has a road picker, and the map shows one road's frames", async ({ page }) => {
+  const { datasets } = (await (await page.request.get("/api/datasets")).json()) as { datasets: (Summary & { tracks: string[] })[] };
+  const roads = datasets.find((d) => d.dataset_id.endsWith("-expert-e2eroads"));
+  const one = datasets.find((d) => d.dataset_id.endsWith("-expert-e2e"));
+  expect(roads && one, "the e2e datasets on 10 roads and on one").toBeTruthy();
+  expect(roads!.tracks).toHaveLength(10);
+  const first = await (await page.request.get(`/api/datasets/${roads!.dataset_id}`)).json();
+  const pick = "train_tight_02_mirror";
+  const picked = await (await page.request.get(`/api/datasets/${roads!.dataset_id}?track=${pick}`)).json();
+  expect(first.map_track).toBe(roads!.tracks[0]);
+  expect(picked.map.episode.every((e: number) => picked.meta.episodes[e].track === pick)).toBe(true);
+
+  await page.goto("/#/experiment");
+  await page.getByTestId("experiment-tab-datasets").click();
+  await expect(page.getByTestId("dataset-select")).toBeEnabled({ timeout: 15_000 });
+  // A dataset on one road has no road picker.
+  await page.getByTestId("dataset-select").selectOption(one!.dataset_id);
+  await expect(page.getByTestId("dataset-summary")).toHaveAttribute("data-frames", String(one!.demo_frames));
+  await expect(page.getByTestId("dataset-road")).toHaveCount(0);
+
+  await page.getByTestId("dataset-select").selectOption(roads!.dataset_id);
+  await expect(page.getByTestId("dataset-summary")).toContainText("10 roads");
+  const picker = page.getByTestId("dataset-road");
+  await expect(picker.locator("option")).toHaveCount(10);
+  await expect(picker).toHaveValue(roads!.tracks[0]);
+  const map = page.getByTestId("dataset-map");
+  await expect(map).toHaveAttribute("data-track", roads!.tracks[0]);
+  await expect(map).toHaveAttribute("data-points", String(first.map.x.length));
+  // The episodes table names each episode's road; the histograms still count every frame.
+  await expect(page.getByTestId("dataset-episodes-row")).toHaveCount(10);
+  await expect(page.getByTestId("dataset-episodes-row").last()).toContainText(pick);
+
+  await picker.selectOption(pick);
+  await expect(map).toHaveAttribute("data-track", pick);
+  await expect(map).toHaveAttribute("data-points", String(picked.map.x.length));
+  await expect(page.getByTestId("dataset-summary")).toHaveAttribute("data-frames", String(roads!.demo_frames));
+
+  // Comparing with a dataset that was not recorded on this road: the map shows A only.
+  await page.getByTestId("dataset-compare").selectOption(one!.dataset_id);
+  await expect(page.getByTestId("dataset-map-other-track")).toContainText(pick);
+  await expect(map).toHaveAttribute("data-points-b", "0");
 });

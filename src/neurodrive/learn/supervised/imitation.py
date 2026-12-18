@@ -56,7 +56,7 @@ from neurodrive.learn.base import (
     set_generator_state,
 )
 from neurodrive.learn.supervised.datasets import MinibatchLoader
-from neurodrive.learn.supervised.demos import DemoDataset
+from neurodrive.learn.supervised.demos import DemoDataset, dataset_roads
 from neurodrive.learn.supervised.train_toy import LOSSES
 
 IntArray = NDArray[np.int64]
@@ -140,11 +140,15 @@ def episode_split(episode: IntArray, val_fraction: float, rng: Rng) -> EpisodeSp
 
 def check_trainable(dataset: DemoDataset) -> None:
     """Refuse a dataset a driving network must not learn from: one recorded on a held-out track
-    (EXPERIMENT_PROTOCOL rule 7) or with other observation or action contracts."""
+    (EXPERIMENT_PROTOCOL rule 7) or with other observation or action contracts. A dataset on
+    several roads (v2, limitation L5.1b) is recorded on training roads only, its ``track_split``
+    ``train``."""
     meta = dataset.meta
     if meta.get("track_split") != "train":
+        roads = dataset_roads(meta)
+        named = repr(roads[0]) if len(roads) == 1 else f"roads {roads}"
         raise ValueError(
-            f"dataset track {meta.get('track')!r} is not a training track; imitation may only "
+            f"dataset track {named} is not a training track; imitation may only "
             "learn from training tracks (EXPERIMENT_PROTOCOL rule 7)"
         )
     for key, version in (

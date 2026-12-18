@@ -362,7 +362,7 @@ def _training_road(name: str, who: str) -> str:
 
 
 def _one_road_or_several(
-    section: "FitnessSection | EnvironmentSection", most: int, what: str
+    section: "FitnessSection | EnvironmentSection | DaggerSection", most: int, what: str
 ) -> None:
     """``track`` (one road) or ``tracks`` (one or more, at most ``most``), never both (L5.1a,
     ADR-106). With ``tracks`` given, ``track`` becomes None."""
@@ -711,10 +711,14 @@ class DaggerSection(_Section):
     """DAgger: how many rounds (the run's units), where the network drives when collecting
     (a training track, R fresh random starts per round, moved sideways by up to
     ±``start_lateral_m`` and turned by up to ±``start_heading_rad``) and each drive's goal in
-    laps. The start ranges came with the task 6.6 follow-up (ADR-050)."""
+    laps. The start ranges came with the task 6.6 follow-up (ADR-050).
+
+    ``tracks`` (limitation L5.1b, ADR-108) lists several training roads instead of the one
+    ``track``: collection car c then drives road c mod K, so at most R roads."""
 
     rounds: Annotated[StrictInt, Field(ge=1)]
-    track: str = TRAINING_TRACK
+    track: str | None = TRAINING_TRACK
+    tracks: list[Annotated[str, Field(pattern=ROAD_NAME)]] | None = Field(None, min_length=1)
     random_starts: Annotated[StrictInt, Field(ge=1)] = 10
     target_laps: Annotated[StrictInt, Field(ge=1)] = 2
     start_lateral_m: float = Field(RANDOM_START_LATERAL, ge=0.0, le=4.5)
@@ -722,13 +726,28 @@ class DaggerSection(_Section):
 
     @field_validator("track")
     @classmethod
-    def _training_track(cls, v: str) -> str:
-        if _track_split(v) != "train":
+    def _training_track(cls, v: str | None) -> str | None:
+        if v is not None and _track_split(v) != "train":
             raise ValueError(
                 f"{v!r} is a held-out track; DAgger may only drive training tracks "
                 "(EXPERIMENT_PROTOCOL rule 7)"
             )
         return v
+
+    @field_validator("tracks")
+    @classmethod
+    def _training_tracks(cls, v: list[str] | None) -> list[str] | None:
+        return None if v is None else [_training_road(name, "DAgger") for name in v]
+
+    @model_validator(mode="after")
+    def _roads(self) -> "DaggerSection":
+        _one_road_or_several(self, self.random_starts, "random starts")
+        return self
+
+    @property
+    def roads(self) -> list[str]:
+        """The collection roads, in order: ``tracks``, or the one ``track``."""
+        return list(self.tracks) if self.tracks is not None else [str(self.track)]
 
 
 class DaggerRunConfig(_Section):
@@ -1107,12 +1126,12 @@ def resolved(config: RunConfig) -> dict[str, Any]:
 
     The exceptions: an optimizer section's ``lr_half_life`` and ``weight_decay`` are written
     only when they are switched on (``DECAY_DEFAULTS``, ADR-103), a toy config's
-    ``training.val_split`` only when it is ``balanced`` (ADR-104), and ``fitness.tracks`` or
-    ``environment.tracks`` only when a list of roads is given (ADR-106), so a run without them
-    stores the same config as before they existed.
+    ``training.val_split`` only when it is ``balanced`` (ADR-104), and ``fitness.tracks``,
+    ``environment.tracks`` or ``dagger.tracks`` only when a list of roads is given (ADR-106,
+    ADR-108), so a run without them stores the same config as before they existed.
     """
     data = _drop_decay_defaults(config.model_dump(mode="json"))
-    for name in ("fitness", "environment"):  # one road: stored as before tracks existed (ADR-106)
+    for name in ("fitness", "environment", "dagger"):  # one road: stored as before (ADR-106)
         section = data.get(name)
         if isinstance(section, dict) and section.get("tracks", 0) is None:
             del section["tracks"]

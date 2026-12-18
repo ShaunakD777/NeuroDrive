@@ -166,6 +166,52 @@ def test_detail_dense_coverage(client, datasets_dir):
 
 
 def test_hello_says_the_current_api(client):
-    assert API_VERSION == "v1.35"
+    assert API_VERSION == "v1.36"
     with client.websocket_connect("/ws/live") as ws:
-        assert json.loads(ws.receive_text())["api"] == "v1.35"
+        assert json.loads(ws.receive_text())["api"] == "v1.36"
+
+
+# ── datasets on several roads (api v1.36, limitation L5.1b, ADR-108) ────────────────────────
+
+
+def two_road_dataset() -> DemoDataset:
+    """``make_dataset`` as a dataset v2: episode 0 (10 frames) on A, episode 1 (15) on B."""
+    dataset = make_dataset()
+    meta = dataset.meta
+    del meta["track"]
+    meta["dataset_version"] = 2
+    meta["tracks"] = ["train_gentle_01", "train_tight_02_mirror"]
+    meta["world_configs"] = {road: {} for road in meta["tracks"]}
+    for episode, road in zip(meta["episodes"], meta["tracks"], strict=True):
+        episode["track"] = road
+    return dataset
+
+
+def test_a_dataset_on_several_roads_lists_them_and_maps_one_road_at_a_time(client, datasets_dir):
+    folder = save_dataset(two_road_dataset(), datasets_dir, "two")
+    listed = client.get("/api/datasets").json()["datasets"][0]
+    assert listed["track"] == "train_gentle_01"
+    assert listed["tracks"] == ["train_gentle_01", "train_tight_02_mirror"]
+
+    first = DatasetDetail.model_validate(client.get(f"/api/datasets/{folder.name}").json())
+    assert first.tracks == listed["tracks"] and first.map_track == "train_gentle_01"
+    assert first.map.episode == [0] * 10  # only the first road's frames
+    assert first.map_geometry is not None and first.map_geometry.name == "train_gentle_01"
+    assert sum(first.labels[0].counts) == 25  # the histograms still count every frame
+
+    answer = client.get(f"/api/datasets/{folder.name}", params={"track": "train_tight_02_mirror"})
+    second = DatasetDetail.model_validate(answer.json())
+    assert second.map_track == "train_tight_02_mirror" and second.map.episode == [1] * 15
+    assert second.map_geometry is not None and second.map_geometry.split == "train"
+
+    wrong = client.get(f"/api/datasets/{folder.name}", params={"track": "train_loop_01"})
+    assert wrong.status_code == 400 and "no road 'train_loop_01'" in wrong.json()["detail"]
+
+
+def test_a_dataset_v1_answers_its_one_road(client, datasets_dir):
+    folder = save_dataset(make_dataset(), datasets_dir, "one")
+    assert client.get("/api/datasets").json()["datasets"][0]["tracks"] == ["train_loop_01"]
+    detail = DatasetDetail.model_validate(client.get(f"/api/datasets/{folder.name}").json())
+    assert detail.tracks == ["train_loop_01"] and detail.map_track == "train_loop_01"
+    assert detail.map.episode == [0] * 10 + [1] * 15
+    assert detail.map_geometry is not None and detail.map_geometry.name == "train_loop_01"

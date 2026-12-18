@@ -21,6 +21,7 @@ and the whole method's experience is E + D + F. Example: E = 72,890, D = 0, F = 
 122,694. Teacher queries are not added (each labels a step E already counts, Study S7).
 """
 
+from collections.abc import Sequence
 from typing import Any
 
 from neurodrive.core.nn.dag import DagNetwork
@@ -38,7 +39,7 @@ TEACHER_KIND = "network"
 
 
 def record_network(
-    track: Track,
+    track: Track | Sequence[Track],
     network: Network | DagNetwork,
     source: dict[str, Any],
     *,
@@ -54,7 +55,8 @@ def record_network(
 
     1. Refuse a network that does not drive (not 7 inputs and 2 outputs).
     2. Drive it from the same kind of starts as the expert (``demos.record_driver``: held-out
-       tracks refused, the exam-like starts, then seeded random starts), every car until it stops.
+       tracks refused, the exam-like starts, then seeded random starts), every car until it stops;
+       on several training roads start k drives road k mod K (limitation L5.1b, ADR-108).
     3. Keep one row per car per step while it drove, labelled with the network's own action.
 
     ``source`` says where the network came from (``experiment/teachers.py`` fills it from a run

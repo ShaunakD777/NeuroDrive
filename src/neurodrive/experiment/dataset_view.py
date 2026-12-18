@@ -49,7 +49,7 @@ from numpy.typing import NDArray
 from neurodrive.env.car import ACTION_NAMES
 from neurodrive.env.sensors import OBSERVATION_NAMES
 from neurodrive.experiment.stats import percentile
-from neurodrive.learn.supervised.demos import DemoDataset
+from neurodrive.learn.supervised.demos import DemoDataset, episode_roads
 
 Array = NDArray[np.float64]
 
@@ -92,8 +92,9 @@ class DatasetView:
 
     labels: list[Histogram]
     observations: list[Histogram]
-    stride: int  # k: every k-th row is on the map
-    rows: NDArray[np.int64]  # the rows on the map: 0, k, 2k, ...
+    stride: int  # k: every k-th row of the map road's rows is on the map
+    rows: NDArray[np.int64]  # the rows on the map: 0, k, 2k, ... of the map road's rows
+    track: str = ""  # the map road (limitation L5.1b): its frames alone are on the map
 
 
 def histogram(values: Array, lo: float, hi: float, bins: int = BINS) -> tuple[Array, NDArray]:
@@ -168,8 +169,25 @@ def _histogram(name: str, values: Array, lo: float, hi: float) -> Histogram:
     )
 
 
-def dataset_view(dataset: DemoDataset, max_points: int = MAP_POINTS) -> DatasetView:
-    """The histograms of both label columns and all 7 observations, and the map rows."""
+def road_rows(dataset: DemoDataset, track: str) -> NDArray[np.int64]:
+    """The rows of the frames driven on road ``track`` (its episodes' rows, in order); every row
+    for a dataset on that one road. ``ValueError`` if the dataset has no such road."""
+    if track not in dataset.roads:
+        raise ValueError(
+            f"the dataset has no road {track!r}; its roads: {', '.join(dataset.roads)}"
+        )
+    on_road = [i for i, road in enumerate(episode_roads(dataset.meta)) if road == track]
+    if len(dataset.roads) == 1:
+        return np.arange(dataset.n_frames, dtype=np.int64)
+    return np.flatnonzero(np.isin(dataset.episode, on_road)).astype(np.int64)
+
+
+def dataset_view(
+    dataset: DemoDataset, max_points: int = MAP_POINTS, track: str | None = None
+) -> DatasetView:
+    """The histograms of both label columns and all 7 observations over every frame, and the
+    map rows: every k-th frame of road ``track`` (the first road when None; limitation L5.1b),
+    k = ceil(F_road / M). On a dataset of one road these are the rows 0, k, 2k, ... as before."""
     labels = [
         _histogram(name, dataset.label[:, m], *LABEL_RANGES[name])
         for m, name in enumerate(ACTION_NAMES)
@@ -178,8 +196,12 @@ def dataset_view(dataset: DemoDataset, max_points: int = MAP_POINTS) -> DatasetV
         _histogram(name, dataset.observation[:, k], *OBSERVATION_RANGES[name])
         for k, name in enumerate(OBSERVATION_NAMES)
     ]
-    stride, rows = thin(dataset.n_frames, max_points)
-    return DatasetView(labels=labels, observations=observations, stride=stride, rows=rows)
+    road = dataset.roads[0] if track is None else track
+    mine = road_rows(dataset, road)
+    stride, picked = thin(len(mine), max_points)
+    return DatasetView(
+        labels=labels, observations=observations, stride=stride, rows=mine[picked], track=road
+    )
 
 
 def nearest_distances(states: Array, frames: Array) -> Array:

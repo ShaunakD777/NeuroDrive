@@ -521,7 +521,16 @@ def demo_record(
         help="With --teacher network: the checkpoint that drives (default: the best one on the "
         "training track).",
     ),
-    track: str = typer.Option("train_loop_01", help="Training track to record on."),
+    track: str | None = typer.Option(
+        None, help="Training track to record on (default train_loop_01)."
+    ),
+    tracks: str | None = typer.Option(
+        None,
+        "--tracks",
+        help="Several training roads, comma-separated (training/train_gentle_01,...), or a "
+        "folder of tracks/ such as training for every road in it, sorted: exam-like start k "
+        "and random start j drive roads k mod K and j mod K (dataset v2, limitation L5.1b).",
+    ),
     random_starts: int = typer.Option(
         10, help="Seeded random starts besides the exam's 10 starts (0: exam starts only)."
     ),
@@ -556,8 +565,29 @@ def demo_record(
         find_dataset,
         record_expert,
         record_expert_from_starts,
+        road_file,
         save_dataset,
     )
+
+    def load_road(name: str) -> Track:
+        path = DEFAULT_TRACKS_DIR / f"{name}.json"
+        if not path.is_file():
+            raise ValueError(f"unknown track {name!r}")
+        return Track.from_json(path)
+
+    def named_roads() -> list[Track]:
+        """--track, or --tracks (a folder name means every road in it, sorted)."""
+        if tracks is None:
+            return [load_road(track or "train_loop_01")]
+        names = [n.strip() for n in tracks.split(",") if n.strip()]
+        if len(names) == 1 and (DEFAULT_TRACKS_DIR / names[0]).is_dir():
+            folder = names[0]
+            names = sorted(
+                f"{folder}/{p.stem}" for p in (DEFAULT_TRACKS_DIR / folder).glob("*.json")
+            )
+        if not names:
+            raise ValueError(f"no roads in --tracks {tracks!r}")
+        return [load_road(name) for name in names]
 
     try:
         if teacher not in ("expert", "network"):
@@ -571,15 +601,18 @@ def demo_record(
             raise ValueError("--run and --unit need --teacher network")
         if teacher == "network" and starts_from is not None:
             raise ValueError("--starts-from is only for the expert")
-        path = DEFAULT_TRACKS_DIR / f"{track}.json"
-        if not path.is_file():
-            raise ValueError(f"unknown track {track!r}")
+        if track is not None and tracks is not None:
+            raise ValueError("give either --track (one road) or --tracks (several), not both")
         if match_frames and starts_from is None:
             raise ValueError("--match-frames needs --starts-from")
         if starts_from is not None:
             source = DemoDataset.load(find_dataset(out_dir, starts_from))
+            if track is None and tracks is None:  # the source's own roads
+                roads = [Track.from_json(road_file(n, DEFAULT_TRACKS_DIR)) for n in source.roads]
+            else:
+                roads = named_roads()
             dataset = record_expert_from_starts(
-                Track.from_json(path),
+                roads,
                 source,
                 match_frames=match_frames,
                 target_laps=EXAM_V1.target_laps,
@@ -594,13 +627,12 @@ def demo_record(
                 "random_lateral_m": start_lateral,
                 "random_heading_rad": start_heading,
             }
+            roads = named_roads()
             if run is not None:
                 found = network_teacher(run, unit)
-                dataset = record_network(
-                    Track.from_json(path), found.network, found.source, **starts
-                )
+                dataset = record_network(roads, found.network, found.source, **starts)
             else:
-                dataset = record_expert(Track.from_json(path), **starts)
+                dataset = record_expert(roads, **starts)
         folder = save_dataset(dataset, out_dir, tag, provenance=_git_info())
     except (ValueError, FileNotFoundError) as exc:
         typer.echo(str(exc), err=True)
@@ -611,6 +643,8 @@ def demo_record(
         outcomes[episode["status"]] = outcomes.get(episode["status"], 0) + 1
     size = sum(p.stat().st_size for p in folder.iterdir())
     typer.echo(f"dataset folder: {folder.as_posix()}")
+    if len(dataset.roads) > 1:
+        typer.echo(f"roads: {len(dataset.roads)} ({', '.join(dataset.roads)}), dataset v2")
     typer.echo(
         f"frames: {dataset.n_frames:,} from {len(meta['episodes'])} episodes "
         f"({', '.join(f'{n} {s}' for s, n in sorted(outcomes.items()))}); {size / 1e6:.1f} MB"
@@ -661,6 +695,8 @@ def demo_merge(
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=2) from None
     typer.echo(f"dataset folder: {folder.as_posix()}")
+    if len(merged.roads) > 1:
+        typer.echo(f"roads: {len(merged.roads)} ({', '.join(merged.roads)}), dataset v2")
     typer.echo(
         f"frames: {merged.n_frames:,} from {len(merged.meta['episodes'])} episodes "
         f"of {len(sources)} datasets"

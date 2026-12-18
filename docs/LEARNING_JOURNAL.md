@@ -3695,3 +3695,26 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   placed only after the fit was pulled to the middle of the road.
 - Open question: what several roads change in what the methods learn (S13, L5.1c); the
   checkpoint rule for multi-road runs (L5.2).
+
+### 2026-12-18 — Limitation L5.1b — Let the teacher methods (imitation, DAgger, distillation) learn on several roads
+- Concept: the data decides what a clone can learn. Behavioural cloning copies the teacher only
+  in the states the teacher visited; ten roads show the same teacher in many more bends, so a
+  good copy must have picked up the rule, not the place. Dataset v2 is the bookkeeping: every
+  episode names its road, and each road keeps its own time limit.
+- Key equation(s) in words: exam-like start k drives road k mod K, random start j road j mod K;
+  with roads A (966 m) and B (870 m), 4 exam-like and 2 random starts, starts 0, 2, 4 drive A and
+  1, 3, 5 drive B; the time limits are ceil(2 x 966 / 16) = 121 s and ceil(2 x 870 / 16) = 109 s.
+  The frame count does not care about roads: 3 frames on A and 5 on B give F = 8. DAgger: car c
+  on road c mod K, A's starts drawn before B's; 300 + 250 + 400 + 350 steps give M = 1,300.
+- What we observed: the expert over the 10 training roads gave 45,842 frames from 20 drives, all
+  finished, twice identical; imitation and DAgger on it, and DAgger collecting on all 10 roads,
+  gave identical run folders twice with one seed; the old configs gave the old code's folders.
+  A one-seed sanity check: DAgger, 10 rounds on the 10 roads, finished all 10 exam starts on
+  `train_loop_01`, a road it never drove, and 3 of 4 held-out tracks (not the hairpins); plain
+  cloning for 100 epochs crashed early everywhere, the compounding-error failure of S5a and S7.
+- Surprise or difficulty: the default server offers only the top level of `tracks/`, so the
+  Datasets map could not fetch a training road; the dataset detail now carries its map road's
+  geometry. `reproduce.py --inputs` compares re-recorded datasets with the stored ones, which is
+  why a one-road recording must stay a dataset v1 byte for byte.
+- Open question: whether several roads make the teacher methods more general than one road, and
+  whether DAgger's lead over cloning holds over seeds (S13, L5.1c).

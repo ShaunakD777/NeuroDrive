@@ -285,17 +285,22 @@ class TrackLibrary:
 
     def geometry(self, name: str) -> TrackGeometry:
         """Everything the browser needs to draw a track (see :class:`TrackGeometry`)."""
-        track = self.get(name)
-        return TrackGeometry(
-            name=track.name,
-            split=track.split,  # type: ignore[arg-type]
-            width=track.width,
-            length=round(track.length, 3),
-            start_s0=track.start_s0,
-            centerline=np.round(track.points, 2).tolist(),
-            left=np.round(track.left, 2).tolist(),
-            right=np.round(track.right, 2).tolist(),
-        )
+        return track_geometry(self.get(name))
+
+
+def track_geometry(track: Track) -> TrackGeometry:
+    """Everything the browser needs to draw ``track`` (see :class:`TrackGeometry`; also the
+    Datasets tab's map road, limitation L5.1b)."""
+    return TrackGeometry(
+        name=track.name,
+        split=track.split,  # type: ignore[arg-type]
+        width=track.width,
+        length=round(track.length, 3),
+        start_s0=track.start_s0,
+        centerline=np.round(track.points, 2).tolist(),
+        left=np.round(track.left, 2).tolist(),
+        right=np.round(track.right, 2).tolist(),
+    )
 
 
 class LiveSession:

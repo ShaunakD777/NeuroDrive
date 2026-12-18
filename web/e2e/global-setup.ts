@@ -116,8 +116,11 @@ function hasCompletedPPO(): boolean {
 // `nd demo-record` unless one is there. The expert is deterministic, so it is always the same.
 // A second one for the comparator (6.2 follow-up): the same 10 starts plus 2 seeded random starts
 // (tag "e2ecmp"), so the two datasets share the track and most of their bins.
+// A third on the 10 training roads (tag "e2eroads", limitation L5.1b): the exam's 10 starts, one
+// per road, a dataset v2 for the road picker.
 export const E2E_DATASET_TAG = "e2e";
 export const E2E_COMPARE_TAG = "e2ecmp";
+export const E2E_ROADS_TAG = "e2eroads";
 const demosDir = join(repoRoot, "data", "demos");
 
 function hasDataset(tag: string): boolean {
@@ -126,14 +129,15 @@ function hasDataset(tag: string): boolean {
 }
 
 export default function globalSetup(): void {
-  for (const [tag, randomStarts] of [
-    [E2E_DATASET_TAG, "0"],
-    [E2E_COMPARE_TAG, "2"],
-  ]) {
+  for (const [tag, randomStarts, roads] of [
+    [E2E_DATASET_TAG, "0", []],
+    [E2E_COMPARE_TAG, "2", []],
+    [E2E_ROADS_TAG, "0", ["--tracks", "training"]],
+  ] as const) {
     if (hasDataset(tag)) continue;
     execFileSync(
       "uv",
-      ["run", "python", "-m", "neurodrive", "demo-record", "--teacher", "expert", "--random-starts", randomStarts, "--seed", "1", "--tag", tag],
+      ["run", "python", "-m", "neurodrive", "demo-record", "--teacher", "expert", ...roads, "--random-starts", randomStarts, "--seed", "1", "--tag", tag],
       { cwd: repoRoot, stdio: "inherit" },
     );
   }

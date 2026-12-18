@@ -423,15 +423,23 @@ export interface DagOutputReceipt {
 /**
  * Answer to ``GET /api/datasets/{id}``: the metadata as stored, the 2 label histograms
  * (steer, throttle), the 7 observation histograms (observation v1 order) and the map.
+ *
+ * Since api v1.36 (limitation L5.1b, ADR-108): ``tracks``, the dataset's roads; ``map_track``,
+ * the road the map shows (``?track=<road>``, the first road without it), whose frames alone
+ * are on the map; ``map_geometry``, that road to draw it on (null when its file is not under
+ * ``tracks/``).
  */
 export interface DatasetDetail {
   dataset_id: string;
   labels: DatasetHistogram[];
   map: DatasetMap;
+  map_geometry: TrackGeometry | null;
+  map_track: string;
   meta: {
     [k: string]: unknown;
   };
   observations: DatasetHistogram[];
+  tracks: string[];
 }
 /**
  * One quantity's histogram (``experiment/dataset_view.py``).
@@ -457,8 +465,9 @@ export interface DatasetHistogram {
   name: string;
 }
 /**
- * Every ``stride``-th frame of a dataset, for the track map: its position (metres, 2
- * decimals), its steer and throttle label (4 decimals) and its episode number.
+ * Every ``stride``-th frame of a dataset driven on the map's road, for the track map: its
+ * position (metres, 2 decimals), its steer and throttle label (4 decimals) and its episode
+ * number.
  */
 export interface DatasetMap {
   episode: number[];
@@ -467,6 +476,24 @@ export interface DatasetMap {
   throttle: number[];
   x: number[];
   y: number[];
+}
+/**
+ * Answer to ``GET /api/tracks/{name}``: what the browser needs to draw a track.
+ *
+ * ``centerline``, ``left`` and ``right`` are closed loops of [x, y] points in metres, rounded to
+ * 2 decimals, about 1 m apart (the first point is not repeated at the end). ``left`` and
+ * ``right`` are the road edges as seen when driving along the centreline. ``length`` is the loop
+ * length and ``start_s0`` the arc length of the start line.
+ */
+export interface TrackGeometry {
+  centerline: number[][];
+  left: number[][];
+  length: number;
+  name: string;
+  right: number[][];
+  split: "train" | "validation" | "heldout";
+  start_s0: number;
+  width: number;
 }
 
 /**
@@ -515,11 +542,13 @@ export interface DatasetSummary {
   tag: string;
   teacher: string;
   track: string;
+  tracks: string[];
 }
 
 /**
- * Every ``stride``-th frame of a dataset, for the track map: its position (metres, 2
- * decimals), its steer and throttle label (4 decimals) and its episode number.
+ * Every ``stride``-th frame of a dataset driven on the map's road, for the track map: its
+ * position (metres, 2 decimals), its steer and throttle label (4 decimals) and its episode
+ * number.
  */
 export interface DatasetMap {
   episode: number[];
@@ -556,6 +585,7 @@ export interface DatasetSummary {
   tag: string;
   teacher: string;
   track: string;
+  tracks: string[];
 }
 
 /**

@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-API_VERSION = "v1.35"
+API_VERSION = "v1.36"
 
 
 class WireModel(BaseModel):
@@ -1258,7 +1258,8 @@ class DatasetSummary(WireModel):
     dataset_id: str
     teacher: str
     tag: str
-    track: str
+    track: str  # the first road (the only one of a dataset v1)
+    tracks: list[str]  # every road (api v1.36, limitation L5.1b)
     created_at: str
     demo_frames: int
     episodes: int
@@ -1297,8 +1298,9 @@ class DatasetHistogram(WireModel):
 
 
 class DatasetMap(WireModel):
-    """Every ``stride``-th frame of a dataset, for the track map: its position (metres, 2
-    decimals), its steer and throttle label (4 decimals) and its episode number."""
+    """Every ``stride``-th frame of a dataset driven on the map's road, for the track map: its
+    position (metres, 2 decimals), its steer and throttle label (4 decimals) and its episode
+    number."""
 
     stride: int
     x: list[float]
@@ -1310,13 +1312,21 @@ class DatasetMap(WireModel):
 
 class DatasetDetail(WireModel):
     """Answer to ``GET /api/datasets/{id}``: the metadata as stored, the 2 label histograms
-    (steer, throttle), the 7 observation histograms (observation v1 order) and the map."""
+    (steer, throttle), the 7 observation histograms (observation v1 order) and the map.
+
+    Since api v1.36 (limitation L5.1b, ADR-108): ``tracks``, the dataset's roads; ``map_track``,
+    the road the map shows (``?track=<road>``, the first road without it), whose frames alone
+    are on the map; ``map_geometry``, that road to draw it on (null when its file is not under
+    ``tracks/``)."""
 
     dataset_id: str
     meta: dict[str, Any]
     labels: list[DatasetHistogram]
     observations: list[DatasetHistogram]
     map: DatasetMap
+    tracks: list[str]
+    map_track: str
+    map_geometry: TrackGeometry | None
 
 
 class EvolutionView(WireModel):
