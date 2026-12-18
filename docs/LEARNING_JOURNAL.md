@@ -3452,3 +3452,19 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   number. 21 % of steer misses had no jump, so H14 missed narrowly.
 - Open question: should the what-if panel's backward reading use the slopes at both ends? It
   needs one more table per step and would remove most of the error.
+
+### 2026-12-18 — Limitations Phase 2 complete (tag `limitations-phase-2`)
+- What was cleared: ✅ 4 · ◑ 0 · ✗ 0 · ⏸ 1. He initialisation (ADR-101) and one study, S2c, in
+  three parts: S2a's 2,000 random brains with nine kinds of activation and starting weights, their
+  wiring read at every step of the drive, and the straight-line breakdown checked on every window
+  of every drive. L2.1 (training with and without the heading-error input) was deferred by the
+  user's decision to limitations Phase 5, after L5.2, which gives it a better checkpoint rule.
+- What was learned: S2a's main findings were not accidents of tanh, of the moment read or of four
+  cars. Whether a random brain drives forward is a coin flip for every kind; its wiring is a fixed
+  trait (82 % never change a sign over the drive); the breakdown is right within 0.06 for 97.8 %
+  of one-second windows. What does depend on the kind is how hard brains steer and how soon they
+  crash, and sigmoid brains hardly react to the side rays at all.
+- Conclusions changed: none overturned; S2a gained three dated follow-up lines; `FINAL.md` needs
+  no note (its S2a line is confirmed).
+- Open questions: L2.1; whether ReLU/He brains survive by something other than good wiring (only
+  5 long drivers); whether the what-if panel should use the slopes at both ends.
