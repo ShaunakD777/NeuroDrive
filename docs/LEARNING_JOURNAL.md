@@ -3515,6 +3515,114 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   fine in the toy lab, while it solved only 2 seeds.
 - Open question: do the solved networks classify points off the arms sensibly, or only along them?
 
+### 2026-12-18 — Limitation L4.1 — Give RMSProp smaller learning rates, down to 0.0001
+- Concept: the travel budget of a step-size-bounded optimiser. RMSProp moves each weight by about
+  η per step whatever the gradient, so in T steps a weight travels at most about T · η; too large
+  a rate hovers around the minimum, too small a rate never arrives.
+- Key equation(s) in words: v ← ρv + (1 − ρ)g², step = η g / (√v + ε). A steady gradient gives
+  v → g² and a step of η. In 3,000 steps: at most 3 (η 0.001), 0.9 (0.0003), 0.3 (0.0001).
+- What we observed: S3 reproduced (80 runs). RMSProp's median final loss: 0.0073 (0.0001), 0.0021
+  (0.0003), 0.0018 (0.001), 0.0026 (0.003): the best stays 0.001, now inside the grid. S3's ranking
+  stands on the test seeds: Adam, Momentum, RMSProp (3 times better than SGD), SGD.
+- Surprise or difficulty: I expected 0.0003 to win by hovering closer; it arrived (epoch 946) but
+  improved too slowly afterwards. What keeps RMSProp behind Adam is direction, not step size.
+- Open question: would RMSProp with a decaying rate (L4.2) close the gap to Adam?
+
+### 2026-12-18 — Limitation L4.2 — Add learning-rate decay and weight decay
+- Concept: the learning rate as a schedule, and regularisation as a pull towards zero. A rate that
+  falls over time can take big steps early and still settle; weight decay shrinks every weight a
+  little each step, so only weights the data keeps pushing stay large.
+- Key equation(s) in words: η_t = η₀ · 2^(−(t − 1)/h): with η₀ 0.01 and h 1,000, steps 1, 1,001
+  and 2,001 use 0.01, 0.005 and 0.0025. Decoupled weight decay: θ ← θ − (the optimiser's step) −
+  η_t λ θ; θ = 2, gradient 0, η 0.1, λ 0.5 → 1.9, then 1.805 (a factor 0.95 a step).
+- What we observed: both now exist for every optimiser and every config (ADR-103), switched off by
+  default, so every old run and config is unchanged (S3 reproduced, 50 runs). On sine, decay turned
+  RMSProp's hovering at 0.1 (0.036) into 0.000015, 100 times below its best fixed rate and near
+  Adam's best; it rescued rates up to 1 but not 3. On S3's overfitting network, λ = 0.1 and 1 cut
+  the final validation loss from 0.097 to 0.059 and 0.050.
+- Surprise or difficulty: decay never helped at a rate that was already the best, not even Adam's:
+  all four were still descending at epoch 3,000, so a smaller rate only slowed them. And λ = 0.01
+  did nothing to overfitting: the pull must be big enough to change the weights noticeably.
+- Open question: why does RMSProp free its pinned units after a too-large start while Adam does not?
+  Our guess is Adam's first moment averaging the pinned units' tiny, noisy gradients to zero.
+
+### 2026-12-18 — Limitation L4.3 — Repeat S3 on a second task and network, with a larger validation set
+- Concept: a measure can stop measuring what you care about. A sigmoid output's MSE keeps falling
+  after every point is right, so "lowest final loss" can rank confidence instead of learning; and a
+  small validation set measures overfitting with an error as big as the effect.
+- Key equation(s) in words: the standard error of a mean of n squared errors is their standard
+  deviation over √n: with noise σ² = 0.04, about 0.057 / √16 = 0.014 (35 % of 0.04) on 16 points,
+  0.057 / √192 = 0.004 (10 %) on 192.
+- What we observed: on two spirals the order by final loss was RMSProp, Adam, Momentum, SGD, not
+  S3's; but the top three all solved 10 of 10 seeds and every held-out point, and RMSProp led only
+  because its output sums were twice as large. Adam was fastest and usable over the widest range;
+  SGD solved half. The best rates moved up 10 to 100 times from sine. With 192 validation points
+  the big network overfit in 10 of 10 seeds (16 points had said 8): two seeds had hidden it behind
+  an accidental late best epoch.
+- Surprise or difficulty: RMSProp's patchy rates (0.01 and 0.1 work, 0.03 between them does not)
+  and a final loss of 10⁻¹⁰ that means nothing more than "very sure".
+- Open question: why does RMSProp fail at 0.03 on spirals while succeeding at 0.01 and 0.1?
+
+### 2026-12-18 — Limitation L4.4 — Run the PyTorch cross-check automatically on GitHub
+- Concept: continuous integration, and making a check fail loudly. A check that runs only by hand
+  is skipped exactly when it is needed; one that runs on every push but can pass by skipping
+  itself is no better.
+- Key equation(s) in words: none new; the pass rule stays |ours − torch| ≤ 10⁻¹² + 10⁻¹⁰ |torch|.
+- What we observed: the new job passed in a fresh Linux container in 39 s (96 gradient, 8
+  optimiser, 8 training cases); with PyTorch missing its test step failed, and with Adam's bias
+  correction off by one step four Adam cases disagreed and the job failed. Running the whole Python
+  job on Linux as well found one of my new guard tests failing there: a 3,000-epoch Adam run's 4th
+  digit differs between Windows and Linux.
+- Surprise or difficulty: GitHub's default shell runs `bash -e` without `pipefail`, so
+  `pytest | tee` would have passed even when pytest failed; and PyTorch cannot run on the
+  development machine at all (Smart App Control blocks its DLLs), so the container is the only way
+  to run the check here.
+- Open question: none.
+
+### 2026-12-18 — Limitation L4.5 — Extend the cross-check to minibatches and the explanation maths
+- Concept: an independent oracle. Our own tests check backprop against our own forward pass, so a
+  mistake shared by both could hide; PyTorch's autograd is a second, separately written
+  implementation of the same derivatives, and agreement to 15 digits rules that out.
+- Key equation(s) in words: the what-if prediction f(x) + J (x' − x) is the output plus a
+  Jacobian-vector product, which PyTorch computes directly (`jvp`); PyTorch's ExponentialLR with
+  γ = 2^(−1/h) gives η₀ γ^(t−1), our half-life.
+- What we observed: every new case matched to 1.8·10⁻¹⁵ (decay 1.2·10⁻¹⁴): 8 minibatch runs fed
+  our loader's very batches, 96 random layered networks and 20 random DAGs (813 wires) for the
+  explanations, 8 decay cases. Feeding the same batches backwards misses by 0.06, and decaying
+  Adam's new instead of its old weights by 0.00014: the check sees both.
+- Surprise or difficulty: Momentum's and RMSProp's weight decay cannot be compared: PyTorch adds
+  λθ to the gradient for them (coupled), which their momentum and scaling then reshape.
+- Open question: none.
+
+### 2026-12-18 — Limitation L4.6 — Offer a class-balanced validation split
+- Concept: a stratified (class-balanced) split holds back the same share of each class, so the
+  validation and training sets keep the whole dataset's class mix.
+- Key equation(s) in words: with n_c examples of class c and share f, hold back
+  v_c = round(f · n_c) of class c. XOR (two 0s, two 1s), f = 0.5: one of each.
+- What we observed: the random XOR split with seed 4 held back both 0s, leaving no 0 to learn
+  from; the balanced one holds back one of each for every seed tried (0-99). Reusing the random
+  split's shuffle (take each class's rows in the shuffle's order) needs no new random numbers,
+  and the default `random` gives every old split unchanged.
+- Surprise or difficulty: per-class rounding can differ from the whole set's: XOR with f = 0.25
+  is round(0.25 · 4) = 1 example at random, but round(0.5) = 0 per class, so nothing is held back
+  (refused).
+- Open question: none.
+
+### 2026-12-18 — Limitation L4.7 — Compare runs: optimiser and rate, faster loads, touch zoom
+- Concept: curve thinning. A screen cannot show more x positions than it has pixel columns, so
+  per column the first, lowest, highest and last point draw the same picture; and a two-finger
+  pinch is a zoom by the ratio of finger distances around their midpoint.
+- Key equation(s) in words: pinch scale s' = s · |a1 − b1| / |a0 − b0|; the world point under the
+  first midpoint stays under the current one. Example: fingers 100 px apart spread to 200 px,
+  scale 2 → 4, centre unchanged.
+- What we observed: with S3's 20 runs of 5,000 epochs, the browser's part of loading fell from
+  81 to 28 ms and a hover from 50 to 31 ms, but the whole load only from 791 to 728 ms: about
+  0.7 s is the server building and sending a 1.9 MB answer, which this task did not touch.
+- Surprise or difficulty: the "seconds to load" of the old report were mostly the server; and
+  rebuilding every path on each hover cost more than drawing it.
+- Open question: should the compare answer itself be smaller (a server-side `max_points`, the
+  rejected option D8 B), if comparisons grow beyond 20 runs?
+
 ### 2026-12-18 — Limitations Phase 2 complete (tag `limitations-phase-2`)
 - What was cleared: ✅ 4 · ◑ 0 · ✗ 0 · ⏸ 1. He initialisation (ADR-101) and one study, S2c, in
   three parts: S2a's 2,000 random brains with nine kinds of activation and starting weights, their
@@ -3544,3 +3652,21 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   text stays); S2b gained three dated follow-up lines; the two-spirals default changed.
 - Open questions: tanh with the same long budget; why single-example steps stop deep sigmoid on
   XOR; two spirals judged off the arms.
+
+### 2026-12-18 — Limitations Phase 4 complete (tag `limitations-phase-4`)
+- What was cleared: ✅ 7 · ◑ 0 · ✗ 0 · ⏸ 0. One study, S3b, in three parts (RMSProp's smaller
+  rates, learning-rate and weight decay, a second task with 192 validation points); decay settings
+  for every optimiser (ADR-103); a class-balanced split (ADR-104); the PyTorch cross-check in CI
+  and extended to minibatches, the explanation maths and decay; Compare-runs labels, curve
+  thinning and pinch zoom.
+- What was learned: S3's ranking holds on a second task and with a fair grid for RMSProp. Decay is
+  a repair for a rate that is too large at the end of training, not a free improvement; weight
+  decay curbs overfitting only when strong enough, and never finds a better fit than the best
+  epoch. A loss ranking among classifiers that are already right measures confidence. And a
+  check that runs by itself is worth more than one that waits to be remembered.
+- Conclusions changed: S3's "too large a rate spoils every run" is refined (a dated note in
+  `FINAL.md`; the old text stays); S3 gained dated follow-up lines.
+- Also fixed while finishing: a car exactly on a wall corner read as −0.0 by one sensor search and
+  +0.0 by the other (pre-existing, found by Hypothesis; now always +0.0).
+- Open questions: decay settings for the driving learners (L6.4, L9.3); a smaller compare answer
+  from the server for large comparisons.

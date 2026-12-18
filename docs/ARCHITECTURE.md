@@ -90,7 +90,8 @@ neurodrive/
 ├─ .gitignore / .gitattributes   what never enters git; consistent line endings
 ├─ .env.example                  placeholder names for any future secret (real .env is ignored)
 ├─ .pre-commit-config.yaml       secret scan, key detection, large files, ruff (task 0.6)
-├─ .github/workflows/ci.yml      lint + tests + secret scan on every push (task 0.6)
+├─ .github/workflows/ci.yml      lint + tests + secret scan on every push (task 0.6); the PyTorch
+│                                cross-check of reference/ with pinned CPU wheels (limitation L4.4)
 ├─ .claude/                      project slash commands + settings (committed); settings.local.json ignored
 ├─ pyproject.toml                Python package + deps (uv)
 ├─ configs/                      YAML experiment configs (one per method/study)
@@ -539,14 +540,27 @@ training:
   loss: mse                # mse | huber (default mse)
   batch_size: null         # null = full batch (default), else >= 1
   val_fraction: 0.0        # in [0, 1) (default 0)
+  val_split: random        # random | balanced (xor, two_spirals; val_fraction > 0) (L4.6, ADR-104)
 optimizer:                 # required; name and learning_rate (> 0) are required
   name: sgd                # sgd | momentum (beta) | rmsprop (rho, eps) | adam (beta1, beta2, eps)
   learning_rate: 0.05
+  lr_half_life: null       # any optimizer: null (constant) or h > 0 steps (L4.2, ADR-103)
+  weight_decay: 0.0        # any optimizer: λ >= 0, decoupled (L4.2, ADR-103)
 ```
 
 Only the named optimizer's own settings are allowed; their defaults are those of `core/optim`
-(momentum β 0.9; RMSProp ρ 0.9, ε 1e-8; Adam β₁ 0.9, β₂ 0.999, ε 1e-8). A run folder's
-`config.yaml` holds the *resolved* config (this format, every default written out), so
+(momentum β 0.9; RMSProp ρ 0.9, ε 1e-8; Adam β₁ 0.9, β₂ 0.999, ε 1e-8). Since limitation L4.2
+(ADR-103) every optimizer section, here and in every other method's config (imitation, DAgger, ES,
+REINFORCE, actor-critic, PPO and its critic), also takes `lr_half_life` h (the rate of step t is
+η · 2^(−(t − 1)/h); null, the default, keeps it constant) and `weight_decay` λ (after the
+optimizer's own update every weight and bias also moves by −η_t · λ · θ, θ its value before the
+step; 0, the default, is none); `core/optim/decay.py` applies both around any optimizer's step.
+Since limitation L4.6 (ADR-104) `training.val_split: balanced` holds back round(f · n_c) examples
+of every class c instead of round(f · N) at random (`learn/supervised/datasets.train_val_split`);
+it is refused for the regression tasks and with `val_fraction` 0.
+A run folder's `config.yaml` holds the *resolved* config (this format, every default written out,
+except these three, which are written only when switched on, so a run without them stores what it
+stored before them), so
 `nd train --config runs/<id>/config.yaml` re-creates the run. Toy run folders written before task
 4.6b hold the learner's flat `ToyConfig` dictionary; they are still read (converted on load).
 `nd train --config FILE [--seed S] [--tag T] [--epochs E] [--runs-dir D]` overrides `seed`, `tag`
@@ -1299,7 +1313,12 @@ runs were left out. One task per chart: ticking a group of another task (`taskOf
 DAgger are one task) starts a new comparison, with a notice. The run list is kept for the session
 (module-level) and fetched again when the tool opens. There is no grouping by study: `GET runs`
 has no `study` field. `CompareChart` keeps its end labels inside the plot (`spreadLabels`) and
-leaves them out under 420 px of chart width, where the legend names the groups. **Training**
+leaves them out under 420 px of chart width, where the legend names the groups. Since limitation
+L4.7 the legend also names each group's optimiser and rate ("adam η 0.01", with the half-life and λ
+when on), read from its first run's config (`GET /api/runs/{id}`, once per run and session,
+`optimizerLabel`), and every curve is thinned for drawing to the first, lowest, highest and last
+point of each pixel column (`thinIndices`), its paths built once per answer, not on every hover.
+**Training**
 (`TrainingRuns.tsx`): the launch form on `Field` / `Select` and the run cards (4 columns: chip,
 progress bar p = min(1, units done / budget) that shimmers while the run trains, units, Stop)
 beside the watched run (8: four stats, the `LiveChart`, the exam table). Until a run is picked

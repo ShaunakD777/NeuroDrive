@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from neurodrive.core.optim import OPTIMIZER_SETTINGS, OPTIMIZERS
+from neurodrive.core.optim import DECAY_SETTINGS, OPTIMIZER_SETTINGS, OPTIMIZERS, with_decay
 from neurodrive.experiment.config import (
     OPTIMIZER_SECTIONS,
     ConfigError,
@@ -77,11 +77,15 @@ def test_optimizer_sections_match_the_optimizers():
     assert set(OPTIMIZER_SECTIONS) == set(OPTIMIZERS)
     for name, section in OPTIMIZER_SECTIONS.items():
         fields = section.model_fields
-        settings = set(fields) - {"name", "learning_rate"}
+        settings = set(fields) - {"name", "learning_rate"} - set(DECAY_SETTINGS)
         assert settings == set(OPTIMIZER_SETTINGS[name])
         params = inspect.signature(OPTIMIZERS[name]).parameters
         for s in settings:
             assert fields[s].default == params[s].default
+        # Every section also has the two decay settings, with with_decay's defaults (ADR-103).
+        decay = inspect.signature(with_decay).parameters
+        assert fields["lr_half_life"].default == decay["half_life"].default
+        assert fields["weight_decay"].default == decay["weight_decay"].default
 
 
 @pytest.mark.parametrize(
@@ -140,6 +144,69 @@ def test_resolved_round_trips_through_yaml():
     assert list(data) == ["method", "task", "seed", "tag", "network", "training", "optimizer"]
 
 
+def test_decay_settings_reach_the_learner_and_the_run_folder():
+    """ADR-103: lr_half_life and weight_decay pass through when on and are left out when off."""
+    opt = {"name": "adam", "learning_rate": 0.01, "lr_half_life": 500, "weight_decay": 0.001}
+    config = parse_config(minimal(optimizer=opt))
+    toy = to_toy_config(config)
+    assert toy.optimizer_settings == {
+        "beta1": 0.9,
+        "beta2": 0.999,
+        "eps": 1e-8,
+        "lr_half_life": 500.0,
+        "weight_decay": 0.001,
+    }
+    data = yaml.safe_load(yaml.safe_dump(resolved(config), sort_keys=False))
+    assert data["optimizer"]["lr_half_life"] == 500 and data["optimizer"]["weight_decay"] == 0.001
+    assert parse_config(data) == config
+    assert to_toy_config(parse_config(resolved_from_toy_config(toy))) == toy
+    # Only one of the two on: the other stays out of both.
+    one = parse_config(
+        minimal(optimizer={"name": "sgd", "learning_rate": 1.0, "weight_decay": 0.1})
+    )
+    assert to_toy_config(one).optimizer_settings == {"weight_decay": 0.1}
+    assert "lr_half_life" not in resolved(one)["optimizer"]
+    # Off written out explicitly is the same config as not written.
+    off = {"name": "sgd", "learning_rate": 1.0, "lr_half_life": None, "weight_decay": 0.0}
+    assert resolved(parse_config(minimal(optimizer=off))) == resolved(parse_config(minimal()))
+    bad = {"name": "sgd", "learning_rate": 1.0, "lr_half_life": 0, "weight_decay": -1}
+    found = problems(minimal(optimizer=bad))
+    assert any("lr_half_life" in p for p in found) and any("weight_decay" in p for p in found)
+
+
+def test_val_split_reaches_the_learner_and_the_run_folder_only_when_balanced():
+    """ADR-104: training.val_split passes through; the run folder stores it only when balanced."""
+    balanced = minimal(training={"epochs": 10, "val_fraction": 0.5, "val_split": "balanced"})
+    config = parse_config(balanced)
+    toy = to_toy_config(config)
+    assert (toy.val_split, toy.val_fraction) == ("balanced", 0.5)
+    data = yaml.safe_load(yaml.safe_dump(resolved(config), sort_keys=False))
+    assert data["training"]["val_split"] == "balanced"
+    assert parse_config(data) == config
+    assert to_toy_config(parse_config(resolved_from_toy_config(toy))) == toy
+    random = parse_config(minimal(training={"epochs": 10, "val_split": "random"}))
+    assert "val_split" not in resolved(random)["training"]
+    assert resolved(random) == resolved(parse_config(minimal(training={"epochs": 10})))
+    regression = minimal(task="sine", network={"layer_sizes": [1, 16, 1]})
+    regression["training"] = {"epochs": 10, "val_fraction": 0.25, "val_split": "balanced"}
+    assert any("class labels" in p for p in problems(regression))
+    assert any(
+        "val_fraction > 0" in p
+        for p in problems(minimal(training={"epochs": 10, "val_split": "balanced"}))
+    )
+    assert any(
+        "val_split" in p
+        for p in problems(minimal(training={"epochs": 10, "val_split": "stratified"}))
+    )
+
+
+@pytest.mark.parametrize("name", ["es", "imitation", "dagger", "reinforce", "actor_critic", "ppo"])
+def test_shipped_driving_configs_store_no_decay_settings(name):
+    """Every shipped config resolves without the two keys: old and new run folders agree."""
+    text = yaml.safe_dump(resolved(load_config(CONFIGS / f"{name}.yaml")))
+    assert "lr_half_life" not in text and "weight_decay" not in text
+
+
 @pytest.mark.parametrize("task", sorted(DEFAULTS))
 def test_resolved_from_toy_config_is_the_inverse(task):
     toy = ToyConfig.for_task(task, optimizer="momentum", optimizer_settings={"beta": 0.5})
@@ -148,7 +215,7 @@ def test_resolved_from_toy_config_is_the_inverse(task):
 
 def test_phase3_flat_run_configs_still_read():
     flat = ToyConfig.for_task("sine", learning_rate=0.1, tag="old").to_dict()
-    for key in ("optimizer", "optimizer_settings", "batch_size", "val_fraction"):
+    for key in ("optimizer", "optimizer_settings", "batch_size", "val_fraction", "val_split"):
         del flat[key]
     expected = ToyConfig.for_task("sine", learning_rate=0.1, tag="old")
     assert toy_config_from_run(flat) == expected

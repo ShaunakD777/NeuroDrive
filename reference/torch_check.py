@@ -9,7 +9,7 @@ weights with hand-written optimizers (core/optim). PyTorch computes the same gra
 *automatic differentiation* (it records the forward pass and applies the chain rule itself) and has
 its own SGD, Momentum, RMSprop and Adam. If both agree on many random cases, our maths and our
 conventions (MSE without a 1/2, Huber with one, PyTorch-style momentum, epsilon after the square
-root) are right. Four groups of checks:
+root) are right. Seven groups of checks:
 
 1. Gradients: every hidden activation x every output activation x three losses x two batch shapes
    (96 random networks): the loss, the output, dL/dW, dL/db and dL/d(inputs).
@@ -19,14 +19,27 @@ root) are right. Four groups of checks:
    loop that starts from the same weights and data; the loss of every epoch and the final weights.
    Over 200 epochs RMSProp amplifies rounding differences (see TRAIN_EPOCHS_RMSPROP); that drift
    is printed for information next to the drift between two orderings of our own RMSProp.
-4. Negative controls: two deliberately wrong optimizers (Adam without bias correction, RMSProp
-   with epsilon inside the square root) must FAIL check 2, or the check could not see a mistake.
+4. Minibatch training (limitation L4.5): a ToyLearner with minibatches (sine B = 16, xor B = 1)
+   against a PyTorch loop fed exactly the batches our loader dealt, in the same order; the full
+   training loss before every epoch and the final weights.
+5. Explanations (L4.5): the sensitivity table (explain/sensitivity.py) of the outputs and of a
+   hidden layer against PyTorch's Jacobian; the contributions' receipt (explain/contributions.py)
+   against PyTorch's weighted sums; the straight-line prediction f(x) + J (x' - x) of the what-if
+   breakdown against PyTorch's Jacobian-vector product; the DAG sensitivity (explain/dag.py) of
+   random networks with skip wires against autograd through the same DAG built in PyTorch.
+6. Decay (L4.2, ADR-103): the rate halving every h steps against torch.optim.lr_scheduler's
+   ExponentialLR with gamma = 2^(-1/h), for every optimizer; weight decay against SGD's
+   weight_decay (the same as ours for plain SGD) and AdamW; both together.
+7. Negative controls: deliberately wrong versions must FAIL their check, or the check could not
+   see a mistake: Adam without bias correction and RMSProp with epsilon inside the square root
+   (group 2), minibatches fed to PyTorch in another order (group 4), and Adam's weight decay
+   applied to the new instead of the old weights (group 6).
 
 Pass rule (NumPy's allclose): |ours - torch| <= ATOL + RTOL * |torch| for every number, in
 float64 (about 16 significant digits), so only rounding differences are allowed. The exit code is
 0 only when every check passes and every control fails.
 
-This folder may import PyTorch; nothing under src/ may import it or this folder (ADR-002,
+This folder may import PyTorch; nothing under src/ may import it or this folder (ADR-006,
 tests/test_from_scratch.py).
 """
 
@@ -40,6 +53,7 @@ import torch.nn.functional as F
 
 from neurodrive.core.losses import huber, huber_grad, mse, mse_grad
 from neurodrive.core.nn.backward import backward
+from neurodrive.core.nn.dag import DagNetwork, dag_forward
 from neurodrive.core.nn.forward import forward
 from neurodrive.core.nn.init import init_network
 from neurodrive.core.nn.network import Network
@@ -47,8 +61,12 @@ from neurodrive.core.nn.spec import NetworkSpec
 from neurodrive.core.optim import make_optimizer
 from neurodrive.core.optim.adam import Adam
 from neurodrive.core.optim.base import params_of
+from neurodrive.core.optim.decay import DecayedOptimizer
 from neurodrive.core.optim.rmsprop import RMSProp
 from neurodrive.core.rng import child_rng, make_rng
+from neurodrive.explain.contributions import layer_contributions
+from neurodrive.explain.dag import dag_sensitivity
+from neurodrive.explain.sensitivity import sensitivity
 from neurodrive.learn.supervised.train_toy import ToyConfig, ToyLearner
 
 RTOL = 1e-10  # allowed gap relative to PyTorch's number
@@ -355,7 +373,306 @@ def rounding_sensitivity(task: str) -> tuple[float, float]:
     return to_torch, to_twin
 
 
-# --- 4. Negative controls -------------------------------------------------------------------
+# --- 4. Minibatch training (L4.5) -----------------------------------------------------------
+
+MINIBATCH = {"sine": 16, "xor": 1}  # sine: 128 / 16 = 8 steps an epoch; xor: 4 steps
+MINIBATCH_STEPS = 200  # about as many steps as the full-batch training checks
+MINIBATCH_STEPS_RMSPROP = 20  # RMSProp amplifies rounding (TRAIN_EPOCHS_RMSPROP)
+
+
+class RecordingLoader:
+    """Our loader, unchanged, but keeping a copy of every batch it deals, in order."""
+
+    def __init__(self, loader) -> None:
+        self.loader = loader
+        self.shuffle = loader.shuffle
+        self.batches: list[list[tuple[np.ndarray, np.ndarray]]] = []
+
+    def __len__(self) -> int:
+        return len(self.loader)
+
+    def __iter__(self):
+        epoch = []
+        self.batches.append(epoch)
+        for xb, yb in self.loader:
+            epoch.append((xb.copy(), yb.copy()))
+            yield xb, yb
+
+
+def minibatch_epochs(task: str, optimizer: str) -> int:
+    steps = MINIBATCH_STEPS_RMSPROP if optimizer == "rmsprop" else MINIBATCH_STEPS
+    per_epoch = -(-{"sine": 128, "xor": 4}[task] // MINIBATCH[task])
+    return max(1, steps // per_epoch)
+
+
+def minibatch_pair(task: str, optimizer: str, reverse: bool = False) -> list:
+    """Train a minibatch ToyLearner, then a PyTorch loop from the same weights on the very
+    batches our loader dealt (``reverse``: each epoch's batches backwards, a control). Returns the
+    pairs to compare: the full training loss before every epoch, then every parameter array."""
+    epochs = minibatch_epochs(task, optimizer)
+    lr = TRAIN_RATES[optimizer]
+    config = ToyConfig.for_task(
+        task,
+        optimizer=optimizer,
+        learning_rate=lr,
+        epochs=epochs,
+        batch_size=MINIBATCH[task],
+        optimizer_settings={},
+    )
+    learner = ToyLearner(config, make_rng(TRAIN_SEED))
+    model = torch_model(learner.network)
+    recorder = RecordingLoader(learner.loader)
+    learner.loader = recorder
+    ours_losses = [learner.train_unit().metrics["loss_before"] for _ in range(epochs)]
+    reference = torch_optimizer(optimizer, list(model.parameters()), lr, {})
+    x_all, y_all = torch.from_numpy(learner.x_train), torch.from_numpy(learner.y_train)
+    torch_losses = []
+    for epoch in recorder.batches:
+        with torch.no_grad():
+            torch_losses.append(F.mse_loss(model(x_all), y_all).item())
+        for xb, yb in reversed(epoch) if reverse else epoch:
+            reference.zero_grad()
+            F.mse_loss(model(torch.from_numpy(xb)), torch.from_numpy(yb)).backward()
+            reference.step()
+    pairs = [(np.array(ours_losses), np.array(torch_losses))]
+    pairs += list(
+        zip(params_of(learner.network), [to_numpy(p) for p in model.parameters()], strict=True)
+    )
+    return pairs
+
+
+def minibatch_checks() -> list[Check]:
+    """Group 4: sine (B = 16) and xor (B = 1), each with all four optimizers."""
+    checks = []
+    for task in TRAIN_TASKS:
+        for optimizer in TRAIN_RATES:
+            diff, ok = compare(minibatch_pair(task, optimizer))
+            epochs = minibatch_epochs(task, optimizer)
+            lr, batch = TRAIN_RATES[optimizer], MINIBATCH[task]
+            label = f"{task:<5} {optimizer:<8} lr {lr:g}, B {batch}, {epochs} epochs"
+            checks.append(Check("minibatch training", label, diff, ok))
+    return checks
+
+
+# --- 5. Explanations (L4.5) -----------------------------------------------------------------
+
+EXPLAIN_LAYERS = (7, 6, 5, 2)  # a driving-shaped network: 7 sensors in, steer and throttle out
+EXPLAIN_CASES = 6  # random networks per activation pair
+
+
+def random_network(spec: NetworkSpec, rng) -> Network:
+    """Xavier weights and random biases (so no sum sits exactly at a ReLU corner)."""
+    network = init_network(spec, rng)
+    return Network(
+        spec, network.weights, [rng.uniform(-0.5, 0.5, size=b.shape) for b in network.biases]
+    )
+
+
+def layered_explanation_case(
+    network: Network, x: np.ndarray, x_tried: np.ndarray
+) -> tuple[float, bool]:
+    """Our sensitivity (outputs and first hidden layer), receipts and straight-line prediction
+    against PyTorch's Jacobian, weighted sums and Jacobian-vector product."""
+    model = torch_model(network)
+    x_t = torch.from_numpy(x)
+    pairs = []
+    # Sensitivity of the outputs and of the first hidden layer: d a / d x.
+    jac_out = torch.autograd.functional.jacobian(model, x_t)
+    jac_hidden = torch.autograd.functional.jacobian(model[:2], x_t)
+    pairs += [
+        (sensitivity(network, x), to_numpy(jac_out)),
+        (sensitivity(network, x, layer=1), to_numpy(jac_hidden)),
+    ]
+    # Receipts: every row of contributions plus the bias is the layer's weighted sum z.
+    trace = forward(network, x)
+    a = x_t
+    for layer, linear in enumerate(linear_layers(model)):
+        z_torch = linear(a)
+        ours = layer_contributions(network, trace, layer).sum(axis=1) + network.biases[layer]
+        pairs.append((ours, to_numpy(z_torch)))
+        a = model[2 * layer + 1](z_torch)
+    # The what-if breakdown's straight-line prediction for a tried observation x'.
+    ours_prediction = trace.output + sensitivity(network, x) @ (x_tried - x)
+    value, jvp = torch.autograd.functional.jvp(model, x_t, torch.from_numpy(x_tried - x))
+    pairs.append((ours_prediction, to_numpy(value + jvp)))
+    return compare(pairs)
+
+
+DAG_HIDDEN = 5
+DAG_WIRE_CHANCE = 0.6
+
+
+def random_dag(rng) -> DagNetwork:
+    """A 7 -> 2 DAG with hidden nodes 9..13 (evaluated first, in id order) and the outputs 7, 8;
+    every allowed wire (input -> hidden or output, earlier hidden -> later hidden, hidden ->
+    output) present with chance 0.6, so there are skip wires and paths of several lengths."""
+    n_in, n_out = 7, 2
+    hidden = list(range(n_in + n_out, n_in + n_out + DAG_HIDDEN))
+    nodes = hidden + list(range(n_in, n_in + n_out))
+    sources, targets = [], []
+    for k, t in enumerate(nodes):
+        for s in list(range(n_in)) + nodes[:k]:
+            if s in hidden or s < n_in:
+                if rng.uniform() < DAG_WIRE_CHANCE:
+                    sources.append(s)
+                    targets.append(t)
+    return DagNetwork(
+        n_in,
+        n_out,
+        nodes,
+        rng.uniform(-0.5, 0.5, size=len(nodes)),
+        [ACTIVATIONS[int(i)] for i in rng.integers(0, len(ACTIVATIONS), size=len(nodes))],
+        sources,
+        targets,
+        rng.normal(0.0, 1.0, size=len(sources)),
+    )
+
+
+def torch_dag_outputs(network: DagNetwork, x: torch.Tensor) -> torch.Tensor:
+    """The same DAG computed in PyTorch, node by node in evaluation order."""
+    values: dict[int, torch.Tensor] = {i: x[i] for i in range(network.n_inputs)}
+    incoming: dict[int, list[int]] = {}
+    for e, t in enumerate(network.targets):
+        incoming.setdefault(t, []).append(e)
+    for k, node in enumerate(network.nodes):
+        z = torch.tensor(float(network.biases[k]), dtype=torch.float64)
+        for e in incoming.get(node, []):
+            z = z + float(network.weights[e]) * values[network.sources[e]]
+        values[node] = TORCH_ACTIVATIONS[network.activations[k]]()(z)
+    return torch.stack([values[o] for o in network.output_ids])
+
+
+def dag_explanation_case(network: DagNetwork, x: np.ndarray) -> tuple[float, bool]:
+    """Our DAG sensitivity and outputs against PyTorch's Jacobian through the same DAG."""
+    x_t = torch.from_numpy(x)
+    jac = torch.autograd.functional.jacobian(lambda v: torch_dag_outputs(network, v), x_t)
+    with torch.no_grad():
+        out = torch_dag_outputs(network, x_t)
+    return compare(
+        [
+            (dag_sensitivity(network, x), to_numpy(jac)),
+            (dag_forward(network, x).output, to_numpy(out)),
+        ]
+    )
+
+
+def explanation_checks() -> list[Check]:
+    """Group 5: every hidden x output activation pair, EXPLAIN_CASES random networks and
+    observations each (layered); 20 random DAGs."""
+    rng = make_rng(SEED)
+    checks = []
+    for hidden in ACTIVATIONS:
+        for output in ACTIVATIONS:
+            spec = NetworkSpec(EXPLAIN_LAYERS, hidden_activation=hidden, output_activation=output)
+            label = f"layered {hidden:>7} -> {output:<7} x {EXPLAIN_CASES}"
+            case_rng = child_rng(rng, label)
+            worst, all_ok = 0.0, True
+            for _ in range(EXPLAIN_CASES):
+                network = random_network(spec, case_rng)
+                x = case_rng.uniform(-1.0, 1.0, size=spec.n_inputs)
+                diff, ok = layered_explanation_case(
+                    network, x, x + case_rng.normal(0, 0.3, size=x.shape)
+                )
+                worst, all_ok = max(worst, diff), all_ok and ok
+            checks.append(Check("explanations", label, worst, all_ok))
+    dag_rng = child_rng(rng, "dag")
+    worst, all_ok, wires = 0.0, True, 0
+    for _ in range(20):
+        network = random_dag(dag_rng)
+        wires += len(network.sources)
+        diff, ok = dag_explanation_case(network, dag_rng.uniform(-1.0, 1.0, size=7))
+        worst, all_ok = max(worst, diff), all_ok and ok
+    checks.append(
+        Check("explanations", f"DAG sensitivity, 20 random DAGs ({wires} wires)", worst, all_ok)
+    )
+    return checks
+
+
+# --- 6. Learning-rate decay and weight decay (L4.2) -----------------------------------------
+
+DECAY_HALF_LIFE = 10.0  # steps: over OPTIMIZER_STEPS = 50 the rate falls to 1/32
+DECAY_CASES = (
+    # (optimizer, lr, its settings, lr_half_life, weight_decay)
+    ("sgd", 0.1, {}, None, 0.05),
+    ("adam", 0.01, {"beta1": 0.9, "beta2": 0.999, "eps": 1e-8}, None, 0.1),
+    ("sgd", 0.1, {}, DECAY_HALF_LIFE, 0.0),
+    ("momentum", 0.05, {"beta": 0.9}, DECAY_HALF_LIFE, 0.0),
+    ("rmsprop", 0.01, {"rho": 0.9, "eps": 1e-8}, DECAY_HALF_LIFE, 0.0),
+    ("adam", 0.01, {"beta1": 0.9, "beta2": 0.999, "eps": 1e-8}, DECAY_HALF_LIFE, 0.0),
+    ("sgd", 0.1, {}, DECAY_HALF_LIFE, 0.05),
+    ("adam", 0.01, {"beta1": 0.9, "beta2": 0.999, "eps": 1e-8}, DECAY_HALF_LIFE, 0.1),
+)
+# Not compared: Momentum's and RMSProp's weight decay. PyTorch's weight_decay for them adds λθ to
+# the gradient (coupled), which their momentum and scaling then change; ours is decoupled. Only
+# for plain SGD are the two the same, and AdamW is PyTorch's decoupled Adam.
+
+
+def torch_decayed(
+    name: str, params: list[torch.Tensor], lr: float, settings: dict, half_life, weight_decay
+):
+    """PyTorch's counterpart: weight decay through SGD's weight_decay or AdamW, the half-life
+    through ExponentialLR with gamma = 2^(-1/h), stepped after every optimizer step."""
+    if weight_decay > 0 and name == "sgd":
+        optimizer = torch.optim.SGD(params, lr=lr, weight_decay=weight_decay)
+    elif weight_decay > 0 and name == "adam":
+        betas = (settings["beta1"], settings["beta2"])
+        optimizer = torch.optim.AdamW(
+            params, lr=lr, betas=betas, eps=settings["eps"], weight_decay=weight_decay
+        )
+    elif weight_decay > 0:
+        raise ValueError(f"PyTorch's {name} weight decay is coupled; no decoupled counterpart")
+    else:
+        optimizer = torch_optimizer(name, params, lr, settings)
+    scheduler = None
+    if half_life is not None:
+        scheduler = torch.optim.lr_scheduler.ExponentialLR(
+            optimizer, gamma=2.0 ** (-1.0 / half_life)
+        )
+    return optimizer, scheduler
+
+
+def decay_step_case(
+    optimizer, name, lr, settings, half_life, weight_decay, rng
+) -> tuple[float, bool]:
+    """``step_case`` with PyTorch's decayed counterpart: the same 50 gradients, every step."""
+    params = [rng.normal(size=shape) for shape in OPTIMIZER_SHAPES]
+    tensors = [torch.tensor(p, requires_grad=True) for p in params]
+    reference, scheduler = torch_decayed(name, tensors, lr, settings, half_life, weight_decay)
+    max_diff, passed = 0.0, True
+    for _ in range(OPTIMIZER_STEPS):
+        grads = [
+            rng.normal(size=shape) * 10.0 ** rng.uniform(-6.0, 2.0, size=shape)
+            for shape in OPTIMIZER_SHAPES
+        ]
+        params = optimizer.step(params, grads)
+        for tensor, g in zip(tensors, grads, strict=True):
+            tensor.grad = torch.from_numpy(g.copy())
+        reference.step()
+        if scheduler is not None:
+            scheduler.step()
+        diff, ok = compare([(p, to_numpy(t)) for p, t in zip(params, tensors, strict=True)])
+        max_diff, passed = max(max_diff, diff), passed and ok
+    return max_diff, passed
+
+
+def decay_checks() -> list[Check]:
+    """Group 6: every DECAY_CASES entry, 50 shared gradients each."""
+    rng = make_rng(SEED)
+    checks = []
+    for name, lr, settings, half_life, weight_decay in DECAY_CASES:
+        h = "none" if half_life is None else f"{half_life:g}"
+        label = f"{name:<8} lr {lr:g}, half-life {h}, weight decay {weight_decay:g}"
+        optimizer = make_optimizer(
+            name, lr, {**settings, "lr_half_life": half_life, "weight_decay": weight_decay}
+        )
+        diff, ok = decay_step_case(
+            optimizer, name, lr, settings, half_life, weight_decay, child_rng(rng, label)
+        )
+        checks.append(Check("decay", label, diff, ok))
+    return checks
+
+
+# --- 7. Negative controls -------------------------------------------------------------------
 
 
 class AdamWithoutBiasCorrection(Adam):
@@ -380,8 +697,20 @@ class RMSPropEpsInside(RMSProp):
         ]
 
 
+class AdamDecayOnNewWeights(DecayedOptimizer):
+    """Wrong on purpose: the weight decay shrinks the weights *after* Adam's step, θ' − ηλθ',
+    instead of using the weights before it, θ' − ηλθ."""
+
+    def step(self, params, grads):
+        lam, self.weight_decay = self.weight_decay, 0.0
+        new = super().step(params, grads)
+        self.weight_decay = lam
+        rate = self.inner.learning_rate
+        return [n - rate * lam * n for n in new]
+
+
 def control_checks() -> list[Check]:
-    """Group 4: the wrong variants against the correct PyTorch optimizers (must not pass)."""
+    """Group 7: the wrong variants against the correct PyTorch counterparts (must not pass)."""
     rng = make_rng(SEED)
     adam = {"beta1": 0.9, "beta2": 0.999, "eps": 1e-8}
     rmsprop = {"rho": 0.9, "eps": 1e-8}
@@ -393,6 +722,14 @@ def control_checks() -> list[Check]:
     for label, optimizer, name, settings in cases:
         diff, ok = step_case(optimizer, name, 0.01, settings, child_rng(rng, label))
         checks.append(Check("controls", label, diff, ok))
+    # L4.5: the minibatch check must see the batch order ...
+    diff, ok = compare(minibatch_pair("sine", "sgd", reverse=True))
+    checks.append(Check("controls", "minibatches fed to PyTorch backwards", diff, ok))
+    # ... and the decay check must see which weights are decayed.
+    label = "Adam's weight decay on the new weights"
+    wrong = AdamDecayOnNewWeights(Adam(0.01, **adam), None, 0.1)
+    diff, ok = decay_step_case(wrong, "adam", 0.01, adam, None, 0.1, child_rng(rng, label))
+    checks.append(Check("controls", label, diff, ok))
     return checks
 
 
@@ -401,7 +738,15 @@ def control_checks() -> list[Check]:
 
 def run_all() -> list[Check]:
     torch.manual_seed(0)  # nn.Linear draws starting weights; ours overwrite them, but stay tidy
-    return gradient_checks() + optimizer_checks() + training_checks() + control_checks()
+    return (
+        gradient_checks()
+        + optimizer_checks()
+        + training_checks()
+        + minibatch_checks()
+        + explanation_checks()
+        + decay_checks()
+        + control_checks()
+    )
 
 
 def verdict(check: Check) -> str:
@@ -443,7 +788,7 @@ def main() -> int:
         members = [c for c in checks if c.group == name]
         good = sum(c.passed != (name == "controls") for c in members)
         largest = max(c.max_diff for c in members)
-        print(f"  {name:<16} {good}/{len(members)} as expected, largest |diff| {largest:.2e}")
+        print(f"  {name:<18} {good}/{len(members)} as expected, largest |diff| {largest:.2e}")
     ok = all_good(checks)
     print("\nAll checks agree with PyTorch." if ok else "\nMISMATCH: see the lines above.")
     return 0 if ok else 1

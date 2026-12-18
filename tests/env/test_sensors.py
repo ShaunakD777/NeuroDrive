@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from neurodrive.core.rng import make_rng
@@ -358,6 +358,21 @@ def test_cars_exactly_on_cell_edges_and_corners():
     st.floats(1.0, 30.0),
     st.sampled_from([1, 4, 7, 16, 33]),
     st.floats(5.0, 60.0),
+)
+# A car exactly on a wall corner: its distance is 0, once read as -0.0 by the grid and +0.0 by
+# the full search (found by Hypothesis on 2026-12-18; now both give +0.0).
+@example(
+    walls=[
+        (0.0, 0.0, 0.0, 1.0),
+        (0.0, 0.0, 0.0, 0.0),
+        (0.0, 0.0, 0.0, 0.0),
+        (0.0, 0.0, 1.0, 0.0),
+        (0.0, 0.0, 0.0, 0.0),
+    ],
+    cars=[(0.0, 0.0, 0.0)],
+    cell=1.0,
+    bins=1,
+    reach=5.0,
 )
 def test_any_cell_size_and_bin_count_gives_the_full_search(walls, cars, cell, bins, reach):
     segments = np.array([[[a, b], [c, d]] for a, b, c, d in walls]).reshape(-1, 2, 2)

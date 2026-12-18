@@ -14,6 +14,7 @@ import {
   MIN_SCALE,
   nearestCar,
   panBy,
+  pinchCamera,
   rayEnd,
   scaleLimits,
   screenToWorld,
@@ -139,6 +140,42 @@ describe("mouse pan and zoom (task 4.10)", () => {
   it("stops at the limits", () => {
     expect(zoomAt({ cx: 0, cy: 0, scale: 30 }, square, 100, 100, 10, limits).scale).toBe(40);
     expect(zoomAt({ cx: 0, cy: 0, scale: 1 }, square, 100, 100, 0.01, limits).scale).toBe(0.5);
+  });
+
+  it("pinches with two fingers: the worked example (limitation L4.7)", () => {
+    const start = { cx: 0, cy: 0, scale: 2 };
+    const spread = pinchCamera(start, square, [50, 100], [150, 100], [0, 100], [200, 100], limits);
+    expect(spread).toEqual({ cx: 0, cy: 0, scale: 4 });
+    const moved = pinchCamera(start, square, [50, 100], [150, 100], [20, 100], [220, 100], limits);
+    expect(moved).toEqual({ cx: -5, cy: 0, scale: 4 });
+    // Fingers that only move together pan exactly as a drag does.
+    const together = pinchCamera(start, square, [50, 100], [150, 100], [90, 80], [190, 80], limits);
+    expect(together).toEqual(panBy(start, 40, -20));
+  });
+
+  it("pinching keeps the world point under the fingers' midpoint, within the limits", () => {
+    const start = { cx: 3, cy: -7, scale: 5 };
+    const a0: [number, number] = [40, 60];
+    const b0: [number, number] = [120, 150];
+    const w = screenToWorld(start, square, 80, 105);
+    for (const [a1, b1] of [
+      [[10, 20], [190, 180]],
+      [[70, 90], [90, 110]],
+      [[0, 105], [60, 105]],
+    ] as [[number, number], [number, number]][]) {
+      const cam = pinchCamera(start, square, a0, b0, a1, b1, limits);
+      const [sx, sy] = worldToScreen(cam, square, w[0], w[1]);
+      expect(sx).toBeCloseTo((a1[0] + b1[0]) / 2, 9);
+      expect(sy).toBeCloseTo((a1[1] + b1[1]) / 2, 9);
+      expect(cam.scale).toBeCloseTo(
+        (5 * Math.hypot(a1[0] - b1[0], a1[1] - b1[1])) / Math.hypot(80, 90),
+        9,
+      );
+    }
+    expect(pinchCamera(start, square, a0, b0, [0, 0], [200, 200], { min: 0.5, max: 6 }).scale).toBe(6);
+    // Both fingers started on one point: no zoom (no ratio), only the pan to the new midpoint.
+    expect(pinchCamera(start, square, a0, a0, a0, a0, limits)).toEqual(start);
+    expect(pinchCamera(start, square, a0, a0, a0, b0, limits).scale).toBe(5);
   });
 
   it("pans with the mouse: the Brief's example", () => {

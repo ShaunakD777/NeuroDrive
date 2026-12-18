@@ -45,6 +45,28 @@ from neurodrive.learn.supervised.toy_tasks import TOY_TASKS, ToyDataset, make_to
 LOSSES = {"mse": (mse, mse_grad), "huber": (huber, huber_grad)}
 
 
+VAL_SPLITS = ("random", "balanced")
+# The toy tasks whose targets are class labels (0 or 1); only these can be split by class.
+CLASSIFICATION_TASKS = ("xor", "two_spirals")
+
+
+def check_val_split(val_split: str, task: str, val_fraction: float) -> None:
+    """Raise ``ValueError`` unless ``val_split`` is a known split that fits ``task``.
+
+    ``"balanced"`` needs class labels (a task in ``CLASSIFICATION_TASKS``) and something to hold
+    back (``val_fraction`` > 0); otherwise it would split by noisy target values, or do nothing.
+    """
+    if val_split not in VAL_SPLITS:
+        raise ValueError(f"unknown val_split {val_split!r}; valid: {', '.join(VAL_SPLITS)}")
+    if val_split == "balanced" and task not in CLASSIFICATION_TASKS:
+        raise ValueError(
+            f"val_split 'balanced' needs class labels; {task} is not one of "
+            f"{', '.join(CLASSIFICATION_TASKS)}"
+        )
+    if val_split == "balanced" and val_fraction == 0.0:
+        raise ValueError("val_split 'balanced' needs val_fraction > 0 (nothing is held back)")
+
+
 @dataclass(frozen=True)
 class ToyConfig:
     """Everything that defines a toy run, in the learner's own flat form.
@@ -56,7 +78,10 @@ class ToyConfig:
     "zeros"). ``optimizer`` is a name from ``core.optim.OPTIMIZERS`` and ``optimizer_settings``
     its other settings (e.g. ``{"beta1": 0.8}``). ``batch_size`` B is the minibatch size (None:
     the whole training set, full batch). ``val_fraction`` is the share of examples held back for
-    validation (0: none). ``tag`` labels the run folder. Config files (``experiment/config.py``)
+    validation (0: none) and ``val_split`` how they are chosen: ``"random"`` (task 4.1) or
+    ``"balanced"``, the same share of each class (limitation L4.6, ADR-104; only for the
+    classification tasks in ``CLASSIFICATION_TASKS``, and only with ``val_fraction`` > 0).
+    ``tag`` labels the run folder. Config files (``experiment/config.py``)
     are converted to this form.
     """
 
@@ -74,6 +99,7 @@ class ToyConfig:
     optimizer_settings: dict[str, float] = field(default_factory=dict)
     batch_size: int | None = None
     val_fraction: float = 0.0
+    val_split: str = "random"
 
     def __post_init__(self) -> None:
         if self.task not in TOY_TASKS:
@@ -94,6 +120,7 @@ class ToyConfig:
             )
         if not 0.0 <= self.val_fraction < 1.0:
             raise ValueError(f"val_fraction must be in [0, 1), got {self.val_fraction}")
+        check_val_split(self.val_split, self.task, self.val_fraction)
         object.__setattr__(self, "layer_sizes", tuple(int(s) for s in self.layer_sizes))
         object.__setattr__(self, "optimizer_settings", dict(self.optimizer_settings))
         make_optimizer(self.optimizer, self.learning_rate, self.optimizer_settings)  # validates
@@ -184,7 +211,13 @@ class ToyLearner:
             )
         x, y = self.dataset.x, self.dataset.y
         if config.val_fraction > 0.0:
-            split = train_val_split(x, y, config.val_fraction, child_rng(rng, "split"))
+            split = train_val_split(
+                x,
+                y,
+                config.val_fraction,
+                child_rng(rng, "split"),
+                balanced=config.val_split == "balanced",
+            )
             self.x_train, self.y_train = split.x_train, split.y_train
             self.x_val, self.y_val = split.x_val, split.y_val
         else:

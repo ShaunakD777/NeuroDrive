@@ -1,7 +1,7 @@
 import { useMemo, useState, type MouseEvent } from "react";
 
 import { ChartHover } from "./ChartHover";
-import { formatNumber, formatPowerOfTen, linePath, linearScale, logScale, logTicks, nearestIndex, niceTicks, tickCount, yAxisMargin } from "./charts";
+import { extent, formatNumber, formatPowerOfTen, linePath, linearScale, logScale, logTicks, nearestIndex, niceTicks, tickCount, yAxisMargin } from "./charts";
 import { Figure, objectiveOf, Plot, pointerIn, useBox, XAxis, YAxis } from "./Plot";
 
 const HEIGHT = 260;
@@ -46,13 +46,14 @@ export function LiveChart({
   // The y ticks depend on the data only; the left margin fits their longest label.
   const { domain, yTicks } = useMemo(() => {
     if (log) {
-      const yTicks = logTicks(Math.min(...value), Math.max(...value));
+      const yTicks = logTicks(...extent(value)); // a loop, not a spread of every value
       return { domain: [yTicks[0], yTicks[yTicks.length - 1]], yTicks };
     }
     // From 0 (or the lowest value, if negative) up to the first round tick above the highest
     // value, so the line never runs along the top edge.
-    let lo = value.length ? Math.min(...value, 0) : 0;
-    let hi = value.length ? Math.max(...value) : 1;
+    const [low, high] = extent(value);
+    let lo = value.length ? Math.min(low, 0) : 0;
+    let hi = value.length ? high : 1;
     if (hi <= lo) hi = lo + 1;
     const rough = niceTicks(lo, hi, 5);
     const step = rough.length > 1 ? rough[1] - rough[0] : hi - lo;

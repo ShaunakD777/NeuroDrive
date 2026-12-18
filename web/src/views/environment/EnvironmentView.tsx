@@ -20,7 +20,9 @@ import {
   marginShift,
   nearestCar,
   panBy,
+  pinchCamera,
   scaleLimits,
+  type ScreenPoint,
   type Size,
   wheelFactor,
   worldToScreen,
@@ -64,7 +66,9 @@ const reducedMotion = () => globalThis.matchMedia?.("(prefers-reduced-motion: re
  * drawer: a canvas that follows the car, with a one-line HUD. It only displays what the Python
  * server sends (frames in the live store) and sends commands back. In both, the mouse moves the
  * camera (task 4.10): the wheel zooms (around the cursor, or around the car while following), a
- * drag pans, a plain click selects, and a double-click goes back to following the car.
+ * drag pans, a plain click selects, and a double-click goes back to following the car. On a touch
+ * screen one finger drags and two fingers pinch (limitation L4.7): their spread zooms around them
+ * and moving them together pans.
  */
 export function EnvironmentView({
   compact = false,
@@ -90,6 +94,10 @@ export function EnvironmentView({
   modeRef.current = mode;
   const scheduleRef = useRef<() => void>(() => {});
   const pressRef = useRef<{ x: number; y: number; start: Camera; dragging: boolean } | null>(null);
+  // The fingers on the canvas (pointer id → canvas pixels) and, while two are down, the pinch:
+  // their ids, where they started and the camera then (limitation L4.7).
+  const touchesRef = useRef(new Map<number, ScreenPoint>());
+  const pinchRef = useRef<{ ids: [number, number]; a0: ScreenPoint; b0: ScreenPoint; start: Camera } | null>(null);
   // A camera glide in progress (task E3): where it started and when; and what the camera was
   // looking at last frame, so a change of mode, car, moment or track starts a glide.
   const transitionRef = useRef<{ from: Camera; start: number } | null>(null);
@@ -332,10 +340,43 @@ export function EnvironmentView({
   const onPointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
     if (event.button !== 0) return;
     event.currentTarget.setPointerCapture(event.pointerId);
+    if (event.pointerType === "touch") {
+      const touches = touchesRef.current;
+      touches.set(event.pointerId, canvasPoint(event));
+      if (touches.size === 2) {
+        // A second finger turns the first one's press into a pinch: no click, no drag.
+        const [[ida, a0], [idb, b0]] = [...touches];
+        pinchRef.current = { ids: [ida, idb], a0, b0, start: cameraRef.current };
+        pressRef.current = null;
+        setDragging(false);
+        return;
+      }
+      if (touches.size > 2) return;
+    }
     pressRef.current = { x: event.clientX, y: event.clientY, start: cameraRef.current, dragging: false };
   };
 
+  const canvasPoint = (event: React.PointerEvent<HTMLCanvasElement>): ScreenPoint => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    return [event.clientX - rect.left, event.clientY - rect.top];
+  };
+
   const onPointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    if (event.pointerType === "touch" && touchesRef.current.has(event.pointerId)) {
+      touchesRef.current.set(event.pointerId, canvasPoint(event));
+      const pinch = pinchRef.current;
+      if (pinch !== null) {
+        const a1 = touchesRef.current.get(pinch.ids[0]);
+        const b1 = touchesRef.current.get(pinch.ids[1]);
+        if (a1 === undefined || b1 === undefined) return;
+        const limits = scaleLimits(fitScaleRef.current);
+        freeRef.current = pinchCamera(pinch.start, size, pinch.a0, pinch.b0, a1, b1, limits);
+        transitionRef.current = null;
+        if (modeRef.current !== "free") setMode("free");
+        scheduleRef.current();
+        return;
+      }
+    }
     const press = pressRef.current;
     if (press === null) return;
     const dx = event.clientX - press.x;
@@ -352,6 +393,11 @@ export function EnvironmentView({
   };
 
   const onPointerUp = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    if (event.pointerType === "touch") {
+      touchesRef.current.delete(event.pointerId);
+      // Lifting a finger ends the pinch; the finger left down neither clicks nor drags.
+      if (pinchRef.current?.ids.includes(event.pointerId)) pinchRef.current = null;
+    }
     const press = pressRef.current;
     pressRef.current = null;
     setDragging(false);

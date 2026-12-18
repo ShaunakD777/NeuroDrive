@@ -22,6 +22,7 @@ A config file is YAML. Its ``method`` field says which kind of run it describes:
       loss: mse
       batch_size: null      # null: the whole training set (full batch)
       val_fraction: 0.0     # share of examples held back for validation
+      val_split: random     # or balanced: the same share of each class (xor, two_spirals)
     optimizer:
       name: sgd             # sgd, momentum, rmsprop or adam
       learning_rate: 0.05   # plus only that optimizer's own settings
@@ -133,7 +134,12 @@ from neurodrive.learn.supervised.dagger import DaggerSettings
 from neurodrive.learn.supervised.demos import RANDOM_START_HEADING, RANDOM_START_LATERAL
 from neurodrive.learn.supervised.imitation import ImitationSettings
 from neurodrive.learn.supervised.toy_tasks import TOY_TASKS, make_toy_dataset
-from neurodrive.learn.supervised.train_toy import LOSSES, ToyConfig
+from neurodrive.learn.supervised.train_toy import (
+    CLASSIFICATION_TASKS,
+    LOSSES,
+    VAL_SPLITS,
+    ToyConfig,
+)
 
 CONFIG_VERSION = 1
 
@@ -178,12 +184,19 @@ class NetworkSection(_Section):
 
 
 class TrainingSection(_Section):
-    """How long and on what: epochs, loss, batch size (null = full batch), validation share."""
+    """How long and on what: epochs, loss, batch size (null = full batch), validation share and
+    how it is chosen (``val_split``: ``random``, or ``balanced`` by class, ADR-104)."""
 
     epochs: Annotated[StrictInt, Field(ge=1)]
     loss: str = "mse"
     batch_size: Annotated[StrictInt, Field(ge=1)] | None = None
     val_fraction: float = Field(0.0, ge=0.0, lt=1.0)
+    val_split: str = "random"
+
+    @field_validator("val_split")
+    @classmethod
+    def _val_split(cls, v: str) -> str:
+        return _one_of(v, VAL_SPLITS, "val_split")
 
     @field_validator("loss")
     @classmethod
@@ -196,25 +209,42 @@ Decay = Annotated[float, Field(ge=0.0, lt=1.0)]
 Epsilon = Annotated[float, Field(gt=0.0)]
 
 
-class SGDSection(_Section):
+HalfLife = Annotated[float, Field(gt=0.0)]
+WeightDecay = Annotated[float, Field(ge=0.0)]
+
+DECAY_DEFAULTS: dict[str, Any] = {"lr_half_life": None, "weight_decay": 0.0}
+"""The two settings every optimizer section has (ADR-103) and their defaults, which mean "off".
+At their defaults they are left out of the learner's settings and of a run folder's resolved
+config, so a run that does not use them is exactly what it was before they existed."""
+
+
+class _OptimizerSection(_Section):
+    """What every optimizer section has: ``lr_half_life`` h (the rate halves every h steps; null
+    = constant) and ``weight_decay`` λ (decoupled, every parameter; 0 = none). ADR-103."""
+
+    lr_half_life: HalfLife | None = None
+    weight_decay: WeightDecay = 0.0
+
+
+class SGDSection(_OptimizerSection):
     name: Literal["sgd"]
     learning_rate: LearningRate
 
 
-class MomentumSection(_Section):
+class MomentumSection(_OptimizerSection):
     name: Literal["momentum"]
     learning_rate: LearningRate
     beta: Decay = 0.9
 
 
-class RMSPropSection(_Section):
+class RMSPropSection(_OptimizerSection):
     name: Literal["rmsprop"]
     learning_rate: LearningRate
     rho: Decay = 0.9
     eps: Epsilon = 1e-8
 
 
-class AdamSection(_Section):
+class AdamSection(_OptimizerSection):
     name: Literal["adam"]
     learning_rate: LearningRate
     beta1: Decay = 0.9
@@ -266,6 +296,19 @@ class ToyRunConfig(_Section):
                 f"network.layer_sizes {sizes} do not fit the {self.task} data: it needs "
                 f"{n_in} input(s) first and {n_out} output(s) last"
             )
+        return self
+
+    @model_validator(mode="after")
+    def _balanced_split_fits_task(self) -> "ToyRunConfig":
+        if self.training.val_split != "balanced":
+            return self
+        if self.task not in CLASSIFICATION_TASKS:
+            raise ValueError(
+                f"training.val_split 'balanced' needs class labels; {self.task} is not one of "
+                f"{', '.join(CLASSIFICATION_TASKS)}"
+            )
+        if self.training.val_fraction == 0.0:
+            raise ValueError("training.val_split 'balanced' needs training.val_fraction > 0")
         return self
 
 
@@ -995,14 +1038,49 @@ def load_config(
 
 
 def resolved(config: RunConfig) -> dict[str, Any]:
-    """The config as plain data with every default written out (what a run folder stores)."""
-    return config.model_dump(mode="json")
+    """The config as plain data with every default written out (what a run folder stores).
+
+    The exceptions: an optimizer section's ``lr_half_life`` and ``weight_decay`` are written
+    only when they are switched on (``DECAY_DEFAULTS``, ADR-103), and a toy config's
+    ``training.val_split`` only when it is ``balanced`` (ADR-104), so a run without them stores
+    the same config as before they existed.
+    """
+    data = _drop_decay_defaults(config.model_dump(mode="json"))
+    training = data.get("training") if data.get("method") == "toy" else None
+    if isinstance(training, dict) and training.get("val_split") == "random":
+        del training["val_split"]
+    return data
+
+
+def _drop_decay_defaults(data: Any) -> Any:
+    """``data`` with every optimizer section's decay settings removed where they are off."""
+    if isinstance(data, dict):
+        out = {k: _drop_decay_defaults(v) for k, v in data.items()}
+        if out.get("name") in OPTIMIZER_SECTIONS and "learning_rate" in out:
+            for key, default in DECAY_DEFAULTS.items():
+                if key in out and out[key] == default:
+                    del out[key]
+        return out
+    if isinstance(data, list):
+        return [_drop_decay_defaults(v) for v in data]
+    return data
+
+
+def optimizer_settings(opt: _OptimizerSection) -> dict[str, Any]:
+    """An optimizer section's settings besides its name and rate, for ``make_optimizer``: its own
+    (such as Adam's betas), plus ``lr_half_life`` and ``weight_decay`` only when they are on."""
+    return {
+        k: v
+        for k, v in opt.model_dump().items()
+        if k not in ("name", "learning_rate")
+        and not (k in DECAY_DEFAULTS and v == DECAY_DEFAULTS[k])
+    }
 
 
 def to_toy_config(config: ToyRunConfig) -> ToyConfig:
     """The learner's flat ``ToyConfig`` for this config."""
     opt = config.optimizer
-    settings = {k: v for k, v in opt.model_dump().items() if k not in ("name", "learning_rate")}
+    settings = optimizer_settings(opt)
     return ToyConfig(
         task=config.task,
         layer_sizes=tuple(config.network.layer_sizes),
@@ -1018,6 +1096,7 @@ def to_toy_config(config: ToyRunConfig) -> ToyConfig:
         optimizer_settings=settings,
         batch_size=config.training.batch_size,
         val_fraction=config.training.val_fraction,
+        val_split=config.training.val_split,
     )
 
 
@@ -1070,7 +1149,7 @@ def to_es_settings(config: ESRunConfig) -> ESSettings:
     """The learner's ``ESSettings`` for this config (the optimizer's own settings, such as Adam's
     beta1, beta2 and eps, pass through as ``optimizer_settings``)."""
     net, es, opt = config.network, config.es, config.optimizer
-    settings = {k: v for k, v in opt.model_dump().items() if k not in ("name", "learning_rate")}
+    settings = optimizer_settings(opt)
     return ESSettings(
         spec=NetworkSpec(
             layer_sizes=tuple(net.layer_sizes),
@@ -1094,7 +1173,7 @@ def to_es_settings(config: ESRunConfig) -> ESSettings:
 
 def _optimizer_parts(opt) -> tuple[str, float, dict[str, float]]:
     """An optimizer section as (name, learning rate, its own settings such as Adam's betas)."""
-    settings = {k: v for k, v in opt.model_dump().items() if k not in ("name", "learning_rate")}
+    settings = optimizer_settings(opt)
     return opt.name, opt.learning_rate, settings
 
 
@@ -1192,7 +1271,7 @@ def to_neat_settings(config: NeatRunConfig) -> NeatSettings:
 def to_imitation_settings(config: ImitationRunConfig) -> ImitationSettings:
     """The learner's ``ImitationSettings`` for this config."""
     net, opt = config.network, config.optimizer
-    settings = {k: v for k, v in opt.model_dump().items() if k not in ("name", "learning_rate")}
+    settings = optimizer_settings(opt)
     return ImitationSettings(
         spec=NetworkSpec(
             layer_sizes=tuple(net.layer_sizes),
@@ -1212,7 +1291,7 @@ def to_imitation_settings(config: ImitationRunConfig) -> ImitationSettings:
 def to_dagger_settings(config: DaggerRunConfig) -> DaggerSettings:
     """The learner's ``DaggerSettings`` for this config (the expert labels with its defaults)."""
     net, opt = config.network, config.optimizer
-    settings = {k: v for k, v in opt.model_dump().items() if k not in ("name", "learning_rate")}
+    settings = optimizer_settings(opt)
     return DaggerSettings(
         imitation=ImitationSettings(
             spec=NetworkSpec(
@@ -1255,6 +1334,7 @@ def resolved_from_toy_config(toy: ToyConfig) -> dict[str, Any]:
                 "loss": toy.loss,
                 "batch_size": toy.batch_size,
                 "val_fraction": toy.val_fraction,
+                "val_split": toy.val_split,
             },
             "optimizer": {
                 "name": toy.optimizer,

@@ -1,7 +1,7 @@
 import { useMemo, useState, type MouseEvent } from "react";
 
 import { ChartHover } from "./ChartHover";
-import { formatNumber, formatPowerOfTen, linePath, linearScale, logScale, logTicks, nearestIndex, yAxisMargin } from "./charts";
+import { extent, formatNumber, formatPowerOfTen, linePath, linearScale, logScale, logTicks, nearestIndex, yAxisMargin } from "./charts";
 import { Figure, Plot, pointerIn, useBox, XAxis, YAxis } from "./Plot";
 
 const HEIGHT = 240;
@@ -34,9 +34,9 @@ export function LossChart({
   const last = curve.unit.length ? curve.unit[curve.unit.length - 1] : 1;
   // The y ticks depend on the data only; the left margin fits their longest label.
   const { domain, yTicks } = useMemo(() => {
+    // `extent`, a loop: spreading 5,000+ values into Math.min(...) can overflow the call stack.
     const positive = curve.loss.filter((l) => l > 0);
-    const lo = positive.length ? Math.min(...positive) : 1e-3;
-    const hi = positive.length ? Math.max(...positive) : 1;
+    const [lo, hi] = positive.length ? extent(positive) : [1e-3, 1];
     const all = logTicks(lo, hi);
     const shown = all.length > 7 ? all.filter((_, i) => i % Math.ceil(all.length / 6) === 0) : all;
     return { domain: [all[0], all[all.length - 1]], yTicks: shown };

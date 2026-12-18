@@ -158,3 +158,46 @@ test("a plain click on the car does not move the free view (a click is not a dra
   await expect(canvas).toHaveAttribute("data-camera", camBefore!); // a click does not move the view
   await expect(canvas).toHaveAttribute("data-camera-mode", "free");
 });
+
+test("touch: two fingers pinch the view around them, moving them together pans", async ({ page }) => {
+  await page.goto("/#/environment");
+  const canvas = page.getByTestId("environment-view").getByTestId("environment-canvas");
+  await ready(page, canvas);
+  await page.getByTestId("camera-fit").click();
+  await expect(canvas).toHaveAttribute("data-camera-mode", "fit");
+  const box = (await canvas.boundingBox())!;
+  const before = await cameraOf(canvas);
+
+  // Real touch input through Chromium (limitation L4.7): two fingers 100 px apart around the
+  // centre spread to 200 px apart while their midpoint moves 20 px right and 20 px down.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  const mx = box.x + box.width / 2;
+  const my = box.y + box.height / 2;
+  const fingers = (spread: number, dx: number, dy: number) => [
+    { x: mx - spread / 2 + dx, y: my + dy, id: 0 },
+    { x: mx + spread / 2 + dx, y: my + dy, id: 1 },
+  ];
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: fingers(100, 0, 0) });
+  for (let k = 1; k <= 5; k++) {
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: fingers(100 + 20 * k, 4 * k, 4 * k),
+    });
+  }
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+
+  await expect(canvas).toHaveAttribute("data-camera-mode", "free");
+  const after = await cameraOf(canvas);
+  expect(after.scale / before.scale).toBeCloseTo(2, 2);
+  // The world point that was under the fingers' first midpoint is under their last one.
+  const under = screenToWorld(before, box.width, box.height, box.width / 2, box.height / 2);
+  const now = screenToWorld(after, box.width, box.height, box.width / 2 + 20, box.height / 2 + 20);
+  expect(Math.abs(now[0] - under[0]) * after.scale).toBeLessThan(1);
+  expect(Math.abs(now[1] - under[1]) * after.scale).toBeLessThan(1);
+  // Lifting the fingers neither selected another car nor moved the view.
+  await page.waitForTimeout(200);
+  expect(await canvas.getAttribute("data-camera")).toBe(
+    `${after.cx.toFixed(3)}:${after.cy.toFixed(3)}:${after.scale.toFixed(4)}`,
+  );
+});

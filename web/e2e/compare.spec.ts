@@ -54,6 +54,8 @@ test("compare runs: a 5-seed sweep shows one band, one median line and five run 
   await expect(page.getByTestId("compare-median")).toHaveCount(1);
   await expect(page.getByTestId("compare-band")).toHaveCount(1);
   await expect(page.getByTestId("compare-band")).toHaveAttribute("d", /^M.+Z$/);
+  // The legend names the sweep's optimiser and rate, read from its config (limitation L4.7).
+  await expect(page.getByTestId("compare-legend-settings")).toHaveText("sgd η 0.05");
 
   // The table shows the server's numbers.
   const answer = await (

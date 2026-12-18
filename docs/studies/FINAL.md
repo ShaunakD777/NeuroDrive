@@ -120,6 +120,8 @@ configs and seeds and gave the same numbers, bit for bit ([REPRODUCIBILITY](REPR
 
 > **Follow-up (2026-12-18):** [Study S2d](S2d.md) refined the S2b answer above (limitations phase 3). Deep sigmoid networks are not stuck for good: with ten times the epochs every depth solves sine and XOR, but 20 to 120 times more slowly than tanh, and a larger learning rate cannot fix it, because the signal is lost in a ratio between layers. The design lesson, tanh for the driving networks, stays. S2b's table also held on 30 fresh seeds and at every width from 4 to 64; He starting weights did not make small ReLU networks better.
 
+> **Follow-up (2026-12-18):** [Study S3b](S3b.md) refined the S3 answer above (limitations phase 4). S3's ranking of the optimisers stands: RMSProp, given rates ten times smaller, still did not move up, and on a second, harder task (two spirals) plain gradient descent stayed last and Adam fastest. "Too large a rate spoils every run" is refined: a learning rate that halves at fixed intervals lets runs that only hovered around the minimum settle far lower, but steps so large that they pin hidden units at the start stay broken. Weight decay held S3's overfitting network's weights smaller and its validation loss lower, without finding a better fit than the best epoch of the plain run. After a classifier is right everywhere, a lower loss mostly means a more confident network, so loss rankings there compare confidence, not correctness.
+
 ## The scorecard: one set of networks, every test
 
 S11 picked one network from every run of nine methods: seeds 20–29, at most 10 M experience, chosen on
