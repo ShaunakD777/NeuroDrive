@@ -38,8 +38,8 @@ Three project commands carry this out (`.claude/commands/`):
 |---|---|---|---|
 | 0 Foundations | 1 | 0 | ✅ 1 · tag `limitations-phase-0` |
 | 1 One neuron | 8 | 2 | ✅ 6 · ◑ 1 · ⏸ 1 · tag `limitations-phase-1` |
-| 2 Multilayer network | 5 | 1 | ✅ 4 · ⏸ 1 |
-| 3 Backpropagation | 4 | 0 | ✅ 4 |
+| 2 Multilayer network | 5 | 1 | ✅ 4 · ⏸ 1 · tag `limitations-phase-2` |
+| 3 Backpropagation | 4 | 0 | ✅ 4 · tag `limitations-phase-3` |
 | 4 Optimisers | 7 | 1 | ✅ 7 |
 | 5 Exam and training tools | 9 | 2 | ☐ |
 | 6 Imitation | 9 | 3 | ☐ |
