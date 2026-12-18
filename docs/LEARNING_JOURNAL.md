@@ -3530,3 +3530,17 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   no note (its S2a line is confirmed).
 - Open questions: L2.1; whether ReLU/He brains survive by something other than good wiring (only
   5 long drivers); whether the what-if panel should use the slopes at both ends.
+
+### 2026-12-18 — Limitations Phase 3 complete (tag `limitations-phase-3`)
+- What was cleared: ✅ 4 · ◑ 0 · ✗ 0 · ⏸ 0. One study, S2d, in four parts: ReLU with He starting
+  weights, sigmoid with larger rates and 30,000 epochs, fresh seeds, widths and minibatches, and
+  settings that solve two spirals (the new default, ADR-102).
+- What was learned: S2b's "deep sigmoid networks cannot learn" was a plateau longer than its
+  budget; they learn, 20 to 120 times more slowly, and no single learning rate fixes a ratio
+  between layers. A He ReLU network is the Xavier one made louder, which does not help small
+  networks. S2b's table held on 30 new seeds and every width. Minibatches change the speed, not
+  the ranking. A default config is a claim, and two spirals' default did not hold it.
+- Conclusions changed: S2b's sigmoid conclusion is refined (a dated note in `FINAL.md`; the old
+  text stays); S2b gained three dated follow-up lines; the two-spirals default changed.
+- Open questions: tanh with the same long budget; why single-example steps stop deep sigmoid on
+  XOR; two spirals judged off the arms.
