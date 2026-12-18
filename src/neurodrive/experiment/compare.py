@@ -18,9 +18,13 @@ then, and summarises the seeds of each group (a sweep, or a single run):
   → 0, 0.5, 0.5) give X = 250, points 0, 100, 150, 200, 250 and medians 0, 0, 0.4, 0.4, 0.5. A
   group whose budgets are all 0 in a currency (imitation on environment steps) has the single
   point 0 and is *flat*.
-* **Checkpoint selection** for the table: the ``last`` examined checkpoint, or the one chosen on
-  the ``training`` track: highest training completion rate, then highest training median
-  progress, then the earliest. It never reads a held-out number (protocol §2.8).
+* **Checkpoint selection** for the table: the ``last`` examined checkpoint, the one chosen on
+  the ``training`` track (highest training completion rate, then highest training median
+  progress, then the earliest), or the one chosen on the ``validation`` roads (highest
+  validation score V, then the earliest; limitation L5.2, ADR-109). A run trained on several
+  roads reads its training rule from drives on its own training roads instead of the exam's
+  training track. No rule reads a held-out number (protocol §2.8). A run with one examined
+  checkpoint (a baseline) has nothing to choose: every rule returns it.
 * **Native panels.** Each method's own metric (validation loss for imitation and DAgger, best
   fitness so far for the GA and random search) per unit, median and IQR across seeds
   (``stats.curve_bands``), one panel per method, metric and fitness formula: never a shared axis.
@@ -28,14 +32,15 @@ then, and summarises the seeds of each group (a sweep, or a single run):
   over the seeds, twice: for the **whole run** (its last metrics line, so a unit that diverged
   after the last checkpoint counts) and at the **reported checkpoint**. With the ``training``
   rule it adds the **selection steps** S: the car-steps of the training-track exam drives of
-  *every* examined checkpoint, unit 0 included, since the rule compares them all; the ``last``
-  rule compares nothing and has none. Three seeds' whole-run steps 100, 200, 400 read
+  *every* examined checkpoint, unit 0 included, since the rule compares them all (the
+  training-road drives for a run on several roads, the validation drives for ``validation``);
+  the ``last`` rule compares nothing and has none. Three seeds' whole-run steps 100, 200, 400 read
   200 [150, 300]; checkpoints whose training drives took 300, 250, 400 steps give S = 950.
 """
 
 import json
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -56,7 +61,7 @@ EXAM_METRICS = {
     "heldout_progress": ("heldout", "progress_frac_median"),
     "heldout_crash": ("heldout", "crash_rate"),
 }
-SELECTIONS = ("last", "training")
+SELECTIONS = ("last", "training", "validation")
 # two_neurons: the braking driver of study S1c, made only when named (ADR-100)
 BASELINE_METHODS = frozenset({"random_network", "hand_neuron", "scripted_expert", "two_neurons"})
 FITNESS_METHODS = frozenset({"ga", "random_search", "es", "neat"})
@@ -96,6 +101,11 @@ class Checkpoint:
     budget: dict[str, float]
     exam: dict[str, float]
     training_steps: int = 0  # car-steps of this checkpoint's training-track exam drives
+    # limitation L5.2, ADR-109 (None where ``nd validate`` has not driven this checkpoint):
+    validation: float | None = None  # V, average progress on the validation roads
+    validation_steps: int = 0  # car-steps of those drives
+    roads_training: tuple[float, float] | None = None  # (T, G) on a multi-road run's own roads
+    roads_training_steps: int = 0
 
 
 @dataclass(frozen=True)
@@ -200,13 +210,36 @@ def run_series(
         seed=seed if isinstance(seed, int) else None,
         exam_version=versions.pop(),
         checkpoints=tuple(
-            Checkpoint(u, budget_at(by_unit, u), cards[u].exam, cards[u].training_steps)
+            _with_selection(
+                store,
+                Checkpoint(u, budget_at(by_unit, u), cards[u].exam, cards[u].training_steps),
+            )
             for u in units
         ),
         native=native_series(meta["method"], config, meta, records),
         total=run_total(records),
         several_roads=trained_on_several_roads(config, meta),
     )
+
+
+def _with_selection(store: RunStore, c: Checkpoint) -> Checkpoint:
+    """``c`` with the numbers of its validation and training-road records, when saved."""
+    found = store.load_selection("validation", c.unit)
+    roads = store.load_selection("training_roads", c.unit)
+    if found is None and roads is None:
+        return c
+    out = c
+    if found is not None:
+        s = found["summary"]
+        out = replace(out, validation=float(s["score"]), validation_steps=int(s["steps"]))
+    if roads is not None:
+        s = roads["summary"]
+        out = replace(
+            out,
+            roads_training=(float(s["completion_rate"]), float(s["progress_frac_median"])),
+            roads_training_steps=int(s["steps"]),
+        )
+    return out
 
 
 def trained_on_several_roads(config: dict[str, Any], meta: dict[str, Any] | None = None) -> bool:
@@ -267,20 +300,49 @@ def training_key(checkpoint: Checkpoint) -> tuple[float, float]:
     return checkpoint.exam["training_completion"], checkpoint.exam["training_progress"]
 
 
+def _missing(series: RunSeries, what: str, units: list[int]) -> ValueError:
+    shown = ", ".join(str(u) for u in units[:8]) + (", ..." if len(units) > 8 else "")
+    return ValueError(
+        f"run {series.run_id}: the {what} rule needs drives that units {shown} lack; make them "
+        f"with: nd validate --run {series.run_id}"
+    )
+
+
+def selection_key(series: RunSeries, rule: str) -> Callable[[Checkpoint], Any]:
+    """What ``rule`` ranks a checkpoint by (higher is better; ``ValueError`` when a checkpoint
+    lacks the drives the rule reads):
+
+    * ``training``: (completion rate, median progress) on the training track, or for a run on
+      several roads on its own training roads (``Checkpoint.roads_training``);
+    * ``validation``: V, the average progress on the validation roads."""
+    if rule == "training":
+        if not series.several_roads:
+            return training_key
+        lacking = [c.unit for c in series.checkpoints if c.roads_training is None]
+        if lacking:
+            raise _missing(series, "training (on its own training roads)", lacking)
+        return lambda c: c.roads_training
+    if rule == "validation":
+        lacking = [c.unit for c in series.checkpoints if c.validation is None]
+        if lacking:
+            raise _missing(series, "validation", lacking)
+        return lambda c: c.validation
+    raise ValueError(f"unknown selection {rule!r}; valid: {', '.join(SELECTIONS)}")
+
+
 def select_checkpoint(series: RunSeries, rule: str) -> Checkpoint:
-    """The checkpoint of ``series`` that goes in the table: the ``last`` one, or the one chosen on
-    the ``training`` track (highest completion rate, then median progress, then the earliest)."""
+    """The checkpoint of ``series`` that goes in the table: the ``last`` one, the one chosen on
+    the ``training`` track (highest completion rate, then median progress, then the earliest) or
+    the one chosen on the ``validation`` roads (highest V, then the earliest). A run with one
+    checkpoint has nothing to choose from: every rule returns it."""
     if rule == "last":
         return series.checkpoints[-1]
-    if rule != "training":
+    if rule not in SELECTIONS:
         raise ValueError(f"unknown selection {rule!r}; valid: {', '.join(SELECTIONS)}")
-    if series.several_roads:
-        raise ValueError(
-            f"run {series.run_id} trained on several roads: the training rule is not available "
-            "for it yet (it needs drives on the training roads, limitation L5.2); choose 'last'"
-        )
+    if len(series.checkpoints) == 1:
+        return series.checkpoints[0]
     # max() keeps the first of equal keys, and the checkpoints are in unit order: the earliest.
-    return max(series.checkpoints, key=training_key)
+    return max(series.checkpoints, key=selection_key(series, rule))
 
 
 @dataclass(frozen=True)
@@ -341,13 +403,19 @@ class BudgetTable:
 
 
 def selection_steps(series: RunSeries, rule: str) -> int:
-    """S: the training-track exam car-steps that ``rule`` read to pick the checkpoint: those of
-    every examined checkpoint for ``training`` (it compares them all), 0 for ``last``."""
+    """S: the car-steps of the drives ``rule`` read to pick the checkpoint, over every examined
+    checkpoint (it compares them all): the training-track exam drives for ``training`` (the
+    training-road drives for a run on several roads), the validation drives for ``validation``,
+    0 for ``last``."""
     if rule == "last":
         return 0
-    if rule != "training":
-        raise ValueError(f"unknown selection {rule!r}; valid: {', '.join(SELECTIONS)}")
-    return sum(c.training_steps for c in series.checkpoints)
+    if rule == "training":
+        if series.several_roads:
+            return sum(c.roads_training_steps for c in series.checkpoints)
+        return sum(c.training_steps for c in series.checkpoints)
+    if rule == "validation":
+        return sum(c.validation_steps for c in series.checkpoints)
+    raise ValueError(f"unknown selection {rule!r}; valid: {', '.join(SELECTIONS)}")
 
 
 def budget_table(
@@ -356,7 +424,7 @@ def budget_table(
     """The budget table of one group: ``chosen[i]`` is the checkpoint ``members[i]`` reports."""
     totals = [m.run_total() for m in members]
     sel = None
-    if rule == "training" and not baseline:
+    if rule != "last" and not baseline:
         sel = summarise([selection_steps(m, rule) for m in members])
     return BudgetTable(
         run={b: summarise([t[b] for t in totals]) for b in BUDGETS},

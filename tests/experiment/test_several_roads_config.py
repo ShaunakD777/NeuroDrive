@@ -12,6 +12,7 @@ from neurodrive.experiment.compare import (
     Checkpoint,
     RunSeries,
     select_checkpoint,
+    selection_steps,
     trained_on_several_roads,
 )
 from neurodrive.experiment.config import ConfigError, load_config, parse_config, resolved
@@ -130,15 +131,29 @@ def test_an_rl_learner_on_ten_roads_is_deterministic(method):
         np.testing.assert_array_equal(s1.arrays[key], s2.arrays[key])
 
 
-def test_the_training_rule_refuses_a_multi_road_run_until_l5_2():
+def test_the_training_rule_of_a_multi_road_run_reads_its_own_training_roads():
+    """Limitation L5.2: the exam's training row is a road such a run never saw, so the rule reads
+    (T, G) from its training-road drives, and asks for them when they are missing."""
     assert trained_on_several_roads({"fitness": {"tracks": TEN}})
     assert trained_on_several_roads({"environment": {"track": None, "tracks": TEN}})
     assert not trained_on_several_roads({"fitness": {"track": "train_loop_01"}})
     assert not trained_on_several_roads({"method": "imitation"})
-    point = Checkpoint(0, {}, {"training_completion": 1.0, "training_progress": 1.0})
-    series = RunSeries("r", "ga", "r", 0, 1, (point,), None)
-    assert select_checkpoint(series, "training") == point
+    a = Checkpoint(0, {}, {"training_completion": 1.0, "training_progress": 1.0})
+    b = Checkpoint(5, {}, {"training_completion": 0.0, "training_progress": 0.1})
+    series = RunSeries("r", "ga", "r", 0, 1, (a, b), None)
+    assert select_checkpoint(series, "training") == a  # the exam's training row
     several = replace(series, several_roads=True)
-    with pytest.raises(ValueError, match="trained on several roads"):
+    with pytest.raises(ValueError, match="nd validate --run r"):
         select_checkpoint(several, "training")
-    assert select_checkpoint(several, "last") == point
+    assert select_checkpoint(several, "last") == b
+    roads = replace(
+        several,
+        checkpoints=(
+            replace(a, roads_training=(0.8, 1.0), roads_training_steps=100),
+            replace(b, roads_training=(0.9, 0.95), roads_training_steps=50),
+        ),
+    )
+    assert select_checkpoint(roads, "training").unit == 5  # its own roads, not the exam's row
+    assert selection_steps(roads, "training") == 150
+    one = replace(several, checkpoints=(a,))
+    assert select_checkpoint(one, "training") == a  # nothing to choose from

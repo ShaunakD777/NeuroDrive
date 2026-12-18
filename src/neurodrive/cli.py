@@ -1,8 +1,9 @@
 """The ``nd`` command-line tool.
 
 Each subcommand is one thing you can ask NeuroDrive to do from a terminal. ``version``,
-``serve``, ``train``, ``sweep``, ``resume``, ``exam``, ``baseline``, ``demo-record`` and
-``db rebuild`` / ``db check`` exist so far; others are added by later tasks.
+``serve``, ``train``, ``sweep``, ``resume``, ``exam``, ``validate``, ``baseline``,
+``demo-record`` and ``db rebuild`` / ``db check`` exist so far; others are added by later
+tasks.
 """
 
 from pathlib import Path
@@ -451,6 +452,63 @@ def exam(
     mirror.close()
     typer.echo(format_card(result))
     typer.echo(f"exam card: {path.as_posix()}")
+
+
+def _unit_list(text: str) -> list[int]:
+    """``3``, ``0-20`` or ``0-4,10,12`` as a list of units."""
+    units: list[int] = []
+    for part in text.split(","):
+        first, _, last = part.strip().partition("-")
+        units += range(int(first), int(last or first) + 1)
+    return units
+
+
+@app.command()
+def validate(
+    run: str = typer.Option(..., "--run", help="Run id, or a run folder such as runs/<run_id>."),
+    runs_dir: str = typer.Option("runs", "--runs-dir", help="Where a run id is looked up."),
+    units: str | None = typer.Option(
+        None, "--units", help="Only these examined units, e.g. 0-20 or 0-4,10 (default: all)."
+    ),
+    workers: int = typer.Option(1, "--workers", help="Checkpoints driven at once."),
+    again: bool = typer.Option(False, "--again", help="Drive units already validated again."),
+) -> None:
+    """Drive every examined checkpoint on the validation roads (limitation L5.2, ADR-109).
+
+    Writes validation/unit_<n>.json into the run folder: 8 validation roads x the exam's 5
+    centred starts, 2 laps, and the score V (average progress). A run trained on several roads
+    also gets training_roads/unit_<n>.json, the drives its training rule reads. Units already
+    done on the same roads are skipped. Prints every unit's V and each rule's pick.
+    """
+    from neurodrive.experiment.compare import run_series, select_checkpoint, selection_steps
+    from neurodrive.experiment.store import RunStore
+    from neurodrive.experiment.validate import validate_run
+
+    folder = Path(run) if (Path(run) / "meta.json").is_file() else Path(runs_dir) / run
+    try:
+        done = validate_run(
+            folder, None if units is None else _unit_list(units), workers, again=again
+        )
+    except (FileNotFoundError, KeyError, ValueError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=2) from None
+    for kind, driven in done.driven.items():
+        typer.echo(f"{kind}: {len(driven)} checkpoints driven now")
+    if done.training_roads is not None:
+        typer.echo(f"training roads: {', '.join(done.training_roads)}")
+    for unit, score in done.scores.items():
+        typer.echo(f"  unit {unit:5d}  V {score:.4f}")
+    series = run_series(RunStore.open(folder))
+    if series is None:
+        return
+    for rule in ("training", "validation"):
+        try:
+            c = select_checkpoint(series, rule)
+        except ValueError as exc:
+            typer.echo(f"{rule} rule: {exc}")
+            continue
+        steps = selection_steps(series, rule)
+        typer.echo(f"{rule} rule picks unit {c.unit} (selection steps {steps:,})")
 
 
 @app.command()
