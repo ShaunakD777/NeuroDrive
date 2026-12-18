@@ -39,7 +39,7 @@ Three project commands carry this out (`.claude/commands/`):
 | 0 Foundations | 1 | 0 | ✅ 1 · tag `limitations-phase-0` |
 | 1 One neuron | 8 | 2 | ✅ 6 · ◑ 1 · ⏸ 1 · tag `limitations-phase-1` |
 | 2 Multilayer network | 5 | 1 | ✅ 4 · ⏸ 1 · tag `limitations-phase-2` |
-| 3 Backpropagation | 4 | 0 | ☐ |
+| 3 Backpropagation | 4 | 0 | ✅ 4 · tag `limitations-phase-3` |
 | 4 Optimisers | 7 | 1 | ☐ |
 | 5 Exam and training tools | 9 | 2 | ☐ |
 | 6 Imitation | 9 | 3 | ☐ |
@@ -103,10 +103,10 @@ Proposed study: S2d (activations, continued). These are toy tasks, so training i
 
 | ID | Task | Limitation it clears | From | Effect | Size | Status | Verified on / notes |
 |---|---|---|---|---|---|---|---|
-| L3.1 | Repeat the activation study with He initialisation for ReLU | ReLU was judged with starting weights meant for tanh | 3.9, S2b | Medium | S | ☐ | Needs L2.2 |
-| L3.2 | Give sigmoid larger learning rates and more epochs | Its best rate sat at the edge of the grid in 5 of 6 cases; plateaus may end later | 3.9, S2b | Medium | M | ☐ | |
-| L3.3 | Add widths, minibatches and more seeds | One width per task, full batch, 10 seeds | 3.9, S2b | Medium | M | ☐ | |
-| L3.4 | Find settings that solve two spirals | The default config was never checked to solve it | 3.7 | Low | S | ☐ | |
+| L3.1 | Repeat the activation study with He initialisation for ReLU | ReLU was judged with starting weights meant for tanh | 3.9, S2b | Medium | S | ✅ | 2026-12-17: [S2d part 1](studies/S2d.md), commit `limitation L3.1: ...` on `limitations-phase-3`. ReLU/Xavier reproduced all 240 S2b runs; 300 He runs at 5 rates. He starts as the Xavier network times K = 2.4–17 (same dead neurons, exact) and lowers ρ 2.2–6.4 times. XOR: He as good or better (3 times at depth 3; 4 of 10 solved at rate 3, depth 5, against 0). Sine: He 6.5–29 times worse at its best rate (larger first-layer weights move the kinks slowly; it diverges at 0.1). S2b's "ReLU fits sine best" holds with Xavier only. H5, H7, H8 failed |
+| L3.2 | Give sigmoid larger learning rates and more epochs | Its best rate sat at the edge of the grid in 5 of 6 cases; plateaus may end later | 3.9, S2b | Medium | M | ✅ | 2026-12-17: [S2d part 2](studies/S2d.md), commit `limitation L3.2: ...` on `limitations-phase-3`. 420 runs, 7 rates, 30,000 epochs; S2b reproduced at epoch 3,000 (240 runs). The best rate is now inside the grid everywhere: sine 0.1–0.3 (S2b's top was already best; larger rates diverge or saturate), XOR 10–30. With ten times the epochs every depth solves both tasks (XOR depth 5: 10 of 10 at rate 3, median epoch 10,880): deep sigmoid needs 20–120 times tanh's epochs, it is not stuck for good. H11, H14, H15 failed |
+| L3.3 | Add widths, minibatches and more seeds | One width per task, full batch, 10 seeds | 3.9, S2b | Medium | M | ✅ | 2026-12-18: [S2d part 3](studies/S2d.md), commit `limitation L3.3: ...` on `limitations-phase-3`. 3,960 runs. 30 fresh seeds at S2b's rates: every solved pattern, ranking and paired verdict as in S2b (ReLU and tanh fail 5 of 30 at XOR depth 5, all-or-nothing). Widths 4–64: sigmoid loses 4.1–5.1 times per layer at every width; deep sigmoid fails at all; at a fixed rate width protects ReLU (rate 1: 8, 2, 0, 0 stuck from width 4 to 32). Minibatches: 4–14 times faster on sine, deep sigmoid escapes there (9 of 10 with B = 8); on XOR single examples stop deep sigmoid even at depth 3. H22, H23, half of H25 failed |
+| L3.4 | Find settings that solve two spirals | The default config was never checked to solve it | 3.7 | Low | S | ✅ | 2026-12-18: [S2d part 4](studies/S2d.md), ADR-102, commit `limitation L3.4: ...` on `limitations-phase-3`. Task 3.7's default (SGD 0.5, 5,000 epochs) solves 2 of 10 seeds (median 98 % of points right, worst 52 %); it needs 20,000 epochs. Chosen on seeds 0–4 by a rule fixed beforehand: Adam 0.003, 2,000 epochs; it solves 10 of 10 confirmation seeds (5–14) and every point between the training points. Now the shipped default (`configs/toy_two_spirals.yaml`, `train_toy.py`) |
 
 ### Phase 4 — Optimisers and experiment basics
 

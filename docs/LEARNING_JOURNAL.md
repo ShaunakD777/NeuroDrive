@@ -3453,6 +3453,68 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Open question: should the what-if panel's backward reading use the slopes at both ends? It
   needs one more table per step and would remove most of the error.
 
+### 2026-12-17 — Limitation L3.1 — Repeat the activation study with He initialisation for ReLU
+- Concept: positive homogeneity. ReLU(c·z) = c·ReLU(z) for c > 0, so a ReLU network with zero
+  biases scaled by c in every layer computes the same function times the product of the c's. He
+  and Xavier (same draws) start as the same network at a different volume.
+- Key equation(s) in words: per layer c = √((n_in + n_out) / n_in); sine depth 3 gives
+  K = 4.12 × 1.41 × 1.41 × 1.03 = 8.50, so the He network's first output is 8.5 times the Xavier
+  one; ρ changes by about c_out / c₁ = 1.03 / 4.12 = 0.25.
+- What we observed: all 240 S2b ReLU runs reproduced; all 300 He starts had Xavier's dead neurons
+  and K times its output (error 9 × 10⁻¹⁵). ρ fell by 3.9–6.4 (sine) and 2.2–2.9 (XOR). On XOR He
+  was as good or better; on sine 6.5–29 times worse, diverging at rate 0.1 where Xavier learns.
+- Surprise or difficulty: the "right" initialisation for ReLU lost. With one input, He's
+  first-layer weights are 4.1 times Xavier's; a kink moves by −Δb / w, so large weights move the
+  kinks slowly (spread 1.04 against 1.54 after 3,000 epochs), and a 10 times larger starting loss
+  forces a smaller rate.
+- Open question: does He win once the networks are deep and wide enough for the signal size to
+  matter (part 3's widths go to 64)?
+
+### 2026-12-17 — Limitation L3.2 — Give sigmoid larger learning rates and more epochs
+- Concept: the edge of a search grid, and a plateau's length. A best value on the edge of a grid
+  says "at least this good"; extend until the next value is worse. A plateau is not a wall: it is
+  a stretch the parameters cross slowly, and its length can be longer than the budget.
+- Key equation(s) in words: sigmoid's slope σ(1 − σ) is at most 0.5 × 0.5 = 0.25, so five layers
+  pass back at most 0.25⁵ ≈ 0.001 of the signal; the rate multiplies every layer's step alike, so
+  it cannot repair that ratio. At small rates, epochs to escape × rate stayed about constant
+  (XOR depth 3: 14,110 × 0.3 ≈ 4,237 × 1 ≈ 1,435 × 3 ≈ 4,300).
+- What we observed: S2b reproduced at epoch 3,000 (240 runs). Sine's best rate stayed 0.3 (rate 1
+  diverges or saturates); XOR's moved to 10–30. By 30,000 epochs every depth solved both tasks;
+  XOR depth 5 at rate 3 left the plateau at a median epoch of 10,880, against 92 for tanh.
+- Surprise or difficulty: three of seven predictions failed in the same direction: I expected deep
+  sigmoid to stay stuck. S2b's "cannot learn" was "has not learned yet": 20 to 120 times slower.
+- Open question: would tanh, given the same 30,000 epochs and larger rates, pull ahead again by
+  the same factor, or do both end at the same floor?
+
+### 2026-12-18 — Limitation L3.3 — Add widths, minibatches and more seeds
+- Concept: robustness of a finding, and minibatch gradient descent. A result is a claim about the
+  conditions it was found under until it survives fresh seeds and other set-ups; a minibatch step
+  uses the average gradient of B examples, so an epoch of N examples is N / B noisy steps.
+- Key equation(s) in words: the per-layer vanishing factor is (ρ₁ / ρ₅)^¼; S2b's sine gives
+  (0.39 / 0.00078)^¼ = 500^¼ = 4.73. Sine with B = 8: 128 / 8 = 16 steps per epoch.
+- What we observed: S2b's table held on 30 fresh seeds; the factor stayed 4.1–5.1 at widths 4 to
+  64; at rate 1, XOR depth-5 ReLU lost 8, 2, 0, 0 seeds to dead layers from width 4 to 32.
+  Sine with B = 8 learned 4–14 times faster and deep sigmoid escaped (9 of 10); XOR with B = 1
+  stopped deep sigmoid even at depth 3.
+- Surprise or difficulty: choosing the rate by the median picked, for width 32, a rate at which 4
+  of 10 seeds die: the median rewards the six that did very well and hides the four that failed.
+- Open question: why do single-example steps stop deep sigmoid on XOR? Our guess is that the four
+  gradients nearly cancel at the plateau, so one-at-a-time steps are mostly noise; B = 2 would test it.
+
+### 2026-12-18 — Limitation L3.4 — Find settings that solve two spirals
+- Concept: tuning and confirmation seeds, and "solved" versus "nearly solved". Settings chosen on
+  some seeds must be reported on others, or the report flatters the choice; a low loss can hide a
+  few points on the wrong side.
+- Key equation(s) in words: solved = every point on the right side of 0.5 and MSE below 0.01.
+  Outputs 0.02, 0.97, 0.45 for labels 0, 1, 1: accuracy 2/3, MSE (0.0004 + 0.0009 + 0.3025) / 3 =
+  0.101, not solved.
+- What we observed: task 3.7's default solved 2 of 10 seeds (median 98 % right, the worst 52 %);
+  the same method needs 20,000 epochs. Adam at 0.003 solved all 5 tuning seeds by 2,000 epochs and
+  all 10 confirmation seeds; it is now the shipped default (ADR-102).
+- Surprise or difficulty: how close the old default came: a median of 98 % right made it look
+  fine in the toy lab, while it solved only 2 seeds.
+- Open question: do the solved networks classify points off the arms sensibly, or only along them?
+
 ### 2026-12-18 — Limitations Phase 2 complete (tag `limitations-phase-2`)
 - What was cleared: ✅ 4 · ◑ 0 · ✗ 0 · ⏸ 1. He initialisation (ADR-101) and one study, S2c, in
   three parts: S2a's 2,000 random brains with nine kinds of activation and starting weights, their
@@ -3468,3 +3530,17 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   no note (its S2a line is confirmed).
 - Open questions: L2.1; whether ReLU/He brains survive by something other than good wiring (only
   5 long drivers); whether the what-if panel should use the slopes at both ends.
+
+### 2026-12-18 — Limitations Phase 3 complete (tag `limitations-phase-3`)
+- What was cleared: ✅ 4 · ◑ 0 · ✗ 0 · ⏸ 0. One study, S2d, in four parts: ReLU with He starting
+  weights, sigmoid with larger rates and 30,000 epochs, fresh seeds, widths and minibatches, and
+  settings that solve two spirals (the new default, ADR-102).
+- What was learned: S2b's "deep sigmoid networks cannot learn" was a plateau longer than its
+  budget; they learn, 20 to 120 times more slowly, and no single learning rate fixes a ratio
+  between layers. A He ReLU network is the Xavier one made louder, which does not help small
+  networks. S2b's table held on 30 new seeds and every width. Minibatches change the speed, not
+  the ranking. A default config is a claim, and two spirals' default did not hold it.
+- Conclusions changed: S2b's sigmoid conclusion is refined (a dated note in `FINAL.md`; the old
+  text stays); S2b gained three dated follow-up lines; the two-spirals default changed.
+- Open questions: tanh with the same long budget; why single-example steps stop deep sigmoid on
+  XOR; two spirals judged off the arms.

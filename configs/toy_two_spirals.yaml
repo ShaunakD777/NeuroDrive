@@ -1,5 +1,8 @@
 # Toy task "two_spirals": two interleaved spirals labelled 0 and 1; two hidden layers of 16 tanh
-# neurons and a sigmoid output (task 3.7 defaults). A hard case; solving it is optional.
+# neurons and a sigmoid output, trained with Adam at 0.003 for 2,000 epochs. Checked to solve it
+# (every point on the right side of 0.5 and loss below 0.01) on 15 of 15 seeds in Study S2d part 4
+# (docs/studies/S2d.md, ADR-102). Task 3.7's default, plain gradient descent at 0.5 for 5,000
+# epochs, solved 2 of 10 seeds (the median seed got 98 % of the points right).
 # Train:  uv run python -m neurodrive train --config configs/toy_two_spirals.yaml
 # Format: docs/ARCHITECTURE.md section 6.15 (config v1, ADR-032).
 method: toy
@@ -12,10 +15,10 @@ network:
   output_activation: sigmoid
   init_scheme: xavier
 training:
-  epochs: 5000
+  epochs: 2000
   loss: mse
   batch_size: null      # null = full batch (all examples in one step)
   val_fraction: 0.0     # share of examples held back for validation
 optimizer:
-  name: sgd             # sgd, momentum, rmsprop or adam
-  learning_rate: 0.5
+  name: adam            # sgd, momentum, rmsprop or adam
+  learning_rate: 0.003

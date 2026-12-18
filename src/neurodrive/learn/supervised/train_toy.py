@@ -127,8 +127,17 @@ DEFAULTS = {
     "line": ToyConfig("line", (1, 1), "linear", "linear", learning_rate=0.5, epochs=200),
     "sine": ToyConfig("sine", (1, 16, 1), "tanh", "linear", learning_rate=0.05, epochs=3000),
     "xor": ToyConfig("xor", (2, 4, 1), "tanh", "sigmoid", learning_rate=1.0, epochs=3000),
+    # Checked to solve its task (Study S2d part 4, ADR-102): every point right and loss below
+    # 0.01 on 15 of 15 seeds. Task 3.7's SGD at 0.5 for 5,000 epochs solved 2 of 10.
     "two_spirals": ToyConfig(
-        "two_spirals", (2, 16, 16, 1), "tanh", "sigmoid", learning_rate=0.5, epochs=5000
+        "two_spirals",
+        (2, 16, 16, 1),
+        "tanh",
+        "sigmoid",
+        learning_rate=0.003,
+        epochs=2000,
+        optimizer="adam",
+        optimizer_settings={"beta1": 0.9, "beta2": 0.999, "eps": 1e-8},
     ),
     # The overfitting set-up of Study S3 (task 4.8): a big network on 48 noisy training points.
     "noisy_sine": ToyConfig(

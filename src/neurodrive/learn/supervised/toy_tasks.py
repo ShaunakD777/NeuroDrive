@@ -8,7 +8,7 @@ Each task is a set of inputs ``x`` (shape (N, n_inputs)) with targets ``y`` (sha
 * ``xor``: the four corners of the unit square, y = 1 when exactly one input is 1, else 0. No
   single neuron can separate it (no straight line splits the 1s from the 0s); one hidden layer can.
 * ``two_spirals``: two interleaved spirals, labelled 0 and 1. A classic hard case for small
-  networks; provided as data, solving it is optional.
+  networks; its default config (Adam, 2,000 epochs) was checked to solve it (Study S2d part 4).
 * ``noisy_sine``: 64 points of y = sin(x) + noise (Gaussian, standard deviation 0.2), x uniform in
   [-pi, pi]. Few, noisy points: a big network can fit the noise itself, which is overfitting
   (Study S3, task 4.8). A perfect sine curve has a loss of about 0.2² = 0.04 on these points.
