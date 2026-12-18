@@ -35,9 +35,17 @@
    with exam cards: the random network for seeds 0–9 (one sweep; report the median and IQR), the
    hand-wired neuron (`configs/baselines/hand_neuron.yaml`) and the scripted expert (deterministic, one
    run each). Random search is a learner (5.7) and is run like any other method.
-7. **Held-out tracks** are never used for training, tuning or checkpoint selection.
+7. **Held-out tracks** are never used for training, tuning or checkpoint selection. Since
+   limitation L5.1a (ADR-105) there are three separate road sets, which never share a road:
+   **training** roads (`tracks/training/`, split `train`) to learn from, **validation** roads
+   (`tracks/validation/`, split `validation`) to choose with, and **test** roads
+   (`tracks/test/`, split `heldout`) to report on; the 23 real circuits (`tracks/circuits/`,
+   `heldout`, ADR-107) are a second test set. Configs and learners refuse every road that is not
+   `train` for training.
 8. **Checkpoint selection** uses the training track only (or a validation track), never the
-   held-out tracks.
+   held-out tracks. For a run on several training roads the training-track rule is not available
+   until limitation L5.2 builds it on drives of the training roads; until then such a run is
+   read at its last checkpoint.
 9. **Failure analysis is required:** every study inspects at least one failure in the linked views.
 10. **Reproducibility:** each study lists its configs, seeds, run IDs and the git commit. Since
     task 5.10 (ADR-043) every run made for a study carries `"study": "<ID>"` in its meta.json

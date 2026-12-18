@@ -193,9 +193,15 @@ neurodrive/
 World coordinates in metres, x to the right, y up. Heading ψ in radians, 0 = +x, counter-clockwise
 positive. The renderer flips y for the screen. Time in seconds. Fixed physics step **dt = 1/30 s**.
 
-### 6.2 Track format (track v1)
-A JSON file in `tracks/` with:
-- `name`, `version`, `split` (`"train"` or `"heldout"`)
+### 6.2 Track format (track v1 and v2)
+A JSON file in `tracks/` (or a folder under it) with:
+- `name`, `version`, `split`: track v1 `"train"` or `"heldout"`; *track v2 (limitation L5.1a,
+  ADR-105)* adds `"validation"` (roads to choose with, never trained on and never reported as a
+  test). Every file of `tracks/` and `tracks/generated/` stays v1; the road sets
+  `tracks/training/` (10 roads, `train`), `tracks/validation/` (8, `validation`), `tracks/test/`
+  (40, `heldout`) and the circuits `tracks/circuits/` (23, `heldout`, ADR-107) are v2. A road is
+  named by its path under `tracks/` without `.json`, e.g. `training/train_gentle_01`
+  (`env/track.load_tracks`).
 - `centerline`: list of [x, y] points forming a closed loop (last point not repeated)
 - `width` (metres, default 12)
 - `start`: arc-length position `s0` and direction (`+1` along the centerline order)
@@ -587,6 +593,15 @@ and `training.epochs`; an invalid config exits with status 2 and creates no run 
 config whose `data.dataset` names a dataset with teacher `network`, with seed 100 (a student must not
 use its teacher's seed) and `checkpoint_every: 5`.
 
+*Several training roads (limitation L5.1a, ADR-106), an added field without a version change:* the
+score methods' `fitness` (random search, GA, ES, NEAT) and the RL methods' `environment`
+(REINFORCE, actor-critic, PPO) take either `track` (one road, as before) or `tracks` (a list of
+one or more road names, e.g. `training/train_gentle_01`), never both; no road twice; every road's
+split must be `train` (a validation road, a test road, a circuit or an exam track is refused);
+at most as many roads as starts (`fitness`) or cars (`environment`). Start k drives road k mod K,
+car i road i mod K. The resolved config writes `tracks` only when it is given (and then `track:
+null`), so a config without it is stored exactly as before.
+
 ### 6.16 Demonstration dataset (dataset v1, task 6.1, ADR-044)
 A folder `data/demos/<YYYYMMDD-HHMMSS>-<teacher>-<tag>/` (git-ignored; `-2`, `-3`, … when the name
 exists), written and read by `learn/supervised/demos.py` (`save_dataset`, `DemoDataset.load`):
@@ -618,11 +633,11 @@ data/demos/<dataset_id>/
   and provenance.
 - Shown by the dataset inspector (task 6.2, ADR-045; dense coverage and the comparator, ADR-046): `GET datasets` and `GET datasets/{id}` (§7).
 
-## 7. Server API (api v1.34, ADR-089, ADR-086, ADR-085, ADR-081, ADR-080, ADR-074, ADR-070, ADR-069, ADR-068, ADR-060, ADR-059, ADR-058, ADR-057, ADR-056, ADR-051, ADR-016, ADR-018, ADR-019, ADR-023, ADR-024, ADR-025, ADR-026, ADR-027, ADR-028, ADR-031, ADR-033, ADR-035, ADR-041, ADR-042, ADR-045, ADR-046, ADR-047, ADR-048, ADR-049)
+## 7. Server API (api v1.35, ADR-105, ADR-089, ADR-086, ADR-085, ADR-081, ADR-080, ADR-074, ADR-070, ADR-069, ADR-068, ADR-060, ADR-059, ADR-058, ADR-057, ADR-056, ADR-051, ADR-016, ADR-018, ADR-019, ADR-023, ADR-024, ADR-025, ADR-026, ADR-027, ADR-028, ADR-031, ADR-033, ADR-035, ADR-041, ADR-042, ADR-045, ADR-046, ADR-047, ADR-048, ADR-049)
 
 REST (`/api/...`):
 - `GET health` → `{status: "ok", version}` (`version` is the NeuroDrive package version)
-- `GET tracks` → `{tracks: [{name, split}]}`; `GET tracks/{name}` → geometry for drawing:
+- `GET tracks` → `{tracks: [{name, split}]}` (split `train`, `heldout`, and since api v1.35 `validation`, ADR-105); `GET tracks/{name}` → geometry for drawing:
   `{name, split, width, length, start_s0, centerline, left, right}` (the last three are lists of
   [x, y] points in metres rounded to 2 decimals; the loops are closed without repeating the first point)
 - `GET activations` → `{z, curves}`: z from −5 to 5 and, for each of tanh, sigmoid, relu and linear,

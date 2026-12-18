@@ -2060,17 +2060,18 @@ export interface TrackGeometry {
   length: number;
   name: string;
   right: number[][];
-  split: "train" | "heldout";
+  split: "train" | "validation" | "heldout";
   start_s0: number;
   width: number;
 }
 
 /**
- * One entry of ``GET /api/tracks``.
+ * One entry of ``GET /api/tracks``. Since api v1.35 (limitation L5.1a, ADR-105) a track v2
+ * may have the split ``validation``.
  */
 export interface TrackInfo {
   name: string;
-  split: "train" | "heldout";
+  split: "train" | "validation" | "heldout";
 }
 
 /**
@@ -2080,11 +2081,12 @@ export interface TrackListResponse {
   tracks: TrackInfo[];
 }
 /**
- * One entry of ``GET /api/tracks``.
+ * One entry of ``GET /api/tracks``. Since api v1.35 (limitation L5.1a, ADR-105) a track v2
+ * may have the split ``validation``.
  */
 export interface TrackInfo {
   name: string;
-  split: "train" | "heldout";
+  split: "train" | "validation" | "heldout";
 }
 
 /**

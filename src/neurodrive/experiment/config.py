@@ -339,18 +339,58 @@ class SearchSection(_Section):
 
 @cache
 def _track_split(name: str) -> str:
-    """The split (train / heldout) of the track file ``name``; ValueError if there is none."""
+    """The split (train / validation / heldout) of the track file ``name`` under ``tracks/``
+    (``train_loop_01``, ``training/train_gentle_01``); ValueError if there is none."""
     path = DEFAULT_TRACKS_DIR / f"{name}.json"
     if not path.is_file():
         raise ValueError(f"no track {name!r} in tracks/")
     return Track.from_json(path).split
 
 
+ROAD_NAME = r"^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$"  # a track file under tracks/, without .json
+
+
+def _training_road(name: str, who: str) -> str:
+    """``name`` if its split is ``train``; ValueError otherwise (EXPERIMENT_PROTOCOL rule 7)."""
+    split = _track_split(name)
+    if split != "train":
+        kind = "a validation road" if split == "validation" else "a held-out track"
+        raise ValueError(
+            f"{name!r} is {kind}; {who} may only use training tracks (EXPERIMENT_PROTOCOL rule 7)"
+        )
+    return name
+
+
+def _one_road_or_several(
+    section: "FitnessSection | EnvironmentSection", most: int, what: str
+) -> None:
+    """``track`` (one road) or ``tracks`` (one or more, at most ``most``), never both (L5.1a,
+    ADR-106). With ``tracks`` given, ``track`` becomes None."""
+    if section.tracks is None:
+        if section.track is None:
+            raise ValueError("give a training track: track, or a list tracks")
+        return
+    if section.track is not None and "track" in section.model_fields_set:
+        raise ValueError("give either track (one road) or tracks (a list), not both")
+    section.track = None
+    if len(set(section.tracks)) != len(section.tracks):
+        raise ValueError("tracks names a road twice")
+    if len(section.tracks) > most:
+        raise ValueError(
+            f"{len(section.tracks)} roads but only {most} {what}: every road needs at least one"
+        )
+
+
 class FitnessSection(_Section):
     """Where fitness is measured: a training track and the starts (the exam's layout by default),
-    and its formula (task 7.9: time_bonus, the default, finish_bonus or progress)."""
+    and its formula (task 7.9: time_bonus, the default, finish_bonus or progress).
 
-    track: str = TRAINING_TRACK
+    ``tracks`` (limitation L5.1a, ADR-106) lists several training roads instead of the one
+    ``track``: start k is then driven on road k mod K, so a network still drives each start once.
+    """
+
+    track: str | None = TRAINING_TRACK
+    tracks: list[Annotated[str, Field(pattern=ROAD_NAME)]] | None = Field(None, min_length=1)
     start_fractions: list[Annotated[float, Field(ge=0.0, lt=1.0)]] = Field(
         default_factory=lambda: list(EXAM_V1.start_fractions), min_length=1
     )
@@ -367,13 +407,24 @@ class FitnessSection(_Section):
 
     @field_validator("track")
     @classmethod
-    def _training_track(cls, v: str) -> str:
-        if _track_split(v) != "train":
-            raise ValueError(
-                f"{v!r} is a held-out track; fitness may only use training tracks "
-                "(EXPERIMENT_PROTOCOL rule 7)"
-            )
-        return v
+    def _training_track(cls, v: str | None) -> str | None:
+        return None if v is None else _training_road(v, "fitness")
+
+    @field_validator("tracks")
+    @classmethod
+    def _training_tracks(cls, v: list[str] | None) -> list[str] | None:
+        return None if v is None else [_training_road(name, "fitness") for name in v]
+
+    @model_validator(mode="after")
+    def _roads(self) -> "FitnessSection":
+        starts = len(self.start_fractions) * len(self.lateral_offsets)
+        _one_road_or_several(self, starts, "evaluation starts")
+        return self
+
+    @property
+    def roads(self) -> list[str]:
+        """The training roads, in order: ``tracks``, or the one ``track``."""
+        return list(self.tracks) if self.tracks is not None else [str(self.track)]
 
 
 class BudgetSection(_Section):
@@ -706,9 +757,13 @@ RL_CARS = 20  # cars per rollout, as in the 10.5-10.7 checks (ADR-085, D4A)
 class EnvironmentSection(_Section):
     """Where an RL policy drives: N cars on a training track, each episode ``target_laps`` laps,
     from random starts moved sideways by up to ``start_lateral`` m and turned by up to
-    ``start_heading`` rad (DAgger's recipe, ADR-044), at rest."""
+    ``start_heading`` rad (DAgger's recipe, ADR-044), at rest.
 
-    track: str = TRAINING_TRACK
+    ``tracks`` (limitation L5.1a, ADR-106) lists several training roads instead of the one
+    ``track``: car i then drives road i mod K."""
+
+    track: str | None = TRAINING_TRACK
+    tracks: list[Annotated[str, Field(pattern=ROAD_NAME)]] | None = Field(None, min_length=1)
     cars: Annotated[StrictInt, Field(ge=1)] = RL_CARS
     target_laps: Annotated[StrictInt, Field(ge=1)] = 2
     start_lateral: Annotated[float, Field(ge=0.0, lt=2.5)] = TRACK_START_LATERAL
@@ -716,13 +771,23 @@ class EnvironmentSection(_Section):
 
     @field_validator("track")
     @classmethod
-    def _training_track(cls, v: str) -> str:
-        if _track_split(v) != "train":
-            raise ValueError(
-                f"{v!r} is a held-out track; reinforcement learning may only drive training "
-                "tracks (EXPERIMENT_PROTOCOL rule 7)"
-            )
-        return v
+    def _training_track(cls, v: str | None) -> str | None:
+        return None if v is None else _training_road(v, "reinforcement learning")
+
+    @field_validator("tracks")
+    @classmethod
+    def _training_tracks(cls, v: list[str] | None) -> list[str] | None:
+        return None if v is None else [_training_road(n, "reinforcement learning") for n in v]
+
+    @model_validator(mode="after")
+    def _roads(self) -> "EnvironmentSection":
+        _one_road_or_several(self, self.cars, "cars")
+        return self
+
+    @property
+    def roads(self) -> list[str]:
+        """The training roads, in order: ``tracks``, or the one ``track``."""
+        return list(self.tracks) if self.tracks is not None else [str(self.track)]
 
 
 class RewardSection(_Section):
@@ -1041,11 +1106,16 @@ def resolved(config: RunConfig) -> dict[str, Any]:
     """The config as plain data with every default written out (what a run folder stores).
 
     The exceptions: an optimizer section's ``lr_half_life`` and ``weight_decay`` are written
-    only when they are switched on (``DECAY_DEFAULTS``, ADR-103), and a toy config's
-    ``training.val_split`` only when it is ``balanced`` (ADR-104), so a run without them stores
-    the same config as before they existed.
+    only when they are switched on (``DECAY_DEFAULTS``, ADR-103), a toy config's
+    ``training.val_split`` only when it is ``balanced`` (ADR-104), and ``fitness.tracks`` or
+    ``environment.tracks`` only when a list of roads is given (ADR-106), so a run without them
+    stores the same config as before they existed.
     """
     data = _drop_decay_defaults(config.model_dump(mode="json"))
+    for name in ("fitness", "environment"):  # one road: stored as before tracks existed (ADR-106)
+        section = data.get(name)
+        if isinstance(section, dict) and section.get("tracks", 0) is None:
+            del section["tracks"]
     training = data.get("training") if data.get("method") == "toy" else None
     if isinstance(training, dict) and training.get("val_split") == "random":
         del training["val_split"]

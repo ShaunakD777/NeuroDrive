@@ -75,3 +75,6 @@ desktop.ini
 logs/
 tmp/
 scratch/
+
+# ── Local reference images (never commit; limitations Phase 5) ──
+track_layout/

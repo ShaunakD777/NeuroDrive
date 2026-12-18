@@ -19,15 +19,21 @@ sharper than in training), and *tight*, 11 to 18 m.
 
 **Mirror images.** Every road also comes reflected left to right: the same length and the same
 bends in the same order, each turning the other way.
+
+**Road sets** (limitation L5.1a, ADR-105). The same recipe fills each band with its own count, so
+one seed can give, say, 3 gentle and 2 tight roads; the files then carry the set's split and a
+name prefix. The defaults (one count for both bands, split ``heldout``, track v1, no prefix) give
+Study S11's roads exactly.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
 
 from neurodrive.core.rng import Rng
-from neurodrive.env.track import DEFAULT_WIDTH, TRACK_VERSION, Array, Track
+from neurodrive.env.track import DEFAULT_WIDTH, TRACK_SPLITS, Array, Track
 
 LENGTH_RANGE = (600.0, 1200.0)  # metres
 CORNERS_RANGE = (8, 14)  # corner points, both ends included
@@ -76,31 +82,52 @@ def band_of(radius: float) -> str | None:
     return None
 
 
-def track_fields(name: str, corners: Array, mirror: bool = False) -> dict[str, Any]:
-    """Track v1 fields of the road through ``corners``; ``mirror`` turns x into -x. Split
-    ``heldout``: a generated road is never trained on. ``+ 0.0`` turns -0.0 into 0.0."""
+def track_fields(
+    name: str, corners: Array, mirror: bool = False, split: str = "heldout", version: int = 1
+) -> dict[str, Any]:
+    """Track fields of the road through ``corners``; ``mirror`` turns x into -x. By default split
+    ``heldout`` and track v1, as S11 wrote them. ``+ 0.0`` turns -0.0 into 0.0."""
+    if version not in TRACK_SPLITS or split not in TRACK_SPLITS[version]:
+        raise ValueError(f"a track v{version} cannot have split {split!r}")
     sign = -1.0 if mirror else 1.0
     return {
         "name": name,
-        "version": TRACK_VERSION,
-        "split": "heldout",
+        "version": version,
+        "split": split,
         "width": int(DEFAULT_WIDTH),
         "start": {"s0": 0.0, "direction": 1},
         "centerline": [[sign * float(x) + 0.0, float(y) + 0.0] for x, y in corners],
     }
 
 
-def generate_roads(rng: Rng, per_band: int) -> list[GeneratedRoad]:
-    """Draw roads until every band has ``per_band``, each followed by its mirror image.
+def band_counts(per_band: int | Mapping[str, int]) -> dict[str, int]:
+    """How many roads each band needs: one number for every band, or a number per band."""
+    counts = {band: per_band for band in BANDS} if isinstance(per_band, int) else dict(per_band)
+    if set(counts) != set(BANDS):
+        raise ValueError(f"give a count for each band: {', '.join(BANDS)}")
+    if any(isinstance(n, bool) or not isinstance(n, int) or n < 1 for n in counts.values()):
+        raise ValueError(f"every band needs at least 1 road, got {counts}")
+    return counts
 
-    Roads are numbered in the order they were found: ``gentle_01``, ``gentle_01_mirror``,
-    ``gentle_02``, ... then the next band. The same generator state gives the same roads.
+
+def generate_roads(
+    rng: Rng,
+    per_band: int | Mapping[str, int],
+    split: str = "heldout",
+    version: int = 1,
+    prefix: str = "",
+) -> list[GeneratedRoad]:
+    """Draw roads until every band has its count, each followed by its mirror image.
+
+    ``per_band`` is one count for both bands, or ``{"gentle": g, "tight": t}``. Roads are numbered
+    in the order they were found: ``<prefix>gentle_01``, ``<prefix>gentle_01_mirror``, ... then
+    the next band. Every file gets ``split`` and ``version``. The same generator state gives the
+    same roads; which draws are kept depends only on the counts.
     """
-    if per_band < 1:
-        raise ValueError(f"per_band must be at least 1, got {per_band}")
+    counts = band_counts(per_band)
     found: dict[str, list[Array]] = {band: [] for band in BANDS}
     for _ in range(MAX_DRAWS):
-        if all(len(roads) == per_band for roads in found.values()):
+        if all(len(found[band]) == counts[band] for band in BANDS):
             break
         corners = draw_corners(rng)
         try:
@@ -110,14 +137,14 @@ def generate_roads(rng: Rng, per_band: int) -> list[GeneratedRoad]:
         band = band_of(tightest_radius(track))
         if not LENGTH_RANGE[0] <= track.length <= LENGTH_RANGE[1]:
             continue
-        if band is not None and len(found[band]) < per_band:
+        if band is not None and len(found[band]) < counts[band]:
             found[band].append(corners)
     else:
-        raise RuntimeError(f"no {per_band} roads per band in {MAX_DRAWS} draws")
+        raise RuntimeError(f"no {counts} roads per band in {MAX_DRAWS} draws")
     return [
-        GeneratedRoad(road, band, mirror, track_fields(name, corners, mirror))
+        GeneratedRoad(road, band, mirror, track_fields(name, corners, mirror, split, version))
         for band, roads in found.items()
         for i, corners in enumerate(roads, start=1)
-        for road in (f"{band}_{i:02d}",)
+        for road in (f"{prefix}{band}_{i:02d}",)
         for mirror, name in ((False, road), (True, f"{road}_mirror"))
     ]

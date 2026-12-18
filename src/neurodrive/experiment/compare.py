@@ -122,6 +122,7 @@ class RunSeries:
     checkpoints: tuple[Checkpoint, ...]  # in unit order
     native: NativeSeries | None
     total: dict[str, float] | None = None  # the whole run's budgets (last metrics line), task 8.2
+    several_roads: bool = False  # trained on a list of roads (limitation L5.1a, ADR-106)
 
     def final_budget(self, budget: str) -> float:
         return self.checkpoints[-1].budget[budget]
@@ -204,6 +205,16 @@ def run_series(
         ),
         native=native_series(meta["method"], config, meta, records),
         total=run_total(records),
+        several_roads=trained_on_several_roads(config),
+    )
+
+
+def trained_on_several_roads(config: dict[str, Any]) -> bool:
+    """True when a run's config lists its training roads (``fitness.tracks`` or
+    ``environment.tracks``, limitation L5.1a) instead of naming the one training track."""
+    return any(
+        isinstance(config.get(section), dict) and config[section].get("tracks") is not None
+        for section in ("fitness", "environment")
     )
 
 
@@ -259,6 +270,11 @@ def select_checkpoint(series: RunSeries, rule: str) -> Checkpoint:
         return series.checkpoints[-1]
     if rule != "training":
         raise ValueError(f"unknown selection {rule!r}; valid: {', '.join(SELECTIONS)}")
+    if series.several_roads:
+        raise ValueError(
+            f"run {series.run_id} trained on several roads: the training rule is not available "
+            "for it yet (it needs drives on the training roads, limitation L5.2); choose 'last'"
+        )
     # max() keeps the first of equal keys, and the checkpoints are in unit order: the earliest.
     return max(series.checkpoints, key=training_key)
 

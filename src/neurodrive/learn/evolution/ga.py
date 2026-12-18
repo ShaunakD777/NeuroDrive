@@ -88,14 +88,16 @@ from neurodrive.core.nn.spec import NetworkSpec
 from neurodrive.core.rng import Rng, child_rng
 from neurodrive.env.car import ACTION_SIZE
 from neurodrive.env.sensors import OBSERVATION_SIZE
-from neurodrive.env.track import Track
 from neurodrive.env.world import Status
 from neurodrive.learn.base import LearnerState, UnitResult, generator_state, set_generator_state
 from neurodrive.learn.evolution.genome import networks_of, random_genomes
 from neurodrive.learn.evolution.random_search import (
     Evaluation,
     RandomSearchSettings,
+    Roads,
     evaluate,
+    road_of_start,
+    training_roads,
 )
 from neurodrive.learn.evolution.selection import rank_selection, tournament_selection
 from neurodrive.learn.evolution.variation import (
@@ -250,9 +252,10 @@ def ranking(fitness: ArrayLike) -> tuple[NDArray[np.intp], NDArray[np.intp]]:
 
 
 def evaluate_genomes(
-    genomes: ArrayLike, track: Track, settings: GASettings
+    genomes: ArrayLike, track: Roads, settings: GASettings
 ) -> GenerationEvaluation:
-    """Score and rank one generation (genome matrix (N, P)) on a training track.
+    """Score and rank one generation (genome matrix (N, P)) on a training track, or on several
+    training roads (start k on road k mod K, limitation L5.1a).
 
     1. Check the matrix: one row per network of the settings' population, P columns.
     2. Turn the rows into networks (``networks_of``).
@@ -266,11 +269,8 @@ def evaluate_genomes(
     want = (settings.population, settings.spec.n_parameters)
     if g.shape != want:
         raise ValueError(f"genomes must have shape {want}, got {g.shape}")
-    if track.split != "train":
-        raise ValueError(
-            f"{track.name!r} is a held-out track; fitness may only use training tracks"
-        )
-    result = evaluate(networks_of(settings.spec, g), track, settings.evaluation())
+    roads = training_roads(track)
+    result = evaluate(networks_of(settings.spec, g), roads, settings.evaluation())
     order, places = ranking(result.fitness)
     return GenerationEvaluation(result, order, places)
 
@@ -456,18 +456,16 @@ class GALearner:
     feedback_kind = "episode_score"
 
     def __init__(
-        self, settings: GASettings, track: Track, rng: Rng, founders: Founders | None = None
+        self, settings: GASettings, track: Roads, rng: Rng, founders: Founders | None = None
     ) -> None:
-        if track.split != "train":
-            raise ValueError(
-                f"{track.name!r} is a held-out track; fitness may only use training tracks"
-            )
+        self.tracks = training_roads(track)  # one road or several (limitation L5.1a)
+        road_of_start(settings.evaluation().starts_per_network, len(self.tracks))
         if settings.breeding.elite >= settings.population:
             raise ValueError(
                 f"the elite ({settings.breeding.elite}) must be smaller than the population "
                 f"({settings.population}), or no child is ever made"
             )
-        self.settings, self.track = settings, track
+        self.settings, self.track = settings, self.tracks[0]
         self.generators = GAGenerators.from_master(rng)
         if founders is None:
             founders = Founders(
@@ -495,7 +493,7 @@ class GALearner:
     def train_unit(self) -> UnitResult:
         """Score this generation, record its best and statistics, breed the next one."""
         self.units += 1
-        scored = evaluate_genomes(self.genomes, self.track, self.settings)
+        scored = evaluate_genomes(self.genomes, self.tracks, self.settings)
         f, ev = scored.fitness, scored.evaluation
         e = self.settings.breeding.elite
         drift = None

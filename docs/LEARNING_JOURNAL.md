@@ -3670,3 +3670,28 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   +0.0 by the other (pre-existing, found by Hypothesis; now always +0.0).
 - Open questions: decay settings for the driving learners (L6.4, L9.3); a smaller compare answer
   from the server for large comparisons.
+
+### 2026-12-18 — Limitation L5.1a — Train on several roads; training, validation and test roads; 23 real circuits
+- Concept: training data that varies, kept in three separate sets. Training roads to learn from,
+  validation roads to choose with, test roads to report on; a road in two sets would flatter the
+  report. A network that practises one road can memorise it; on ten roads only a general rule
+  scores well.
+- Key equation(s) in words: with S starts and K roads, start k drives road k mod K and the fitness
+  stays the mean F = (f_1 + … + f_S) / S of f_k = p_k + c_k (1 − t_k / T), T that road's time limit.
+  S = 4, K = 2, f = 1.2, 0.3, 0.5, 1.2 gives F = 0.8; with K = 1 every start is on the one road,
+  today's formula exactly. GPS to metres: x = R cos φ₀ Δλ, y = R Δφ; at 26° north 0.001° east is
+  99.9 m, 0.001° north 111.2 m.
+- What we observed: the 7 shipped configs gave run folders identical to the old code's, and each
+  of the 7 methods on the 10 training roads gave identical folders twice with the same seed (2,713
+  to 8,250 numbers compared per run); their numbers differ from the one-road runs. All 23 circuits
+  passed the four checks; the scripted expert finished one lap from all 5 starts on every one (115
+  of 115; Monaco 156 s, Spa 276 s). The GPS laps are within 0.8 % of the stated lengths.
+- Surprise or difficulty: GPS lines are polylines with a kink at every point, which a 12 m road
+  cannot follow (15 of 23 circuits had bends under 9 m before smoothing); a radial push to open
+  bends diverged, and a summed push between two close parts overshot, so the fixes are a local
+  average and a mean of pushes. Monaco's Loews hairpin needed a kept-out circle. The source lines
+  do not start on the start line, and Marina Bay's runs the wrong way round; fitting each circuit
+  onto its map can slide 10 to 15 px along a straight inside the drawn road, so the start line was
+  placed only after the fit was pulled to the middle of the road.
+- Open question: what several roads change in what the methods learn (S13, L5.1c); the
+  checkpoint rule for multi-road runs (L5.2).

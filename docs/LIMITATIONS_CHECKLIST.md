@@ -41,7 +41,7 @@ Three project commands carry this out (`.claude/commands/`):
 | 2 Multilayer network | 5 | 1 | ✅ 4 · ⏸ 1 · tag `limitations-phase-2` |
 | 3 Backpropagation | 4 | 0 | ✅ 4 · tag `limitations-phase-3` |
 | 4 Optimisers | 7 | 1 | ✅ 7 · tag `limitations-phase-4` |
-| 5 Exam and training tools | 9 | 2 | ☐ |
+| 5 Exam and training tools | 11 | 4 | ◐ on `limitations-phase-5` (L5.1a ✅) |
 | 6 Imitation | 9 | 3 | ☐ |
 | 7 Genetic algorithm | 8 | 2 | ☐ |
 | 8 Imitation vs evolution | 3 | 1 | ☐ |
@@ -126,9 +126,13 @@ Proposed study: S3b (optimisers, continued).
 
 **The most important phase here: later phases build on L5.1 and L5.2.**
 
+> 2026-12-18, by the user's decisions on the phase Brief (local task notes): L5.1 is split into L5.1a, L5.1b and L5.1c; L2.1 (Phase 2) and L1.8 (Phase 1) are done in this phase and keep their IDs and rows. Order: L5.1a → L5.2 → L5.1b → L5.1c → L2.1 → L5.3 → L5.4 → L5.6 → L1.8 → L5.5, L5.7, L5.8, L5.9. A real-circuit test set (23 circuits) is built in L5.1a.
+
 | ID | Task | Limitation it clears | From | Effect | Size | Status | Verified on / notes |
 |---|---|---|---|---|---|---|---|
-| L5.1 | Let every method train on several roads, and generate new training roads | One training track: stated in nearly every study | 2.12, 6.4, 7.9, 8.4, 9A.3, 9B.6, 10.9, 11.4, 12.1, 12.2, S2a–S12, FINAL | High | L | ☐ | Reuses 12.1's road generator with a new seed; changes the config format (ADR) |
+| L5.1a | Generate training, validation and test roads and the real circuits; let the score and reward methods (random search, GA, ES, NEAT, REINFORCE, actor-critic, PPO) train on several roads | One training track: stated in nearly every study | 2.12, 7.9, 9A.3, 9B.6, 10.9, 12.1, 12.2, S2a–S12, FINAL | High | L | ✅ | 2026-12-18: cleared. Track v2 with split `validation` and three road sets (10 training, 8 validation, 40 test roads; ADR-105); a `tracks` list for random search, GA, ES, NEAT, REINFORCE, actor-critic and PPO, start k on road k mod K, car i on road i mod K (ADR-106); 23 real circuits from GPS (MIT), every fix listed (ADR-107). Proof: the 7 shipped configs identical to the old code at 2 units (`compare_runs`); each method on the 10 training roads identical twice; inputs check passed; all 23 circuits pass the four checks, expert 115 of 115 laps; tests in `tests/env/test_road_sets.py`, `test_circuits.py`, `tests/learn/evolution/test_several_roads.py`, `tests/learn/rl/test_multitrack.py`, `tests/experiment/test_several_roads_config.py`; commit `limitation L5.1a: ...`. The training-track rule for multi-road runs moves into L5.2, Race generation of them into L5.1c |
+| L5.1b | Let the teacher methods (imitation, DAgger, distillation) learn on several roads | The expert records and DAgger collects on one road | 6.4, 8.4, 11.4, FINAL | High | M | ☐ | Dataset v2 (each episode names its road); needs L5.1a |
+| L5.1c | Study S13: do several training roads change the order of the methods, or teach the general rule? | Nobody tested it (FINAL, "What to study next" 1) | FINAL, S11, S12 | High | L | ☐ | Needs L5.1a, L5.1b, L5.2; about 6 h of runs, approved 2026-12-18 |
 | L5.2 | A checkpoint rule that does not stop at the first lap, read on separate validation roads | The rule saturates: every network that laps looks equally good | 5.7, 8.1, 8.3, 11.2, S7, S8a, FINAL | High | M | ☐ | Needs L5.1; ADR; the old rule is reported beside it |
 | L5.3 | A second, faster expert that uses the width of the road | The expert follows the centreline, 4.5–10 % slower than the ideal lap; every teacher result is about this one expert | 5.3, S12, FINAL | Medium | L | ☐ | The old expert stays the reference |
 | L5.4 | A second smoothness measure | One big correction and constant jitter look the same | 5.2 | Medium | S | ☐ | Reported beside the exam; exam v1 unchanged |

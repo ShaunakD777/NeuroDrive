@@ -1,4 +1,8 @@
-"""Track model: a closed road described by a centreline and a width (track v1, ARCHITECTURE §6.2).
+"""Track model: a closed road described by a centreline and a width (track v2, ARCHITECTURE §6.2).
+
+Track format versions: v1 has the splits ``train`` (may be trained on) and ``heldout`` (never
+trained on, tuned on or chosen with). v2 (limitation L5.1a, ADR-105) adds ``validation``: never
+trained on, but used to choose (which checkpoint, which setting). Every v1 file still loads.
 
 A track file lists a few *corner points* of the road's centreline. Loading it does this:
 
@@ -17,6 +21,7 @@ distance from the centreline: positive on the left of the direction of travel.
 """
 
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -26,7 +31,11 @@ from numpy.typing import ArrayLike, NDArray
 
 Array = NDArray[np.float64]
 
-TRACK_VERSION = 1
+TRACK_VERSION = 2  # the newest track format; v1 files still load (ADR-105)
+TRACK_SPLITS: dict[int, tuple[str, ...]] = {
+    1: ("train", "heldout"),
+    2: ("train", "validation", "heldout"),
+}
 SPACING = 1.0  # target distance between neighbouring centreline samples, metres
 DEFAULT_WIDTH = 12.0  # metres
 _DENSE_PER_CORNER = 200  # fine samples per corner-to-corner piece before resampling
@@ -157,10 +166,15 @@ class Track:
         start_direction: int = 1,
         version: int = TRACK_VERSION,
     ) -> None:
-        if version != TRACK_VERSION:
-            raise ValueError(f"unsupported track version {version}; expected {TRACK_VERSION}")
-        if split not in ("train", "heldout"):
-            raise ValueError(f"split must be 'train' or 'heldout', got {split!r}")
+        if version not in TRACK_SPLITS:
+            raise ValueError(
+                f"unsupported track version {version}; expected one of {sorted(TRACK_SPLITS)}"
+            )
+        if split not in TRACK_SPLITS[version]:
+            raise ValueError(
+                f"split of a track v{version} must be one of {', '.join(TRACK_SPLITS[version])}, "
+                f"got {split!r}"
+            )
         corners_arr = np.array(corners, dtype=np.float64)
         if corners_arr.ndim != 2 or corners_arr.shape[1] != 2 or len(corners_arr) < 4:
             raise ValueError("centerline needs at least 4 corner points, each [x, y]")
@@ -237,7 +251,7 @@ class Track:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Track":
-        """Build a track from the parsed JSON dictionary of a track v1 file."""
+        """Build a track from the parsed JSON dictionary of a track v1 or v2 file."""
         required = ("name", "version", "split", "centerline", "start")
         missing = [key for key in required if key not in data]
         if missing:
@@ -257,7 +271,7 @@ class Track:
 
     @classmethod
     def from_json(cls, path: str | Path) -> "Track":
-        """Load a track v1 JSON file."""
+        """Load a track v1 or v2 JSON file."""
         return cls.from_dict(json.loads(Path(path).read_text(encoding="utf-8")))
 
     def project(self, query: ArrayLike) -> Projection:
@@ -363,3 +377,9 @@ class Track:
         return Projection(
             s=s % self.length, e=e, heading=self._blend_heading(idx, u_best), index=idx
         )
+
+
+def load_tracks(names: Sequence[str], tracks_dir: str | Path) -> tuple[Track, ...]:
+    """The tracks ``names`` (each a file name without ``.json``, relative to ``tracks_dir``, such
+    as ``train_loop_01`` or ``training/train_gentle_01``), loaded in the order given."""
+    return tuple(Track.from_json(Path(tracks_dir) / f"{name}.json") for name in names)

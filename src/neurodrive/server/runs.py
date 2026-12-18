@@ -187,6 +187,11 @@ class RunLibrary:
                 f"run {run_id!r} has a config this version cannot read: {error}"
             ) from None
         assert isinstance(config, GARunConfig)
+        if config.fitness.tracks is not None:  # limitation L5.1a: comes with L5.1c
+            raise ValueError(
+                f"run {run_id!r} trained on several roads; racing its generations is not "
+                "available yet (each start drives its own road)"
+            )
         units = store.unit_array_units("generations")
         if not units:
             raise ValueError(

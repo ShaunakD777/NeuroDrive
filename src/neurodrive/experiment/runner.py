@@ -73,7 +73,7 @@ from neurodrive.core.rng import make_rng
 from neurodrive.env.car import ACTION_SIZE
 from neurodrive.env.policies import network_policy
 from neurodrive.env.sensors import OBSERVATION_SIZE
-from neurodrive.env.track import Track
+from neurodrive.env.track import Track, load_tracks
 from neurodrive.experiment.config import (
     ActorCriticRunConfig,
     DaggerRunConfig,
@@ -114,7 +114,7 @@ from neurodrive.learn.hybrid.pretrain_finetune import pretrained_founders
 from neurodrive.learn.rl.actor_critic import ActorCriticLearner
 from neurodrive.learn.rl.ppo import PPOLearner
 from neurodrive.learn.rl.reinforce import ReinforceLearner
-from neurodrive.learn.rl.rollout import TrackEnv
+from neurodrive.learn.rl.rollout import MultiTrackEnv, TrackEnv
 from neurodrive.learn.supervised.dagger import DaggerLearner, collected_dataset
 from neurodrive.learn.supervised.demos import (
     DEFAULT_DATASETS_DIR,
@@ -572,19 +572,19 @@ def learner_from_config(
     """
     config = parse_config(data, source="run config")
     if isinstance(config, RandomSearchRunConfig):
-        track = Track.from_json(Path(tracks_dir) / f"{config.fitness.track}.json")
+        track = load_tracks(config.fitness.roads, tracks_dir)
         return RandomSearchLearner(to_random_search_settings(config), track, make_rng(config.seed))
     if isinstance(config, GARunConfig):
-        track = Track.from_json(Path(tracks_dir) / f"{config.fitness.track}.json")
+        track = load_tracks(config.fitness.roads, tracks_dir)
         _, start = pin_pretrained(config, runs_dir)
         settings, rng = to_ga_settings(config), make_rng(config.seed)
         founders = None if start is None else pretrained_founders(start.network, settings, rng)
         return GALearner(settings, track, rng, founders)
     if isinstance(config, ESRunConfig):
-        track = Track.from_json(Path(tracks_dir) / f"{config.fitness.track}.json")
+        track = load_tracks(config.fitness.roads, tracks_dir)
         return ESLearner(to_es_settings(config), track, make_rng(config.seed))
     if isinstance(config, NeatRunConfig):
-        track = Track.from_json(Path(tracks_dir) / f"{config.fitness.track}.json")
+        track = load_tracks(config.fitness.roads, tracks_dir)
         return NeatLearner(to_neat_settings(config), track, make_rng(config.seed))
     if isinstance(config, ReinforceRunConfig | ActorCriticRunConfig | PPORunConfig):
         return _rl_learner(config, tracks_dir, runs_dir)
@@ -599,18 +599,23 @@ def learner_from_config(
     return ToyLearner(toy, make_rng(toy.seed))
 
 
-def rl_env(config: RLRunConfig, tracks_dir: str | Path = DEFAULT_TRACKS_DIR) -> TrackEnv:
-    """The training world an RL config describes: N cars on its training track, its start ranges
-    and its reward (``TrackEnv`` refuses a held-out track as well)."""
+def rl_env(
+    config: RLRunConfig, tracks_dir: str | Path = DEFAULT_TRACKS_DIR
+) -> TrackEnv | MultiTrackEnv:
+    """The training world an RL config describes: N cars on its training track (or spread over
+    its training roads, car i on road i mod K: ``MultiTrackEnv``, limitation L5.1a), its start
+    ranges and its reward (both refuse a road that is not a training road as well)."""
     env = config.environment
-    return TrackEnv(
-        Track.from_json(Path(tracks_dir) / f"{env.track}.json"),
-        env.cars,
-        target_laps=env.target_laps,
-        lateral_m=env.start_lateral,
-        heading_rad=env.start_heading,
-        reward=to_reward_params(config),
-    )
+    roads = load_tracks(env.roads, tracks_dir)
+    settings = {
+        "target_laps": env.target_laps,
+        "lateral_m": env.start_lateral,
+        "heading_rad": env.start_heading,
+        "reward": to_reward_params(config),
+    }
+    if env.tracks is None:
+        return TrackEnv(roads[0], env.cars, **settings)
+    return MultiTrackEnv(roads, env.cars, **settings)
 
 
 def _rl_learner(config: RLRunConfig, tracks_dir: str | Path, runs_dir: str | Path) -> Learner:

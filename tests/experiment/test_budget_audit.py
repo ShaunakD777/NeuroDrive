@@ -71,8 +71,10 @@ def check_lines(store: RunStore) -> None:
         assert all(d >= 0 for d in increments(store, field)), f"{field} decreases"
 
 
-def drive_alone(network, track: Track, settings: rs_module.RandomSearchSettings) -> int:
-    """Car-steps ``network`` drives from every start of ``settings``, in a world of its own."""
+def drive_alone(network, roads: rs_module.Roads, settings: rs_module.RandomSearchSettings) -> int:
+    """Car-steps ``network`` drives from every start of ``settings``, in a world of its own. The
+    learners hand their roads over as a tuple (L5.1a); these audits use one road."""
+    (track,) = rs_module.as_roads(roads)
     s0, lateral = settings.starts(track.length)
     world = World(track, WorldConfig.for_track(track, settings.target_laps))
     world.reset(s0=s0, lateral=lateral)
