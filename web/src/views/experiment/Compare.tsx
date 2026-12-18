@@ -19,6 +19,8 @@ import {
   isBaseline,
   nativeTitle,
   selectionCell,
+  selectionPhrase,
+  selectionStepsNote,
   takesExam,
   unitName,
   type Budget,
@@ -46,7 +48,7 @@ function groupName(g: MethodCompareGroup): string {
  * "Compare methods" (task 8.1, ADR-069): runs of any driving method, and the baselines, side by
  * side on the Driving Exam, the one yardstick they share. Tick sweeps in the list; the server
  * (`POST /api/compare`) gathers every seed's exam cards and budgets and returns the table (each
- * run's last checkpoint, or the one chosen on the training track), the step-hold curves of one
+ * run's last checkpoint, the one chosen on the training track or on the validation roads), the step-hold curves of one
  * exam number against one budget currency, and each method's own metric for its own panels. Loss
  * and fitness never share an axis with each other or with the exam.
  */
@@ -291,7 +293,7 @@ export function Compare({ headerExtra }: { headerExtra?: ReactNode }) {
                 groups={data.groups}
                 metric={data.metric}
                 metricLabel={shownMetric.label}
-                selectionLabel={data.selection === "last" ? "each run's last examined checkpoint" : "the checkpoint chosen on the training track"}
+                selectionLabel={selectionPhrase(data.selection)}
                 slots={slots}
                 nameOf={groupName}
               />
@@ -299,7 +301,7 @@ export function Compare({ headerExtra }: { headerExtra?: ReactNode }) {
                 <table className="table compare-final mc-table" data-testid="method-table">
                   <caption>
                     Driving Exam v{data.exam_version} at{" "}
-                    {data.selection === "last" ? "each run's last examined checkpoint" : "the checkpoint chosen on the training track"}
+                    {selectionPhrase(data.selection)}
                     : median [Q1 to Q3] across the seeds (shares of 1)
                   </caption>
                   <thead>
@@ -462,13 +464,13 @@ function BudgetTableView({
   groups: MethodCompareGroup[];
   slots: Record<string, number>;
 }) {
-  const choosing = data.selection === "training";
+  const choosing = data.selection !== "last";
   return (
     <div className="mc-table-wrap">
       <table className="table compare-final mc-table mc-budget" data-testid="budget-table">
         <caption>
           Budget: what each method spent, median [Q1 to Q3] across the seeds for the whole run
-          {choosing ? "; selection steps are the training-track exam drives read to choose the checkpoint" : ""}
+          {selectionStepsNote(data.selection)}
         </caption>
         <thead>
           <tr>

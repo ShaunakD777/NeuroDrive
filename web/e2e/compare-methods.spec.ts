@@ -4,7 +4,8 @@ import { formatShare, formatSpent } from "../src/views/experiment/compareMethods
 
 // "Compare methods" in the Experiment view (task 8.1, ADR-069). global-setup.ts trains a 3-unit
 // random search and a 2-generation GA run, both tagged "e2e" and examined at every checkpoint; the
-// newest of each is used here. The baselines in runs/ (`nd baseline`) are ticked on opening.
+// newest of each is used here. The baselines in runs/ (`nd baseline`) are ticked on opening. The
+// GA run is also validated (`nd validate`, limitation L5.2); the random search is not.
 
 interface RunSummary {
   run_id: string;
@@ -143,4 +144,35 @@ test("compare methods: the budget table and the selection steps (task 8.2)", asy
   await expect(row.locator('[data-currency="selection_steps"]')).toContainText(formatSpent(steps, "env_steps"));
   const baseline = page.locator('[data-testid="budget-row"][data-baseline="true"]').first();
   await expect(baseline.locator('[data-currency="selection_steps"]')).toHaveText("—");
+});
+
+test("compare methods: the checkpoint chosen on validation roads (limitation L5.2)", async ({ page }) => {
+  const ga = await newest(page, "-ga-e2e");
+  const rs = await newest(page, "-random_search-e2e");
+  await openMethods(page);
+  await expect(page.locator('[data-testid="method-row"][data-baseline="true"]').first()).toBeVisible({
+    timeout: 15_000,
+  });
+  await tick(page, ga);
+  const row = page.locator(`[data-testid="method-row"][data-group-id="${ga}"]`);
+  await expect(row).toBeVisible();
+
+  // The validated GA run: the server's pick, named in the caption, with its selection steps.
+  await page.getByTestId("method-selection-validation").click();
+  await expect(page.getByTestId("method-table")).toContainText("chosen on the validation roads");
+  const answer = await (
+    await page.request.post("/api/compare", { data: { run_ids: [ga], selection: "validation" } })
+  ).json();
+  await expect(row.getByTestId("method-units")).toHaveText(String(answer.groups[0].units[0]));
+  await expect(page.getByTestId("budget-table")).toContainText("validation-road drives");
+  const steps = answer.groups[0].budget.selection_steps.median;
+  expect(steps).toBeGreaterThan(0);
+  const budgetRow = page.locator(`[data-testid="budget-row"][data-group-id="${ga}"]`);
+  await expect(budgetRow.locator('[data-currency="selection_steps"]')).toContainText(
+    formatSpent(steps, "env_steps"),
+  );
+
+  // A run nobody validated: the server refuses and the page says which command makes the drives.
+  await tick(page, rs);
+  await expect(page.getByText(`nd validate --run ${rs}`)).toBeVisible({ timeout: 15_000 });
 });

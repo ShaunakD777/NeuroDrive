@@ -43,9 +43,13 @@
    `heldout`, ADR-107) are a second test set. Configs and learners refuse every road that is not
    `train` for training.
 8. **Checkpoint selection** uses the training track only (or a validation track), never the
-   held-out tracks. For a run on several training roads the training-track rule is not available
-   until limitation L5.2 builds it on drives of the training roads; until then such a run is
-   read at its last checkpoint.
+   held-out tracks. Since limitation L5.2 (ADR-109) the validation tracks are the 8 roads of
+   `tracks/validation/` (split `validation`), and the **validation rule** picks the checkpoint
+   with the highest V, its average progress over their 40 drives (`nd validate`), then the
+   earliest. A run on several training roads reads its training rule from drives on its own
+   training roads (the exam's 10 starts, start k on road k mod K). The training rule stays the
+   default; a study names the rule it reports in its Brief, and the drives a rule reads are
+   reported as selection steps.
 9. **Failure analysis is required:** every study inspects at least one failure in the linked views.
 10. **Reproducibility:** each study lists its configs, seeds, run IDs and the git commit. Since
     task 5.10 (ADR-043) every run made for a study carries `"study": "<ID>"` in its meta.json
@@ -125,6 +129,7 @@
 | S9 | 10 | RL vs GA vs imitation; how does reward design change behaviour? Does RL discover a racing line? (S9 done, task 10.9: `docs/studies/S9.md`; a centring penalty changes the line, but no run drives a racing line; imitation needs about 1/26 of PPO's experience; PPO against the GA is not settled, as 3 of 10 seeds of each never lap within 10 M steps. The exam drives PPO's mean network; the study also reports the noisy driver, separately) |
 | S10 | 11 | Do hybrids beat their parts? (S10 done, task 11.4: `docs/studies/S10.md`; at 10 M total experience imitation → PPO reaches a 30 s lap with about a quarter of PPO's experience, imitation → GA laps faster than both its parts, GA → PPO and GA → student do not beat theirs, and no hybrid beats both on unseen tracks; S10 alone breaks ties between checkpoints by the fastest training lap, ADR-091) |
 | S11 | 12 | Which methods generalise and stay robust, and what does that teach about AI? (Generalisation done, task 12.1: `docs/studies/S11.md`; nine methods and four hybrids on 40 generated roads, `tracks/generated/`, ADR-092. Imitation generalises best; on roads with familiar bends seven of nine methods do worse than one hand-wired neuron, and bends much sharper than in training stop every method. Those roads are no longer unseen. Robustness: S12) |
+| S11b | L5 | Does choosing a run's checkpoint on separate validation roads pick networks that drive unseen roads better? (Done, limitation L5.2: `docs/studies/S11b.md`, ADR-109; S11's 130 runs re-read, nothing trained; every checkpoint driven on the 8 roads of `tracks/validation/`, the picks on the 40 test roads of `tracks/test/` and the 23 circuits. The training rule ties for the top in 110 of 119 lapping runs, the validation rule in 1; within a run V ranks networks as the test roads do, median ρ 0.96; over the 90 runs from scratch the validation pick drives the test roads further, median +0.038, clear; not more so on tight roads, and on the circuits +0.018, not clear; about three times the selection steps) |
 | S12 | 12 | Which methods still drive when the world changes: noisy distance sensors, another car, odd starts? (S12 done, task 12.2: `docs/studies/S12.md`, ADR-093; S11's networks on the training loop, nothing trained. Imitation copes best with noise and other drag, because it reacts to its speed; its lead with less grip is not clear against random search and ES; PPO, ES and REINFORCE cope best with odd starts; the hand-wired neuron is worst with noise and best from odd starts. Within a method, sturdier networks also generalise better) |
 | FINAL | 12 | The central question, from all studies (task 12.5, `docs/studies/FINAL.md`, ADR-096): the feedback, not the network, decided what each car learned. A teacher's labels gave the cheapest and most general drivers within what the teacher showed; scores and rewards found what they paid for on the one training loop; when to stop mattered as much as which method. Only the scorecard of S11's and S12's same networks compares all nine methods; every other number keeps its study's label |
 

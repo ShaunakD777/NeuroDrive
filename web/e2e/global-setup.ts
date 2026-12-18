@@ -155,6 +155,14 @@ export default function globalSetup(): void {
       { cwd: repoRoot, stdio: "inherit" },
     );
   }
+  // The validation rule in Compare methods (limitation L5.2) needs the GA run's validation drives:
+  // `nd validate` drives its examined checkpoints on the 8 validation roads (about 20 s the first
+  // time; units already done are skipped). The random-search run is left unvalidated on purpose.
+  const gaRuns = readdirSync(runsDir).filter((name) => name.endsWith(`-ga-${E2E_GA_TAG}`)).sort();
+  execFileSync("uv", ["run", "python", "-m", "neurodrive", "validate", "--run", join(runsDir, gaRuns[gaRuns.length - 1])], {
+    cwd: repoRoot,
+    stdio: "inherit",
+  });
   if (!hasCompletedNeat()) {
     execFileSync(
       "uv",

@@ -459,7 +459,7 @@ copies (elites) included; imitation D = F in unit 1, E = Q = 0; DAgger D = F in
 round 1 and E = Q = M_i, the frames collected in round i ≥ 2. Baselines spend nothing. Outside
 the ledger: learner set-up (outside the clock), the time to record a dataset, the expert's
 discarded labels on finished cars during DAgger collection, and the exams. The comparison adds the
-**selection steps** S: the training-track exam car-steps a checkpoint rule read (§7 `POST compare`).
+**selection steps** S: the training-track exam car-steps a checkpoint rule read (§7 `POST compare`); since limitation L5.2 (ADR-109) the validation-road drives for the rule `validation`, and the training-road drives for the training rule of a run on several roads.
 
 ### 6.13 Run folder (run v1)
 *Version 0 (task 3.7, ADR-030): a strict subset (no `exams/`, `run_version: 0` in meta.json, `extra/dataset.npz` for toy runs), written by `experiment/store.py`.*
@@ -485,6 +485,8 @@ discarded labels on finished cars during DAgger collection, and the exams. The c
 
 *Task 9B.4a (ADR-080), additions without a version change:* NEAT runs (method `neat`) save every checkpoint as a DAG network file (network file v2, §6.8); `RunStore.save_checkpoint` / `load_checkpoint` take and return either kind, and the database mirror's `checkpoints.layer_sizes` holds `{"dag": [inputs, hidden nodes, outputs], "wires": w}` for a DAG checkpoint (its `n_parameters` = wires + computing nodes; schema unchanged). They write `extra/population.jsonl`: per generation, in row order, `fitness` (F), `finished`, `crashed`, `species` (each genome's species id), `hidden`, `wires` (enabled) and `parameters` (P = wires + hidden + outputs); `elite` (the rows that are unchanged copies of the previous generation, empty in generation 1), `champion` (the best row, lower row on ties) and `champion_genome` (its genome v1 dict, so a checkpoint's genes, innovation numbers and switched-off wires can be looked up: checkpoint g is generation g's champion; checkpoint 0 is generation 1's row 0, the minimal genome with innovations 0–13). And `extra/species.jsonl`: per generation `threshold` (δ_t its speciation used), `next_threshold`, and `species`, one record per species in id order: `{id, created, size, representative, mean_fitness, best_member, best_fitness, best_ever, last_improved, stagnant, protected, quota, seats, elites}` (9B.4's `SpeciesReport`; members are the `species` entries of the population line). Metrics lines: `best_fitness` (the best champion so far), `generation_best_fitness`, `mean_fitness`, `median_fitness`, `worst_fitness`, `fitness_std`, `zero_fitness`, `finished_share`, `crashed_share`, `finishers`, `elite_drift` (the largest change of the unchanged copies' fitness, null in generation 1; must be 0), `improved`, `best_unit`, `species`, `threshold`, `champion_hidden`, `champion_wires`, `champion_parameters`, `mean_hidden`, `max_hidden`, `mean_parameters`, `innovations` (the tracker's count so far). No per-generation genome files (ADR-080, D2A). The state (`state/latest.npz`) holds no arrays: its JSON part has every genome of the next generation, the champion, the tracker's `state()`, the speciation state, the three generators and the elites' rows and fitness (`learn/evolution/neat/learner.py`, `STATE_VERSION` 1).
 
+*Limitation L5.2 (ADR-109), additions without a version change:* `nd validate --run <id>` (`experiment/validate.py`) writes, after training, `validation/unit_<n>.json` for examined checkpoints: `{validation_version: 1, kind: "validation", unit, roads (the 8 names of tracks/validation/), roads_sha256 (their files, line endings unified), spec {start_fractions (the exam's 5), lateral_offsets [0.0], target_laps 2, deal "every start on every road"}, tracks (per road an exam card's track part: track, split, length_m, time_limit_s, episodes with the exam's episode metrics, aggregate), summary {score (V, the mean progress of the 40 drives), completion_rate, progress_frac_median, drives, steps}}`. A run trained on several roads also gets `training_roads/unit_<n>.json`, the same layout with `kind` `training_roads`, its own roads and `deal` "start k on road k mod K" (the exam's 10 starts; each episode's `start_index` is k). Both are replaced atomically; `RunStore.save_selection` / `selection_units` / `load_selection`; `cut_back` deletes later units' records. A record of other roads (another SHA-256) is driven again. Neither is mirrored in the database, nor compared by `reproduce.compare_runs`.
+
 ```
 runs/<YYYYMMDD-HHMMSS>-<method>-<tag>/
   config.yaml        fully resolved config, including seed
@@ -495,6 +497,8 @@ runs/<YYYYMMDD-HHMMSS>-<method>-<tag>/
                      wall_clock_s, native metrics (loss / fitness stats / return ...)
   checkpoints/       unit_<n>.npz (+ index.json listing units and what each holds)
   exams/             unit_<n>.json (Driving Exam results)
+  validation/        unit_<n>.json (drives on the validation roads, `nd validate`, ADR-109)
+  training_roads/    unit_<n>.json (a multi-road run's drives on its own training roads)
   extra/             method-specific: population stats, lineage, dataset references
   notes.md           optional human notes
 ```
@@ -647,7 +651,7 @@ data/demos/<dataset_id>/
   `world_configs`); `--starts-from` drives each source episode on its own road.
 - Shown by the dataset inspector (task 6.2, ADR-045; dense coverage and the comparator, ADR-046): `GET datasets` and `GET datasets/{id}` (§7).
 
-## 7. Server API (api v1.36, ADR-108, ADR-105, ADR-089, ADR-086, ADR-085, ADR-081, ADR-080, ADR-074, ADR-070, ADR-069, ADR-068, ADR-060, ADR-059, ADR-058, ADR-057, ADR-056, ADR-051, ADR-016, ADR-018, ADR-019, ADR-023, ADR-024, ADR-025, ADR-026, ADR-027, ADR-028, ADR-031, ADR-033, ADR-035, ADR-041, ADR-042, ADR-045, ADR-046, ADR-047, ADR-048, ADR-049)
+## 7. Server API (api v1.37, ADR-109, ADR-108, ADR-105, ADR-089, ADR-086, ADR-085, ADR-081, ADR-080, ADR-074, ADR-070, ADR-069, ADR-068, ADR-060, ADR-059, ADR-058, ADR-057, ADR-056, ADR-051, ADR-016, ADR-018, ADR-019, ADR-023, ADR-024, ADR-025, ADR-026, ADR-027, ADR-028, ADR-031, ADR-033, ADR-035, ADR-041, ADR-042, ADR-045, ADR-046, ADR-047, ADR-048, ADR-049)
 
 REST (`/api/...`):
 - `GET health` → `{status: "ok", version}` (`version` is the NeuroDrive package version)
@@ -831,6 +835,12 @@ REST (`/api/...`):
   `skipped`: runs without exam cards. Empty list or more than 100 ids → 422; unknown or malformed
   id → 404; no run with exam cards, mixed exam versions, a card without its metrics line → 400.
   Exam-card numbers are cached by path, modification time and size (`RunLibrary._card`).
+  *Limitation L5.2 (ADR-109, api v1.37):* `selection` may also be `validation`: each run's
+  checkpoint with the highest V on the validation roads, then the earliest (its `validation/`
+  records, `nd validate`); `selection_steps` then sums the validation drives' car-steps. Under
+  `training`, a run trained on several roads is ranked by (T, G) from its `training_roads/`
+  records (selection steps: their car-steps). A run with one examined checkpoint (a baseline)
+  needs neither. A run lacking the records → 400 naming `nd validate --run <id>`.
 
 WebSocket `/ws/live` (one independent session per connection):
 - `hello` is sent first, on connect: `{type: "hello", version, api}` (`api` is the message-contract

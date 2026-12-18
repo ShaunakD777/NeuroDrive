@@ -37,7 +37,27 @@ export const SELECTIONS: { id: Selection; label: string; hint: string }[] = [
     label: "Chosen on the training track",
     hint: "Each run's checkpoint with the highest training completion, then training progress, then the earliest; no held-out number is read",
   },
+  {
+    // limitation L5.2, ADR-109 (api v1.37): needs `nd validate --run <id>` for every run
+    id: "validation",
+    label: "Chosen on validation roads",
+    hint: "Each run's checkpoint with the highest average progress V on the 8 validation roads, then the earliest; the runs need nd validate first",
+  },
 ];
+
+/** The checkpoint a rule puts in the table, in words for captions. */
+export function selectionPhrase(selection: Selection): string {
+  if (selection === "training") return "the checkpoint chosen on the training track";
+  if (selection === "validation") return "the checkpoint chosen on the validation roads";
+  return "each run's last examined checkpoint";
+}
+
+/** What the selection steps of a rule are, for the budget table's caption ("" for `last`). */
+export function selectionStepsNote(selection: Selection): string {
+  if (selection === "training") return "; selection steps are the training-track exam drives read to choose the checkpoint";
+  if (selection === "validation") return "; selection steps are the validation-road drives read to choose the checkpoint";
+  return "";
+}
 
 // two_neurons: the braking driver of study S1c, made only by name (ADR-100).
 const BASELINES = ["random_network", "hand_neuron", "scripted_expert", "two_neurons"];

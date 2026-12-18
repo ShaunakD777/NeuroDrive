@@ -166,9 +166,9 @@ def test_detail_dense_coverage(client, datasets_dir):
 
 
 def test_hello_says_the_current_api(client):
-    assert API_VERSION == "v1.36"
+    assert API_VERSION == "v1.37"
     with client.websocket_connect("/ws/live") as ws:
-        assert json.loads(ws.receive_text())["api"] == "v1.36"
+        assert json.loads(ws.receive_text())["api"] == "v1.37"
 
 
 # ── datasets on several roads (api v1.36, limitation L5.1b, ADR-108) ────────────────────────

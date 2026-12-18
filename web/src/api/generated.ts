@@ -1202,13 +1202,15 @@ export interface StartShift {
 /**
  * Body of ``POST /api/compare``: the runs to compare, the exam number the curves show, the
  * budget currency on their x-axis and which checkpoint of each run goes in the table (``last``,
- * or the one chosen on the ``training`` track).
+ * the one chosen on the ``training`` track, or since api v1.37 the one chosen on the
+ * ``validation`` roads, which needs ``nd validate`` to have driven every checkpoint; a run that
+ * lacks them answers 400 naming the command).
  */
 export interface MethodCompareRequest {
   budget: "env_steps" | "demo_frames" | "teacher_queries" | "wall_clock" | "unit";
   metric: "training_completion" | "training_progress" | "heldout_completion" | "heldout_progress" | "heldout_crash";
   run_ids: string[];
-  selection: "last" | "training";
+  selection: "last" | "training" | "validation";
 }
 
 /**
@@ -1221,7 +1223,7 @@ export interface MethodCompareResponse {
   groups: MethodCompareGroup[];
   metric: "training_completion" | "training_progress" | "heldout_completion" | "heldout_progress" | "heldout_crash";
   panels: NativePanel[];
-  selection: "last" | "training";
+  selection: "last" | "training" | "validation";
   skipped: string[];
 }
 /**

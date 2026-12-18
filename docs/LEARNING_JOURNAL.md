@@ -3718,3 +3718,32 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   why a one-road recording must stay a dataset v1 byte for byte.
 - Open question: whether several roads make the teacher methods more general than one road, and
   whether DAgger's lead over cloning holds over seeds (S13, L5.1c).
+
+### 2026-12-18 — Limitation L5.2 — A checkpoint rule that does not stop at the first lap, read on separate validation roads
+- Concept: a validation set. The score used to *choose* a model must come from data the model did
+  not train on and that the final test will not reuse. On the training loop "finished every start"
+  stops telling networks apart once training works, and the old rule falls back to "the earliest".
+  Eight validation roads, drawn like the test roads but never trained on or reported, keep telling
+  them apart.
+- Key equation(s) in words: the validation score V is the average progress of 40 drives (8 roads x
+  5 centred starts, 2 laps); the rule takes the highest V, then the earliest. Three tied checkpoints
+  with drives (1.0, 0.6, 0.4, 0.48), (1.0, 1.0, 0.5, 0.74), (1.0, 0.9, 0.5, 0.56) score V = 0.62,
+  0.81, 0.74, so the rule picks the second, where the training rule took the first. A run on K roads
+  is judged as it trained: start k on road k mod K (K = 2: all 5 on road A and 3 of 5 on road B, the
+  others at 0.4 and 0.6, give T = 0.8 and G = 1.0). Selection steps add every checkpoint's
+  validation drives: 70,000 + 85,000 + 90,000 = 245,000.
+- What we observed (Study S11b, S11's 130 runs, nothing trained): under the training rule 110 of
+  the 119 lapping runs have two or more different networks tied for the top; under the validation
+  rule 1 does (imitation seed 20, two checkpoints with V = 1). Inside a run, V orders the networks
+  almost exactly as 40 fresh test roads do (median Spearman's rho 0.96). The validation pick drives
+  the test roads further: median +0.038 over the 90 runs from scratch, clear by both intervals, and
+  +0.212 for imitation, whose training pick was always one of its first epochs. Not more so on tight
+  roads (V4 failed), and on the 23 real circuits the gain (+0.018) is not clear (V5 failed). The
+  price is about three times the selection steps.
+- Surprise or difficulty: the gain is not where we predicted. We expected the tight roads to separate
+  the networks; instead the gain spreads over both kinds of road. A count copied into the Brief by
+  hand (123 lapping runs) was an addition slip; the printed numbers add up to 119, which the
+  analysis found too. Compare's old rules give the same picks, steps and budget tables for all 737
+  examined runs, before and after the change.
+- Open question: does S11's order of methods change when every method is read by the validation
+  rule? S13 (L5.1c) trains on several roads and can use it from the start.

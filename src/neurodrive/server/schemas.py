@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-API_VERSION = "v1.36"
+API_VERSION = "v1.37"
 
 
 class WireModel(BaseModel):
@@ -1118,13 +1118,16 @@ ExamMetric = Literal[
     "heldout_crash",
 ]
 BudgetCurrency = Literal["env_steps", "demo_frames", "teacher_queries", "wall_clock", "unit"]
-CheckpointSelection = Literal["last", "training"]
+# "validation": limitation L5.2, ADR-109, api v1.37
+CheckpointSelection = Literal["last", "training", "validation"]
 
 
 class MethodCompareRequest(WireModel):
     """Body of ``POST /api/compare``: the runs to compare, the exam number the curves show, the
     budget currency on their x-axis and which checkpoint of each run goes in the table (``last``,
-    or the one chosen on the ``training`` track)."""
+    the one chosen on the ``training`` track, or since api v1.37 the one chosen on the
+    ``validation`` roads, which needs ``nd validate`` to have driven every checkpoint; a run that
+    lacks them answers 400 naming the command)."""
 
     model_config = ConfigDict(json_schema_serialization_defaults_required=True, extra="forbid")
 

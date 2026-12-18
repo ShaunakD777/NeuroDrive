@@ -4,7 +4,9 @@ GA or PPO run starts from (task 11.2, ADR-089; :func:`find_run`, :func:`checkpoi
 A run holds many checkpoints. Which one teaches is decided by the protocol's training-track rule,
 the one Compare methods and the studies use (``compare.select_checkpoint``): the highest share of
 training-track exam starts finished, then the most progress there, then the earliest. It reads no
-held-out number, so the student inherits no peeking. A caller may name a unit instead.
+held-out number, so the student inherits no peeking. A caller may name a unit instead. A run
+trained on several roads is ranked on its own training roads, which ``nd validate`` drives first
+(limitation L5.2, ADR-109); the training rule stays the default, never the validation rule.
 
 The teacher's price goes with it, read from the run's own metrics lines at that unit: environment
 steps, demonstration frames and teacher queries, plus the selection steps S the rule had to read
