@@ -88,6 +88,18 @@ def test_a_config_that_changes_anything_else_is_refused(study):
         study.check_config(twin, mine)
 
 
+def test_a_field_missing_from_an_older_config_counts_only_when_it_is_not_null(study):
+    # S8a's GA configs were stored before task 11.2 added `pretrained`; S13's store it as null
+    twin = twin_of("ga")
+    twin.pop("pretrained", None)
+    mine = study.s13_config(twin, "ga", SEED, None)
+    mine["pretrained"] = None
+    study.check_config(twin, mine)  # missing and null both mean the default
+    mine["pretrained"] = {"run": "some-run"}
+    with pytest.raises(ValueError, match="pretrained"):
+        study.check_config(twin, mine)
+
+
 def test_a_twin_of_another_seed_or_method_is_refused(study):
     with pytest.raises(ValueError, match="twin"):
         study.s13_config(twin_of("ga"), "ga", SEED + 1, None)
@@ -210,6 +222,24 @@ def test_the_budget_cuts_at_ten_million_counting_frames(study):
     points = (c(0, 0, 0), c(1, 9.0e6, 1.0e6), c(2, 9.0e6, 1.1e6), c(3, 9.5e6, 0))
     series = RunSeries("r", "imitation", "g", SEED, 1, points, None)
     assert [p.unit for p in study.within(series).checkpoints] == [0, 1]  # stops at the first past
+
+
+class Clocks:
+    """A run store with only its metrics: one training clock per unit."""
+
+    def __init__(self, clocks: list[float]) -> None:
+        self.clocks = clocks
+
+    def read_metrics(self) -> list[dict]:
+        return [{"unit": u + 1, "wall_clock_s": w} for u, w in enumerate(self.clocks)]
+
+
+def test_a_sleep_is_taken_off_the_training_clock(study):
+    # the docstring's example: 10 s, 20 s, then the laptop sleeps 35,760 s, then 35,790 s
+    store = Clocks([10.0, 20.0, 35_780.0, 35_790.0])
+    assert study.asleep_s(store, 4) == pytest.approx(35_760.0)  # 30 s trained
+    assert study.asleep_s(store, 2) == 0.0  # before the sleep
+    assert study.asleep_s(Clocks([60.0, 120.0, 180.0]), 3) == 0.0  # no step above 30 min
 
 
 # ── the predictions on made-up numbers ──────────────────────────────────────────────────────

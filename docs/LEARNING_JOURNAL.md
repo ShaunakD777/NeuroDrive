@@ -3747,3 +3747,42 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   examined runs, before and after the change.
 - Open question: does S11's order of methods change when every method is read by the validation
   rule? S13 (L5.1c) trains on several roads and can use it from the start.
+
+### 2026-12-19 — Limitation L5.1c — Study S13: do several training roads change the order of the methods, or teach the general rule?
+- Concept: training-set diversity, and paired comparisons.
+  - **Diversity.** What a network can learn is bounded by what its training data asks of it. One
+    left-turning loop never asks for a hard right-hand hairpin, so no feedback rewards it. Ten roads,
+    some with sharp bends and each with its mirror image, do.
+  - **Paired twins.** Every learner draws its first network from its own named random stream. So the
+    10-road run of method m and seed k starts from exactly the network its one-road twin started
+    from, and the difference between the twins is only what they practised on.
+- Key equation(s) in words:
+  - **The gain** of seed k is Δ_k = Q_multi,k − Q_one,k, where Q is the average progress on the 40
+    test roads. An arm's gain is the median over its seeds. Example: one road 0.30, 0.20, 0.40 and
+    ten roads 0.45, 0.15, 0.50 give Δ = +0.15, −0.05, +0.10, median +0.10.
+  - **One-sidedness** is |M| = |Q(originals) − Q(mirrors)|. A network at 0.80 and 0.50 has |M| =
+    0.30; its twin at 0.70 and 0.60 has 0.10, which is less one-sided.
+- What we observed (Study S13: 90 new runs, seeds 20–29, 10 M of experience each):
+  - On the test roads, 8 of 9 methods drive further (7 clearly), mostly on the tight roads. The
+    median gain of the 7 score and reward methods is +0.267. 8 of 9 are less one-sided.
+  - DAgger gains +0.341 and finishes every test road in 6 of 10 seeds.
+  - Plain imitation loses: −0.151 on all test roads, −0.301 on the tight ones, both clear. It falls
+    from first to eighth; with 10 roads it is clearly behind NEAT and PPO.
+  - No GA run finishes all 10 training roads within 10 M, although they drive the unseen test roads
+    further than their twins.
+  - In the replayed failure, the 10-road imitation network brakes for a 13.1 m bend exactly as often
+    as the expert would, but holds its steering at −0.04 where the expert steers +0.59.
+- Surprise or difficulty:
+  - We predicted the two teacher methods would gain little, since the teacher already showed them
+    the speed rule. Instead they went opposite ways. Cloning the expert's own drives on 10 roads made
+    imitation worse. Asking the expert about the student's own states (DAgger) made it the best.
+  - The analysis first stopped on its own guard: a config field (`pretrained`) missing from S8a's
+    older configs and null in S13's. Missing and null mean the same, so the check was relaxed for
+    exactly that case, and a test pins it down.
+  - The laptop slept for 10 h mid-study. The processes froze and carried on, but the training clock
+    counted the sleep, so the analysis takes such jumps off.
+  - The reward methods ran about 3 times slower per run on 10 roads: 20 cars spread 2 to a road
+    batch poorly.
+- Open question: why does plain imitation under-steer after learning from 10 roads? Is the network
+  too small to copy 10 roads' steering, or are the frames from the tight roads too few? A larger
+  network or more tight-road frames would tell them apart.

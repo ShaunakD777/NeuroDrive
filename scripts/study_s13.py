@@ -190,13 +190,15 @@ def s13_config(twin: dict[str, Any], arm: str, seed: int, dataset: str | None) -
 
 
 def changed_keys(a: dict[str, Any], b: dict[str, Any], prefix: str = "") -> set[str]:
-    """Dotted keys whose value differs between two configs (a key only one has counts)."""
+    """Dotted keys whose value differs between two configs. A key only one has counts, unless it
+    is null there: a field added to the configs later (``pretrained``, task 11.2) is missing from
+    an older run's stored config and null in a newer one, and both mean "the default"."""
     out: set[str] = set()
     for key in set(a) | set(b):
         x, y, name = a.get(key), b.get(key), f"{prefix}{key}"
         if isinstance(x, dict) and isinstance(y, dict):
             out |= changed_keys(x, y, f"{name}.")
-        elif x != y or (key in a) != (key in b):
+        elif x != y:
             out.add(name)
     return out
 
@@ -377,6 +379,19 @@ def loop_progress(store: RunStore, unit: int) -> float:
     return s11()._mean_progress(train[0].episodes)
 
 
+ASLEEP_S = 1800.0  # no unit takes 30 min (the longest, a GA generation, about 30 s)
+
+
+def asleep_s(store: RunStore, upto: int) -> float:
+    """Seconds the training clock counted while the computer slept, up to unit ``upto``: every
+    step of the clock between two units longer than ``ASLEEP_S``. The clock (``perf_counter``)
+    keeps running through a sleep; 11 runs were mid-unit when the laptop's lid was closed on
+    2026-12-19 from 02:15 to 12:10, each with one step of about 596 min. Example: clocks 10 s,
+    20 s, 35,780 s, 35,790 s have one step of 35,760 s, so 35,760 s slept and 30 s trained."""
+    clocks = [m["wall_clock_s"] for m in store.read_metrics() if m["unit"] <= upto]
+    return sum(b - a for a, b in zip([0.0, *clocks], clocks, strict=False) if b - a > ASLEEP_S)
+
+
 def read_multi(arm: str, seed: int, path: Path) -> dict[str, Any]:
     """One multi-road run's two picks, ties, first lap on its own roads and selection steps.
     Needs every checkpoint's validation and training-road drives (--validate)."""
@@ -411,7 +426,8 @@ def read_multi(arm: str, seed: int, path: Path) -> dict[str, Any]:
         },
         "Q_loop": loop_progress(store, valid.unit),
         "Q_exam_heldout": s11b()._exam_heldout(store, valid.unit),
-        "training_min": cs[-1].budget["wall_clock"] / 60,
+        "training_min": (cs[-1].budget["wall_clock"] - asleep_s(store, cs[-1].unit)) / 60,
+        "asleep_min": asleep_s(store, cs[-1].unit) / 60,
     }
 
 
