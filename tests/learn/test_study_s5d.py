@@ -9,6 +9,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from neurodrive.core.nn.init import init_network
+from neurodrive.core.nn.spec import NetworkSpec
+from neurodrive.core.rng import make_rng
 from neurodrive.env.experts import EXPERTS
 from neurodrive.env.track import Track
 from neurodrive.experiment.config import load_config, parse_config, resolved
@@ -257,3 +260,23 @@ def test_without_a_loss_the_failure_is_the_lowest_tight_q(study):
     rows = [row("racing", "imitation", 21, -0.1, 0.4), row("full", "dagger", 22, -0.2, 0.3)]
     picked = study.pick_failure(rows)
     assert (picked["teacher"], picked["lost_any"]) == ("full", False)
+
+
+def test_the_post_hoc_reads_only_unfinished_drives_and_the_outside_of_the_bend(
+    study, tmp_path, monkeypatch
+):
+    """A network that always goes straight at full throttle leaves the loop on every bend's
+    outside; its teacher would have turned in further."""
+    network = init_network(NetworkSpec((7, 2)), make_rng(0))
+    network.weights[0][:] = 0.0
+    network.biases[0][:] = [0.0, 3.0]
+
+    class Store:
+        def load_checkpoint(self, unit: int):
+            return network
+
+    stores = type("Stores", (), {"open": staticmethod(lambda path: Store())})
+    monkeypatch.setattr(study, "RunStore", stores)
+    ends = study.loop_failures(tmp_path, 0, EXPERTS["racing_expert"])
+    assert len(ends) == 10 and all(e["outside"] for e in ends)
+    assert all(abs(e["turn_in"]) < 1e-12 < e["teacher_turn_in"] for e in ends)

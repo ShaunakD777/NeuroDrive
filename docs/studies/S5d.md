@@ -8,7 +8,7 @@ expert. The design, every prediction and the rule that picks the failure were wr
 Brief on 2026-12-19, approved by the user on the same day, and committed here with
 `scripts/study_s5d.py` **before any S5d run and before either new expert drove a held-out road**.
 
-*Status: predictions written 2026-12-19; runs not started.*
+*Status: predictions written 2026-12-19; runs 2026-12-19; results below (done).*
 
 ## Question and predictions
 
@@ -132,3 +132,146 @@ over the last second; and what each one's own teacher would have done in those s
   only read.
 - **Command:** `uv run --with matplotlib python scripts/study_s5d.py --train --validate --drive
   --figures`.
+
+## How the runs went
+
+- **Datasets:** `20261219-141434-racing_expert-s5d` (36,736 frames) and
+  `20261219-141437-racing_expert_full-s5d` (33,698), against the twins' 39,338; all 20 drives of each
+  finished.
+- **Runs:** all 40 completed at the first attempt (19:44 to 20:02, 18 minutes with 11 workers). Run
+  IDs are in `S5d_results.json` (`per_run`).
+- **Drives:** 2,400 validation drives of checkpoints and 198 sets of test drives, finished at 20:34.
+- **Guards passed for all 40 pairs:** twins' picks and test Q equal S11b's; the same first network;
+  configs that differ only in the teacher.
+- **Script changes after the runs** (nothing about a prediction, a pick or a test changed; every other
+  number in the results file stayed identical): the "Post hoc" section, and the line figure, which
+  first left out drives that crashed.
+
+## Results
+
+**The teachers.** Both racing experts finished every start on all 6 tracks, the 40 test roads and the
+23 circuits.
+
+| Driver | 2 laps of `train_loop_01` | time against the first expert, 40 test roads | 23 circuits |
+|---|---|---|---|
+| first expert | 65.6 s | 1.000 | 1.000 |
+| racing expert | **61.4 s** (−6.5 %) | 0.944 | 0.931 |
+| full-power expert | **56.3 s** (−14.3 %) | 0.896 | 0.887 |
+
+**The students.** Medians over 10 seeds; Δ is the gain over the twin, with the seeds interval.
+
+| Arm | Q, 40 test roads: twin → new | Δ all | Δ gentle | Δ tight | circuits: twin → new | runs that ever lap the loop |
+|---|---|---|---|---|---|---|
+| imitation, racing expert | 0.827 → 0.252 | **−0.563** [−0.687, −0.534] ▼ | −0.603 ▼ | −0.542 ▼ | 0.435 → 0.087 ▼ | 1 of 10 (twins 10) |
+| imitation, full-power expert | 0.827 → 0.117 | **−0.702** [−0.798, −0.636] ▼ | −0.825 ▼ | −0.569 ▼ | 0.435 → 0.071 ▼ | 0 of 10 |
+| DAgger, racing expert | 0.630 → 0.516 | **−0.105** [−0.213, −0.015] ▼ | −0.256 ▼ | +0.014 | 0.292 → 0.194 ▼ | 10 of 10 (twins 10) |
+| DAgger, full-power expert | 0.630 → 0.402 | **−0.264** [−0.307, −0.178] ▼ | −0.421 ▼ | −0.101 ▼ | 0.292 → 0.114 ▼ | 7 of 10 |
+
+▼ = clearly below 0. DAgger with the racing expert is only just clear: its interval over seeds and
+roads together ends at −0.0003.
+
+![Distance on the test roads and best training lap, per seed](figures/S5d_delta.png)
+
+**Where a clone does drive, it is faster.**
+
+| Arm | best training lap: twin → new | time ratio on test drives both finish | e_in on the loop: twin → new | seeds ≥ 0.5 m further inside |
+|---|---|---|---|---|
+| imitation, racing expert | 30.89 → 29.65 s (one run only) | 0.934 | 0.72 → 3.46 m (the 2 seeds that finish a drive) | 2 of 10 |
+| imitation, full-power expert | 30.89 s → none laps | 0.939 (few drives) | 0.72 m → none finishes | 0 of 10 |
+| DAgger, racing expert | 31.66 → **29.63 s** (Δ −1.98 ▼) | **0.946** | 0.66 → **3.32 m** (9 seeds) | 9 of 10 |
+| DAgger, full-power expert | 31.66 → **27.63 s** (Δ −4.04 ▼, 7 seeds) | 0.913 | 0.66 → 2.44 m (6 seeds) | 6 of 10 |
+
+![The first drive on the loop: teachers, imitation clones, DAgger clones](figures/S5d_line.png)
+
+**Verdicts on the predictions**
+
+| | Prediction | Verdict | Numbers |
+|---|---|---|---|
+| E1 | both experts finish everywhere, ≤ 62.3 s | **holds** | 61.4 s and 56.3 s; every start finished |
+| E2 | imitation clones clearly faster, and clearly less far | **fails** | less far: yes, −0.563. Faster: cannot be shown, only 1 of 10 ever laps |
+| E3 | DAgger keeps its reach | **fails** | −0.105, just clearly below 0 |
+| E4 | the clones cut ≥ 0.5 m further in, 8 of 10 seeds, both methods | **fails** | DAgger 9 of 10; imitation 2 of 10, because the other 8 finish no drive to measure |
+| E5 | full-power imitation clones reach clearly less far | **holds** | −0.102 [−0.156, −0.072] against the racing expert's clones |
+
+**Reported without a verdict**
+- **One-sidedness:** DAgger's clones became one-sided, |M| 0.068 → 0.411 (racing) and 0.483 (full).
+- **S11's roads, the exam's held-out tracks, the share of drives finished:** every arm clearly below
+  its twins.
+- **The training rule's pick** is not clearly different from the validation pick in any arm (medians
+  −0.013 to −0.083).
+- **DAgger, full-power against racing expert:** −0.101 [−0.264, −0.010], clear.
+
+## Post hoc: why the clones fail on their own training loop
+
+Chosen after the results were seen. The 10 networks of each arm, at their picks, on the exam's 10
+starts of `train_loop_01`:
+
+| Arm | drives not finished, of 100 | ended on the outside of the turn | speed in the last second | steering into the turn: own / what the teacher asked | steering error after the last epoch (RMS, teacher's held-back drives) |
+|---|---|---|---|---|---|
+| imitation, first expert (twins) | 0 | | | | 0.009 |
+| imitation, racing expert | 84 | 81 | 29.4 m/s | 0.22 / 0.44 | 0.028 |
+| imitation, full-power expert | 100 | 80 | 28.8 m/s | 0.34 / 0.57 | 0.051 |
+| DAgger, first expert (twins) | 1 (a stall) | | | | 0.014 |
+| DAgger, racing expert | 10 (one network) | 10 | 27.2 m/s | 0.37 / 0.37 | 0.055 |
+| DAgger, full-power expert | 43 | 40 | 23.5 m/s | 0.59 / 0.66 | 0.092 |
+
+1. **The typical failure:** the clone runs wide at close to top speed and leaves the road on the
+   outside, turning in about half as much as its teacher would from the same place.
+2. **The racing steering is harder to copy.** With the same network, epochs and starts, the error left
+   after 300 epochs is about 3 times the first expert's (0.028 against 0.009), and about 5.5 times for
+   the full-power expert.
+3. **There is less room for that error.** The racing line already runs up to 3.5 m from the centre,
+   and a car is out at 5 m: 1.5 m of room on that side, where the centreline leaves 5 m.
+
+Why the steering is harder to copy was **not** tested. One guess: the teacher's line depends on bends
+the student cannot see yet, so two places that look alike to the network need different steering.
+
+## The failure, replayed
+
+The fixed rule picked **imitation, full-power expert, seed 25**: Q 0.081 against its twin's 0.940.
+Road `test_tight_09` (sharpest bend 13.6 m), start index 8 (the ninth). The clone left the road after 66 steps (2.2 s),
+0.9 % of the way. In its last second it drifted from 0.3 m to 4.8 m right of the centre at 12.4 m/s
+mean speed, full throttle, steering −0.05 (straight on), its left rays showing open road (14 and 47 m)
+and its right ones the edge (4.5 and 3.6 m). Its teacher would have steered −0.75, hard left. The twin
+finished the same drive.
+
+The rays showed the bend plainly, and the clone did not react to it. One possible reason, not tested:
+on the training loop the sharpest bend is 22.5 m, so a hard turn at low speed was never shown.
+
+## Conclusion
+
+**The better driver was the worse teacher.** Two experts that are 6 and 10 % faster on the test roads,
+and never crash, produce imitation clones that mostly cannot lap the one road they were taught on,
+against 10 of 10 for the slower expert. What makes a teacher good here is not its lap time but how
+well its choices can be read from what the student sees, and how much room they leave for a mistake.
+
+**DAgger repairs most of it, at a price.** When the racing expert also corrects the network's own
+states, all 10 networks lap the loop, 2 s faster than their twins, and on the teacher's racing line.
+But they generalise less far, mostly on gentle roads.
+
+For the project: "learning from a teacher" in S7, S10, S11 and S13 means learning from *this*
+centreline teacher. Imitation's lead there depends on the teacher, not only on the method.
+
+## Limitations
+
+- One training road, as in S11. Whether several roads (S13) make a racing line teachable is open.
+- The full-power expert changes the line, the grip, the brakes and the pedal at once; E5 does not say
+  which of them hurts.
+- The racing expert changes the line *and* the look-ahead its line needs.
+- e_in and lap times exist only for networks that finish drives, so for imitation they describe the few
+  survivors.
+- The training settings (epochs, learning rate, wide starts) were tuned with the first expert. Other
+  settings might suit a racing teacher better.
+- The post hoc section explains how the clones fail, not why the steering is harder to copy.
+
+## What to study next
+
+- What a teacher should show (limitations Phase 6, S5e): the racing line from wide starts, or a line
+  with less offset, between the two extremes.
+- The racing expert on the 10 training roads.
+- A racing teacher followed by PPO (as S10), where reward can correct what copying cannot.
+
+## Reproduce
+
+`uv run --with matplotlib python scripts/study_s5d.py --train --validate --drive --figures` (about 50
+minutes with 11 workers; without options it only analyses, about 3 minutes).

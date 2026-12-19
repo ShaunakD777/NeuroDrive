@@ -3856,3 +3856,35 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Open question: why are the blind networks less one-sided, and better on the circuits? One guess,
   not tested: on one training loop the heading error can stand in for "which way the loop turns",
   a habit that does not mirror; the rays alone mirror cleanly.
+
+### 2026-12-19 — Limitation L5.3 — A second, faster expert that uses the width of the road
+- Concept: the racing line, and what makes a good teacher.
+  - A car's grip allows a speed of v = √(g · a · r) in a bend of radius r. The road is 12 m wide, so a
+    car may drive a larger circle than the centreline does: wide in, close to the inside in the
+    middle, wide out.
+  - A good driver is not automatically a good teacher. A student copies *choices*, so it must be able
+    to read from its own inputs why the teacher made them, and it needs room for small errors.
+- Key equation(s) in words:
+  - **Least bend:** J = the sum over the lap of (how far each point of the line lies from the middle of
+    its neighbours, times 2)². One turn in one place: 1² = 1. The same turn over two points:
+    0.5² + 0.5² = 0.5. So the smallest J turns as gently as the road's width allows.
+  - **What it buys:** the loop's sharpest bend grows from 22.5 m to 35.9 m, so the planned speed there
+    grows from √(0.8 × 9 × 22.5) = 12.7 m/s to √(0.8 × 9 × 35.9) = 16.1 m/s.
+- What we observed:
+  - Both racing experts finish every start on every road. Two laps of the loop take 61.4 s (racing
+    expert) and 56.3 s (full power) instead of 65.6 s.
+  - Their imitation clones are far worse than the old expert's: on 40 unseen roads they cover 25 % and
+    12 % of the distance instead of 83 %, and only 1 of 20 ever laps its own training loop.
+  - With DAgger all 10 networks of the racing expert lap the loop, 2 s faster than their twins and
+    3.3 m inside the bends, but they reach less far on new roads (52 % instead of 63 %).
+  - The clones run wide and leave the road on the outside at 29 m/s, turning in half as much as their
+    teacher would.
+- Surprise or difficulty:
+  - The line rule first planned ("move each point to the middle of its neighbours") finds the
+    *shortest* path, not the straightest. It keeps bends sharp and misses the 5 % target.
+  - I predicted that the clones would be faster but fragile. Nearly none survived to be timed, so three
+    of five predictions failed, one of them because there was nothing to measure.
+  - A test of my post hoc count found that it used the side of the *next* bend for cars that left the
+    road between bends. Fixed, 81 of 84 failures are on the outside.
+- Open question: why is the racing line harder to copy? One guess, not tested: the teacher moves over
+  for a bend the student cannot see yet, so two equal-looking places need different steering.

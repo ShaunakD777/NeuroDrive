@@ -29,8 +29,9 @@ repos:
   # Secret scan before every commit. detect-secrets is written in Python, so it runs through Python
   # like the hook above; Windows Smart App Control blocks compiled hook programs such as the
   # gitleaks one ([WinError 4551], ADR-021). gitleaks still scans the whole history in CI on every
-  # push. Known non-secrets are listed in .secrets.baseline (currently one: the first 12 hex
-  # digits of the validation roads' SHA-256 in docs/studies/S11b_results.json, limitation L5.2).
+  # push. Known non-secrets are listed in .secrets.baseline (currently two: the first 12 hex
+  # digits of the validation roads' SHA-256 in docs/studies/S11b_results.json, limitation L5.2, and
+  # a dataset's folder name in docs/studies/S5d_results.json, limitation L5.3).
   - repo: https://github.com/Yelp/detect-secrets
     rev: v1.5.0
     hooks:

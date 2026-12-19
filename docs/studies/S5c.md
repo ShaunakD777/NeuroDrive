@@ -7,6 +7,8 @@ Task 6.7. It builds on:
 
 The runs carry `"study": "S5c"` in their meta.json (ADR-043).
 
+> **Follow-up (2026-12-19):** [Study S5d](S5d.md) compares the scripted expert with two faster ones that take a racing line (limitation L5.3): both teach imitation and DAgger clearly worse than the centreline expert does.
+
 ## Question and hypotheses
 
 **Question.** (A) Is a person a worse teacher than the scripted expert, when both start from the same starting poses and give the same number of frames? (B) Does DAgger beat plain cloning on the Driving Exam's held-out tracks, when both have used about the same number of expert labels? (C) Can DAgger repair a person's data?

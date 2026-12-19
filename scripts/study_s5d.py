@@ -55,6 +55,7 @@ from neurodrive.env.sensors import RAY_RANGE  # noqa: E402
 from neurodrive.env.track import Track  # noqa: E402
 from neurodrive.experiment import validate as val  # noqa: E402
 from neurodrive.experiment.exam import EXAM_V1, exam_track  # noqa: E402
+from neurodrive.experiment.racing_line import signed_curvature  # noqa: E402
 from neurodrive.experiment.runner import (  # noqa: E402
     learner_from_config,
     resume,
@@ -710,6 +711,85 @@ def failure(runs_dir: Path, rows: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+# ── post hoc: why the clones fail on their own training loop ────────────────────────────────
+
+
+def loop_failures(path: Path, unit: int, teacher: ExpertParams) -> list[dict[str, Any]]:
+    """Every unfinished exam drive of one network on the training loop: when, whether it ended on
+    the outside of the turn (the side the road turned away from over the metres of the last
+    second), and its last second's mean speed and steering beside what its teacher would have
+    steered (steer < 0 turns left)."""
+    network = RunStore.open(path).load_checkpoint(unit)
+    made: list[ExpertLabelled] = []
+
+    def policy_for(world: Any) -> ExpertLabelled:
+        made.append(ExpertLabelled(network_policy(network), make_expert(world, teacher)))
+        return made[0]
+
+    part, rec = exam_track(loop(), policy_for, EXAM_V1)
+    labels, steps, out = np.array(made[0].labels), driven_steps(rec), []
+    kappa = signed_curvature(loop())
+    for car, e in enumerate(part.episodes):
+        if e["status"] == "finished":
+            continue
+        n = int(steps[car])
+        last = slice(max(0, n - FPS), n)
+        place = loop().project(np.stack([rec.x[last, car], rec.y[last, car]], axis=1))
+        road = kappa[np.searchsorted(loop().s, place.s) % len(kappa)]
+        left = 1.0 if float(np.mean(road)) > 0 else -1.0
+        own = float(np.mean(rec.action[last, car, 0]))
+        wanted_steer = float(np.mean(labels[last, car, 0]))
+        out.append(
+            {
+                "seconds": n / FPS,
+                "outside": bool(place.e[-1] * left < 0),
+                "speed_mps": float(np.mean(rec.v[last, car])),
+                "turn_in": -left * own,  # > 0: into the bend
+                "teacher_turn_in": -left * wanted_steer,
+            }
+        )
+    return out
+
+
+def _failure_job(job: tuple[str, int, str]) -> list[dict[str, Any]]:
+    return loop_failures(Path(job[0]), job[1], EXPERTS[job[2]])
+
+
+def final_steer_error(paths: list[Path]) -> float:
+    """The median over runs of the root mean square steering error on the teacher's held-back
+    drives after the last epoch, when copying has gone as far as it got."""
+    last = [RunStore.open(p).read_metrics()[-1]["val_loss_steer"] for p in paths]
+    return float(np.median(np.sqrt(last)))
+
+
+def post_hoc(runs_dir: Path, rows: list[dict[str, Any]], workers: int) -> dict[str, Any]:
+    """Chosen after the results were seen: how every arm's and its twins' drives on the training
+    loop end, and how well the steering was copied."""
+    out = {}
+    with ProcessPoolExecutor(workers) as pool:
+        for arm in (*ARMS, *(("expert", m) for m in METHODS)):
+            side = "twin" if arm[0] == "expert" else "new"
+            group = ("racing", arm[1]) if side == "twin" else arm  # the twins of either teacher
+            runs = [r[side] for r in rows if (r["teacher"], r["method"]) == group]
+            paths = [runs_dir / r["run_id"] for r in runs]
+            kind = KIND_OF.get(arm[0], "expert")
+            jobs = [(str(p), r["valid"]["unit"], kind) for p, r in zip(paths, runs, strict=True)]
+            ended = [c for one in pool.map(_failure_job, jobs) for c in one]
+            wide = [c for c in ended if c["outside"]]
+            out["/".join(arm)] = {
+                "drives": 10 * len(runs),
+                "unfinished": len(ended),
+                "outside": len(wide),
+                "median_seconds": middle([c["seconds"] for c in ended]),
+                **{
+                    f"outside_{k}": middle([c[k] for c in wide])
+                    for k in ("speed_mps", "turn_in", "teacher_turn_in")
+                },
+                "final_steer_error_rms": final_steer_error(paths),
+            }
+    return out
+
+
 # ── the analysis ────────────────────────────────────────────────────────────────────────────
 
 
@@ -800,6 +880,7 @@ def analyse(runs_dir: Path, workers: int) -> dict[str, Any]:
         "arms": stats,
         "full_minus_racing": limit,
         "failure": failure(runs_dir, rows),
+        "post_hoc": post_hoc(runs_dir, rows, workers),
         "per_run": rows,
     }
     text = json.dumps(made, indent=1, sort_keys=True, allow_nan=False)
@@ -860,6 +941,10 @@ def _delta_figure(plt: Any, f: ModuleType, made: dict[str, Any], out: Path) -> N
             else:
                 c = a["training_lap_s"]["delta"]
                 values = c["per_seed"] if c else []
+                laps = f"{a['laps']['new']} of 10 runs ever lap"
+                if c is None:
+                    ax.text(0.5, y, laps, transform=ax.get_yaxis_transform(), ha="center",
+                            va="center", color=f.INK, fontsize=10)  # fmt: skip
             spread = 0.4 * (np.arange(len(values)) / max(len(values) - 1, 1) - 0.5)
             ax.scatter(values, y + spread, s=46, color=COLOURS[teacher], edgecolor="white",
                        linewidth=1.2, zorder=3)  # fmt: skip
@@ -886,37 +971,44 @@ def _delta_figure(plt: Any, f: ModuleType, made: dict[str, Any], out: Path) -> N
     plt.close(fig)
 
 
-def _second_lap(policy_for: Any) -> tuple[np.ndarray, np.ndarray]:
-    """The path of the exam's first start on the training loop, from metre L to metre 2L."""
-    _, rec = exam_track(loop(), policy_for, EXAM_V1)
-    p, length = rec.progress[: len(rec.alive), 0], loop().length
-    lap = rec.alive[:, 0] & (p >= length) & (p < 2 * length)
-    return rec.x[: len(lap)][lap, 0], rec.y[: len(lap)][lap, 0]
+def _first_drive(policy_for: Any) -> tuple[np.ndarray, np.ndarray, bool]:
+    """The path of the exam's first start on the training loop, and whether it finished."""
+    part, rec = exam_track(loop(), policy_for, EXAM_V1)
+    n = int(driven_steps(rec)[0])
+    return rec.x[:n, 0], rec.y[:n, 0], part.episodes[0]["status"] == "finished"
 
 
 def _line_figure(plt: Any, f: ModuleType, made: dict[str, Any], out: Path, runs_dir: Path) -> None:
-    """The second lap of the loop: the three teachers, and imitation's clone of each at seed 20."""
-    rows = {
-        r["teacher"]: r for r in made["per_run"] if (r["method"], r["seed"]) == (METHODS[0], 20)
-    }
-    clones = {t: rows[t]["new"] for t in TEACHERS} | {"expert": rows["racing"]["twin"]}
-    teachers = {"expert": EXPERTS["expert"], **{t: EXPERTS[KIND_OF[t]] for t in TEACHERS}}
-    fig, axes = plt.subplots(1, 2, figsize=(12.0, 5.0), sharex=True, sharey=True)
-    for ax, title in zip(axes, ("The teachers", "Their imitation clones, seed 20"), strict=True):
+    """The exam's first drive on the loop: the three teachers, then each one's seed-20 clone, by
+    imitation and by DAgger."""
+    fig, axes = plt.subplots(3, 1, figsize=(8.0, 12.0), sharex=True, sharey=True)
+    titles = ("The teachers", "Their imitation clones, seed 20", "Their DAgger clones, seed 20")
+    for ax, method, title in zip(axes, (None, *METHODS), titles, strict=True):
         for edge in (loop().left, loop().right):
             ax.plot(*np.vstack([edge, edge[:1]]).T, color=f.INK_2, linewidth=0.8)
-        for name, params in teachers.items():
-            if ax is axes[0]:
-                x, y = _second_lap(lambda world, p=params: make_expert(world, p))
+        for name in ("expert", *TEACHERS):
+            if method is None:
+                params = EXPERTS[KIND_OF.get(name, "expert")]
+                x, y, finished = _first_drive(lambda world, p=params: make_expert(world, p))
             else:
-                c = clones[name]
+                teacher, side = ("racing", "twin") if name == "expert" else (name, "new")
+                key = (teacher, method, 20)
+                c = next(
+                    r[side]
+                    for r in made["per_run"]
+                    if (r["teacher"], r["method"], r["seed"]) == key
+                )
                 net = RunStore.open(runs_dir / c["run_id"]).load_checkpoint(c["valid"]["unit"])
-                x, y = _second_lap(lambda world, n=net: network_policy(n))
+                x, y, finished = _first_drive(lambda world, n=net: network_policy(n))
             ax.plot(x, y, color=COLOURS[name], linewidth=1.8, label=NAMES[name])
+            if not finished:
+                ax.plot(x[-1], y[-1], "X", color=COLOURS[name], ms=12, mec="white", zorder=5)
         ax.set_aspect("equal")
         ax.set_title(title, fontsize=11, loc="left", color=f.INK)
         ax.axis("off")
     axes[0].legend(frameon=False, loc="center", fontsize=10)
+    axes[1].text(0.5, 0.5, "X: left the road", transform=axes[1].transAxes, ha="center",
+                 color=f.INK, fontsize=10)  # fmt: skip
     fig.tight_layout()
     fig.savefig(out / "S5d_line.png", dpi=150)
     plt.close(fig)
