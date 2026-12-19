@@ -51,6 +51,10 @@ reinforcement-learning checkpoint uses its run's own reward and discount; an act
 one also brings the critic that judged it, whose V(s) goes with every trail point. While paused,
 frames carry the selected car's real returns G and the advantages G - V
 (``experiment/rl_view.py``). None of this changes the drive.
+
+Looking back over the whole drive (limitation L5.6, ADR-114, api v1.40). The session remembers as
+many steps as the drive can have, or as many as fit in ``DRIVE_MEMORY_BYTES`` if that is fewer
+(:func:`remembered_steps`). Until then it was always the last 60 s.
 """
 
 import json
@@ -151,7 +155,7 @@ CONSTANT_THROTTLE = 0.3  # throttle of the "constant" policy
 RANDOM_START_LATERAL = 1.0  # metres: random-start sideways range for seeded scenarios
 RANDOM_START_HEADING = 0.1  # radians: random-start heading range for seeded scenarios
 GHOST_SECONDS = 2.0  # how far ahead the what-if ghost car is drawn (slow cars need time to part)
-TRAIL_SECONDS = 60.0  # how much of the drive the session remembers for the decision trail (ADR-027)
+DRIVE_MEMORY_BYTES = 100_000_000  # the most one session's drive memory may use (ADR-114)
 MAX_POPULATION = 200  # the largest GA generation the live view races (plus the ghost)
 
 
@@ -167,6 +171,17 @@ class Race:
     formula: str = "time_bonus"  # the run's fitness formula (task 7.9, ADR-062)
 
 
+def remembered_steps(limit_steps: int, n_cars: int, *, values: bool = False) -> int:
+    """How many steps of a drive the session keeps: R = min(L, M // b) (ADR-114).
+
+    L = ``limit_steps`` is the most steps the drive can have (its time limit), M =
+    ``DRIVE_MEMORY_BYTES`` the cap, b the bytes one step of ``n_cars`` cars needs
+    (``DriveMemory.step_bytes``). Example: 10 cars on Monza need 1,218 bytes per step, so all
+    10,890 steps fit (13.3 MB); 100 cars need 12,108, so the last 8,259 steps are kept (275 s).
+    """
+    return max(1, min(limit_steps, DRIVE_MEMORY_BYTES // DriveMemory.step_bytes(n_cars, values)))
+
+
 class DriveMemory:
     """The last ``capacity`` steps of a live drive, for every car (ADR-027).
 
@@ -174,9 +189,11 @@ class DriveMemory:
     pose (x, y, psi), speed v, cumulative progress, status code (0 = still running),
     observation o_t (7 numbers), the action a_t chosen from it, and the time. Step t lives in
     row ``t % capacity`` of fixed-size arrays, so the oldest step is overwritten once
-    ``capacity`` steps are stored and memory never grows (60 s of 100 cars is about 20 MB, ADR-028
-    added progress and status). The observation is stored at full precision, so a
-    past forward pass recomputed from it is bit-identical to the one made live.
+    ``capacity`` steps are stored and memory never grows. One step takes 121 bytes per car (15
+    numbers of 8 bytes and a status byte; 129 with a critic) and 8 for the time, see
+    :meth:`step_bytes`. The operating system hands out the arrays' memory only as rows are first
+    written, so a short drive uses little of a large capacity. The observation is stored at full
+    precision, so a past forward pass recomputed from it is bit-identical to the one made live.
 
     After the physics step, :meth:`record_reward` adds the reward that step earned to the same
     row, and ``value`` holds the critic's V(o_t) when the driver has a critic (task 10.8).
@@ -196,6 +213,12 @@ class DriveMemory:
         self.action = np.zeros((capacity, n_cars, 2))
         self.time = np.zeros(capacity)
         self.end = 0  # one past the last recorded step
+
+    @staticmethod
+    def step_bytes(n_cars: int, values: bool = False) -> int:
+        """The bytes one remembered step of ``n_cars`` cars takes: b = (121 or 129) n + 8."""
+        numbers = 6 + 7 + 2 + (1 if values else 0)  # reward, pose, v, progress; o; a; V
+        return n_cars * (8 * numbers + 1) + 8
 
     @property
     def first(self) -> int:
@@ -548,7 +571,7 @@ class LiveSession:
             car_half_width=world.params.half_width,
             ray_angles=[round(float(a), 6) for a in RAY_ANGLES],
             ray_range=RAY_RANGE,
-            trail_seconds=TRAIL_SECONDS,
+            trail_seconds=round(self._memory.capacity * world.dt, 4),
             geometry=(
                 track_geometry(track)
                 if race is not None and track.name not in self.tracks.names()
@@ -601,9 +624,10 @@ class LiveSession:
         if self._recorder is not None:  # a reset ends the drive in progress and opens the next
             self._recorder.end_episode("stopped")
             self._recorder.begin_episode(self._world.start)
-        capacity = round(TRAIL_SECONDS / self._world.dt)
-        # A new drive: forget the old one.
-        self._memory = DriveMemory(capacity, scenario.n_cars, values=self._critic is not None)
+        # A new drive: forget the old one. Keep all of this one if it fits (ADR-114).
+        values = self._critic is not None
+        capacity = remembered_steps(self._world.limit_steps, scenario.n_cars, values=values)
+        self._memory = DriveMemory(capacity, scenario.n_cars, values=values)
         self._returns = None
         self._trail_sent = 0
         self._trail_full = True

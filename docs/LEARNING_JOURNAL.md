@@ -3914,3 +3914,26 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
     verdicts are the same among those.
 - Open question: would calmer sensors (or a small penalty on reversals) remove the chatter, and would the
   car then drive further or faster?
+
+### 2026-12-19 — Limitation L5.6 — Store and scrub a whole drive
+- Concept: a memory *budget* instead of a time limit. The live session writes each step into a ring
+  buffer. Before, everyone got 60 s; now the number of rows follows from 100 MB and the number of cars.
+- Key equation(s) in words:
+  - **Bytes per step** = 121 × cars + 8 (15 numbers of 8 bytes and one status byte per car, and the time).
+  - **Steps kept** = the smaller of the whole drive and 100,000,000 ÷ bytes per step.
+  - **Example:** 10 cars on Monza need 1,218 bytes a step, so all 10,890 steps fit in 13.3 MB. 100 cars
+    need 12,108, so the last 8,259 steps (275 s) are kept.
+- What we observed:
+  - Both laps of a Monza replay can be dragged back to the start line; the network's inputs and outputs
+    at step 0 and step 958 are exactly those shown when they happened.
+  - On the long strip the two laps show as two copies of the same pattern: the same bends, the same
+    brakes.
+  - Keeping everything costs no drawing speed, because the number of points drawn did not grow.
+- Surprise or difficulty:
+  - Remembering was the easy half. Drawing 10,890 steps on 1,000 pixels is the real question: taking
+    every 11th step can lose a hard brake, keeping each column's largest and smallest step cannot.
+  - The first speed measurement looked like a slowdown (28 updates a second instead of 33). Old and new
+    code measured in turn, six times each, were the same: it was noise.
+  - The same comparison showed a miss nobody had noticed: with all three views open, a 50-car race gets
+    about 28 frames a second instead of 30, with the old code as well. So the task is partly cleared.
+- Open question: would a zoomed strip help to study one bend of a long track?

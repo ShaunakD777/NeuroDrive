@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { activeColour, agoText, gapPaths, nearestTrailStep, polyline, rewardTop, trailStyle, trailValues } from "./trailLayout";
+import { activeColour, agoText, gapPaths, nearestTrailStep, polyline, rewardTop, trackWindow, trailStyle, trailValues } from "./trailLayout";
 
 const trail = {
   car: 0,
@@ -15,6 +15,22 @@ const trail = {
   reward: [0.025, 0.05, -4.96],
   value: [4, -1, -2],
 };
+
+describe("the part of the trail drawn on the track (limitation L5.6)", () => {
+  const steps = [...Array(10).keys()];
+  it("is the last steps while driving, and those around the step looked at otherwise", () => {
+    expect(trackWindow(steps, null, 4)).toEqual([6, 10]);
+    expect(trackWindow(steps, 5, 4)).toEqual([3, 7]); // steps 3 to 6
+    expect(trackWindow(steps, 0, 4)).toEqual([0, 4]);
+    expect(trackWindow(steps, 9, 4)).toEqual([6, 10]);
+  });
+
+  it("is everything for a short drive, and counts from the oldest step still kept", () => {
+    expect(trackWindow(steps, 2, 60)).toEqual([0, 10]);
+    expect(trackWindow([], 2, 4)).toEqual([0, 0]);
+    expect(trackWindow(steps.map((s) => s + 100), 105, 4)).toEqual([3, 7]);
+  });
+});
 
 describe("trail colours", () => {
   it("take the selected output's value at each point, or nothing when no output is selected", () => {

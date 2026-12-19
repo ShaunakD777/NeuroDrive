@@ -38,6 +38,24 @@ export function trailValues(trail: Trail | null, m: number | null, colour: Trail
   return m === null ? null : trail.action.map((a) => a[m] ?? 0);
 }
 
+/** How much of the drive is drawn on the track; the look-back strip shows all of it. */
+export const TRACK_TRAIL_SECONDS = 60;
+
+/**
+ * Which part of the trail is drawn on the track (limitation L5.6, ADR-114), as [from, to) indices:
+ * at most `span` steps, the last ones, or while step `view` is looked at the ones around it. The
+ * window stays inside the remembered steps. Example, steps 0 to 9 and span 4: now → steps 6 to 9;
+ * looking at step 5 → 3 to 6; at step 0 → 0 to 3.
+ */
+export function trackWindow(steps: readonly number[], view: number | null, span: number): [number, number] {
+  const n = steps.length;
+  const latest = Math.max(0, n - span);
+  if (view === null || n === 0) return [latest, n];
+  const centred = view - steps[0] - Math.floor(span / 2); // a car's steps follow one another
+  const from = Math.min(latest, Math.max(0, centred));
+  return [from, Math.min(n, from + span)];
+}
+
 /** A polyline through the points (xs[i], ys[i]) for i from `from` up to, not including, `to`. */
 export function polyline(xs: readonly number[], ys: readonly number[], from = 0, to = ys.length): string {
   let d = "";

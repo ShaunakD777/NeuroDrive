@@ -1742,7 +1742,9 @@ export interface RunSummary {
  * ``dt`` is the physics step in seconds, ``ray_angles`` the sensor directions in radians
  * relative to the heading (left positive), ``ray_range`` the sensor range in metres. Track
  * geometry is not included: fetch ``GET /api/tracks/{track}``. ``trail_seconds`` is how much
- * of the drive the session remembers for the decision trail (ADR-027). ``checkpoint`` is the
+ * of this drive the session can remember for looking back (ADR-027): since api v1.40 (limitation
+ * L5.6, ADR-114) the drive's whole time limit, or the last part of it that fits in 100 MB
+ * (before: always 60). ``checkpoint`` is the
  * replayed network for the ``"checkpoint"`` driver (api v1.14), else null. ``start_shift`` is
  * the shift of the exam starts the cars began from (api v1.18), else null. ``population`` is the
  * raced GA generation for the ``"population"`` driver (api v1.22), else null.

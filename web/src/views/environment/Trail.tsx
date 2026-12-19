@@ -3,7 +3,7 @@ import { useMoment, usePlayback } from "../../state/playback";
 import { type TrailColour, useSelection } from "../../state/selection";
 import { describeOutput } from "../network/inspect";
 import { num } from "../network/networkLayout";
-import { stripPaths, stripPeak, stripX } from "./stageLayout";
+import { stripPaths, stripPeak, stripSteps, stripX } from "./stageLayout";
 import { activeColour, agoText, gapPaths, polyline, rewardTop } from "./trailLayout";
 
 const W = 1000; // the strip's drawing width (SVG units; stretched to the box)
@@ -38,6 +38,11 @@ function signed(v: number): string {
  *
  * Task 12.3: while driving the strip redraws 5 times a second (`useCalmLive`), not with every frame:
  * after a minute it is six shapes of 1,800 points. Paused, it is always exact.
+ *
+ * Limitation L5.6 (ADR-114): the server remembers the whole drive (up to 100 MB of it), and the strip
+ * covers all of it. Beyond 60 s each row draws only the largest and smallest steps of every column
+ * (`stripSteps`), so its size stays at those 1,800 points. When the beginning no longer fits, the
+ * strip says so.
  */
 export function TrailPanel() {
   const frame = useCalmLive((s) => s.frame);
@@ -63,12 +68,17 @@ export function TrailPanel() {
   const throttle = trail.action.map((a) => a[1] ?? 0);
   const steerTop = stripPeak(steer);
   const throttleTop = stripPeak(throttle);
-  const steerArea = stripPaths(steer, xs, 14, 12, steerTop);
-  const throttleArea = stripPaths(throttle, xs, 42, 12, throttleTop);
+  /** One row's two areas, drawn through the steps that matter at the strip's width. */
+  const area = (values: number[], mid: number, half: number, full: number) => {
+    const at = stripSteps([values]);
+    return stripPaths(at.map((i) => values[i]), at.map((i) => xs[i]), mid, half, full);
+  };
+  const steerArea = area(steer, 14, 12, steerTop);
+  const throttleArea = area(throttle, 42, 12, throttleTop);
   const cursor = stripX(value, first, last, W);
 
   const top = rewardTop(trail.reward);
-  const rewardArea = stripPaths(trail.reward.map((r) => Math.max(-top / 3, r)), xs, REWARD.mid, REWARD.half, top);
+  const rewardArea = area(trail.reward.map((r) => Math.max(-top / 3, r)), REWARD.mid, REWARD.half, top);
   const penalties = xs.filter((_, k) => trail.reward[k] < -top); // a crash
   const given = frame.selected?.returns ?? null; // only while paused
   const returns = given !== null && given.steps.length === trail.steps.length ? given : null;
@@ -76,11 +86,16 @@ export function TrailPanel() {
   const hi = shown.reduce((m, v) => Math.max(m, v));
   const lo = shown.reduce((m, v) => Math.min(m, v));
   const yOf = (v: number) => RETURN.bottom - ((v - lo) / Math.max(1e-9, hi - lo)) * (RETURN.bottom - RETURN.top);
-  const gy = returns?.returns.map(yOf) ?? [];
-  const vy = trail.value?.map(yOf) ?? [];
-  const gap = returns !== null && trail.value !== null ? gapPaths(xs, gy, vy) : null;
+  // Both lines and the gap between them go through the same steps.
+  const lines = [returns?.returns, trail.value].filter((v): v is number[] => v !== null && v !== undefined);
+  const drawn = stripSteps(lines);
+  const lx = drawn.map((i) => xs[i]);
+  const gy = returns === null ? [] : drawn.map((i) => yOf(returns.returns[i]));
+  const vy = trail.value === null ? [] : drawn.map((i) => yOf(trail.value![i]));
+  const gap = returns !== null && trail.value !== null ? gapPaths(lx, gy, vy) : null;
   const from = returns?.provisional_from ?? null;
-  const sure = from === null ? gy.length : Math.max(0, trail.steps.indexOf(from)); // solid before, dashed after
+  const firstOpen = from === null ? -1 : drawn.findIndex((i) => trail.steps[i] >= from);
+  const sure = firstOpen === -1 ? gy.length : firstOpen; // solid before, dashed after
   const critic = <b className="strip-key-value">critic</b>;
   const returnLabel =
     returns === null ? (
@@ -196,11 +211,11 @@ export function TrailPanel() {
               <path d={gap.below} className="ts-neg" />
             </g>
           )}
-          {trail.value !== null && <path d={polyline(xs, vy)} className="trailstrip-value" data-testid="strip-value" />}
+          {trail.value !== null && <path d={polyline(lx, vy)} className="trailstrip-value" data-testid="strip-value" />}
           {returns !== null && (
             <g data-testid="strip-return" data-tail={returns.tail}>
-              <path d={polyline(xs, gy, 0, Math.min(gy.length, sure + 1))} className="trailstrip-return" />
-              <path d={polyline(xs, gy, sure)} className="trailstrip-return provisional" />
+              <path d={polyline(lx, gy, 0, Math.min(gy.length, sure + 1))} className="trailstrip-return" />
+              <path d={polyline(lx, gy, sure)} className="trailstrip-return provisional" />
             </g>
           )}
           <line x1={cursor} x2={cursor} y1={0} y2={H} className="trailstrip-cursor" vectorEffect="non-scaling-stroke" />
@@ -218,7 +233,10 @@ export function TrailPanel() {
           {returnLabel}
         </span>
         <span className="trailstrip-scale num" aria-hidden="true">
-          <span>−{((last - first) * dt).toFixed(0)} s</span>
+          <span>
+            −{((last - first) * dt).toFixed(0)} s
+            {first > 0 && <span data-testid="trail-forgotten"> (earlier steps no longer kept)</span>}
+          </span>
           <span>now</span>
         </span>
         <input
@@ -231,6 +249,7 @@ export function TrailPanel() {
           disabled={frame.playing || last <= first}
           data-testid="trail-slider"
           aria-label="Step to look at"
+          title="Drag to look back at any step of the drive; the arrow keys go one step at a time"
           onChange={(e) => view(Number(e.target.value))}
         />
       </div>

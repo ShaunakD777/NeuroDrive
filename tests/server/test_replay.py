@@ -20,6 +20,7 @@ from neurodrive.env.experts import EXPERTS, make_expert
 from neurodrive.env.policies import MLPPolicy
 from neurodrive.env.track import Track
 from neurodrive.env.world import Status, World, WorldConfig
+from neurodrive.experiment.baselines import baseline_config, baseline_network
 from neurodrive.experiment.config import load_config, parse_config
 from neurodrive.experiment.exam import shifted_starts
 from neurodrive.experiment.runner import train_random_search_run, train_toy_run
@@ -106,6 +107,51 @@ def test_a_replayed_checkpoint_drives_exactly_its_exam_drive(runs, track):
             assert Status(int(world.status[car])).name.lower() == episode["status"]
             assert float(world.progress[car]) == episode["progress_m"]  # to the last digit
         assert world.step_count == max(e["steps"] for e in part["episodes"])
+
+
+@pytest.mark.slow
+def test_a_whole_monza_replay_is_remembered_bit_for_bit(tmp_path):
+    """Limitation L5.6 (ADR-114): every step the session remembers equals the same step of the
+    same drive made without a session, and any of them can be looked at."""
+    network = baseline_network(baseline_config("two_neurons"))
+    store = RunStore.create(tmp_path, "two_neurons", "monza", {})
+    store.save_checkpoint(0, network)
+    session = session_for(tmp_path)
+    scenario = load_checkpoint(session, store.path.name, 0, "monza_cw")[0]
+    assert scenario.n_cars == 10 and scenario.trail_seconds == 363.0
+    session._advance(10**7)
+
+    track = Track.from_json(TRACKS / "monza_cw.json")
+    world = World(track, WorldConfig.for_track(track, 2))
+    s0, lateral, heading = shifted_starts(track.length, 0.0, 0.0)
+    world.reset(s0=s0, lateral=lateral, heading_offset=heading)
+    drive = run_episode(world, MLPPolicy(network))
+    assert (drive.status == Status.FINISHED).all() and drive.n_steps > 3 * 1_800  # minutes long
+
+    memory, steps = session._memory, drive.n_steps
+    assert memory.first == 0 and memory.end == steps  # nothing forgotten
+    for name in ("x", "y", "psi", "v", "progress", "observation"):  # frame t = before action t
+        assert np.array_equal(getattr(memory, name)[:steps], getattr(drive, name)[:steps]), name
+    assert np.array_equal(memory.action[:steps], drive.action)
+    assert np.array_equal(memory.status[:steps] == Status.RUNNING, _running(drive))
+
+    send(session, type="select_car", index=7)
+    policy = MLPPolicy(network)
+    for t in (0, steps // 2, int(_running(drive)[:, 7].sum()) - 1):  # its start, middle and end
+        (moment,) = send(session, type="inspect_step", step=t)
+        assert moment.step == t and moment.car == 7 and moment.status == Status.RUNNING
+        assert (moment.x, moment.y) == (round(drive.x[t, 7], 3), round(drive.y[t, 7], 3))
+        assert moment.observation == np.round(drive.observation[t, 7], 4).tolist()
+        trace = policy.trace_of(drive.observation[t], 7)
+        assert moment.trace.activations == [np.round(a, 4).tolist() for a in trace.activations]
+
+
+def _running(drive) -> np.ndarray:
+    """(T, N) booleans: was the car still running before action t? A stopped car no longer
+    moves forward, so it ran up to the last step at which its progress changed."""
+    changed = np.diff(drive.progress, axis=0) != 0
+    last = drive.n_steps - 1 - np.argmax(changed[::-1], axis=0)
+    return np.arange(drive.n_steps)[:, None] <= last[None, :]
 
 
 @pytest.mark.slow
@@ -311,7 +357,7 @@ def test_a_checkpoint_replay_over_the_live_socket(runs):
     store = run_of(runs, "random_search")
     with TestClient(create_app(runs_dir=runs)) as client:
         with client.websocket_connect("/ws/live") as ws:
-            assert json.loads(ws.receive_text())["api"] == "v1.39"
+            assert json.loads(ws.receive_text())["api"] == "v1.40"
             ws.send_text(
                 json.dumps(
                     {

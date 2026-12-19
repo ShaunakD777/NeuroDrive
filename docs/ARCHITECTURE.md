@@ -664,7 +664,7 @@ data/demos/<dataset_id>/
   `world_configs`); `--starts-from` drives each source episode on its own road.
 - Shown by the dataset inspector (task 6.2, ADR-045; dense coverage and the comparator, ADR-046): `GET datasets` and `GET datasets/{id}` (§7).
 
-## 7. Server API (api v1.39, ADR-112, ADR-110, ADR-109, ADR-108, ADR-105, ADR-089, ADR-086, ADR-085, ADR-081, ADR-080, ADR-074, ADR-070, ADR-069, ADR-068, ADR-060, ADR-059, ADR-058, ADR-057, ADR-056, ADR-051, ADR-016, ADR-018, ADR-019, ADR-023, ADR-024, ADR-025, ADR-026, ADR-027, ADR-028, ADR-031, ADR-033, ADR-035, ADR-041, ADR-042, ADR-045, ADR-046, ADR-047, ADR-048, ADR-049)
+## 7. Server API (api v1.40, ADR-114, ADR-112, ADR-110, ADR-109, ADR-108, ADR-105, ADR-089, ADR-086, ADR-085, ADR-081, ADR-080, ADR-074, ADR-070, ADR-069, ADR-068, ADR-060, ADR-059, ADR-058, ADR-057, ADR-056, ADR-051, ADR-016, ADR-018, ADR-019, ADR-023, ADR-024, ADR-025, ADR-026, ADR-027, ADR-028, ADR-031, ADR-033, ADR-035, ADR-041, ADR-042, ADR-045, ADR-046, ADR-047, ADR-048, ADR-049)
 
 REST (`/api/...`):
 - `GET health` → `{status: "ok", version}` (`version` is the NeuroDrive package version)
@@ -811,7 +811,9 @@ REST (`/api/...`):
 - `POST replay` {run, unit, track, seed, focus_cars} → Episode Recording
   *Not built (task 5.9, ADR-042):* a checkpoint is replayed in the live session instead (the
   `"checkpoint"` driver below), so every view and tool works on it; `POST replay` stays planned
-  for when a recording is needed as data (for example population replays, Phase 7).
+  for when a recording is needed as data (for example population replays, Phase 7). Since api v1.40
+  (limitation L5.6, ADR-114) the live session remembers the whole drive, so a replay can be scrubbed
+  from its first step without it.
 - `POST explain/forward` {network ref, observation} → ForwardTrace + contributions + sensitivity
   (deferred to Phase 5, when checkpoints give networks a reference; live what-if uses the
   `what_if` WebSocket command instead, ADR-025)
@@ -948,7 +950,9 @@ WebSocket `/ws/live` (one independent session per connection):
 - server → client:
   - `scenario {track, policy, n_cars, seed, dt, time_limit, target_laps, v_max, wheelbase,
     car_half_width, ray_angles, ray_range, trail_seconds}`: no geometry (use
-    `GET tracks/{name}`). `trail_seconds` (60) is how much of the drive the session remembers.
+    `GET tracks/{name}`). `trail_seconds` is how much of this drive the session can remember:
+    since api v1.40 (limitation L5.6, ADR-114) its whole time limit, or the last part that fits in
+    100 MB (100 cars on Monza: 275.3 of 363 s); until then always 60.
     Since api v1.14 also `checkpoint` (the replayed `{run, unit}`, else null), since api v1.18
     `start_shift` (the shift of the exam starts, else null), since api v1.22 `population` (the raced
     GA generation, else null): `{run, unit, last_unit, start, n_starts, start_s0_m, start_lateral_m,
@@ -1021,8 +1025,12 @@ WebSocket `/ws/live` (one independent session per connection):
     decision trail. Entry i: at step `steps[i]` the car was at (`x[i]`, `y[i]`) and chose
     `action[i]` from there; only steps at which it was still running are listed. `replace` true
     (after a load, a reset or `select_car`) carries every remembered point; otherwise only the
-    steps since the previous frame, to be added. The session remembers 60 s of every car's pose,
-    observation (full precision) and action in fixed-size arrays, oldest overwritten.
+    steps since the previous frame, to be added. The session remembers every car's pose,
+    speed, progress, status, observation (full precision), action and reward at each step, for R =
+    min(L, M // b) steps (`live.py: remembered_steps`, ADR-114): L the most steps the time limit
+    allows, M = 100,000,000 bytes, b = 121 n + 8 bytes for a step of n cars (129 n + 8 with a
+    critic). Every replay of 10 cars fits whole, Spa's 872 s (31.9 MB) included; beyond R the oldest
+    step is overwritten.
     *Since api v1.33 (task 10.8, ADR-086)* also `reward` (the step reward `action[i]` earned, every
     driver; a crash's penalty falls on the last point) and `value` (the critic's V(s) there, null
     without a critic), 4 decimals.
@@ -1121,7 +1129,12 @@ them (`npm run gen:types`), so the two sides cannot drift apart.
   dashed from `provisional_from` on) with the gap between them, the advantage, filled by its sign;
   the readout names all four numbers of the looked-at step (`trail-score`), and "Trail colour"
   (`trail-colour`: decision, reward, or value with a critic) picks what colours the trail on the
-  track. The strip is 112 px tall, 80 px in windows up to 800 px high. Nothing is written under the strip (step R2: the help line went; a
+  track. Since limitation L5.6 (ADR-114) the strip covers the whole remembered drive: beyond 1,800
+  steps each row draws only the steps where its value is largest or smallest in each of at most 900
+  columns (`stageLayout.ts: stripSteps`), so a brake of one step stays visible, and
+  `trail-forgotten` says when the beginning no longer fitted. The track shows 60 s of the trail
+  (`trailLayout.ts: trackWindow`): the last 60 s, or the 60 s around the step looked at; its colours
+  keep the whole drive's scale. The strip is 112 px tall, 80 px in windows up to 800 px high. Nothing is written under the strip (step R2: the help line went; a
   control's tooltip says what it does, the keyboard driver's telemetry names its keys). The camera
   glides between targets (`geometry.ts` `easeCamera`, 450 ms, ease-out; none with reduced
   motion, which the browser tests set), looks ahead of a followed car (`lookAhead`), and keeps
