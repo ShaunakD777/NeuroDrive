@@ -1093,6 +1093,8 @@ WebSocket `/ws/live` (one independent session per connection):
   always answer with a frame.
 - In development the browser reaches both REST and WebSocket through the Vite dev server, which
   forwards `/api` and `/ws` to the Python server on port 8000 (ADR-015).
+  The browser tests build the app and serve it on port 5174, beside a Python server on 8001
+  (ADR-116).
 
 WebSocket `/ws/runs`: `metrics`, `checkpoint`, `exam_done`, `run_status` events.
 *As built (task 5.8, ADR-041, api v1.13), `server/runs_watch.py`:*
@@ -1569,8 +1571,9 @@ Reports, kept locally only, ADR-029); editor and OS files.
 token for an optional external service), it is read only from an environment variable prefixed
 `ND_`, documented with a placeholder in `.env.example`, and never written into configs, code, docs,
 logs, run folders or test fixtures. Config files hold only experiment settings. `.env.example` lists
-only variables that code under `src/neurodrive` reads; today it lists none, and
-`tests/test_env_example.py` enforces it (ADR-099).
+only variables that code under `src/neurodrive` or a configuration file in `web/` reads; today
+these are the two ports of the browser tests. `tests/test_env_example.py` enforces it (ADR-099,
+ADR-116).
 
 **Personal data:** no absolute paths containing user names, no e-mail addresses and no machine
 names in committed files. `meta.json` records the git commit and library versions, not the user

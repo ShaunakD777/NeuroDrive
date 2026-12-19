@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { driveLoaded } from "./helpers";
+
 // Step R1 (ADR-066): these tests use the All layout, whose views are about 620 px wide in a 1920 px
 // window. In Playwright's default 1280 px window they would be about 412 px, where the Network view
 // shows its compact summary instead of the diagram and the Environment folds its scenario fields.
@@ -86,6 +88,7 @@ test("one start at a time: the picker, the starts map and the outcome grid race 
 
   await page.goto("/#/experiment");
   await page.getByRole("group", { name: "Layout" }).getByRole("button", { name: "All" }).click();
+  await driveLoaded(page);
   await page.getByTestId("experiment-tab-timeline").click();
   await expect(page.getByTestId("timeline-run")).toBeEnabled({ timeout: 15_000 });
   await page.getByTestId("timeline-run").selectOption(runId);

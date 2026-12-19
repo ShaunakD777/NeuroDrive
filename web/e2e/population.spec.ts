@@ -1,5 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
+import { driveLoaded, settled } from "./helpers";
+
 // Step R1 (ADR-066): these tests use the All layout, whose views are about 620 px wide in a 1920 px
 // window. In Playwright's default 1280 px window they would be about 412 px, where the Network view
 // shows its compact summary instead of the diagram and the Environment folds its scenario fields.
@@ -27,10 +29,11 @@ async function carPositions(canvas: Locator): Promise<[number, number][]> {
 }
 
 test("a GA generation races from the timeline, and any car can be inspected", async ({ page }) => {
-  test.setTimeout(90_000); // the race itself takes a few seconds at full speed
+  test.setTimeout(120_000); // the race lasts 92 s of driving, about 12 s at full speed
   const runId = await gaRun(page);
   await page.goto("/#/experiment");
   await page.getByRole("group", { name: "Layout" }).getByRole("button", { name: "All" }).click();
+  await driveLoaded(page);
   await page.getByTestId("experiment-tab-timeline").click();
   await expect(page.getByTestId("timeline-run")).toBeEnabled({ timeout: 15_000 });
   await page.getByTestId("timeline-run").selectOption(runId);
@@ -50,12 +53,15 @@ test("a GA generation races from the timeline, and any car can be inspected", as
   await expect(page.getByTestId("race-legend")).toContainText("generation 1's champion");
   await expect(page.getByTestId("hud-race")).toHaveAttribute("data-kind", "network");
 
-  // Race for a while at full speed, then pause: the cars have spread out.
+  // Race to the end at full speed. The networks are fixed, so every car stops at the same place in
+  // every run, and three of them stand 30 m or more from any other. Pausing on the way instead would
+  // catch the cars wherever the clock had brought them, often too close together to click just one.
   await page.getByTestId("camera-fit").click();
   await page.getByTestId("speed-8").click();
   await page.getByTestId("btn-play").click();
   await expect.poll(async () => Number(await page.getByTestId("hud-step").textContent()), { timeout: 20_000 }).toBeGreaterThan(300);
-  if ((await page.getByTestId("btn-play").textContent()) === "Pause") await page.getByTestId("btn-play").click();
+  await expect(page.getByTestId("btn-play")).toBeDisabled({ timeout: 60_000 }); // every car has stopped
+  await settled(canvas);
 
   // Click a car that sits alone on screen: it becomes the selected car, everywhere.
   const cars = await carPositions(canvas);
@@ -113,6 +119,7 @@ test("a GA generation trained on several roads races each start on its own road"
 
   await page.goto("/#/experiment");
   await page.getByRole("group", { name: "Layout" }).getByRole("button", { name: "All" }).click();
+  await driveLoaded(page);
   await page.getByTestId("experiment-tab-timeline").click();
   await expect(page.getByTestId("timeline-run")).toBeEnabled({ timeout: 15_000 });
   await page.getByTestId("timeline-run").selectOption(run!.run_id);

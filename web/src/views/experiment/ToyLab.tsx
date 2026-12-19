@@ -53,6 +53,7 @@ export function ToyLab({ headerExtra }: { headerExtra?: ReactNode }) {
         const toys = r.runs.filter((s) => s.method.startsWith("toy_"));
         if (!mounted.current) return; // the tour may have moved on to another tool meanwhile
         setRuns(toys);
+        setError(null); // an earlier request that failed no longer matters
         const current = useSelection.getState().runId;
         if (!(current && toys.some((s) => s.run_id === current))) setRunId(toys[0]?.run_id ?? null);
       })

@@ -1,5 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 
+import { datasetsTagged } from "./helpers";
+
 // Saving a drive after it was driven (limitation L1.8, ADR-115): wire the neuron, let it drive,
 // press Save drive; the server writes a dataset with teacher "live" and the Datasets tab shows it.
 // The dataset lands in data/demos/ (git-ignored), tagged "e2elive".
@@ -69,13 +71,14 @@ test("Wire the neuron, drive, save: the Datasets tab shows the drive", async ({ 
 
 test("Cancel saves nothing, and a held-out track cannot be saved", async ({ page }) => {
   await choose(page, "constant");
-  const before = (await datasets(page)).length;
+  const before = await datasetsTagged(page, "e2ecancel");
   await page.getByTestId("btn-step").click();
   await expect(page.getByTestId("hud-step")).toHaveText("1");
   await page.getByTestId("btn-save-drive").click();
+  await page.getByTestId("save-drive-tag").fill("e2ecancel"); // a Cancel that saved would use this tag
   await page.getByTestId("btn-save-drive-cancel").click();
   await expect(page.getByTestId("btn-save-drive")).toBeEnabled();
-  expect((await datasets(page)).length).toBe(before);
+  expect(await datasetsTagged(page, "e2ecancel")).toBe(before);
 
   await page.getByTestId("select-track").selectOption("hairpins_01");
   await expect(page.getByTestId("select-track")).toHaveValue("hairpins_01");

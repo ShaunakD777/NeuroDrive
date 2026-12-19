@@ -8,8 +8,7 @@ async function openTraining(page: Page) {
   await page.goto("/#/experiment");
   await page.getByTestId("experiment-tab-training").click();
   await expect(page.getByTestId("training")).toBeVisible();
-  // The config list and the /ws/runs hello arrive within a second, but the first page of a test
-  // worker can wait several seconds for the dev server to compile changed modules.
+  // The config list and the /ws/runs hello arrive within a second, or later while the server is busy.
   await expect(page.getByTestId("launch-start")).toBeEnabled({ timeout: 15_000 });
 }
 

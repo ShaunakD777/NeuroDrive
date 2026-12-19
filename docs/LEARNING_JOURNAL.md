@@ -3960,3 +3960,24 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
     ones; the file lists every setting with the step from which it drove.
 - Open question: what does a network learn from a drive in which the weights moved, where the same view
   carries two different answers?
+
+### 2026-12-20 — Limitation L5.5 — Browser tests that do not fail by chance, on their own ports
+- Concept: a race condition. A test and the app run side by side; if the test acts before the app is
+  ready, the faster of the two decides the result. Wait for the app's sign, never for a length of time.
+- Key equation(s) in words:
+  - **Chance that n repeats all pass** = (1 − p) multiplied by itself n times, p being the chance that
+    one run fails.
+  - **Example:** p = 0.02: 50 repeats all pass 36 % of the time with nothing fixed, 200 repeats 1.8 %.
+- What we observed:
+  - Before: 29 of 700 repeats failed. After: 0 of 800, 0 of 400 for the two rarer ones, and three full
+    suites in a row with 120 of 120.
+  - Holding the server's messages back on purpose shows a race at once: a ghost test that failed about
+    once in several full runs then failed 10 of 10, and 0 of 10 once it waited.
+  - About 1 page opening in 1,000 stayed blank because Windows refused a connection. The development
+    version loads 134 files per opening, so the tests now open the built app, which loads 12.
+- Surprise or difficulty:
+  - My first explanation of the blank page was wrong. I thought the page was slow and gave it 15 s
+    instead of 5; it came back with 15 s too. Only the browser's own error message settled it.
+  - The delaying tool had a fault itself: it could swap two messages, and 24 of 25 failures it showed
+    were its own doing. A measuring tool needs a check as much as the thing it measures.
+- Open question: which other program on this machine uses up the network ports almost every day?

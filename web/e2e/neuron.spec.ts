@@ -1,5 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 
+import { setCars, startAtRandom } from "./helpers";
+
 // The Neuron driver and the Neuron view (task 1.9). Every test starts a fresh page, which opens a
 // fresh live session on the server, so tests do not affect each other.
 
@@ -183,11 +185,8 @@ test("the Neuron view also shows compactly in the Environment page's drawer", as
 
 test("a selected car's own inputs appear in the neuron view", async ({ page }) => {
   await useNeuronDriver(page);
-  const cars = page.getByTestId("input-cars");
-  await cars.fill("3");
-  await cars.press("Enter");
-  await page.getByTestId("check-random-start").click();
-  await expect(page.getByTestId("check-random-start")).toBeChecked();
+  await setCars(page, 3);
+  await startAtRandom(page);
   await goToNetwork(page);
   await expect(page.getByText("Neuron of car 1")).toBeVisible();
   const first = await page.getByTestId("neuron-input-0").innerText();
@@ -229,13 +228,9 @@ test("the neuron keeps its weights and settings through Reset and scenario chang
   await expectKept();
 
   // More cars, a random start, and a detour through another driver.
-  const cars = page.getByTestId("input-cars");
-  await cars.fill("3");
-  await cars.press("Enter");
-  await expect(page.getByTestId("select-car")).toBeVisible();
+  await setCars(page, 3);
   await expectKept();
-  await page.getByTestId("check-random-start").click();
-  await expect(page.getByTestId("check-random-start")).toBeChecked();
+  await startAtRandom(page);
   await expectKept();
   await page.getByTestId("select-policy").selectOption("keyboard");
   await expect(page.getByTestId("select-policy")).toHaveValue("keyboard");

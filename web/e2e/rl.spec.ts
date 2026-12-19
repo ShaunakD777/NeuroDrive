@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { drivePast, pause } from "./helpers";
+
 // The reinforcement-learning views (task 10.8, ADR-086). global-setup.ts trains a 3-update PPO run
 // of the shipped config (tag "e2e"): its Timeline shows the policy's spread σ, and a replayed
 // checkpoint brings its critic, so the look-back strip has rewards, values and returns.
@@ -51,8 +53,8 @@ test("a replayed checkpoint shows the reward, the critic's value and the real re
   await expect(page.getByTestId("strip-value")).toBeVisible();
   await expect(page.getByTestId("strip-return")).toHaveCount(0); // while playing it would change every step
   await expect(page.getByTestId("strip-return-label")).toContainText("pause to see");
-  await page.waitForTimeout(500);
-  await page.getByTestId("btn-play").click();
+  await drivePast(page, 20);
+  await pause(page);
   const returns = page.getByTestId("strip-return");
   await expect(returns).toBeVisible();
   await expect(page.getByTestId("strip-advantage")).toBeVisible();

@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { driveLoaded } from "./helpers";
+
 // Step R1 (ADR-066): these tests use the All layout, whose views are about 620 px wide in a 1920 px
 // window. In Playwright's default 1280 px window they would be about 412 px, where the Network view
 // shows its compact summary instead of the diagram and the Environment folds its scenario fields.
@@ -39,6 +41,7 @@ async function firstWeight(page: Page, runId: string, unit: number): Promise<num
 async function openTimeline(page: Page, runId: string) {
   await page.goto("/#/experiment");
   await page.getByRole("group", { name: "Layout" }).getByRole("button", { name: "All" }).click();
+  await driveLoaded(page);
   await page.getByTestId("experiment-tab-timeline").click();
   await expect(page.getByTestId("timeline-run")).toBeEnabled({ timeout: 15_000 });
   await page.getByTestId("timeline-run").selectOption(runId);
@@ -146,4 +149,35 @@ test("a start shift moves and turns every replayed car, and the expert can drive
   await expect(page.getByTestId("select-policy").first()).toHaveValue("expert");
   await expect(page.getByTestId("select-car").first().locator("option")).toHaveCount(10);
   await expect(page.getByTestId("timeline-shift-expert")).toBeDisabled();
+});
+
+test("a run list that could not be loaded is forgotten once a list arrives", async ({ page }) => {
+  // Limitation L5.5: one broken request left "Could not load" in place of the whole dashboard.
+  const { runId } = await searchRun(page);
+  let broken = 0; // how many of the next requests for the list break
+  await page.route("**/api/runs", (route) => (broken-- > 0 ? route.abort() : route.continue()));
+  await page.goto("/#/experiment");
+  await expect(page.getByTestId("toylab-summary")).toBeVisible({ timeout: 15_000 }); // the first tab has its list
+  broken = 1; // the Timeline's own first request
+  await page.getByTestId("experiment-tab-timeline").click();
+  const picker = page.getByTestId("timeline-run");
+  const refresh = page.getByRole("button", { name: "Refresh list" });
+  // The development page asks twice at the start, so the second request may already bring the list.
+  await expect(async () => {
+    if (await picker.isDisabled()) await refresh.click();
+    await expect(picker).toBeEnabled({ timeout: 2_000 });
+  }).toPass({ timeout: 15_000 });
+  await picker.selectOption(runId);
+  await expect(page.getByTestId("timeline-slider")).toBeVisible();
+  await expect(page.getByText("Could not load")).toHaveCount(0);
+  await expect(page.getByTestId("timeline-error")).toHaveCount(0);
+
+  // Refreshing fails: the page says so and keeps the list and the dashboard it has.
+  broken = 1;
+  await refresh.click();
+  await expect(page.getByTestId("timeline-error")).toContainText("Could not refresh the list");
+  await expect(page.getByTestId("timeline-slider")).toBeVisible();
+  await expect(picker).toHaveValue(runId);
+  await refresh.click();
+  await expect(page.getByTestId("timeline-error")).toHaveCount(0);
 });

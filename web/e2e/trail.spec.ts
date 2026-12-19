@@ -1,5 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
+import { drivePast, pause, settled } from "./helpers";
+
 // Step R1 (ADR-066): these tests use the All layout, whose views are about 620 px wide in a 1920 px
 // window. In Playwright's default 1280 px window they would be about 412 px, where the Network view
 // shows its compact summary instead of the diagram and the Environment folds its scenario fields.
@@ -119,13 +121,13 @@ test("clicking a point on the trail jumps the views to that step", async ({ page
   await page.getByRole("group", { name: "Layout" }).getByRole("button", { name: "Page" }).click();
   await page.getByTestId("speed-4").click();
   await page.getByTestId("btn-play").click();
-  await page.waitForTimeout(1500); // about 180 steps
-  await page.getByTestId("btn-play").click(); // Pause
-  await expect(page.getByTestId("btn-play")).toHaveText("Play");
+  await drivePast(page, 100);
+  await pause(page);
   await expect(page.getByTestId("trail-readout")).toContainText("Showing now"); // layout settled
   // Random brains are slow (car 5 goes about 9 m): zoom in so its trail spreads out on screen.
   for (let i = 0; i < 5; i++) await page.getByTestId("zoom-in").click();
   const canvas = page.getByTestId("environment-canvas").first();
+  await settled(canvas); // the last zoom is drawn
   const box = await canvas.boundingBox();
   expect(box).not.toBeNull();
   const cars = ((await canvas.getAttribute("data-cars")) ?? "").split(",").map((p) => p.split(":").map(Number));

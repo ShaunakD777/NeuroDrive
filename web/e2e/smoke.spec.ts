@@ -1,5 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 
+import { chooseDriver, setCars, startAtRandom } from "./helpers";
+
 // Every test starts from a clean browser: no saved layout, so the defaults apply.
 
 async function chooseLayout(page: Page, name: "Page" | "Split" | "All") {
@@ -168,18 +170,26 @@ test("holding the up arrow accelerates; the steering keys move the steer bar", a
 }) => {
   await page.goto("/#/environment");
   await expect(page.getByTestId("hud-step")).toHaveText("0");
-  await page.getByTestId("btn-play").click();
 
+  // Steering, one step at a time: while the simulation plays, a steered car soon leaves the road and
+  // a standing one ends as stalled, and then the bar no longer moves.
+  const steer = async (step: number, value: number) => {
+    await page.getByTestId("btn-step").click();
+    await expect(page.getByTestId("hud-step")).toHaveText(String(step));
+    expect(Number(await page.getByTestId("hud-steer").innerText())).toBe(value);
+  };
+  await page.keyboard.down("ArrowRight");
+  await steer(1, 1);
+  await page.keyboard.up("ArrowRight");
+  await page.keyboard.down("ArrowLeft");
+  await steer(2, -1);
+  await page.keyboard.up("ArrowLeft");
+  await steer(3, 0);
+
+  await page.getByTestId("btn-play").click();
   await page.keyboard.down("ArrowUp");
   await expect.poll(() => numberOf(page, "hud-speed")).toBeGreaterThan(4);
   await expect.poll(async () => Number(await page.getByTestId("hud-throttle").innerText())).toBe(1);
-
-  await page.keyboard.down("ArrowRight");
-  await expect.poll(async () => Number(await page.getByTestId("hud-steer").innerText())).toBe(1);
-  await page.keyboard.up("ArrowRight");
-  await page.keyboard.down("ArrowLeft");
-  await expect.poll(async () => Number(await page.getByTestId("hud-steer").innerText())).toBe(-1);
-  await page.keyboard.up("ArrowLeft");
   await page.keyboard.up("ArrowUp");
   await expect.poll(async () => Number(await page.getByTestId("hud-throttle").innerText())).toBe(0);
 });
@@ -253,15 +263,8 @@ test("several cars with a seeded random start: the same seed gives the same star
   await expect(page.getByTestId("hud-step")).toHaveText("0");
   await expect(page.getByTestId("select-car")).toHaveCount(0); // one car: nothing to choose
 
-  const cars = page.getByTestId("input-cars");
-  await cars.fill("4");
-  await cars.press("Enter");
-  await expect(page.getByTestId("select-car")).toBeVisible();
-  await expect(page.getByTestId("select-car").locator("option")).toHaveCount(4);
-
-  // The box shows what the server loaded, so it ticks a moment after the click.
-  await page.getByTestId("check-random-start").click();
-  await expect(page.getByTestId("check-random-start")).toBeChecked();
+  await setCars(page, 4);
+  await startAtRandom(page);
   await expect(page.getByTestId("input-seed")).toHaveValue("1");
   await page.getByTestId("camera-fit").click();
 
@@ -277,10 +280,13 @@ test("several cars with a seeded random start: the same seed gives the same star
   await seed.press("Enter");
   await expect(page.getByTestId("input-seed")).toHaveValue("2");
   await expect.poll(rays).not.toBe(seed1);
+  await expect(page.getByTestId("select-car")).toHaveValue("0"); // a new scenario shows car 1
+  const seed2 = await rays();
 
   await seed.fill("1");
   await seed.press("Enter");
   await expect(page.getByTestId("input-seed")).toHaveValue("1");
+  await expect.poll(rays).not.toBe(seed2); // seed 1 is loaded: only now can car 3 be chosen in it
   await page.getByTestId("select-car").selectOption("2");
   await expect.poll(rays).toBe(seed1);
 
@@ -370,11 +376,8 @@ test("the breadcrumb follows the driver and the selection, and opens the view of
   await expect(crumbs.getByTestId("crumb-neuron")).toContainText("none");
   await expect(crumbs.getByTestId("crumb-moment")).toContainText("now");
 
-  await page.getByTestId("select-policy").selectOption("random_networks");
-  const cars = page.getByTestId("input-cars");
-  await cars.fill("5");
-  await cars.press("Enter");
-  await expect(page.getByTestId("select-car").locator("option")).toHaveCount(5);
+  await chooseDriver(page, "random_networks");
+  await setCars(page, 5);
   await expect(crumbs.getByTestId("crumb-driver")).toContainText("Random networks");
   await page.getByTestId("select-car").selectOption("3");
   await expect(crumbs.getByTestId("crumb-car")).toContainText("Car 4");

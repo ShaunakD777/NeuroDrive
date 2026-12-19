@@ -87,6 +87,7 @@ export function Timeline({ headerExtra }: { headerExtra?: ReactNode }) {
         if (!mounted.current) return; // the tour may have moved on to another tool meanwhile
         const driving = drivingRuns(list.runs);
         setRuns(driving);
+        setError(null); // an earlier request that failed no longer matters
         const current = useSelection.getState().runId;
         if (current && driving.some((r) => r.run_id === current)) return;
         setRunId((driving.find((r) => r.method === "random_search") ?? driving[0])?.run_id ?? null);
@@ -269,6 +270,11 @@ export function Timeline({ headerExtra }: { headerExtra?: ReactNode }) {
           {expertShown ? "The expert drives these starts" : "Watch the expert from these starts"}
         </Button>
       </div>
+      {error && runs !== null && (
+        <p className="toylab-error" data-testid="timeline-error">
+          Could not refresh the list, so it shows the last one: {error}
+        </p>
+      )}
     </>
   );
 
@@ -347,7 +353,7 @@ export function Timeline({ headerExtra }: { headerExtra?: ReactNode }) {
     : null;
 
   let body: ReactNode;
-  if (error) body = <p className="toylab-error span-12">Could not load: {error}</p>;
+  if (error && runs === null) body = <p className="toylab-error span-12">Could not load: {error}</p>;
   else if (runs === null)
     body = (
       <div className="panel span-12">
