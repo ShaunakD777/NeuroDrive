@@ -651,7 +651,7 @@ data/demos/<dataset_id>/
   `world_configs`); `--starts-from` drives each source episode on its own road.
 - Shown by the dataset inspector (task 6.2, ADR-045; dense coverage and the comparator, ADR-046): `GET datasets` and `GET datasets/{id}` (§7).
 
-## 7. Server API (api v1.37, ADR-109, ADR-108, ADR-105, ADR-089, ADR-086, ADR-085, ADR-081, ADR-080, ADR-074, ADR-070, ADR-069, ADR-068, ADR-060, ADR-059, ADR-058, ADR-057, ADR-056, ADR-051, ADR-016, ADR-018, ADR-019, ADR-023, ADR-024, ADR-025, ADR-026, ADR-027, ADR-028, ADR-031, ADR-033, ADR-035, ADR-041, ADR-042, ADR-045, ADR-046, ADR-047, ADR-048, ADR-049)
+## 7. Server API (api v1.38, ADR-110, ADR-109, ADR-108, ADR-105, ADR-089, ADR-086, ADR-085, ADR-081, ADR-080, ADR-074, ADR-070, ADR-069, ADR-068, ADR-060, ADR-059, ADR-058, ADR-057, ADR-056, ADR-051, ADR-016, ADR-018, ADR-019, ADR-023, ADR-024, ADR-025, ADR-026, ADR-027, ADR-028, ADR-031, ADR-033, ADR-035, ADR-041, ADR-042, ADR-045, ADR-046, ADR-047, ADR-048, ADR-049)
 
 REST (`/api/...`):
 - `GET health` → `{status: "ok", version}` (`version` is the NeuroDrive package version)
@@ -751,7 +751,9 @@ REST (`/api/...`):
   generation_starts`): `order` the rows best first by F (the GA's ranking), row i of every (N, S)
   list network i, `status` names (crashed, finished, stalled, timeout), `finish_time` null where
   it did not finish, 6 significant digits; unknown run → 404; not a GA run, no such generation or
-  no per-start results → 400.
+  no per-start results → 400. *Since api v1.38 (limitation L5.1d, ADR-110):* a run trained on
+  several roads is answered too (it was refused), with `start_roads`, the road name of every start
+  (start k on road k mod K); null for a run on one road. Its ancestry is answered too.
 - `GET runs/{id}/generations/{g}/ancestry?row=r` and `GET runs/{id}/generations/{g}/rows/{r}/mutation`:
   a GA run's lineage
   *As built (task 7.8, ADR-060, api v1.25):* `ancestry` → `{run_id, unit, row, n_genes, steps}`
@@ -889,6 +891,13 @@ WebSocket `/ws/live` (one independent session per connection):
     random-networks driver. Refused with `error` (the scenario stays): an unknown run, a run that
     is not a GA run, one without saved generations (trained before task 7.6), an unsaved
     generation, a start outside 0 … S−1, a ghost not earlier than `unit`, more than 200 networks.
+    *Since api v1.38 (limitation L5.1d, ADR-110):* a run trained on K roads (`fitness.tracks`)
+    races start k on road k mod K, at its fraction of that road's length and against that road's
+    time limit, exactly as `drive_population` scored it (tested on every start of a small run and
+    all 10 starts of an S13 run). The run's roads are read by `RunLibrary.road` from the folder
+    training read them from (the repository's `tracks/`), never from the live track list; a name
+    with anything but letters, digits, `_`, `-` and `/` between parts, a missing file or a road
+    whose split is not `train` is refused with `error`.
   - `record_start`, `record_stop {save, tag}` (since api v1.20, task 6.1b, ADR-051): keyboard
     demonstrations. `record_start` is accepted only with the keyboard driver, exactly one car, a
     training track and the session at step 0 (and a server with a datasets folder); otherwise it is
@@ -940,6 +949,10 @@ WebSocket `/ws/live` (one independent session per connection):
     {progress_scale, crash_penalty, gamma, from_run, critic_unit}`: the step reward and discount the
     drive is shown with, a replayed RL run's own (`from_run` true) or reward v1 with γ 0.99, and the
     unit whose critic gives the values (checkpoint u's own unit, 1 for checkpoint 0; null without one).
+    Since api v1.38 (limitation L5.1d, ADR-110) also `geometry`: the track's outline (as
+    `GET tracks/{name}` gives it) when the server's track list does not offer the scenario's track
+    (a raced generation on one of its training roads), else null; and `population.start_roads`,
+    the road of every start of a run on several roads (null for one road).
   - `frame {step, time, playing, speed, cars, selected}`: `cars` holds one array per quantity, one
     entry per car: `x`, `y`, `psi`, `v`, `alive`, `progress`, `status` (0 running, 1 crashed,
     2 finished, 3 stalled, 4 timeout), `action` (a [steer, throttle] pair per car; the last action

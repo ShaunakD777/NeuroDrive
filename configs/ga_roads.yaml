@@ -1,0 +1,47 @@
+# Genetic algorithm on the 10 training roads (limitation L5.1a, ADR-106; this file since L5.1d):
+# configs/ga.yaml with only the roads changed. Start k of every network drives road k mod 10, at
+# its fraction of that road's length and against that road's time limit, so a generation costs
+# what it costs on one road. "Race generation" races start k on its own road (L5.1d, ADR-110).
+# Train:   uv run python -m neurodrive train --config configs/ga_roads.yaml
+# Resume:  uv run python -m neurodrive resume --run runs/<run_id>
+# Format: docs/ARCHITECTURE.md section 6.15 (config v1).
+method: ga
+seed: 0
+tag: roads
+network:                    # the same driving network as random search (fair-comparison rule 2)
+  layer_sizes: [7, 16, 16, 2]
+  hidden_activation: tanh
+  output_activation: tanh
+  init_scheme: xavier       # the first generation: N fresh draws from this initialisation
+population:
+  size: 50                  # N networks per generation (500 cars: 50 x the 10 starts)
+  elite: 2                  # the best E pass unchanged; scored again, they must keep their fitness
+selection:
+  method: tournament        # tournament | rank
+  tournament_size: 3        # k: the best of 3 random networks becomes a parent
+  rank_pressure: 1.5        # s, used only by rank selection
+variation:
+  crossover_rate: 0.5       # c: half the children mix two parents, half copy one
+  mutation_rate: 0.02       # p: each gene of a child moves with this probability (about 9 of 434)
+  mutation_strength: 0.05   # sigma: the standard deviation of a move
+fitness:                    # random search's: f = progress (up to 1) + a time bonus; mean over starts
+  tracks:                   # training roads only (split train); start k on road k mod 10
+    - training/train_gentle_01
+    - training/train_gentle_01_mirror
+    - training/train_gentle_02
+    - training/train_gentle_02_mirror
+    - training/train_gentle_03
+    - training/train_gentle_03_mirror
+    - training/train_tight_01
+    - training/train_tight_01_mirror
+    - training/train_tight_02
+    - training/train_tight_02_mirror
+  start_fractions: [0.0, 0.2, 0.4, 0.6, 0.8]   # the Driving Exam's starts, dealt to the roads ...
+  lateral_offsets: [0.0, 1.5]                  # ... centred and 1.5 m to the left
+  target_laps: 2
+  formula: time_bonus        # time_bonus: p + c(1 - t/T) | finish_bonus: p + c | progress: p (ADR-062)
+budget:                     # any limit reached stops the run after that unit
+  units: 100                # 100 generations = 5,000 networks scored
+  env_steps: null
+  wall_clock_s: null
+exams: true                 # the Driving Exam at every checkpoint and every new best

@@ -5,6 +5,11 @@ since api v1.14 (task 5.9, ADR-042) also checkpoint diffs and exam cards for the
 the message models of ``schemas.py``. It only reads: training writes the folders. A run id must
 look like a run folder name (``<YYYYMMDD-HHMMSS>-<method>-<tag>``, letters, digits, ``_`` and
 ``-``), so a request can never reach outside the runs directory.
+
+A GA run trained on several roads (limitation L5.1d, ADR-110, api v1.38) races start k on road
+k mod K: ``RunLibrary.road`` loads a run's road from the folder training found it in (the
+repository's ``tracks/`` by default), never from the live track list, which ``--tracks-dir`` may
+point anywhere.
 """
 
 import math
@@ -19,6 +24,7 @@ import numpy as np
 from neurodrive.core.nn.dag import DagNetwork
 from neurodrive.core.nn.io import AnyNetwork
 from neurodrive.core.nn.network import Network
+from neurodrive.env.track import Track
 from neurodrive.experiment.compare import BudgetTable as CompareBudgetTable
 from neurodrive.experiment.compare import CardNumbers, compare_series, read_card, run_series
 from neurodrive.experiment.config import ConfigError, GARunConfig, parse_config, to_ga_settings
@@ -29,6 +35,8 @@ from neurodrive.experiment.store import RunStore
 from neurodrive.experiment.toy_view import toy_checkpoint_view
 from neurodrive.explain.dag import dag_change
 from neurodrive.learn.evolution.ga import GASettings, ranking
+from neurodrive.learn.evolution.random_search import road_of_start
+from neurodrive.learn.supervised.demos import TRACKS_DIR
 from neurodrive.server.schemas import (
     Ancestry,
     AncestryStepView,
@@ -59,6 +67,7 @@ from neurodrive.server.schemas import (
 )
 
 RUN_ID = re.compile(r"\d{8}-\d{6}-[A-Za-z0-9_-]+")
+ROAD_PART = re.compile(r"[A-Za-z0-9_-]+")  # one folder or file name of a road (no "..")
 
 
 def _sig(value: float | None, digits: int = 6) -> float | None:
@@ -129,23 +138,46 @@ def _network(run_id: str, unit: int, net: Network) -> CheckpointNetwork:
 @dataclass(frozen=True)
 class GAGeneration:
     """One saved generation of a GA run (task 7.6, ADR-057): its genome matrix (N, P), the
-    run's GA settings and fitness track, the generation's ``extra/population.jsonl`` line
-    (fitness, finished, crashed, elite, champion) and the latest saved generation."""
+    run's GA settings and fitness roads, the generation's ``extra/population.jsonl`` line
+    (fitness, finished, crashed, elite, champion) and the latest saved generation.
+
+    ``tracks`` are the run's K training roads as its config names them, relative to the tracks
+    folder (``[fitness.track]`` for a run on one road); start k was driven on road k mod K
+    (ADR-106, limitation L5.1d)."""
 
     run: str
     unit: int
     settings: GASettings
-    track: str
+    tracks: tuple[str, ...]
     genomes: np.ndarray
     line: dict[str, Any]
     last_unit: int
+
+    @property
+    def several_roads(self) -> bool:
+        """True when the run trained on more than one road."""
+        return len(self.tracks) > 1
+
+    def start_track(self, start: int) -> str:
+        """The road start ``start`` was driven on: road k mod K (ADR-106)."""
+        deal = road_of_start(self.settings.starts_per_network, len(self.tracks))
+        return self.tracks[int(deal[start])]
+
+    def start_roads(self) -> list[str] | None:
+        """The road name of every start (null for a run on one road), as the browser shows it."""
+        if not self.several_roads:
+            return None
+        return [Path(self.start_track(k)).name for k in range(self.settings.starts_per_network)]
 
 
 class RunLibrary:
     """Read-only access to the run folders in ``runs_dir`` (it may not exist yet)."""
 
-    def __init__(self, runs_dir: Path) -> None:
+    def __init__(self, runs_dir: Path, roads_dir: Path = TRACKS_DIR) -> None:
         self.runs_dir = Path(runs_dir)
+        # Where a run's training roads are found: the folder training read them from (ADR-110).
+        self.roads_dir = Path(roads_dir)
+        self._roads: dict[str, Track] = {}
         # Exam-card numbers for POST /api/compare, by path, kept while the file's modification
         # time and size stay the same (a card changes only when a resumed run is cut back).
         self._cards: dict[Path, tuple[int, int, CardNumbers]] = {}
@@ -168,6 +200,26 @@ class RunLibrary:
             raise KeyError(run_id)
         return RunStore.open(path)
 
+    def road(self, name: str) -> Track:
+        """The training road a run's config names (``train_loop_01`` or
+        ``training/train_gentle_01``, relative to ``roads_dir``), cached; ``ValueError`` in plain
+        words for a malformed name, a missing file or a road whose split is not ``train`` (a GA
+        run only ever trained on such roads, ADR-106)."""
+        parts = name.split("/")
+        if not all(ROAD_PART.fullmatch(part) for part in parts):
+            raise ValueError(f"the run names a road {name!r} this server will not open")
+        if name not in self._roads:
+            path = self.roads_dir.joinpath(*parts).with_suffix(".json")
+            if not path.is_file():
+                raise ValueError(f"the run's training road {name!r} is not available")
+            road = Track.from_json(path)
+            if road.split != "train":
+                raise ValueError(
+                    f"the run names {name!r}, whose split is {road.split!r}, not a training road"
+                )
+            self._roads[name] = road
+        return self._roads[name]
+
     def ga_generation(self, run_id: str, unit: int) -> GAGeneration:
         """Generation ``unit`` of GA run ``run_id``; ``ValueError`` in plain words if the run is
         unknown, not a GA run, has no saved generations, or not this one."""
@@ -187,11 +239,6 @@ class RunLibrary:
                 f"run {run_id!r} has a config this version cannot read: {error}"
             ) from None
         assert isinstance(config, GARunConfig)
-        if config.fitness.tracks is not None:  # limitation L5.1a: comes with L5.1c
-            raise ValueError(
-                f"run {run_id!r} trained on several roads; racing its generations is not "
-                "available yet (each start drives its own road)"
-            )
         units = store.unit_array_units("generations")
         if not units:
             raise ValueError(
@@ -208,7 +255,7 @@ class RunLibrary:
             run=run_id,
             unit=unit,
             settings=to_ga_settings(config),
-            track=config.fitness.track,
+            tracks=tuple(config.fitness.roads),  # one road or several (L5.1d)
             genomes=np.asarray(genomes, dtype=np.float64),
             line=lines[unit],
             last_unit=units[-1],
@@ -327,6 +374,7 @@ class RunLibrary:
             champion=int(gen.line["champion"]),
             start_fraction=[_sig(float(v)) for v in fractions],  # type: ignore[misc]
             start_lateral_m=[_sig(float(v)) for v in lateral],  # type: ignore[misc]
+            start_roads=gen.start_roads(),
             fitness=_sig_array(grid.fitness),
             order=grid.order,
             start_fitness=_sig_array(grid.start_fitness),

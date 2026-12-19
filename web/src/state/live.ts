@@ -361,8 +361,11 @@ export const useLive = create<LiveState & LiveActions>()((set, get) => ({
     switch (message.type) {
       case "scenario":
         // A new scenario: forget the old frame and ending. The server starts a new keyboard
-        // driver with no keys held, so the keys we last sent no longer apply either.
+        // driver with no keys held, so the keys we last sent no longer apply either. A track the
+        // server's list does not offer (a GA run's training road, api v1.38, limitation L5.1d)
+        // comes with its outline, so it is not fetched.
         set({
+          ...(message.geometry !== null ? { geometry: message.geometry } : {}),
           scenario: message,
           frame: null,
           network: null,

@@ -1,6 +1,7 @@
 """Tests for ``GET /api/runs/{id}/evolution``, a GA run's evolution charts (api v1.23, task 7.7,
 ADR-058), and since api v1.24 (ADR-059) ``?start=k`` and
-``GET /api/runs/{id}/generations/{g}/starts``."""
+``GET /api/runs/{id}/generations/{g}/starts`` (since api v1.38, limitation L5.1d, also for a run
+trained on several roads, with the road of every start)."""
 
 import shutil
 from pathlib import Path
@@ -97,7 +98,7 @@ def test_refusals(client, runs):
 
 
 def test_api_version():
-    assert API_VERSION == "v1.37"
+    assert API_VERSION == "v1.38"
 
 
 # ── one start at a time (task 7.7 follow-up, ADR-059, api v1.24) ─────────────────────────────
@@ -165,3 +166,38 @@ def test_per_start_refusals(client, runs):
     assert client.get("/api/runs/20990101-000000-ga-none/generations/1/starts").status_code == 404
     other = client.get(f"/api/runs/{run_id(runs, 'other')}/generations/1/starts")
     assert other.status_code == 400
+
+
+def test_a_run_on_several_roads_has_its_outcome_grid_and_ancestry(tmp_path):
+    """Limitation L5.1d (ADR-110, api v1.38): the outcome grid and the ancestry of a GA run
+    trained on several roads are answered (no longer refused), and the grid names the road of
+    every start (start k on road k mod K); a run on one road answers null."""
+    config = parse_config(
+        {
+            "method": "ga",
+            "seed": 5,
+            "tag": "roads",
+            "population": {"size": N, "elite": 1},
+            "fitness": {
+                "tracks": ["training/train_gentle_01", "training/train_tight_01"],
+                "start_fractions": [0.0, 0.5],
+                "lateral_offsets": [0.0, 1.5],
+                "target_laps": 1,
+            },
+            "budget": {"units": 2},
+            "exams": False,
+        }
+    )
+    run = train_ga_run(config, tmp_path).store.path.name
+    client = TestClient(create_app(runs_dir=tmp_path, datasets_dir=tmp_path / "none"))
+    answer = client.get(f"/api/runs/{run}/generations/2/starts")
+    assert answer.status_code == 200
+    grid = GenerationStarts.model_validate(answer.json())
+    assert grid.start_roads == ["train_gentle_01", "train_tight_01"] * 2
+    assert grid.n_starts == 4
+    assert client.get(f"/api/runs/{run}/generations/2/ancestry").status_code == 200
+
+
+def test_a_run_on_one_road_names_no_start_roads(client, runs):
+    answer = client.get(f"/api/runs/{run_id(runs, 'evo')}/generations/1/starts")
+    assert GenerationStarts.model_validate(answer.json()).start_roads is None

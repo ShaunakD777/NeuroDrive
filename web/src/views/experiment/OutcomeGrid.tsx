@@ -83,7 +83,7 @@ export function OutcomeGrid({
             <div className="cmp-hover-title">
               rank {hover.rank + 1} (car {hi + 1}){elite.has(hi) ? ", kept as an elite" : ""}, F {formatNumber(grid.fitness[hi])}
             </div>
-            <div>{startLabel(hover.s, grid.start_fraction[hover.s], grid.start_lateral_m[hover.s])}</div>
+            <div>{startLabel(hover.s, grid.start_fraction[hover.s], grid.start_lateral_m[hover.s], grid.start_roads?.[hover.s] ?? null)}</div>
             <div>{driveWords(grid, hi, hover.s)}</div>
             <div>Click to race generation {grid.unit} from start {hover.s + 1} with this car selected.</div>
           </ChartHover>

@@ -96,3 +96,51 @@ test("a GA generation races from the timeline, and any car can be inspected", as
   await expect(canvas).toHaveAttribute("data-race", "1:2:");
   await expect(page.getByTestId("race-ghost")).toBeDisabled();
 });
+
+// Limitation L5.1d (ADR-110, api v1.38): a GA run trained on the 10 training roads races start k on
+// road k mod 10. Those roads are not in the server's track list, so the scenario message brings the
+// road's outline: the browser never asks GET /api/tracks for it. global-setup.ts trains
+// configs/ga_roads.yaml for one generation (tag "e2eroads").
+test("a GA generation trained on several roads races each start on its own road", async ({ page }) => {
+  test.setTimeout(90_000);
+  const { runs } = (await (await page.request.get("/api/runs")).json()) as { runs: RunSummary[] };
+  const run = runs.find((r) => r.run_id.endsWith("-ga-e2eroads") && r.status === "completed");
+  expect(run, "an e2eroads GA run").toBeTruthy();
+  const trackRequests: string[] = [];
+  page.on("request", (request) => {
+    if (/\/api\/tracks\/train_(gentle|tight)_/.test(request.url())) trackRequests.push(request.url());
+  });
+
+  await page.goto("/#/experiment");
+  await page.getByRole("group", { name: "Layout" }).getByRole("button", { name: "All" }).click();
+  await page.getByTestId("experiment-tab-timeline").click();
+  await expect(page.getByTestId("timeline-run")).toBeEnabled({ timeout: 15_000 });
+  await page.getByTestId("timeline-run").selectOption(run!.run_id);
+  await expect(page.getByTestId("timeline-slider")).toBeVisible();
+  // the Timeline's start picker names each start's road
+  await expect(page.getByTestId("evolution-start").locator("option").nth(2)).toHaveText("start 2 alone (f) · train_gentle_01_mirror");
+
+  await page.getByTestId("timeline-race").click();
+  const canvas = page.getByTestId("environment-canvas").first();
+  await expect(canvas).toHaveAttribute("data-race", "1:0:");
+  await expect(page.getByTestId("select-track").first()).toHaveValue("train_gentle_01");
+  await expect(canvas).toHaveAttribute("data-road", "train_gentle_01"); // the outline is drawn
+  await expect(page.getByTestId("race-start-place").first()).toContainText("on train_gentle_01, 0 m along");
+  await expect(page.getByTestId("select-car").first().locator("option")).toHaveCount(50);
+
+  // Start 8 drives road 8 mod 10 = 7: the mirrored tight road, 1.5 m left of the centre line.
+  const start = page.getByTestId("race-start").first();
+  await start.fill("8");
+  await start.press("Enter");
+  await expect(canvas).toHaveAttribute("data-race", "1:7:");
+  await expect(page.getByTestId("select-track").first()).toHaveValue("train_tight_01_mirror");
+  await expect(canvas).toHaveAttribute("data-road", "train_tight_01_mirror");
+  await expect(page.getByTestId("race-start-place").first()).toContainText("on train_tight_01_mirror,");
+  await expect(page.getByTestId("race-start-place").first()).toContainText("1.5 m left");
+
+  // The race runs on that road: play at full speed, the cars move.
+  await page.getByTestId("speed-8").click();
+  await page.getByTestId("btn-play").click();
+  await expect.poll(async () => Number(await page.getByTestId("hud-step").textContent()), { timeout: 20_000 }).toBeGreaterThan(100);
+  expect(trackRequests, "no outline fetched by name for a training road").toEqual([]);
+});

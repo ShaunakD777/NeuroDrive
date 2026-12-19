@@ -123,6 +123,10 @@ export function ScenarioBar() {
           }}
         >
           {scenario === null && <option value="">…</option>}
+          {/* A raced generation's training road, which the server's list does not offer (L5.1d). */}
+          {scenario !== null && !tracks.some((t) => t.name === scenario.track) && (
+            <option value={scenario.track}>{scenario.track}</option>
+          )}
           {tracks.map((t) => (
             <option key={t.name} value={t.name}>
               {t.name}
@@ -248,6 +252,8 @@ export function ScenarioBar() {
             }
           />
           <span className="camera-note" data-testid="race-start-place">
+            {/* A run on several roads races start k on road k mod K (limitation L5.1d). */}
+            {race.start_roads !== null && `on ${race.start_roads[race.start]}, `}
             {race.start_s0_m.toFixed(0)} m along, {race.start_lateral_m.toFixed(1)} m left
           </span>
           <IntField

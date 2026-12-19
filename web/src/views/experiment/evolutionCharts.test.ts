@@ -152,6 +152,9 @@ describe("one start at a time (ADR-059)", () => {
     expect(startLabel(2, 0.4, 1.5)).toBe("start 3: 40 % of the lap, 1.5 m left");
     expect(startLabel(0, 0, 0)).toBe("start 1: 0 % of the lap, on the centre line");
     expect(startLabel(4, undefined, undefined)).toBe("start 5");
+    // a run on several roads (limitation L5.1d): the start's road follows its number
+    expect(startLabel(2, 0.4, 1.5, "train_gentle_02")).toBe("start 3 on train_gentle_02: 40 % of the lap, 1.5 m left");
+    expect(startLabel(7, undefined, undefined, "train_tight_01_mirror")).toBe("start 8 on train_tight_01_mirror");
     expect(fitnessName(null)).toBe("fitness F");
     expect(fitnessName(2)).toBe("fitness f on start 3");
   });

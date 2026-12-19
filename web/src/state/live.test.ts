@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { FrameMessage, NetworkMessage, ScenarioMessage } from "../api/generated";
+import type { FrameMessage, NetworkMessage, ScenarioMessage, TrackGeometry } from "../api/generated";
 import { attachSender, initialLive, useLive } from "./live";
 
 function frame(step: number, playing = false): FrameMessage {
@@ -55,6 +55,7 @@ const scenario: ScenarioMessage = {
   ray_range: 50,
   trail_seconds: 60,
   feedback: { progress_scale: 0.1, crash_penalty: 5, gamma: 0.99, from_run: false, critic_unit: null },
+  geometry: null,
 };
 
 const network: NetworkMessage = {
@@ -104,6 +105,34 @@ describe("live store: incoming messages", () => {
     expect(useLive.getState().network?.car).toBe(3); // frames do not touch the weights
     useLive.getState().receive(scenario);
     expect(useLive.getState().network).toBeNull();
+  });
+
+  it("takes a track's outline from the scenario when the server sends it (api v1.38, L5.1d)", () => {
+    // a raced GA generation on a training road the server's track list does not offer
+    const road: TrackGeometry = {
+      name: "train_gentle_02",
+      split: "train",
+      width: 12,
+      length: 870.409,
+      start_s0: 0,
+      centerline: [
+        [0, 0],
+        [10, 0],
+      ],
+      left: [
+        [0, 6],
+        [10, 6],
+      ],
+      right: [
+        [0, -6],
+        [10, -6],
+      ],
+    };
+    useLive.getState().receive({ ...scenario, track: road.name, geometry: road });
+    expect(useLive.getState().geometry).toEqual(road);
+    // a scenario without an outline keeps the one the store holds (it is fetched by name)
+    useLive.getState().receive(scenario);
+    expect(useLive.getState().geometry).toEqual(road);
   });
 
   it("ignores hello, unknown and malformed messages", () => {

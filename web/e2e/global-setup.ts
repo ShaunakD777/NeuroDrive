@@ -80,6 +80,21 @@ function hasCompletedGA(): boolean {
     });
 }
 
+// A 1-generation GA run of configs/ga_roads.yaml (the 10 training roads) for racing a generation
+// trained on several roads (limitation L5.1d, about 40 s): start k drives road k mod 10.
+export const E2E_ROADS_GA_TAG = "e2eroads";
+
+function hasCompletedRoadsGA(): boolean {
+  if (!existsSync(runsDir)) return false;
+  return readdirSync(runsDir)
+    .filter((name) => name.endsWith(`-ga-${E2E_ROADS_GA_TAG}`))
+    .some((name) => {
+      const meta = join(runsDir, name, "meta.json");
+      const saved = join(runsDir, name, "extra", "generations", "unit_1.npz");
+      return existsSync(meta) && existsSync(saved) && JSON.parse(readFileSync(meta, "utf8")).status === "completed";
+    });
+}
+
 // A 9-generation NEAT run of the shipped config, seed 1, for the Network view of DAG networks
 // (task 9B.5, about 1.5 min): its checkpoint 8 is the first champion with a hidden neuron (16) and
 // checkpoint 9 has two (13 and 17), so the view has columns, skip wires and grown structure to show.
@@ -152,6 +167,13 @@ export default function globalSetup(): void {
     execFileSync(
       "uv",
       ["run", "python", "-m", "neurodrive", "train", "--config", "configs/ga.yaml", "--units", "2", "--tag", E2E_GA_TAG],
+      { cwd: repoRoot, stdio: "inherit" },
+    );
+  }
+  if (!hasCompletedRoadsGA()) {
+    execFileSync(
+      "uv",
+      ["run", "python", "-m", "neurodrive", "train", "--config", "configs/ga_roads.yaml", "--units", "1", "--tag", E2E_ROADS_GA_TAG],
       { cwd: repoRoot, stdio: "inherit" },
     );
   }

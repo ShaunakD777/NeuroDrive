@@ -1032,6 +1032,8 @@ export interface TrailPoints {
  * F (N,); ``finish_share`` and ``start_mean`` (S,) each start's finished share and mean f;
  * ``start_fraction`` and ``start_lateral_m`` (S,) where start k is, as a share of the lap from
  * the start line and metres to the left of the centre line. Numbers keep 6 significant digits.
+ * ``start_roads`` (api v1.38, limitation L5.1d) is the road of each start for a run trained on
+ * several roads (start k on road k mod K), null for a run on one road.
  */
 export interface GenerationStarts {
   champion: number;
@@ -1048,6 +1050,7 @@ export interface GenerationStarts {
   start_fraction: number[];
   start_lateral_m: number[];
   start_mean: number[];
+  start_roads: string[] | null;
   status: string[][];
   unit: number;
 }
@@ -1736,12 +1739,16 @@ export interface RunSummary {
  * follow), ``"dag"`` for a NEAT checkpoint (a ``dag_network`` message follows instead, and frames
  * carry ``dag_trace`` and ``dag_explain``, api v1.31), null for drivers without a network.
  * ``feedback`` (api v1.33) is the step reward and the discount this drive is shown with.
+ * ``geometry`` (api v1.38, limitation L5.1d, ADR-110) is the track's outline when the server's
+ * track list does not offer it (a raced GA generation on one of its training roads), else
+ * null: then fetch ``GET /api/tracks/{track}`` as before.
  */
 export interface ScenarioMessage {
   car_half_width: number;
   checkpoint: CheckpointRef | null;
   dt: number;
   feedback: FeedbackInfo;
+  geometry: TrackGeometry | null;
   n_cars: number;
   network_kind: ("layered" | "dag") | null;
   policy: "keyboard" | "constant" | "neuron" | "random_networks" | "expert" | "checkpoint" | "population";
@@ -1782,6 +1789,24 @@ export interface FeedbackInfo {
   progress_scale: number;
 }
 /**
+ * Answer to ``GET /api/tracks/{name}``: what the browser needs to draw a track.
+ *
+ * ``centerline``, ``left`` and ``right`` are closed loops of [x, y] points in metres, rounded to
+ * 2 decimals, about 1 m apart (the first point is not repeated at the end). ``left`` and
+ * ``right`` are the road edges as seen when driving along the centreline. ``length`` is the loop
+ * length and ``start_s0`` the arc length of the start line.
+ */
+export interface TrackGeometry {
+  centerline: number[][];
+  left: number[][];
+  length: number;
+  name: string;
+  right: number[][];
+  split: "train" | "validation" | "heldout";
+  start_s0: number;
+  width: number;
+}
+/**
  * The raced GA generation (api v1.22, task 7.6, ADR-057), sent with the scenario.
  *
  * ``unit`` is the generation g and ``last_unit`` the latest saved one; ``start`` the evaluation
@@ -1793,6 +1818,10 @@ export interface FeedbackInfo {
  * lists the rows that are elites (copies of the previous generation's best), ``champion`` the
  * best row. ``ghost_unit`` is the ghost's generation, ``ghost_car`` its car index (``size``,
  * the last car) and ``ghost_fitness`` its F; all three null without a ghost.
+ *
+ * Since api v1.38 (limitation L5.1d, ADR-110): ``start_roads`` names the road of every start
+ * (start k on road k mod K of a run trained on K roads; the raced one is the scenario's track),
+ * null for a run on one road.
  */
 export interface PopulationInfo {
   champion: number;
@@ -1810,6 +1839,7 @@ export interface PopulationInfo {
   size: number;
   start: number;
   start_lateral_m: number;
+  start_roads: string[] | null;
   start_s0_m: number;
   unit: number;
 }

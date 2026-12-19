@@ -3786,3 +3786,38 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Open question: why does plain imitation under-steer after learning from 10 roads? Is the network
   too small to copy 10 roads' steering, or are the frames from the tight roads too few? A larger
   network or more tight-road frames would tell them apart.
+
+### 2026-12-19 — Limitation L5.1d — Race a GA generation trained on several roads
+- Concept: exact replay of an evaluation.
+  - A GA scores each network by driving it from S starts; on K roads start k is dealt to road
+    k mod K. To show "the drive that earned this score", the live view must deal the same start
+    to the same road, at the same spot, against the same time limit and lap count.
+  - Then the score the live view computes equals the stored one to the last digit, so any slip
+    (wrong road, wrong length, wrong time limit) shows up as a different number. The equality is
+    the test.
+- Key equation(s) in words:
+  - **The deal:** road r(k) = k mod K. With 3 roads and 10 starts: 0, 1, 2, 0, 1, 2, 0, 1, 2, 0.
+  - **The start spot:** s0 = a_k · L_r, start k's lap fraction times that road's length. Start 7
+    on `train_gentle_01_mirror` (966.37 m) at fraction 0.4 starts 386.548 m along.
+  - **The score:** f = p + c · (1 − t / T_r). Finishing `train_gentle_02` (T = 109 s) in 87.2 s
+    gives 1 + (1 − 0.8) = 1.2. The same finish judged against the wrong road's 121 s would give
+    1.279, which is how a wrong road gets caught.
+- What we observed:
+  - On a small run on 3 roads, every start of 2 generations, ghost included, matched the GA's own
+    scoring to the last digit.
+  - On S13's GA seed 20, generation 16, all 10 starts (500 drives, 94 of them finished laps) matched
+    their stored per-start results with 0 differences.
+  - Two planted bugs were caught by the tests: every start on road 0 failed 6 tests, and the right
+    road with road 0's time limit failed 4.
+  - The road's outline now rides along in the scenario message, because the training roads are not
+    in the server's track list.
+- Surprise or difficulty:
+  - Comparing a car's arc length after it was placed 1.5 m off the centre line gave 483.196 m
+    against 483.185 m asked for. That is not a bug: projecting a point back onto a polyline of
+    straight pieces moves it by about a centimetre. The fair test places cars the way the GA does
+    and compares positions exactly.
+  - The refusal blocked more than "Race generation": the Timeline's outcome grid and the ancestry
+    went through the same function, so lifting it fixed all three.
+- Open question: an RL or NEAT run on several roads has no "race" view of its own. Its checkpoint
+  replay still drives the exam's track, not its training roads. Would a "replay on the training
+  deal" view help see what it learned on each road?

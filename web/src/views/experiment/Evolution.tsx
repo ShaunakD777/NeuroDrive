@@ -265,7 +265,7 @@ export function Evolution({
                 <option value="all">all starts (mean F)</option>
                 {Array.from({ length: allView.n_starts }, (_, i) => (
                   <option key={i} value={i}>
-                    start {i + 1} alone (f)
+                    start {i + 1} alone (f){shownGrid?.start_roads ? ` · ${shownGrid.start_roads[i]}` : ""}
                   </option>
                 ))}
               </select>

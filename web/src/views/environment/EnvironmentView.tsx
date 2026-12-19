@@ -502,6 +502,7 @@ export function EnvironmentView({
           data-ray-sensitivity={sensitivityAttribute}
           data-ghost={ghostAttribute}
           data-race={race === null ? "" : `${race.unit}:${race.start}:${race.ghost_unit ?? ""}`}
+          data-road={geometry?.name ?? ""}
           style={{ width: size.w, height: size.h }}
           data-dragging={dragging ? "true" : undefined}
           onPointerDown={onPointerDown}

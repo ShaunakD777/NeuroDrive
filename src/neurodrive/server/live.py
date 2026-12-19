@@ -41,6 +41,9 @@ calculation (sensors, the car's own network, the physics) uses only that car's n
 i's drive is exactly the drive the GA scored for network i at that start: the ``episode_end``
 message's per-car ``fitness`` equals the GA's per-start fitness f = p + c (1 - t / T) bit for
 bit. The session notes the step at which each car stops (t = that step times dt) for it.
+A run trained on K roads (limitation L5.1d, ADR-110, api v1.38) races start k on road k mod K, as
+the GA dealt it, loaded by ``RunLibrary.road`` from where training found it. When the server's
+track list does not offer that road, the scenario message carries its outline (``geometry``).
 
 Rewards, values and returns (task 10.8, ADR-086, api v1.33). Every step of every driver is scored
 with the step reward of ``env/feedback.py``, and the trail points carry it. A replayed
@@ -445,23 +448,26 @@ class LiveSession:
                     message="a recording is open: save or discard it before loading another one"
                 )
             ]
-        race: tuple[Race, Population, str] | None = None
+        race: tuple[Race, Population, Track] | None = None
         if command.policy == "population":
             # Checked before anything changes: a refused generation keeps the old scenario.
             try:
                 race = self._population(command)
             except ValueError as error:
                 return [ErrorMessage(message=str(error))]
-            # The run's fitness track and one car per network (plus the ghost).
+            # The road of the raced start and one car per network (plus the ghost).
             command = command.model_copy(
-                update={"track": race[2], "n_cars": race[1].size, "seed": None}
+                update={"track": race[2].name, "n_cars": race[1].size, "seed": None}
             )
         elif command.population is not None:
             return [ErrorMessage(message="population works only with the population driver")]
-        try:
-            track = self.tracks.get(command.track)
-        except KeyError:
-            return [ErrorMessage(message=f"unknown track {command.track!r}")]
+        if race is not None:
+            track = race[2]  # the run's own road, which the track list may not offer (L5.1d)
+        else:
+            try:
+                track = self.tracks.get(command.track)
+            except KeyError:
+                return [ErrorMessage(message=f"unknown track {command.track!r}")]
         replayed: AnyNetwork | None = None
         feedback, critic = DEFAULT_FEEDBACK, None
         laps = WorldConfig.for_track(track).target_laps
@@ -540,6 +546,11 @@ class LiveSession:
             ray_angles=[round(float(a), 6) for a in RAY_ANGLES],
             ray_range=RAY_RANGE,
             trail_seconds=TRAIL_SECONDS,
+            geometry=(
+                track_geometry(track)
+                if race is not None and track.name not in self.tracks.names()
+                else None
+            ),
             feedback=FeedbackInfo(
                 progress_scale=feedback.reward.progress_scale,
                 crash_penalty=feedback.reward.crash_penalty,
@@ -594,9 +605,10 @@ class LiveSession:
         self._trail_sent = 0
         self._trail_full = True
 
-    def _population(self, command: LoadScenario) -> tuple[Race, Population, str]:
+    def _population(self, command: LoadScenario) -> tuple[Race, Population, Track]:
         """The generation ``command.population`` names, as a race, its networks (the ghost last)
-        and the track to race on; ``ValueError`` (in plain words) if it cannot race."""
+        and the road to race on (start k's road, k mod K, for a run on K roads); ``ValueError``
+        (in plain words) if it cannot race."""
         ref = command.population
         if ref is None:
             raise ValueError("the population driver needs population {run, unit, start}")
@@ -615,10 +627,7 @@ class LiveSession:
             raise ValueError(
                 f"start {ref.start} does not exist: the run has starts 0 to {n_starts - 1}"
             )
-        try:
-            track = self.tracks.get(gen.track)
-        except KeyError:
-            raise ValueError(f"the run's fitness track {gen.track!r} is not available") from None
+        track = self.runs.road(gen.start_track(ref.start))  # ValueError if it cannot be read
         s0, lateral = settings.evaluation().starts(track.length)
         genomes = gen.genomes
         ghost_fitness = None
@@ -652,6 +661,7 @@ class LiveSession:
             ghost_unit=ref.ghost_unit,
             ghost_car=None if ref.ghost_unit is None else n,
             ghost_fitness=None if ghost_fitness is None else float(f"{ghost_fitness:.6g}"),
+            start_roads=gen.start_roads(),
         )
         race = Race(
             s0=float(s0[ref.start]),
@@ -660,7 +670,7 @@ class LiveSession:
             info=info,
             formula=settings.fitness_formula,
         )
-        return race, Population.from_genomes(settings.spec, genomes), gen.track
+        return race, Population.from_genomes(settings.spec, genomes), track
 
     def _network_kind(self) -> Literal["layered", "dag"] | None:
         """What kind of network drives now (``ScenarioMessage.network_kind``, api v1.30)."""

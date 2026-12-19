@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-API_VERSION = "v1.37"
+API_VERSION = "v1.38"
 
 
 class WireModel(BaseModel):
@@ -287,6 +287,10 @@ class PopulationInfo(WireModel):
     lists the rows that are elites (copies of the previous generation's best), ``champion`` the
     best row. ``ghost_unit`` is the ghost's generation, ``ghost_car`` its car index (``size``,
     the last car) and ``ghost_fitness`` its F; all three null without a ghost.
+
+    Since api v1.38 (limitation L5.1d, ADR-110): ``start_roads`` names the road of every start
+    (start k on road k mod K of a run trained on K roads; the raced one is the scenario's track),
+    null for a run on one road.
     """
 
     run: str
@@ -306,6 +310,7 @@ class PopulationInfo(WireModel):
     ghost_unit: int | None = None
     ghost_car: int | None = None
     ghost_fitness: float | None = None
+    start_roads: list[str] | None = None
 
 
 class FeedbackInfo(WireModel):
@@ -340,6 +345,9 @@ class ScenarioMessage(WireModel):
     follow), ``"dag"`` for a NEAT checkpoint (a ``dag_network`` message follows instead, and frames
     carry ``dag_trace`` and ``dag_explain``, api v1.31), null for drivers without a network.
     ``feedback`` (api v1.33) is the step reward and the discount this drive is shown with.
+    ``geometry`` (api v1.38, limitation L5.1d, ADR-110) is the track's outline when the server's
+    track list does not offer it (a raced GA generation on one of its training roads), else
+    null: then fetch ``GET /api/tracks/{track}`` as before.
     """
 
     type: Literal["scenario"] = "scenario"
@@ -363,6 +371,7 @@ class ScenarioMessage(WireModel):
     ray_range: float
     trail_seconds: float
     feedback: FeedbackInfo
+    geometry: TrackGeometry | None = None
 
 
 class CarColumns(WireModel):
@@ -1391,6 +1400,8 @@ class GenerationStarts(WireModel):
     F (N,); ``finish_share`` and ``start_mean`` (S,) each start's finished share and mean f;
     ``start_fraction`` and ``start_lateral_m`` (S,) where start k is, as a share of the lap from
     the start line and metres to the left of the centre line. Numbers keep 6 significant digits.
+    ``start_roads`` (api v1.38, limitation L5.1d) is the road of each start for a run trained on
+    several roads (start k on road k mod K), null for a run on one road.
     """
 
     run_id: str
@@ -1401,6 +1412,7 @@ class GenerationStarts(WireModel):
     champion: int
     start_fraction: list[float]
     start_lateral_m: list[float]
+    start_roads: list[str] | None = None
     fitness: list[float]
     order: list[int]
     start_fitness: list[list[float]]
