@@ -83,6 +83,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
+from neurodrive.core.nn.blind import blind_genes, blind_rows, check_blind
 from neurodrive.core.nn.network import Network
 from neurodrive.core.nn.spec import NetworkSpec
 from neurodrive.core.rng import Rng, child_rng
@@ -163,7 +164,9 @@ class GASettings:
     ``lateral_offsets`` give the evaluation starts exactly as for random search (every offset with
     every fraction of the track length, offsets in the outer loop: the exam's layout);
     ``breeding`` makes the next generation (task 7.5); ``fitness_formula`` picks f (time_bonus,
-    finish_bonus or progress, task 7.9).
+    finish_bonus or progress, task 7.9); ``blind_inputs`` the inputs (counted from 0) the networks
+    must not see: their first-layer genes start at 0 and are never mutated (limitation L2.1,
+    ADR-111; empty: every input seen, as before).
     """
 
     spec: NetworkSpec = field(default_factory=NetworkSpec)
@@ -174,8 +177,10 @@ class GASettings:
     target_laps: int = 2
     breeding: BreedingSettings = field(default_factory=BreedingSettings)
     fitness_formula: str = "time_bonus"  # random search's FITNESS_FORMULAS (task 7.9, ADR-062)
+    blind_inputs: tuple[int, ...] = ()
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "blind_inputs", check_blind(self.spec, self.blind_inputs))
         if isinstance(self.population, bool) or not isinstance(self.population, int):
             raise ValueError(f"population must be a whole number, got {self.population!r}")
         if self.population < 2:
@@ -323,7 +328,11 @@ class Breeding:
 
 
 def next_generation(
-    genomes: ArrayLike, fitness: ArrayLike, breeding: BreedingSettings, generators: GAGenerators
+    genomes: ArrayLike,
+    fitness: ArrayLike,
+    breeding: BreedingSettings,
+    generators: GAGenerators,
+    frozen: NDArray[np.bool_] | None = None,
 ) -> Breeding:
     """Make generation g + 1 from generation g's genome matrix (N, P) and fitness (N,).
 
@@ -334,6 +343,12 @@ def next_generation(
     3. Cross each pair (rate c, "crossover" generator), then mutate the children (rate p,
        strength sigma, "mutation" generator). The elite is never mutated.
     4. Stack the elite on top of the children.
+
+    ``frozen`` (P,), optional: genes that never move (limitation L2.1, a blind input's weights).
+    Mutation still draws for them, so the generators stay where they would be without it, but a
+    frozen gene keeps its value after crossover and is not listed as mutated. Example, 6 genes,
+    genes 2 and 5 frozen, p = 0.02 and draws v = 0.01, 0.5, 0.015, 0.7, 0.3, 0.005: the draws
+    would move genes 0, 2 and 5; only gene 0 moves.
 
     Only the fitness order matters, never driving: any fitness works (the tests use a quadratic).
     Raises ``ValueError`` for mismatched shapes or E >= N.
@@ -366,6 +381,11 @@ def next_generation(
         rate=breeding.mutation_rate,
         strength=breeding.mutation_strength,
     )
+    if frozen is not None and np.any(frozen):
+        mutated = MutationResult(
+            genomes=np.where(frozen, crossed.genomes, mutated.genomes),
+            mutated=mutated.mutated & ~frozen,
+        )
     children = np.vstack([g[elite], mutated.genomes])
     return Breeding(children, elite, a, b, crossed, mutated)
 
@@ -480,7 +500,11 @@ class GALearner:
                 f"the first generation must have shape {want} and a lineage record per row, got "
                 f"{founders.genomes.shape} and {len(founders.lineage)} records"
             )
+        self.blind = blind_genes(settings.spec, settings.blind_inputs)  # (P,), L2.1
+        # the blind genes zeroed after the same draw (a twin with every input starts the same)
         self.genomes = founders.genomes
+        if self.blind.any():
+            self.genomes = blind_rows(founders.genomes, settings.spec, settings.blind_inputs)
         self.champion = self.genomes[0].copy()  # the generation's best; row 0 before unit 1
         self.champion_fitness: float | None = None
         self.best_fitness: float | None = None  # the best of every generation so far
@@ -532,7 +556,9 @@ class GALearner:
             "champion": champion,
         }
         scored_genomes = self.genomes  # generation g, the matrix just scored (task 7.6)
-        bred = next_generation(scored_genomes, f, self.settings.breeding, self.generators)
+        bred = next_generation(
+            scored_genomes, f, self.settings.breeding, self.generators, frozen=self.blind
+        )
         lineage = {"rows": self.lineage}  # how generation g was made (task 7.8)
         self.genomes, self.elite_fitness = bred.genomes, f[bred.elite].copy()
         self.lineage = lineage_record(bred)  # how generation g + 1 was made, written next unit

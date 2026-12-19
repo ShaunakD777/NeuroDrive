@@ -46,6 +46,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
+from neurodrive.core.nn.blind import blind_first, blinded, check_blind
 from neurodrive.core.nn.init import init_network
 from neurodrive.core.nn.network import Network
 from neurodrive.core.nn.spec import NetworkSpec
@@ -72,8 +73,11 @@ class ReinforceSettings:
     it starts. ``gamma``: the discount. ``initial_std``: sigma at the start, one value for every
     action. ``learn_std``: whether l is learned; ``min_std`` / ``max_std``: the range sigma is kept
     in. ``optimizer``, ``learning_rate``, ``optimizer_settings``: a ``core.optim`` optimizer.
-    ``weighting``: ``reward_to_go`` (G_t) or ``episode`` (G_0 for every step). The defaults are
-    the track's of the Brief; the corridor's are :data:`CORRIDOR_SETTINGS`.
+    ``weighting``: ``reward_to_go`` (G_t) or ``episode`` (G_0 for every step). ``blind_inputs``:
+    inputs (counted from 0) the mean network must not see; their first-layer weights start at 0
+    and get gradient 0 at every step (limitation L2.1, ADR-111; the critic still sees every
+    input). The defaults are the track's of the Brief; the corridor's are
+    :data:`CORRIDOR_SETTINGS`.
     """
 
     spec: NetworkSpec = field(default_factory=NetworkSpec)
@@ -87,8 +91,10 @@ class ReinforceSettings:
     learning_rate: float = 0.001
     optimizer_settings: dict[str, float] = field(default_factory=dict)
     weighting: str = "reward_to_go"
+    blind_inputs: tuple[int, ...] = ()
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "blind_inputs", check_blind(self.spec, self.blind_inputs))
         if not 0.0 <= self.gamma <= 1.0:
             raise ValueError(f"gamma must lie in [0, 1], got {self.gamma}")
         if not isinstance(self.learn_std, bool):
@@ -207,7 +213,7 @@ class ReinforceLearner:
             raise ValueError(f"the starting network is {start.spec}, the policy needs {spec}")
         if start is None:
             start = init_network(spec, child_rng(rng, "init"), settings.init_scheme)
-        network = start
+        network = blinded(start, settings.blind_inputs)  # zeroed after the same draw (L2.1)
         self.policy = GaussianPolicy(network, math.log(settings.initial_std))
         self.action_rng = child_rng(rng, "actions")
         self.start_rng = child_rng(rng, "starts")
@@ -254,9 +260,12 @@ class ReinforceLearner:
         """
         st = self.settings
         grads = policy.log_prob_gradient(rollout.observations, rollout.actions, weights).as_list()
+        grads = blind_first(grads, st.blind_inputs)  # the blind weights' gradient is 0 (L2.1)
         if not st.learn_std:
             grads[-1] = np.zeros_like(grads[-1])
-        new = self.optimizer.step(policy.parameters(), [-g for g in grads])
+        new = blind_first(
+            self.optimizer.step(policy.parameters(), [-g for g in grads]), st.blind_inputs
+        )
         low, high = math.log(st.min_std), math.log(st.max_std)
         std_clipped = bool(np.any((new[-1] < low) | (new[-1] > high)))
         new[-1] = np.clip(new[-1], low, high)

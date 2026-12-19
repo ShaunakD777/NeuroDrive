@@ -116,7 +116,7 @@ from neurodrive.core.optim import OPTIMIZERS
 from neurodrive.core.rng import make_rng
 from neurodrive.env.car import ACTION_SIZE
 from neurodrive.env.feedback import REWARD_V1, RewardParams
-from neurodrive.env.sensors import OBSERVATION_SIZE
+from neurodrive.env.sensors import OBSERVATION_NAMES, OBSERVATION_SIZE
 from neurodrive.env.track import Track
 from neurodrive.experiment.exam import DEFAULT_TRACKS_DIR, EXAM_V1, TRAINING_TRACK
 from neurodrive.learn.evolution.es import SHAPINGS, ESSettings
@@ -313,12 +313,19 @@ class ToyRunConfig(_Section):
 
 
 class DrivingNetworkSection(NetworkSection):
-    """A network that drives: 7 observation inputs first, 2 outputs (steer, throttle) last."""
+    """A network that drives: 7 observation inputs first, 2 outputs (steer, throttle) last.
+
+    ``blind_inputs`` (limitation L2.1, ADR-111): observation names, such as ``heading_error``,
+    the network must not see. Their weights into the first layer start at 0 and stay 0, so the
+    trained network is an ordinary network file whose output cannot depend on them. Empty (the
+    default) means every input is seen, and is not written into a run's stored config.
+    """
 
     layer_sizes: list[Annotated[StrictInt, Field(ge=1)]] = Field(
         default_factory=lambda: list(NetworkSpec().layer_sizes), min_length=2
     )
     output_activation: str = "tanh"
+    blind_inputs: list[str] = Field(default_factory=list)
 
     @field_validator("layer_sizes")
     @classmethod
@@ -329,6 +336,32 @@ class DrivingNetworkSection(NetworkSection):
                 f"outputs last, got {v}"
             )
         return v
+
+    @field_validator("blind_inputs")
+    @classmethod
+    def _blind(cls, v: list[str]) -> list[str]:
+        for name in v:
+            _one_of(name, OBSERVATION_NAMES, "observation input")
+        if len(set(v)) != len(v):
+            raise ValueError(f"an input is named twice in {v}")
+        if len(v) >= OBSERVATION_SIZE:
+            raise ValueError("a network blind to every input could not see anything")
+        return v
+
+    @property
+    def blind_indices(self) -> tuple[int, ...]:
+        """The blind inputs as observation indices, counted from 0 (heading_error is 6)."""
+        return tuple(sorted(OBSERVATION_NAMES.index(n) for n in self.blind_inputs))
+
+
+def _no_blind_inputs(network: DrivingNetworkSection, method: str) -> None:
+    """Refuse ``network.blind_inputs`` for a method whose learner does not keep the weights at 0
+    (random search, ES: ADR-111)."""
+    if network.blind_inputs:
+        raise ValueError(
+            f"network.blind_inputs is not supported by {method}; imitation, DAgger, the GA, "
+            "REINFORCE, the actor-critic and PPO support it"
+        )
 
 
 class SearchSection(_Section):
@@ -453,6 +486,11 @@ class RandomSearchRunConfig(_Section):
     budget: BudgetSection
     exams: bool = True
 
+    @model_validator(mode="after")
+    def _sees_everything(self) -> "RandomSearchRunConfig":
+        _no_blind_inputs(self.network, "random search")
+        return self
+
 
 _BREEDING = BreedingSettings()  # the GA's defaults live in learn/evolution/ga.py
 
@@ -562,6 +600,11 @@ class ESRunConfig(_Section):
     fitness: FitnessSection = Field(default_factory=FitnessSection)
     budget: BudgetSection
     exams: bool = True
+
+    @model_validator(mode="after")
+    def _sees_everything(self) -> "ESRunConfig":
+        _no_blind_inputs(self.network, "ES")
+        return self
 
 
 _NEAT = NeatSettings()  # NEAT's defaults live in learn/evolution/neat/
@@ -1128,9 +1171,13 @@ def resolved(config: RunConfig) -> dict[str, Any]:
     only when they are switched on (``DECAY_DEFAULTS``, ADR-103), a toy config's
     ``training.val_split`` only when it is ``balanced`` (ADR-104), and ``fitness.tracks``,
     ``environment.tracks`` or ``dagger.tracks`` only when a list of roads is given (ADR-106,
-    ADR-108), so a run without them stores the same config as before they existed.
+    ADR-108), and ``network.blind_inputs`` only when it names an input (ADR-111), so a run
+    without them stores the same config as before they existed.
     """
     data = _drop_decay_defaults(config.model_dump(mode="json"))
+    network = data.get("network")
+    if isinstance(network, dict) and network.get("blind_inputs", 0) == []:
+        del network["blind_inputs"]
     for name in ("fitness", "environment", "dagger"):  # one road: stored as before (ADR-106)
         section = data.get(name)
         if isinstance(section, dict) and section.get("tracks", 0) is None:
@@ -1222,6 +1269,7 @@ def to_ga_settings(config: GARunConfig) -> GASettings:
         lateral_offsets=tuple(config.fitness.lateral_offsets),
         target_laps=config.fitness.target_laps,
         fitness_formula=config.fitness.formula,
+        blind_inputs=net.blind_indices,
         breeding=BreedingSettings(
             elite=config.population.elite,
             selection=sel.method,
@@ -1286,6 +1334,7 @@ def _actor_settings(config: RLRunConfig) -> dict[str, Any]:
         "optimizer": name,
         "learning_rate": rate,
         "optimizer_settings": settings,
+        "blind_inputs": net.blind_indices,
     }
 
 
@@ -1374,6 +1423,7 @@ def to_imitation_settings(config: ImitationRunConfig) -> ImitationSettings:
         learning_rate=opt.learning_rate,
         optimizer_settings=settings,
         val_fraction=config.data.val_fraction,
+        blind_inputs=net.blind_indices,
     )
 
 
@@ -1395,6 +1445,7 @@ def to_dagger_settings(config: DaggerRunConfig) -> DaggerSettings:
             learning_rate=opt.learning_rate,
             optimizer_settings=settings,
             val_fraction=config.data.val_fraction,
+            blind_inputs=net.blind_indices,
         ),
         epochs_per_round=config.training.epochs_per_round,
         random_starts=config.dagger.random_starts,

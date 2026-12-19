@@ -39,6 +39,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from neurodrive.core.nn.backward import NetworkGradients, backward
+from neurodrive.core.nn.blind import blind_first, blinded, check_blind
 from neurodrive.core.nn.forward import forward
 from neurodrive.core.nn.init import init_network
 from neurodrive.core.nn.network import Network
@@ -73,7 +74,9 @@ class ImitationSettings:
     ``spec`` is the driving network (7 inputs, 2 outputs), ``init_scheme`` its starting weights,
     ``batch_size`` B, ``loss`` a name from ``train_toy.LOSSES``, ``optimizer`` a name from
     ``core.optim.OPTIMIZERS`` with ``learning_rate`` η and its other ``optimizer_settings``,
-    ``val_fraction`` v the share of episodes held back (0: none).
+    ``val_fraction`` v the share of episodes held back (0: none). ``blind_inputs``: inputs
+    (counted from 0) the network must not see; their first-layer weights start at 0 and stay 0
+    (limitation L2.1, ADR-111; empty: every input seen, as before).
     """
 
     spec: NetworkSpec = field(default_factory=NetworkSpec)
@@ -84,6 +87,7 @@ class ImitationSettings:
     learning_rate: float = 0.003
     optimizer_settings: dict[str, float] = field(default_factory=dict)
     val_fraction: float = 0.2
+    blind_inputs: tuple[int, ...] = ()
 
     def __post_init__(self) -> None:
         if (self.spec.n_inputs, self.spec.n_outputs) != (OBSERVATION_SIZE, ACTION_SIZE):
@@ -91,6 +95,7 @@ class ImitationSettings:
                 f"a driving network needs {OBSERVATION_SIZE} inputs and {ACTION_SIZE} outputs, "
                 f"got {list(self.spec.layer_sizes)}"
             )
+        object.__setattr__(self, "blind_inputs", check_blind(self.spec, self.blind_inputs))
         if self.loss not in LOSSES:
             raise ValueError(f"unknown loss {self.loss!r}; valid: {', '.join(LOSSES)}")
         if isinstance(self.batch_size, bool) or self.batch_size < 1:
@@ -189,8 +194,9 @@ class ImitationLearner:
             self.val_episodes = []
             self.x_train, self.y_train = x, y
             self.x_val = self.y_val = None
-        self.network = init_network(
-            settings.spec, child_rng(rng, "init"), scheme=settings.init_scheme
+        self.network = blinded(  # the blind inputs' weights zeroed after the same draw (L2.1)
+            init_network(settings.spec, child_rng(rng, "init"), scheme=settings.init_scheme),
+            settings.blind_inputs,
         )
         self.optimizer = make_optimizer(
             settings.optimizer, settings.learning_rate, settings.optimizer_settings
@@ -213,11 +219,16 @@ class ImitationLearner:
         return backward(net, trace, self._loss_grad(trace.output, y))
 
     def _step(self, net: Network, grads: NetworkGradients) -> Network | None:
-        """One optimizer step from ``net``; None if a gradient or a new parameter is not finite."""
-        g = grads_of(grads)
+        """One optimizer step from ``net``; None if a gradient or a new parameter is not finite.
+
+        The blind inputs' weights get gradient 0, so the optimizer's running averages for them
+        stay 0 and its step for them is 0; the new weights are zeroed there again as a guard.
+        """
+        blind = self.settings.blind_inputs
+        g = blind_first(grads_of(grads), blind)
         if not _all_finite(g):
             return None
-        new = self.optimizer.step(params_of(net), g)
+        new = blind_first(self.optimizer.step(params_of(net), g), blind)
         return network_from_params(net, new) if _all_finite(new) else None
 
     def set_training_frames(self, x: np.ndarray, y: np.ndarray) -> None:
@@ -256,9 +267,10 @@ class ImitationLearner:
             return None
         self.network = net  # kept only when everything stayed finite
         metrics["loss_before"] = loss_before
+        used = blind_first(list(grads.weights), self.settings.blind_inputs)  # what steps use
         metrics["grad_norm"] = [
             float(np.sqrt(np.sum(gw * gw) + np.sum(gb * gb)))
-            for gw, gb in zip(grads.weights, grads.biases, strict=True)
+            for gw, gb in zip(used, grads.biases, strict=True)
         ]
         return metrics
 
