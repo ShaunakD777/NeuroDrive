@@ -363,3 +363,8 @@ limitation of the sensors that learning will have to cope with.
 > **Follow-up, 2026-12-17:** [Study S2c part 3](S2c.md) checked the straight-line breakdown on every
 > window of every moving brain (limitation L2.5): within 0.06 for 97.8 % of one-second windows; its
 > misses are mostly ray jumps; the mean of the slopes at both ends is within 0.06 for 99.7–99.9 %.
+
+> **Follow-up, 2026-12-19:** [Study S2e](S2e.md) trained imitation, the GA and PPO blind to the
+> heading error, the input this study's brains read straight off the map (limitation L2.1). No
+> method's score on 40 unseen roads changes clearly, 29 of 30 runs still lap, and imitation stays
+> first: the earlier comparisons measured the methods, not this hint.

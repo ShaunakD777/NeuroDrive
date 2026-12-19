@@ -3821,3 +3821,38 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Open question: an RL or NEAT run on several roads has no "race" view of its own. Its checkpoint
   replay still drives the exam's track, not its training roads. Would a "replay on the training
   deal" view help see what it learned on each road?
+
+### 2026-12-19 — Limitation L2.1 — Train with and without the heading-error input
+- Concept: an ablation of one input, done fairly.
+  - To learn what an input is worth, train the same learner twice, once without it, and compare.
+    The fair way is "twins": the same seed, the same config, the same first network, with only the
+    input taken away. Then any difference comes from the input, or from where the two training
+    paths drift apart afterwards.
+  - Taking an input away by zeroing its weights keeps everything else identical: the network file,
+    the exam and every view stay the same, and the learner's random draws stay in step with the
+    twin's. It only works if the weights stay at exactly 0, so every learner must mask its updates.
+- Key equation(s) in words:
+  - **Blind input:** hidden neuron j adds up z_j = w_{j,1} o1 + … + w_{j,7} o7 + b_j. With every
+    w_{j,7} = 0, the last term is 0 whatever o7 is. Example: weights (0.5, −0.2, 0) on inputs
+    (0.4, 1.0, 0.9) and bias 0.1 give z = 0.2 − 0.2 + 0 + 0.1 = 0.1, and the same 0.1 for any o7.
+  - **The mask in gradient learning:** set the gradient of each blind weight to 0 before the
+    optimizer step. Adam's running averages for that weight then stay 0, so its step is 0/(0 + ε) = 0.
+  - **The gain:** Δ_k = Q_blind,k − Q_with,k per seed, the median over seeds, with two bootstrap
+    intervals. Imitation seeds 20–22: 0.935 − 0.976, 0.727 − 0.855, … give −0.041, −0.128, +0.009.
+- What we observed:
+  - No method's score on the 40 unseen test roads changed clearly: imitation −0.018, GA +0.006,
+    PPO −0.063. 29 of 30 blind runs still learned to lap; imitation stayed clearly first.
+  - Blind networks were less one-sided on mirrored roads, and blind imitation and GA drove the 23
+    real circuits clearly further.
+  - The clearest losses were cars that brake at a standing start: 9 of 10 blind clones at two starts
+    of one gentle road, and one PPO run that never learned to move. At a standing start the heading
+    error is 0 anyway, so both twins get the same 7 numbers; the blind networks answer them
+    differently because their other weights learned differently.
+- Surprise or difficulty:
+  - The first guess for the stalls ("the seeing twin goes because o7 = 0 says it is lined up") was
+    wrong: given ±20° of heading error at that start, most seeing twins still accelerate.
+  - S11b's validation job could not be sent to worker processes from another script (Python pickles
+    a function by its module name); the job had to be defined in the S2e script itself.
+- Open question: why are the blind networks less one-sided, and better on the circuits? One guess,
+  not tested: on one training loop the heading error can stand in for "which way the loop turns",
+  a habit that does not mirror; the rays alone mirror cleanly.

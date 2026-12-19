@@ -9,7 +9,7 @@ neither has seen. The design, every prediction and the rule that picks the failu
 L2.1 Brief on 2026-12-19 and are copied below **before any S2e run**. They were approved by the user
 on the same day and committed with `scripts/study_s2e.py`, before its runs started.
 
-*Status: predictions written 2026-12-19; runs not started.*
+*Status: predictions written 2026-12-19; runs 2026-12-19; results below (done).*
 
 ## Question and predictions
 
@@ -143,3 +143,165 @@ heading error in the blind car's states; and what the expert would have done.
   drives in `runs/.s2e_drives/`. S11b's and S11's caches are only read.
 - **Command:** `uv run --with matplotlib python scripts/study_s2e.py --train --validate --drive
   --figures`.
+
+## How the runs went
+
+- **Guards passed for all 30 pairs:**
+  - every twin's validation pick and its Q on the test roads equal what S11b stored;
+  - every S2e run's unit-0 checkpoint equals its twin's with the 16 weights set to 0;
+  - **all 1,619 checkpoints of the 30 blind runs hold exactly 0 in the 16 weights**;
+  - every S2e config differs from its twin's only in `network.blind_inputs`, the budget and the tag.
+- **All 30 runs trained without a failure.** A GA generation ends past 10 M (10.1–11.1 M), so only
+  its checkpoints within 10 M are read, as for the twins. PPO's blind seed 28 made 8,101 updates
+  where the others made 297–426: it never learned to move (see the failure), so its cars stopped
+  within a second and each update held few car-steps.
+- **Time:** 48 min of training (11 workers), 14 min of validation drives for the 1,599 checkpoints
+  within 10 M, 19 min of test drives for 140 networks, seconds of analysis: about 1 h 22 min, against
+  the 1.5 h (at most 2 h) planned. The first validation attempt stopped at once on a Python error
+  (S11b's job function could not be handed to a worker process from another script); the job was
+  defined in `study_s2e.py` itself (commit `2e8a1b1`) and validation ran again from the start. No
+  number was made before the fix.
+
+## Results
+
+Each Q column is the median over the 10 seeds. Each Δ = Q(blind) − Q(sees it) is the median of the
+10 paired differences, so it need not equal the difference of the two medians. Brackets give the
+seeds interval. ▲ or ▼ means clear (both intervals on one side of 0); · means not clear.
+[Figure: every seed's Δ](figures/S2e_delta.png).
+
+**Table 1. The 40 test roads** (validation picks):
+
+| Method | Q sees it → blind (all) | gentle | tight | Δ, all | Δ, gentle | Δ, tight |
+|---|---|---|---|---|---|---|
+| imitation | 0.827 → 0.828 | 1.000 → 0.990 | 0.654 → 0.660 | · −0.018 [−0.046, +0.044] | · −0.010 [−0.010, −0.005] | · −0.027 [−0.077, +0.094] |
+| GA | 0.586 → 0.613 | 0.896 → 0.912 | 0.253 → 0.280 | · +0.006 [−0.010, +0.050] | · +0.000 [−0.103, +0.086] | · +0.018 [−0.038, +0.114] |
+| PPO | 0.650 → 0.602 | 0.999 → 0.972 | 0.371 → 0.277 | · −0.063 [−0.111, +0.109] | · −0.010 [−0.100, +0.125] | · −0.070 [−0.226, +0.129] |
+
+No Δ is clear. Imitation's gentle Δ comes closest: its seeds interval excludes 0, but the
+seeds-and-roads interval reaches it ([−0.030, +0.000]). That −0.010 is one place: 9 of the 10 blind
+imitation networks stand still at two starts of `test_gentle_06_mirror` (below). Per seed, imitation
+loses a little in 7 of 10 (largest −0.128) and gains in 3; PPO loses in 7 of 10 (−0.03 to −0.11,
+and −0.80 for seed 28) and gains in 3 (up to +0.29); the GA is spread both ways (−0.48 for seed 29,
+which never lapped blind, to +0.40 for seed 25).
+
+**Table 2. The other roads, one-sidedness, laps:**
+
+| Method | Q, 23 circuits: sees → blind | Δ circuits | Δ, S11's 40 roads | Δ, exam's 4 held-out tracks | \|M\|: sees → blind | runs that lap: sees / blind | median first lap: sees → blind | fastest training lap (median): sees → blind |
+|---|---|---|---|---|---|---|---|---|
+| imitation | 0.435 → 0.513 | ▲ +0.095 [+0.003, +0.149] | · +0.010 | · +0.001 | 0.318 → 0.116 | 10 / 10 | epoch 2 → 2 | 30.89 → 31.33 s |
+| GA | 0.171 → 0.214 | ▲ +0.039 [+0.002, +0.053] | · +0.010 | · +0.000 | 0.173 → 0.136 | 10 / 9 | 4.26 → 2.97 M | 34.34 → 32.92 s |
+| PPO | 0.256 → 0.211 | · −0.052 [−0.077, +0.007] | · −0.076 | · −0.004 | 0.206 → 0.112 | 10 / 9 | 0.45 → 0.62 M | 28.03 → 27.88 s |
+
+The circuits and the exam's held-out tracks have one interval each (the seeds), so ▲ there means that
+interval excludes 0. On S11's 40 roads the medians are imitation 0.875 → 0.876, GA 0.570 → 0.624,
+PPO 0.666 → 0.646.
+
+The first laps per seed ([figure](figures/S2e_first_lap.png)):
+- **imitation**, epochs: 5, 3, 2, 1, 2, 1, 1, 1, 9, 2 blind against 3, 3, 2, 1, 2, 1, 1, 1, 6, 2.
+  The blind clone's fastest training lap is slower in 9 of 10 seeds, by 0.05–0.90 s.
+- **GA**, X_lap: 1.26, 5.27, 1.17, 1.15, 2.04, 3.42, 2.52, 4.26, 6.41 M and never (seed 29).
+- **PPO**, X_lap: 0.13, 0.58, 6.93, 0.12, 0.88, 1.86, 0.66, 0.06 M, never (seed 28), 0.17 M.
+
+**The order of the methods** on the 40 test roads: with the input imitation 0.83, PPO 0.65, GA 0.59;
+blind imitation 0.83, GA 0.61, PPO 0.60. Blind imitation is clearly ahead of the blind GA (+0.214
+[+0.109, +0.416]) and the blind PPO (+0.226 [+0.096, +0.348]), as imitation with the input is ahead of
+the GA (+0.241) and PPO (+0.177) with it. GA and PPO swap places, but the script does not compare them
+with each other, and both medians are within 0.02.
+
+**The two pick rules, blind.** On the test roads, the training rule's pick is clearly worse than the
+validation pick for all three: imitation −0.119 [−0.233, −0.001], GA −0.045 [−0.213, −0.012], PPO
+−0.191 [−0.282, −0.008]. The rules pick the same checkpoint in 1, 2 and 2 runs of 10. Two or more
+checkpoints shared the training rule's top score in 10, 9 and 8 runs; the validation rule's in 5, 0
+and 0.
+
+**Training time** is not compared: the twins were trained in other sessions beside other loads (the
+GA's twins in S8a beside 40 M runs). Median minutes within 10 M, blind: imitation 0.9, GA 4.0, PPO 19.9.
+
+## Predictions
+
+| | Prediction | Verdict | Measured |
+|---|---|---|---|
+| H1 | ≥ 8 of 10 blind runs lap, median first lap ≤ 2 × the twin's | **holds** | imitation 10 of 10, epoch 2 (limit 4); GA 9 of 10, 2.97 M (limit 8.52 M); PPO 9 of 10, 0.62 M (limit 0.91 M) |
+| H2 | imitation's median Δ ≥ −0.10 | **holds** | −0.018 |
+| H3 | PPO's Δ below imitation's, and clearly below 0 | **does not hold** | PPO −0.063 is below imitation's −0.018, but not clearly below 0: [−0.111, +0.109] and [−0.128, +0.100] |
+| H4 | blind imitation clearly ahead of the blind GA and the blind PPO | **holds** | +0.214 [+0.109, +0.416] and +0.226 [+0.096, +0.348]; seeds and roads [+0.099, +0.418] and [+0.096, +0.354] |
+
+## The failure, replayed
+
+The pre-stated rule picks **PPO, seed 28**. Its blind validation pick (update 991, V 0.002) lost the
+most Q on the test roads against its twin (update 310, V 0.891): 0.810 → 0.008, −0.802. This run never
+learned to drive within 10 M: it drives 0.05 of `train_loop_01` and never laps.
+
+The road where it got least far is `test_gentle_01` (sharpest bend radius 34.9 m): blind 0.000, the
+twin 1.000. Both were replayed from start 0:
+- **blind:** stalled after 60 steps (1 s) without moving, 0.0 m into the road. Over that second its
+  speed was 0 m/s, it steered −0.50 and braked (throttle −0.56) at every step. The expert would have
+  steered −0.09 and not braked.
+- **sees it:** finished the road in 2,554 steps.
+
+Over that second the heading error was **0°** at the first and the last step: the car stands still on
+the centreline, lined up with the road. So the blind car missed nothing there: its twin would have
+read o7 = 0, which adds nothing to any neuron. The twin's steer moves by +0.165 per unit of heading
+error in that state, the blind network's by exactly 0. The loss here is not the missing number at that
+moment; it is a run whose policy never learned to drive. One seed cannot tell whether that is the
+blindness or bad luck.
+
+**Post hoc (not predicted): the same kind of failure in imitation.** 9 of the 10 blind imitation picks
+stand still at starts 2 and 4 of `test_gentle_06_mirror` (60 steps, stalled; seed 23 instead crashes
+at the same two starts of `test_gentle_06`). That is the whole of imitation's gentle Δ. At start 2 both
+twins get exactly the same 7 numbers: the rays read 6.8, 10.4, 23.5, 50 (nothing) and 7.1 m (60° left
+to 60° right), speed 0, heading error 0. The 9 blind networks answer with throttle −0.17 to −0.81
+(brake) and stay put; seed 26's blind network gives +0.31 and finishes. All 10 seeing twins give
++0.50 to +1.00.
+
+A first guess was that the twins go *because* o7 = 0 tells them they are lined up. A check says no:
+the same start given to each seeing twin with the heading error set to −20°, −10°, −5°, +5°, +10°,
++20°. 6 of the 10 twins still accelerate at both −20° and +20° (throttle +0.56 to +1.00); three
+brake only at +20°; one (seed 28) brakes from −5° on. So the blind clones did not simply lose a "go"
+signal: trained without o7 they learned a different throttle response to the rays, and at a standing
+start in this bend it says brake. Why is not tested.
+
+## Is the heading error a fair input?
+
+**The comparisons do not rest on it.** Trained blind to the heading error, seed for seed from the same
+first networks:
+- no method's Q on the 40 test roads changes clearly, on all roads, gentle or tight;
+- all three still learn to lap the training loop (29 of 30 runs), the GA and imitation as early as
+  with the input, PPO a little later (0.62 M against 0.45 M);
+- the order at the top does not change: imitation stays clearly first.
+
+The hint is information a human driver gets by looking at the road; the car reads it from the map. It
+is a shortcut, but the rays already carry what the three methods need, so the earlier studies measured
+the methods, not the hint. Imitation owes it least (Δ −0.018). PPO may owe it most (−0.063, with 7 of
+10 seeds losing), but 10 seeds cannot separate that from 0.
+
+Two side results, reported without a prediction:
+- **Blind networks are less one-sided** for all three (|M| 0.318 → 0.116, 0.173 → 0.136,
+  0.206 → 0.112), and blind imitation and GA drive the 23 circuits clearly further (+0.095, +0.039).
+  Why is not tested.
+- **The blind failures are standing starts.** The clearest losses (PPO seed 28, imitation's gentle
+  drop) are cars that brake at a standing start, where the heading error is 0 anyway: they come from
+  what the remaining weights learned, not from a missing number at that moment.
+
+**Limits:**
+- three methods (one per kind of feedback); one network size; one training road;
+- seeds 20–29; one budget, 10 M of experience;
+- one pick rule for the headline (the validation rule);
+- only the heading error was taken away; the rays and speed were not.
+
+The observation contract stays v1: nothing here asks for o7 to be dropped.
+
+## Run IDs
+
+The twins are S11's (listed in [S11.md](S11.md)); their validation picks are S11b's.
+
+| Method | S2e runs (seed: run ID) |
+|---|---|
+| `imitation` | 20: `20261219-122014-imitation-s2e-imitation-s20`, 21: `20261219-122022-imitation-s2e-imitation-s21`, 22: `20261219-122058-imitation-s2e-imitation-s22`, 23: `20261219-122112-imitation-s2e-imitation-s23`, 24: `20261219-122210-imitation-s2e-imitation-s24`, 25: `20261219-122543-imitation-s2e-imitation-s25`, 26: `20261219-122546-imitation-s2e-imitation-s26`, 27: `20261219-122559-imitation-s2e-imitation-s27`, 28: `20261219-122601-imitation-s2e-imitation-s28`, 29: `20261219-122607-imitation-s2e-imitation-s29` |
+| `ga` | 20: `20261219-114840-ga-s2e-ga-s20`, 21: `20261219-115453-ga-s2e-ga-s21`, 22: `20261219-120245-ga-s2e-ga-s22`, 23: `20261219-120923-ga-s2e-ga-s23`, 24: `20261219-121530-ga-s2e-ga-s24`, 25: `20261219-121950-ga-s2e-ga-s25`, 26: `20261219-121953-ga-s2e-ga-s26`, 27: `20261219-121954-ga-s2e-ga-s27`, 28: `20261219-121955-ga-s2e-ga-s28`, 29: `20261219-122011-ga-s2e-ga-s29` |
+| `ppo` | 20: `20261219-114840-ppo-s2e-ppo-s20`, 21: `20261219-114840-ppo-s2e-ppo-s21`, 22: `20261219-114840-ppo-s2e-ppo-s22`, 23: `20261219-114840-ppo-s2e-ppo-s23`, 24: `20261219-114840-ppo-s2e-ppo-s24`, 25: `20261219-114840-ppo-s2e-ppo-s25`, 26: `20261219-114840-ppo-s2e-ppo-s26`, 27: `20261219-114840-ppo-s2e-ppo-s27`, 28: `20261219-114840-ppo-s2e-ppo-s28`, 29: `20261219-114840-ppo-s2e-ppo-s29` |
+
+The run IDs carry the clock in UTC (the log's times are local, UTC+5:30).
+
+Results: [S2e_results.json](S2e_results.json). Figures: [the gain](figures/S2e_delta.png),
+[the first lap](figures/S2e_first_lap.png).
