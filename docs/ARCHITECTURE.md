@@ -537,7 +537,9 @@ for each track's world (the expert needs it). `policy` is `{"kind": "checkpoint"
 network checkpoint, or, since task 5.6 (ADR-039), `{"kind": "baseline", "name", "run"}` for a baseline
 that is not a network (the policy is then rebuilt from the run's config). Each track's 10 starts are always driven as one
 batch in start order: a network's output differs by about 1e-16 between batch sizes, so a
-recording matches a card only when made the same way.
+recording matches a card only when made the same way. Beside the card (limitation L5.4, ADR-113):
+`run_exam(..., on_track=)` hands each track's part and recording to a caller, and `nd exam` uses it to
+print steering reversals per second (`metrics.reversal_rates`) under the card; they are never stored.
 
 ### 6.15 Config file (toy, random_search, imitation, dagger, ga, es, neat, reinforce, actor_critic and ppo: config v1, ADR-032, ADR-040, ADR-047, ADR-049, ADR-056, ADR-062, ADR-074, ADR-080, ADR-085)
 A YAML file; `method` picks the model in `experiment/config.py` (`toy`, and since task 5.7

@@ -3888,3 +3888,29 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
     road between bends. Fixed, 81 of 84 failures are on the outside.
 - Open question: why is the racing line harder to copy? One guess, not tested: the teacher moves over
   for a bend the student cannot see yet, so two equal-looking places need different steering.
+
+### 2026-12-19 — Limitation L5.4 — A second smoothness measure
+- Concept: one number can hide two behaviours. Smoothness says how *much* the wheel moves, reversals per
+  second how *often* it turns back. Hysteresis (a turn back counts only once it is larger than a gap)
+  keeps tiny wobbles out of the count.
+- Key equation(s) in words:
+  - **Reversals per second** = the number of times the steering came back by at least 0.05 from its
+    furthest point ÷ the seconds driven.
+  - **Example:** steering 0, 0, 0, 1, 1, 1 and 0, 0.2, 0, 0.2, 0, 0.2 both have smoothness 0.2, but 0
+    and 4 reversals.
+- What we observed:
+  - Of the pairs of S11's networks that tie on smoothness, a quarter differ at least twofold in
+    reversals. REINFORCE seed 20 swings from lock to lock 0.32 times a second; GA → student seed 22
+    hardly moves the wheel and then flips it at nearly every step, 2.09 times a second. Same smoothness.
+  - PPO moves the wheel clearly more than the GA; on reversals the two are not clearly apart, and
+    PPO's median is the lower one.
+  - Imitation and DAgger are the calmest, like the expert they copied.
+- Surprise or difficulty:
+  - The chatter has a visible cause: a distance ray grazes a road edge, its reading jumps between 24 m
+    and "nothing seen", and the steering jumps with it. 70 % of all reversals come with such a jump.
+  - Students copied their GA teacher's chatter almost step for step.
+  - The rule first planned, comparing neighbouring steps only, counts 0 for a car that weaves slowly.
+  - I had assumed that nearly every chosen network finishes the training loop. Only 91 of 130 do; the
+    verdicts are the same among those.
+- Open question: would calmer sensors (or a small penalty on reversals) remove the chatter, and would the
+  car then drive further or faster?

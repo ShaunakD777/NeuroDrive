@@ -57,7 +57,11 @@ from neurodrive.experiment.exam import (  # noqa: E402
     exam_track,
     run_exam,
 )
-from neurodrive.experiment.metrics import REVERSAL_GAP, reversal_rates  # noqa: E402
+from neurodrive.experiment.metrics import (  # noqa: E402
+    REVERSAL_GAP,
+    reversal_rates,
+    reversal_steps,
+)
 from neurodrive.experiment.store import RunStore  # noqa: E402
 from neurodrive.explain.dag import dag_sensitivity  # noqa: E402
 from neurodrive.explain.sensitivity import sensitivity  # noqa: E402
@@ -65,6 +69,7 @@ from neurodrive.explain.sensitivity import sensitivity  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 RESULTS_FILE = ROOT / "docs" / "studies" / "S11d_results.json"
 S11B_RESULTS = ROOT / "docs" / "studies" / "S11b_results.json"
+DATASETS_DIR = ROOT / "data" / "demos"
 FIGURES_DIR = ROOT / "docs" / "studies" / "figures"
 CACHE = Path(".s11d_drives") / "drives.json"  # under the runs folder
 
@@ -74,6 +79,8 @@ TIE = 0.05
 RATIO, APART = 2.0, 0.5  # rates differ: at least twice, and at least this much per second
 J1_SHARE = 0.10
 J2_RHO = (0.3, 0.9)
+JUMP = 0.2  # post hoc: a ray reading that changes by more than this in a step (10 m, as S2c)
+QUICK = 3  # post hoc: a reversal at most this many steps after the one before
 WINDOW = (300, 600)  # the steps drawn of the inspected case: seconds 10 to 20
 
 
@@ -277,13 +284,18 @@ def pick_case(rows: list[dict[str, Any]]) -> tuple[int, int] | None:
     return at
 
 
+def loop_drives(runs_dir: Path, run_id: str, unit: int) -> tuple[Any, Any, Any]:
+    """One network, its exam part on the training loop and the recording."""
+    network = RunStore.open(runs_dir / run_id).load_checkpoint(unit)
+    track = Track.from_json(DEFAULT_TRACKS_DIR / f"{TRAINING_TRACK}.json")
+    return network, *exam_track(track, lambda world: network_policy(network))
+
+
 def inspect(runs_dir: Path, row: dict[str, Any]) -> dict[str, Any]:
     """One network's drive from the exam's first start on the loop: its steering in seconds 10 to
     20, and how strongly its steering reacts to each input, the mean of |d steer / d input| over
     every state it drove through (the Network view's sensitivity)."""
-    network = RunStore.open(runs_dir / row["run_id"]).load_checkpoint(row["unit"])
-    track = Track.from_json(DEFAULT_TRACKS_DIR / f"{TRAINING_TRACK}.json")
-    part, rec = exam_track(track, lambda world: network_policy(network))
+    network, part, rec = loop_drives(runs_dir, row["run_id"], row["unit"])
     n = part.episodes[0]["steps"]
     slope = dag_sensitivity if isinstance(network, DagNetwork) else sensitivity
     table = np.array([slope(network, o)[0] for o in rec.observation[:n, 0]])
@@ -296,6 +308,9 @@ def inspect(runs_dir: Path, row: dict[str, Any]) -> dict[str, Any]:
             "best_lap_s": part.episodes[0]["best_lap_s"],
             "smoothness": part.episodes[0]["smoothness"],
             "r": float(reversal_rates(rec)[0]),
+            "reversals_in_window": sum(
+                WINDOW[0] <= t < WINDOW[1] for t in reversal_steps(rec.action[:n, 0, 0])
+            ),
             "steer_min_max": [round(float(steer.min()), 3), round(float(steer.max()), 3)],
             "share_at_full_lock": round(float(np.mean(np.abs(steer) > 0.95)), 3),
             "biggest_change": round(float(np.abs(np.diff(steer)).max()), 3),
@@ -308,10 +323,99 @@ def inspect(runs_dir: Path, row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+# ── post hoc (chosen after seeing the results; no verdict) ──────────────────────────────────
+
+
+def jump_counts(steer: np.ndarray, rays: np.ndarray) -> dict[str, int]:
+    """One drive's reversals and what came with them. ``rays``: the five ray readings (0 to 1) the
+    network saw at each step. A step has a *ray jump* when some reading differs from the step
+    before by more than 0.2 (10 m of the 50 m range). Counted: reversals, those at a step with a
+    jump, those at most 3 steps after the previous reversal, all steps, all steps with a jump."""
+    jump = np.zeros(len(steer), dtype=bool)
+    jump[1:] = np.abs(np.diff(rays, axis=0)).max(axis=1) > JUMP
+    at = reversal_steps(steer)
+    return {
+        "reversals": len(at),
+        "at_jump": int(jump[at].sum()),
+        "quick": int(np.sum(np.diff(at) <= QUICK)),
+        "steps": len(steer),
+        "steps_with_jump": int(jump.sum()),
+    }
+
+
+def _jump_job(job: tuple[str, str, int]) -> dict[str, int]:
+    """A network's 10 drives on the loop, counted together."""
+    _, part, rec = loop_drives(Path(job[0]), job[1], job[2])
+    drives = [
+        jump_counts(rec.action[:n, car, 0], rec.observation[:n, car, :5])
+        for car, n in enumerate(e["steps"] for e in part.episodes)
+    ]
+    return {k: sum(d[k] for d in drives) for k in drives[0]}
+
+
+def shares(counts: list[dict[str, int]]) -> dict[str, Any]:
+    """Counts of several networks added up, and the three shares read from them."""
+    c = {k: sum(x[k] for x in counts) for k in counts[0]}
+    return c | {
+        "share_at_jump": c["at_jump"] / max(c["reversals"], 1),
+        "share_quick": c["quick"] / max(c["reversals"], 1),
+        "share_of_steps_with_jump": c["steps_with_jump"] / c["steps"],
+    }
+
+
+def _rate_job(job: tuple[str, str, int]) -> float:
+    return float(np.median(reversal_rates(loop_drives(Path(job[0]), job[1], job[2])[2])))
+
+
+def post_hoc(runs_dir: Path, rows: list[dict[str, Any]], workers: int) -> dict[str, Any]:
+    """Three questions the results raised. Do the verdicts hold among the networks that finish
+    every drive on the loop? Do reversals come with ray jumps? Do the GA's students reverse as
+    often as the GA networks that taught them?"""
+    g = key_of(REVERSAL_GAP)
+    finishers = [r for r in rows if r["loop"]["finished"] == 10]
+    students = [r for r in rows if r["arm"] == "ga_student"]
+    teachers = []
+    for r in students:
+        dataset = RunStore.open(runs_dir / r["run_id"]).read_config()["data"]["dataset"]
+        meta = json.loads((DATASETS_DIR / dataset / "meta.json").read_text(encoding="utf-8"))
+        teachers.append((meta["teacher"]["params"]["run"], meta["teacher"]["params"]["unit"]))
+    with ProcessPoolExecutor(workers) as pool:
+        counts = list(pool.map(_jump_job, [(str(runs_dir), r["run_id"], r["unit"]) for r in rows]))
+        taught = list(pool.map(_rate_job, [(str(runs_dir), run, unit) for run, unit in teachers]))
+    arms = dict.fromkeys(r["arm"] for r in rows)
+    return {
+        "finishers": {
+            "networks": len(finishers),
+            "by_arm": {a: sum(r["arm"] == a for r in finishers) for a in arms},
+            "judged": judge(finishers),
+        },
+        "ray_jumps": {
+            "all": shares(counts),
+            "arms": {
+                a: shares([c for c, r in zip(counts, rows, strict=True) if r["arm"] == a])
+                for a in arms
+            },
+        },
+        "students": {
+            "rho": script("study_s11b").spearman(taught, [r["loop"]["r"][g] for r in students]),
+            "pairs": [
+                {
+                    "seed": r["seed"],
+                    "teacher_run": run,
+                    "teacher_unit": unit,
+                    "teacher_r": rate,
+                    "student_r": r["loop"]["r"][g],
+                }
+                for r, (run, unit), rate in zip(students, teachers, taught, strict=True)
+            ],
+        },
+    }
+
+
 # ── the analysis ────────────────────────────────────────────────────────────────────────────
 
 
-def analyse(runs_dir: Path) -> dict[str, Any]:
+def analyse(runs_dir: Path, workers: int) -> dict[str, Any]:
     """Score the saved drives, give the verdicts, inspect the case, write the file."""
     path = runs_dir / CACHE
     if not path.is_file():
@@ -365,6 +469,7 @@ def analyse(runs_dir: Path) -> dict[str, Any]:
         "case": None
         if case is None
         else dict(zip(("calm", "busy"), (inspect(runs_dir, rows[i]) for i in case), strict=True)),
+        "post_hoc": post_hoc(runs_dir, rows, workers),
         "per_network": rows,
     }
     text = json.dumps(made, indent=1, sort_keys=True, allow_nan=False)
@@ -395,6 +500,16 @@ def print_results(made: dict[str, Any]) -> None:
     for side, c in (made["case"] or {}).items():
         print(f"  {side}: {c['arm']} seed {c['seed']} u{c['unit']} {c['loop']} {c['first_start']}")
         print(f"     steer sensitivity {c['steer_sensitivity']}")
+    p = made["post_hoc"]
+    f = p["finishers"]
+    print(f"  post hoc, the {f['networks']} finishers {f['by_arm']}: {f['judged']}")
+    for arm, c in {"all": p["ray_jumps"]["all"], **p["ray_jumps"]["arms"]}.items():
+        print(
+            f"  {arm:14s} reversals {c['reversals']:6d}  at a ray jump {c['share_at_jump']:.2f}"
+            f"  quick {c['share_quick']:.2f}  steps with a jump {c['share_of_steps_with_jump']:.3f}"
+        )
+    rates = [(round(x["teacher_r"], 2), round(x["student_r"], 2)) for x in p["students"]["pairs"]]
+    print(f"  GA teacher, student: {rates}  rho {p['students']['rho']:.2f}")
 
 
 # ── the figure ──────────────────────────────────────────────────────────────────────────────
@@ -424,14 +539,19 @@ def draw_figure(made: dict[str, Any], out: Path = FIGURES_DIR) -> None:
     for name, c in zip("AB", case.values(), strict=True):
         at = (c["loop"]["smoothness"], c["loop"]["r"][g])
         ax.scatter(*at, s=190, facecolor="none", edgecolor=f.INK, linewidth=1.6, zorder=6)
-        ax.annotate(name, at, xytext=(11, 5), textcoords="offset points", color=f.INK,
-                    fontweight="bold")  # fmt: skip
-    ax.set_xlabel("smoothness: average steering change per step")
-    ax.set_ylabel("steering reversals per second")
+        ax.annotate(name, at, xytext=(11, 5 if name == "B" else -17),
+                    textcoords="offset points", color=f.INK, fontweight="bold")  # fmt: skip
+    ax.set_xscale("log")
+    ax.set_yscale("log")
+    ax.set_xticks([0.001, 0.003, 0.01, 0.03, 0.1], ["0.001", "0.003", "0.01", "0.03", "0.1"])
+    ax.set_yticks([0.1, 0.3, 1, 3], ["0.1", "0.3", "1", "3"])
+    ax.minorticks_off()
+    ax.set_xlabel("smoothness: average steering change per step (log scale)")
+    ax.set_ylabel("steering reversals per second (log scale)")
     ax.set_title("130 networks on the training loop", loc="left", fontsize=11, color=f.INK)
     ax.grid(color=f.GRID, linewidth=0.8)
     ax.set_axisbelow(True)
-    ax.legend(frameon=False, fontsize=8.5, loc="upper right")
+    ax.legend(frameon=False, fontsize=8.5, loc="upper left")
     t = np.arange(*WINDOW) / 30
     shared = None
     for row, (name, c) in enumerate(zip("AB", case.values(), strict=True)):
@@ -441,7 +561,7 @@ def draw_figure(made: dict[str, Any], out: Path = FIGURES_DIR) -> None:
         sub.axhline(0, color=f.INK_2, linewidth=0.8)
         sub.set_title(
             f"{name}: {f.NAMES[c['arm']]}, seed {c['seed']}: smoothness"
-            f" {c['loop']['smoothness']:.4f}, {c['loop']['r'][g]:.2f} reversals per second",
+            f" {c['loop']['smoothness']:.4f}, {c['loop']['r'][g]:.2f} reversals/s",
             loc="left", fontsize=10.5, color=f.INK,
         )  # fmt: skip
         sub.set_ylabel("steering")
@@ -468,7 +588,7 @@ def main() -> None:
         return
     if args.drive:
         drive(Path(args.runs_dir), args.workers)
-    made = analyse(Path(args.runs_dir))
+    made = analyse(Path(args.runs_dir), args.workers)
     if args.figures:
         draw_figure(made)
 

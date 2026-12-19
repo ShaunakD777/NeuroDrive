@@ -17,6 +17,7 @@ from neurodrive.experiment.metrics import (
     episode_metrics,
     lap_crossing_times,
     reversal_rates,
+    reversal_steps,
     steering_reversals,
 )
 
@@ -141,12 +142,13 @@ def test_the_worked_example_ties_on_smoothness_and_differs_on_reversals():
     once, jitter = episode_metrics(rec, L)
     assert once.smoothness == pytest.approx(0.2) and jitter.smoothness == pytest.approx(0.2)
     assert steering_reversals(ONE_CORRECTION) == 0 and steering_reversals(JITTER) == 4
+    assert reversal_steps(JITTER) == [2, 3, 4, 5]
     rec.meta["dt"] = 1 / 30  # the physics step: six steps take 0.2 s
     assert reversal_rates(rec) == pytest.approx([0.0, 20.0])
 
 
 def test_a_slow_turn_back_counts_although_its_steps_are_small():
-    assert steering_reversals(OUT_AND_BACK) == 1
+    assert reversal_steps(OUT_AND_BACK) == [7]  # back at 0.05, 0.09 below the extreme 0.14
     t = np.arange(300) / 30  # 10 s of weaving between -0.3 and 0.3, once a second
     assert steering_reversals(0.3 * np.sin(2 * np.pi * t)) == 20
 
@@ -157,6 +159,7 @@ def test_a_reversal_needs_the_whole_gap():
     assert steering_reversals([0.0, 1.0, 0.875], gap=0.25) == 0
     assert steering_reversals([0.0, 1.0, 0.875, 0.75], gap=0.25) == 1  # measured from the extreme
     assert steering_reversals([0.5, 0.5, 0.5]) == 0 and steering_reversals([0.5]) == 0
+    assert steering_reversals([]) == 0
     with pytest.raises(ValueError, match="gap must be positive"):
         steering_reversals(JITTER, gap=0.0)
 

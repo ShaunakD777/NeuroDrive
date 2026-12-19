@@ -6,6 +6,7 @@ import copy
 import importlib.util
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from neurodrive.env.experts import ScriptedExpert
@@ -95,6 +96,18 @@ def test_the_case_is_the_tied_finishing_pair_furthest_apart(study):
     ]
     assert study.pick_case(rows) == (1, 0)  # the calmer first
     assert study.pick_case(rows[2:]) is None
+
+
+def test_reversals_are_matched_with_ray_jumps(study):
+    steer = np.array([0.0, 0.2, 0.0, 0.2, 0.2, 0.2, 0.2, 0.0])  # reversals at steps 2, 3 and 7
+    rays = np.full((8, 5), 0.5)
+    rays[2, 1] = 1.0  # jumps at step 2 and back at step 3
+    rays[4:, 0] = 0.69  # 0.19, 9.5 m: too small
+    got = study.jump_counts(steer, rays)
+    assert got == {"reversals": 3, "at_jump": 2, "quick": 1, "steps": 8, "steps_with_jump": 2}
+    both = study.shares([got, got])
+    assert both["share_at_jump"] == pytest.approx(2 / 3) and both["reversals"] == 6
+    assert both["share_of_steps_with_jump"] == 0.25
 
 
 @pytest.mark.slow

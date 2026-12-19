@@ -140,8 +140,9 @@ def episode_metrics(recording: EpisodeRecording, track_length: float) -> list[Ep
     return results
 
 
-def steering_reversals(steer: NDArray[np.float64], gap: float = REVERSAL_GAP) -> int:
-    """How often the steering turned back by at least ``gap`` (limitation L5.4, ADR-113).
+def reversal_steps(steer: NDArray[np.float64], gap: float = REVERSAL_GAP) -> list[int]:
+    """The steps at which the steering had turned back by at least ``gap`` (limitation L5.4,
+    ADR-113).
 
     ``steer`` holds one car's own steering s_0 .. s_(n-1). The first move of at least g = ``gap``
     away from the highest or lowest value so far sets the direction and is not a reversal. From
@@ -149,18 +150,18 @@ def steering_reversals(steer: NDArray[np.float64], gap: float = REVERSAL_GAP) ->
     steering has come back from e by g or more, one reversal is counted, the direction flips and
     a new extreme starts there. Turning back by less than g is ignored.
 
-    Example (g = 0.05), two drives with the same smoothness 0.2: 0, 0, 0, 1, 1, 1 gives 0
-    reversals; 0, 0.2, 0, 0.2, 0, 0.2 gives 4.
+    Example (g = 0.05), two drives with the same smoothness 0.2: 0, 0, 0, 1, 1, 1 has no
+    reversal; 0, 0.2, 0, 0.2, 0, 0.2 has four, at steps 2, 3, 4 and 5.
     """
     if not gap > 0:
         raise ValueError(f"gap must be positive, got {gap}")
     values = np.asarray(steer, dtype=np.float64).tolist()
-    if len(values) < 2:
-        return 0
+    if not values:
+        return []
     low = high = extreme = values[0]
     direction = 0  # 0: none yet, +1: moving left (up), -1: moving right (down)
-    count = 0
-    for s in values[1:]:
+    steps = []
+    for t, s in enumerate(values[1:], start=1):
         if direction == 0:
             low, high = min(low, s), max(high, s)
             if s - low >= gap:
@@ -170,9 +171,14 @@ def steering_reversals(steer: NDArray[np.float64], gap: float = REVERSAL_GAP) ->
         elif direction * (s - extreme) > 0:
             extreme = s
         elif direction * (extreme - s) >= gap:
-            count += 1
+            steps.append(t)
             direction, extreme = -direction, s
-    return count
+    return steps
+
+
+def steering_reversals(steer: NDArray[np.float64], gap: float = REVERSAL_GAP) -> int:
+    """How many reversals the steering has (:func:`reversal_steps`)."""
+    return len(reversal_steps(steer, gap))
 
 
 def reversal_rates(recording: EpisodeRecording, gap: float = REVERSAL_GAP) -> NDArray[np.float64]:
