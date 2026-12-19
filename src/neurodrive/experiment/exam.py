@@ -36,7 +36,13 @@ from neurodrive.env.episode import EpisodeRecording, run_episode
 from neurodrive.env.policies import Policy
 from neurodrive.env.track import Track
 from neurodrive.env.world import World, WorldConfig
-from neurodrive.experiment.metrics import EpisodeMetrics, aggregate, episode_metrics
+from neurodrive.experiment.metrics import (
+    REVERSAL_GAP,
+    EpisodeMetrics,
+    aggregate,
+    episode_metrics,
+)
+from neurodrive.experiment.stats import percentile
 
 EXAM_VERSION = 1
 TRAINING_TRACK = "train_loop_01"
@@ -226,11 +232,14 @@ def run_exam(
     policy_ref: dict[str, Any] | None = None,
     tracks_dir: str | Path = DEFAULT_TRACKS_DIR,
     spec: ExamSpec = EXAM_V1,
+    on_track: Callable[[TrackExam, EpisodeRecording], None] | None = None,
 ) -> ExamResult:
     """Take the exam: every track of ``spec``, its starts as one batch, scored and summarised.
 
     ``policy_ref`` describes what was examined (for example ``{"run": ..., "unit": 3}``) and is
     stored on the card. There is no randomness: the same policy always gets the same card.
+    ``on_track`` is handed each track's part and recording as soon as it is driven, for numbers
+    reported beside the card (:func:`format_reversals`); it changes nothing on the card.
     """
     parts = []
     env_steps = 0
@@ -238,6 +247,8 @@ def run_exam(
         track = Track.from_json(Path(tracks_dir) / f"{name}.json")
         part, recording = exam_track(track, policy_for, spec)
         parts.append(part)
+        if on_track is not None:
+            on_track(part, recording)
         env_steps += int(recording.alive[: recording.n_steps].sum())
     training = [e for p in parts if p.track == spec.tracks[0] for e in p.episodes]
     heldout_parts = [p for p in parts if p.split == "heldout"]
@@ -286,4 +297,18 @@ def format_card(result: ExamResult) -> str:
         lines.append(row(f"{part.track} ({part.split})", part.aggregate))
     lines.append(row("TRAINING (reported apart)", result.training))
     lines.append(row("HELD-OUT (pooled)", result.heldout))
+    return "\n".join(lines)
+
+
+def format_reversals(rates: dict[str, Sequence[float]], spec: ExamSpec = EXAM_V1) -> str:
+    """Steering reversals per second as text, printed under the card (ADR-113): ``rates`` holds
+    each track's 10 drives (``metrics.reversal_rates``). One row per track with the median of its
+    drives, then the held-out drives pooled, as the card pools them."""
+    lines = [
+        f"beside the card: steering reversals per second, median (turned back by {REVERSAL_GAP:g}"
+        " or more)"
+    ]
+    lines += [f"{name:31s} {percentile(rates[name], 50.0):6.2f}" for name in spec.tracks]
+    pooled = [r for name in spec.tracks[1:] for r in rates[name]]
+    lines.append(f"{'HELD-OUT (pooled)':31s} {percentile(pooled, 50.0):6.2f}")
     return "\n".join(lines)

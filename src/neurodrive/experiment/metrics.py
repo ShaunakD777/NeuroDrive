@@ -19,6 +19,8 @@ Per episode:
 * ``mean_speed`` = mean of v_1 .. v_n. The car moves by its new speed each step, so this is the
   distance driven divided by the time driven.
 * ``smoothness`` = mean of |s_t - s_(t-1)| over t = 1 .. n - 1 (0 with fewer than 2 steps).
+  It says how much the steering moves, not how often it turns back: for that see
+  :func:`reversal_rates`, which is reported beside the exam and never stored on a card (ADR-113).
 * ``time_s`` = n dt; ``time_to_crash_s`` = time_s for a crash; ``end_s_m`` = where on the lap the
   episode ended, (start arc length + P_n) mod L.
 
@@ -42,6 +44,8 @@ from numpy.typing import NDArray
 from neurodrive.env.episode import EpisodeRecording
 from neurodrive.env.world import Status
 from neurodrive.experiment.stats import percentile, summarise
+
+REVERSAL_GAP = 0.05  # g: how far the steering must come back to count, 5 % of full lock
 
 
 @dataclass(frozen=True)
@@ -134,6 +138,57 @@ def episode_metrics(recording: EpisodeRecording, track_length: float) -> list[Ep
             )
         )
     return results
+
+
+def steering_reversals(steer: NDArray[np.float64], gap: float = REVERSAL_GAP) -> int:
+    """How often the steering turned back by at least ``gap`` (limitation L5.4, ADR-113).
+
+    ``steer`` holds one car's own steering s_0 .. s_(n-1). The first move of at least g = ``gap``
+    away from the highest or lowest value so far sets the direction and is not a reversal. From
+    then on the *extreme* e is the furthest value reached in that direction; each time the
+    steering has come back from e by g or more, one reversal is counted, the direction flips and
+    a new extreme starts there. Turning back by less than g is ignored.
+
+    Example (g = 0.05), two drives with the same smoothness 0.2: 0, 0, 0, 1, 1, 1 gives 0
+    reversals; 0, 0.2, 0, 0.2, 0, 0.2 gives 4.
+    """
+    if not gap > 0:
+        raise ValueError(f"gap must be positive, got {gap}")
+    values = np.asarray(steer, dtype=np.float64).tolist()
+    if len(values) < 2:
+        return 0
+    low = high = extreme = values[0]
+    direction = 0  # 0: none yet, +1: moving left (up), -1: moving right (down)
+    count = 0
+    for s in values[1:]:
+        if direction == 0:
+            low, high = min(low, s), max(high, s)
+            if s - low >= gap:
+                direction, extreme = 1, s
+            elif high - s >= gap:
+                direction, extreme = -1, s
+        elif direction * (s - extreme) > 0:
+            extreme = s
+        elif direction * (extreme - s) >= gap:
+            count += 1
+            direction, extreme = -direction, s
+    return count
+
+
+def reversal_rates(recording: EpisodeRecording, gap: float = REVERSAL_GAP) -> NDArray[np.float64]:
+    """Steering reversals per second of every car in ``recording``: the count over the n steps
+    before its episode ended, divided by the time driven n dt (0 for a car that never drove).
+
+    Example (dt = 1/30 s): 4 reversals in 6 steps are 4 / 0.2 s = 20 per second.
+    """
+    dt = float(recording.meta["dt"])
+    steps_taken = recording.alive[: recording.n_steps].sum(axis=0)
+    return np.array(
+        [
+            steering_reversals(recording.action[:n, car, 0], gap) / (n * dt) if n > 0 else 0.0
+            for car, n in enumerate(int(k) for k in steps_taken)
+        ]
+    )
 
 
 @dataclass(frozen=True)

@@ -427,10 +427,14 @@ def exam(
     run: str = typer.Option(..., "--run", help="Run folder, e.g. runs/<run_id>."),
     unit: int = typer.Option(..., "--unit", help="Checkpoint unit to examine."),
 ) -> None:
-    """Take the Driving Exam with a checkpoint: write exams/unit_<n>.json and print the card."""
+    """Take the Driving Exam with a checkpoint: write exams/unit_<n>.json and print the card.
+
+    Under the card it prints steering reversals per second, which are not stored (ADR-113).
+    """
     from neurodrive.env.policies import network_policy
     from neurodrive.experiment.db import DB_NAME, Mirror
-    from neurodrive.experiment.exam import format_card, run_exam
+    from neurodrive.experiment.exam import format_card, format_reversals, run_exam
+    from neurodrive.experiment.metrics import reversal_rates
     from neurodrive.experiment.store import RunStore
 
     try:
@@ -445,12 +449,18 @@ def exam(
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=2) from None
     ref = {"kind": "checkpoint", "run": store.path.name, "unit": unit}
-    result = run_exam(lambda world: network_policy(network), ref)
+    rates: dict[str, list[float]] = {}
+    result = run_exam(
+        lambda world: network_policy(network),
+        ref,
+        on_track=lambda part, rec: rates.update({part.track: reversal_rates(rec).tolist()}),
+    )
     path = result.save(store.path / "exams" / f"unit_{unit}.json")
     mirror = Mirror(store.path.parent / DB_NAME)  # copy the run again, new card included
     mirror.sync_run(store)
     mirror.close()
     typer.echo(format_card(result))
+    typer.echo(format_reversals(rates))
     typer.echo(f"exam card: {path.as_posix()}")
 
 
