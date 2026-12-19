@@ -104,6 +104,7 @@ from neurodrive.experiment.config import (
 )
 from neurodrive.experiment.db import DB_NAME, Mirror
 from neurodrive.experiment.exam import DEFAULT_TRACKS_DIR, ExamResult, run_exam
+from neurodrive.experiment.process import this_process
 from neurodrive.experiment.store import RunStore, _git_info
 from neurodrive.experiment.teachers import checkpoint_sha256, find_run, network_teacher
 from neurodrive.learn.base import Learner, Resumable
@@ -277,6 +278,7 @@ def resume(
         status="running",
         ended_at=None,
         resumed_at=[*meta["resumed_at"], datetime.now(UTC).isoformat(timespec="seconds")],
+        process=this_process(),
     )
     budget = Budget(**meta["budget"])
     db = _mirror_of(store) if mirror else None
@@ -1025,8 +1027,9 @@ def sweep_seeds(
     when: datetime | None = None,
     study: str | None = None,
     datasets_dir: str | Path = DEFAULT_DATASETS_DIR,
+    on_start: Callable[[RunStore], None] | None = None,
 ) -> tuple[str, list[Any]]:
-    """Train ``config`` once per seed; returns the sweep id and one result per seed.
+    """Train ``config`` once per seed; returns the sweep id and one result per trained seed.
 
     The sweep id is ``<YYYYMMDD-HHMMSS>-<method>-<tag>`` (formed like a run id; the method is
     ``toy_<task>``, ``random_search``, ``imitation``, ``dagger``, ``ga``, ``es``, ``neat``,
@@ -1036,7 +1039,11 @@ def sweep_seeds(
     (ADR-043). Runs are trained one after another. An imitation or DAgger config's dataset is
     pinned once, before the first run, so every seed learns from the same frames even if a newer
     dataset is recorded meanwhile; a GA or PPO config's pretrained run likewise (every seed then
-    starts from the same network).
+    starts from the same network). ``on_start(store)`` is called as each run's folder exists.
+
+    A sweep ends early when one of its runs was asked to stop (stop reason "stopped", limitation
+    L5.8, ADR-118): whoever stops it wants the training to end, not the next seed to start. The
+    results are then shorter than ``seeds``.
     """
     if not seeds:
         raise ValueError("need at least one seed")
@@ -1052,23 +1059,31 @@ def sweep_seeds(
         meta = {"sweep": sweep_id} if study is None else {"sweep": sweep_id, "study": study}
         meta |= start_meta or {}
         if isinstance(one, ToyRunConfig):
-            results.append(train_toy_run(one, runs_dir, extra_meta=meta))
+            results.append(train_toy_run(one, runs_dir, extra_meta=meta, on_start=on_start))
         elif isinstance(one, ImitationRunConfig):
             results.append(
-                train_imitation_run(one, runs_dir, extra_meta=meta, datasets_dir=datasets_dir)
+                train_imitation_run(
+                    one, runs_dir, extra_meta=meta, datasets_dir=datasets_dir, on_start=on_start
+                )
             )
         elif isinstance(one, DaggerRunConfig):
             results.append(
-                train_dagger_run(one, runs_dir, extra_meta=meta, datasets_dir=datasets_dir)
+                train_dagger_run(
+                    one, runs_dir, extra_meta=meta, datasets_dir=datasets_dir, on_start=on_start
+                )
             )
         elif isinstance(one, GARunConfig):
-            results.append(train_ga_run(one, runs_dir, extra_meta=meta))
+            results.append(train_ga_run(one, runs_dir, extra_meta=meta, on_start=on_start))
         elif isinstance(one, ESRunConfig):
-            results.append(train_es_run(one, runs_dir, extra_meta=meta))
+            results.append(train_es_run(one, runs_dir, extra_meta=meta, on_start=on_start))
         elif isinstance(one, NeatRunConfig):
-            results.append(train_neat_run(one, runs_dir, extra_meta=meta))
+            results.append(train_neat_run(one, runs_dir, extra_meta=meta, on_start=on_start))
         elif isinstance(one, ReinforceRunConfig | ActorCriticRunConfig | PPORunConfig):
-            results.append(train_rl_run(one, runs_dir, extra_meta=meta))
+            results.append(train_rl_run(one, runs_dir, extra_meta=meta, on_start=on_start))
         else:
-            results.append(train_random_search_run(one, runs_dir, extra_meta=meta))
+            results.append(
+                train_random_search_run(one, runs_dir, extra_meta=meta, on_start=on_start)
+            )
+        if results[-1].store.read_meta().get("stop_reason") == "stopped":
+            break
     return sweep_id, results

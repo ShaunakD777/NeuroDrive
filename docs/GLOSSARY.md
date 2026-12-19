@@ -361,6 +361,7 @@ Add a term the first time a task uses it. Keep definitions short and concrete.
 | Quartiles (Q1, Q3) | The 25th and 75th percentiles; the IQR is Q3 − Q1. |
 | Bootstrap confidence interval | How sure a median is: re-draw the results many times with replacement, take each draw's median, and report the middle 95 % of those medians. |
 | Sweep | One config trained several times, once per seed (later also once per setting), so results can be summarised across runs. |
+| Process number (pid) | The number the system gives a running program. It is given out again after the program has ended, so a run notes its process's start time as well (limitation L5.8, ADR-118). |
 | Curve band | The shaded area between Q1 and Q3 of several runs' learning curves at every epoch, drawn around the median curve. |
 | Zoom around the cursor | Changing the scale and then shifting the camera centre so that the world point under the mouse stays under it, as map apps do. |
 | Pan | Moving the view by dragging: the camera centre moves against the drag, by the drag distance divided by the scale (pixels to metres). |

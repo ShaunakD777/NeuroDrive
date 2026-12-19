@@ -80,6 +80,11 @@ Status: v1 (planning). Changes to §6 contracts require an ADR in `DECISIONS.md`
   run folders every 0.5 s and tails each running run's `metrics.jsonl` by byte offset (complete
   lines only); it follows runs started from a terminal too. Stopping writes a stop request into the
   run folder (§6.13), so the server never needs to signal a process.
+  *Since limitation L5.8 (ADR-118, api v1.42):* several seeds start one `nd sweep` process instead
+  (one of the 4 places); every launch is a line of `<runs dir>/.launches/launches.jsonl`, which a
+  restarted server reads (it lists the last 20 and counts those still training); whether a run
+  marked "running" still has its process is read from the `process` its `meta.json` names
+  (`experiment/process.py`).
 
 ## 4. Repository layout
 
@@ -473,7 +478,7 @@ discarded labels on finished cars during DAgger collection, and the exams. The c
 ### 6.13 Run folder (run v1)
 *Version 0 (task 3.7, ADR-030): a strict subset (no `exams/`, `run_version: 0` in meta.json, `extra/dataset.npz` for toy runs), written by `experiment/store.py`.*
 
-*Task 5.8 (ADR-041), additions without a version change:* the empty file `stop_requested` exists only while another process asks the run to stop; `stop_reason` gains `stopped`. Launched runs leave their printed output in `<runs dir>/.launches/<time>.log` (not a run folder: no `meta.json`, ignored by every reader and by the database).
+*Task 5.8 (ADR-041), additions without a version change:* the empty file `stop_requested` exists only while another process asks the run to stop; `stop_reason` gains `stopped`. Launched runs leave their printed output in `<runs dir>/.launches/<time>.log` (not a run folder: no `meta.json`, ignored by every reader and by the database). *Limitation L5.8 (ADR-118), an added field:* `process` = `{pid, started, system}`, the process that trains the run, written at the start and again by `nd resume`; absent in older folders.
 
 *Version 1 (task 5.5, ADR-037), as built:* `run_version: 1`; `exams/unit_<n>.json` (exam cards); `state/latest.npz` (the learner's state after the latest unit plus the runner's unit, totals and clocks; replaced atomically: written as `latest.tmp.npz`, then renamed); meta.json adds `budget`, `exams`, `stop_reason` (units, env_steps, wall_clock, diverged, error), `resumed_at` (UTC times) and `exam_wall_clock_s`. Version-0 folders are still read.
 
@@ -674,7 +679,7 @@ data/demos/<dataset_id>/
   `world_configs`); `--starts-from` drives each source episode on its own road.
 - Shown by the dataset inspector (task 6.2, ADR-045; dense coverage and the comparator, ADR-046): `GET datasets` and `GET datasets/{id}` (§7).
 
-## 7. Server API (api v1.41, ADR-115, ADR-114, ADR-112, ADR-110, ADR-109, ADR-108, ADR-105, ADR-089, ADR-086, ADR-085, ADR-081, ADR-080, ADR-074, ADR-070, ADR-069, ADR-068, ADR-060, ADR-059, ADR-058, ADR-057, ADR-056, ADR-051, ADR-016, ADR-018, ADR-019, ADR-023, ADR-024, ADR-025, ADR-026, ADR-027, ADR-028, ADR-031, ADR-033, ADR-035, ADR-041, ADR-042, ADR-045, ADR-046, ADR-047, ADR-048, ADR-049)
+## 7. Server API (api v1.42, ADR-118, ADR-115, ADR-114, ADR-112, ADR-110, ADR-109, ADR-108, ADR-105, ADR-089, ADR-086, ADR-085, ADR-081, ADR-080, ADR-074, ADR-070, ADR-069, ADR-068, ADR-060, ADR-059, ADR-058, ADR-057, ADR-056, ADR-051, ADR-016, ADR-018, ADR-019, ADR-023, ADR-024, ADR-025, ADR-026, ADR-027, ADR-028, ADR-031, ADR-033, ADR-035, ADR-041, ADR-042, ADR-045, ADR-046, ADR-047, ADR-048, ADR-049)
 
 REST (`/api/...`):
 - `GET health` → `{status: "ok", version}` (`version` is the NeuroDrive package version)
@@ -727,15 +732,17 @@ REST (`/api/...`):
   *As built (task 5.8, ADR-041, api v1.13):* `GET configs` → `{configs: [{name, method, task,
   seed, tag, length_field, length}]}`: every `*.yaml` directly in `configs/` that `nd train`
   accepts (`length_field` is `epochs` for toy configs, `units` for random search; `length` the
-  file's value or null). `POST runs` with body `{config, seed, tag, epochs, units}` (a listed file
+  file's value or null). `POST runs` with body `{config, seed, seeds, tag, epochs, units}` (a listed file
   name and the `nd train` overrides; null keeps the file's value; unknown fields refused) →
   `{run_id}` once the new process has created its folder. 422 (with the config's problems as a
   list) for an unknown config or a config that does not validate with the overrides, and nothing
   is started; 409 when 4 launched runs are already training; 500 when the process ends before
   creating its folder or takes more than 60 s. `POST runs/{id}/stop` → `{run_id, stop_requested:
   true}`: writes the run folder's stop request (any running run, also one started in a terminal);
-  404 unknown run; 409 when the run has already ended, or when this server launched it and its
-  process has gone (killed: `nd resume` continues it). *Since api v1.17 (task 6.3, ADR-047):*
+  404 unknown run; 409 when the run has already ended, or when its
+  process has gone (killed: `nd resume` continues it). *Since api v1.42 (ADR-118):* `seeds`
+  (`0-4`, `0,2,7`; `seed` then null) starts a sweep and `run_id` is its first run's; stopping one
+  run of a sweep ends the sweep. *Since api v1.17 (task 6.3, ADR-047):*
   `method` may also be `imitation` (`length_field` `epochs`, `task` null); a launched imitation run
   finds its dataset in the default `<repo>/data/demos`. *Since api v1.19 (task 6.6, ADR-049):*
   `method` may also be `dagger` (`length_field` `units`: its rounds, `length` = `dagger.rounds`;
@@ -1099,14 +1106,15 @@ WebSocket `/ws/live` (one independent session per connection):
 WebSocket `/ws/runs`: `metrics`, `checkpoint`, `exam_done`, `run_status` events.
 *As built (task 5.8, ADR-041, api v1.13), `server/runs_watch.py`:*
 - On connect: `hello` (as on `/ws/live`), then a `run_status` for every running run and every run
-  this server launched.
+  this server launched, or (api v1.42) one of the last 20 launches of the servers before it.
 - client → server: `watch {run_id}` (null: none) follows one run. Answer: its history, `metrics`
   with `replace: true` (every line so far), `checkpoint`, one `exam_done` per card; then that run's
   new events. Unknown run or command → `error {message}`.
 - server → client: `run_status {run_id, method, tag, status, stop_reason, units_done,
-  budget_units, stop_requested, launched, exit_code}` to every connection when a run appears or
+  budget_units, stop_requested, launched, exit_code, alive, sweep}` to every connection when a run appears or
   any field changes (so about every 0.5 s while it trains); `exit_code` is the launched process's
-  once it has ended (a run still "running" with an exit code was killed). For the watched run only:
+  once it has ended. `alive` (api v1.42): whether the process of a run marked "running" still
+  exists (false: it was killed; null: unknown, or the run has ended); `sweep`: its sweep id. For the watched run only:
   `metrics {run_id, replace, records}` (records = metrics lines as stored; `replace` true = the
   whole history again, also when a resumed run was cut back, and its exam rows then follow again),
   `checkpoint {run_id, units}` (all units), `exam_done {run_id, unit, training, heldout}` (each

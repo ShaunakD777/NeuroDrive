@@ -1119,18 +1119,22 @@ export interface KeyState {
  * Body of ``POST /api/runs``: a config from ``configs/`` and the overrides of ``nd train``.
  *
  * Each override left out (null) keeps the file's value. ``epochs`` is for toy configs and
- * ``units`` for random search, exactly as on the command line.
+ * ``units`` for random search, exactly as on the command line. ``seeds`` (api v1.42, limitation
+ * L5.8, ADR-118), such as ``0-4`` or ``0,2,7``, starts ``nd sweep`` instead: one run per seed,
+ * one after another, in one process; ``seed`` must then be left out.
  */
 export interface LaunchRequest {
   config: string;
   epochs: number | null;
   seed: number | null;
+  seeds: string | null;
   tag: string | null;
   units: number | null;
 }
 
 /**
- * Answer to ``POST /api/runs``: the id of the run folder the new training process made.
+ * Answer to ``POST /api/runs``: the id of the run folder the new training process made (for
+ * a sweep, its first run's).
  */
 export interface LaunchResponse {
   run_id: string;
@@ -1699,11 +1703,17 @@ export interface RunMetricsMessage {
  * ``status`` and ``stop_reason`` come from the run's ``meta.json``; ``units_done`` is the number
  * of metrics lines, ``budget_units`` the unit limit (null without one). ``stop_requested``: a
  * stop request is waiting for the current unit to end. ``launched``: this server started the
- * training process; ``exit_code`` is that process's exit code once it has ended (null while it
- * runs, and for runs this server did not start). A run whose status is still "running" but whose
- * process has ended was killed; ``nd resume`` can continue it (resumable methods).
+ * training process, or one of the last 20 launches a server before it made for the same runs
+ * folder (api v1.42, limitation L5.8, ADR-118); ``exit_code`` is that process's exit code once
+ * it has ended (null while it runs, and for runs this server did not start itself).
+ * ``alive`` (api v1.42): for a run whose status is "running", whether the process that trains it
+ * still exists, wherever it was started; null when unknown (runs from before v1.42, or from
+ * another system) and for runs that have ended. Status "running" with ``alive`` false means the
+ * process was killed; ``nd resume`` can continue the run. ``sweep``: the id of the sweep the run
+ * belongs to (null: none); stopping one of its runs ends the sweep.
  */
 export interface RunStatusMessage {
+  alive: boolean | null;
   budget_units: number | null;
   exit_code: number | null;
   launched: boolean;
@@ -1712,6 +1722,7 @@ export interface RunStatusMessage {
   status: "running" | "completed" | "diverged" | "failed";
   stop_reason: string | null;
   stop_requested: boolean;
+  sweep: string | null;
   tag: string;
   type: "run_status";
   units_done: number;

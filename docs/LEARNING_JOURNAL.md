@@ -3995,3 +3995,17 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   differently. And saving is not free: a toy epoch is shorter than writing the file, so saving after
   each one made a run take 2.5 times as long. Once a second costs about 1 %.
 - Open question: would a longer gap also pay for the fast RL updates, or is losing one update worse?
+
+### 2026-12-20 — Limitation L5.8 — Sweeps from the app, and launches that survive a restart
+- Concept: is a process alive? A run that was killed cannot write that it ended, so somebody else has to
+  look. The system's process number is not enough, because it is given to a new program later; number and
+  start time together are.
+- Key equation(s) in words: alive = a process with this number exists and it started at the noted moment.
+  - **Example:** the run noted number 4312, started at 100. Today 4312 started at 250: another program,
+    the run is dead.
+- What we observed: a server was stopped, one of its runs killed, a new server started: the sweep shows
+  as completed, one run as training, one as killed. Nothing had to be asked of the old server.
+- Surprise or difficulty: on Windows the usual way to ask "are you there?" (`os.kill(pid, 0)`) ends the
+  process. And a process that has ended can still be opened while anyone holds a handle to it, so its
+  exit code must be read as well.
+- Open question: should the app train a sweep's seeds side by side when places are free?

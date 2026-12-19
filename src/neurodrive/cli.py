@@ -6,6 +6,7 @@ Each subcommand is one thing you can ask NeuroDrive to do from a terminal. ``ver
 tasks.
 """
 
+import sys
 from pathlib import Path
 from typing import Annotated
 
@@ -123,6 +124,13 @@ def _check_study_option(study: str | None) -> None:
         check_study(study)
 
 
+def _announce(store) -> None:
+    """Print a run's folder as soon as it exists, not at the end: the server reads this line to
+    learn the id of a run or sweep it launched (task 5.8, ADR-041)."""
+    typer.echo(f"run folder: {store.path.as_posix()}")
+    sys.stdout.flush()
+
+
 @app.command()
 def train(
     config: str = typer.Option(
@@ -139,8 +147,6 @@ def train(
 ) -> None:
     """Train from a config file (toy, random_search, imitation, dagger, ga, es, neat, reinforce,
     actor_critic, ppo); write a run folder."""
-    import sys
-
     from neurodrive.experiment.config import (
         ConfigError,
         DaggerRunConfig,
@@ -189,16 +195,10 @@ def train(
         )
     meta = {"study": study} if study is not None else None
 
-    def announce(store) -> None:
-        # Printed as soon as the folder exists, not at the end: the server reads this line to
-        # learn the id of a run it launched (task 5.8, ADR-041).
-        typer.echo(f"run folder: {store.path.as_posix()}")
-        sys.stdout.flush()
-
     if isinstance(run_config, ImitationRunConfig):
         typer.echo(f"dataset: {run_config.data.dataset}")
         cloned = train_imitation_run(
-            run_config, runs_dir, meta, on_start=announce, datasets_dir=demos
+            run_config, runs_dir, meta, on_start=_announce, datasets_dir=demos
         )
         typer.echo(f"status: {cloned.status} after {cloned.epochs_done} epochs")
         typer.echo(_loss_line(cloned))
@@ -206,7 +206,7 @@ def train(
     if isinstance(run_config, DaggerRunConfig):
         typer.echo(f"dataset: {run_config.data.dataset}")
         aggregated = train_dagger_run(
-            run_config, runs_dir, meta, on_start=announce, datasets_dir=demos
+            run_config, runs_dir, meta, on_start=_announce, datasets_dir=demos
         )
         typer.echo(f"status: {aggregated.status} after {aggregated.rounds_done} rounds")
         for line in _dagger_lines(aggregated):
@@ -219,21 +219,21 @@ def train(
             train_evolution = train_es_run
         else:
             train_evolution = train_neat_run
-        evolved = train_evolution(run_config, runs_dir, meta, on_start=announce)
+        evolved = train_evolution(run_config, runs_dir, meta, on_start=_announce)
         typer.echo(f"status: {evolved.status} after {evolved.units_done} generations")
         typer.echo(_best_line(evolved))
         return
     if isinstance(run_config, RLRunConfig):
-        learned = train_rl_run(run_config, runs_dir, meta, on_start=announce)
+        learned = train_rl_run(run_config, runs_dir, meta, on_start=_announce)
         typer.echo(f"status: {learned.status} after {learned.units_done} updates")
         typer.echo(_return_line(learned.best_return, learned.best_unit))
         return
     if not isinstance(run_config, ToyRunConfig):
-        found = train_random_search_run(run_config, runs_dir, meta, on_start=announce)
+        found = train_random_search_run(run_config, runs_dir, meta, on_start=_announce)
         typer.echo(f"status: {found.status} after {found.units_done} units")
         typer.echo(_best_line(found))
         return
-    result = train_toy_run(run_config, runs_dir, meta, on_start=announce)
+    result = train_toy_run(run_config, runs_dir, meta, on_start=_announce)
     typer.echo(f"status: {result.status} after {result.epochs_done} epochs")
     end = f"{result.end_loss:.6g}" if result.end_loss is not None else "none (diverged at once)"
     typer.echo(f"loss: {result.start_loss:.6g} at the start -> {end} at the last finite epoch")
@@ -345,9 +345,13 @@ def sweep(
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=2) from None
     sweep_id, results = sweep_seeds(
-        run_config, seed_list, runs_dir, study=study, datasets_dir=demos
+        run_config, seed_list, runs_dir, study=study, datasets_dir=demos, on_start=_announce
     )
     typer.echo(f"sweep: {sweep_id} ({len(results)} runs)")
+    if len(results) < len(seed_list):  # one of its runs was asked to stop (ADR-118)
+        left = ", ".join(str(seed) for seed in seed_list[len(results) :])
+        typer.echo(f"stopped on request; seeds not trained: {left}")
+        seed_list = seed_list[: len(results)]
     if isinstance(run_config, DaggerRunConfig):
         val, onp = [], []
         for seed, aggregated in zip(seed_list, results, strict=True):

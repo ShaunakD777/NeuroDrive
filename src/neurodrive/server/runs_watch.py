@@ -16,7 +16,14 @@ a third (n = 105): no newline after byte 80, nothing is sent, o stays 80; next p
 complete line, sent, o = 120.
 
 **Stopping** (ADR-041): ``POST /api/runs/{id}/stop`` writes the empty file ``stop_requested``
-into the run folder; the runner ends the run after its current unit (stop reason "stopped").
+into the run folder; the runner ends the run after its current unit (stop reason "stopped"). A
+sweep ends with the run that was stopped.
+
+**After a restart** (limitation L5.8, ADR-118). Each launch is also a line of
+``.launches/launches.jsonl``, which a new server reads, so the runs it lists, and the processes it
+counts, are still there. Whether a run marked "running" really is running comes from the process
+its ``meta.json`` names (``experiment/process.py``): a run killed from outside is recognised
+wherever it was started.
 """
 
 import asyncio
@@ -29,7 +36,7 @@ import threading
 import time
 import warnings
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +56,8 @@ from neurodrive.experiment.config import (
     ToyRunConfig,
     load_config,
 )
+from neurodrive.experiment.process import is_alive, process_record
+from neurodrive.experiment.runner import parse_seeds
 from neurodrive.experiment.store import STOP_FILE, RunStore
 from neurodrive.server.runs import RUN_ID
 from neurodrive.server.schemas import (
@@ -69,6 +78,8 @@ POLL_SECONDS = 0.5  # how often the watcher looks at the run folders
 MAX_ACTIVE_RUNS = 4  # training processes this server runs at once (one CPU core each)
 LAUNCH_TIMEOUT_S = 60.0  # how long a new process may take to create its run folder
 LAUNCH_DIR = ".launches"  # <runs dir>/.launches/<time>.log: what each launched process printed
+LAUNCH_LOG = "launches.jsonl"  # <runs dir>/.launches/launches.jsonl: one line per launch
+REMEMBERED_LAUNCHES = 20  # how many launches of earlier servers the Training tab still lists
 _RUN_FOLDER_LINE = re.compile(r"^run folder: (.+?)\s*$", re.MULTILINE)
 
 # ── launching ──────────────────────────────────────────────────────────────────────────────────
@@ -95,13 +106,42 @@ def _own_process_group() -> dict[str, Any]:
 
 @dataclass
 class _Launch:
-    process: subprocess.Popen
-    log: Path
-    run_id: str | None = None
+    """One ``nd train`` or ``nd sweep`` process: started by this server (``process``) or read from
+    the launch log (``process`` None, ``record`` its pid and start)."""
+
+    process: subprocess.Popen | None
+    record: dict[str, Any]
+    run_id: str | None = None  # for a sweep, its first run
+    sweep: str | None = None
+
+    def running(self) -> bool:
+        if self.process is not None:
+            return self.process.poll() is None
+        return is_alive(self.record) is True
+
+    def exit_code(self) -> int | None:
+        return None if self.process is None else self.process.poll()
+
+
+def _read_launch_log(path: Path) -> list[_Launch]:
+    """The launches earlier servers noted, oldest first; unreadable lines are left out."""
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    found = []
+    for line in lines:
+        try:
+            entry = json.loads(line)
+            found.append(_Launch(None, entry["process"], entry["run_id"], entry["sweep"]))
+        except (ValueError, KeyError, TypeError):
+            continue
+    return found
 
 
 class Launcher:
-    """Starts ``nd train`` processes for configs in ``configs_dir``, writing into ``runs_dir``.
+    """Starts ``nd train`` and ``nd sweep`` processes for configs in ``configs_dir``, writing into
+    ``runs_dir``, and remembers the launches of earlier servers on the same folder.
 
     Thread-safe: launches arrive from the server's worker threads while the watcher asks for
     exit codes from the event loop.
@@ -119,6 +159,7 @@ class Launcher:
         self.max_active, self.launch_timeout_s = max_active, launch_timeout_s
         self._lock = threading.Lock()
         self._launches: list[_Launch] = []
+        self._earlier = _read_launch_log(self.runs_dir / LAUNCH_DIR / LAUNCH_LOG)
 
     def configs(self) -> list[ConfigInfo]:
         """The training configs: every ``*.yaml`` directly in ``configs_dir`` that ``nd train``
@@ -168,7 +209,10 @@ class Launcher:
         ``max_active`` processes at once (409); (3) start ``python -m neurodrive train ...`` in its
         own process group, its output going to ``<runs dir>/.launches/<time>.log``; (4) wait for
         the line ``run folder: <path>``, which ``nd train`` prints as soon as the folder exists
-        (500 if the process ends first or takes longer than ``launch_timeout_s``).
+        (500 if the process ends first or takes longer than ``launch_timeout_s``); (5) note the
+        launch in ``launches.jsonl`` for the next server. With ``request.seeds`` the command is
+        ``nd sweep``: one process, hence one of the ``max_active``, for all the seeds, and the id
+        returned is its first run's (limitation L5.8, ADR-118).
         """
         names = [c.name for c in self.configs()]
         if request.config not in names:
@@ -176,6 +220,13 @@ class Launcher:
                 422, [f"config: unknown config {request.config!r}; choose from {', '.join(names)}"]
             )
         path = self.configs_dir / request.config
+        if request.seeds is not None:
+            if request.seed is not None:
+                raise LaunchError(422, ["seeds: give one seed or a range of seeds, not both"])
+            try:
+                parse_seeds(request.seeds)
+            except ValueError as exc:
+                raise LaunchError(422, [f"seeds: {exc}"]) from None
         overrides = {
             "seed": request.seed,
             "tag": request.tag,
@@ -186,7 +237,10 @@ class Launcher:
             load_config(path, **overrides)
         except ConfigError as exc:
             raise LaunchError(422, exc.problems) from None
-        argv = [sys.executable, "-m", "neurodrive", "train", "--config", str(path)]
+        command = "train" if request.seeds is None else "sweep"
+        argv = [sys.executable, "-m", "neurodrive", command, "--config", str(path)]
+        if request.seeds is not None:
+            argv += ["--seeds", request.seeds]
         for name, value in overrides.items():
             if value is not None:
                 argv += [f"--{name}", str(value)]
@@ -212,43 +266,64 @@ class Launcher:
                     env=env,
                     **_own_process_group(),
                 )
-            launch = _Launch(process, log)
+            launch = _Launch(process, process_record(process.pid))
             self._launches.append(launch)
-        run_id = self._wait_for_run_id(launch)
+        run_id = self._wait_for_run_id(process, log)
+        sweep = None
+        if request.seeds is not None:
+            sweep = RunStore.open(self.runs_dir / run_id).read_meta()["sweep"]
         with self._lock:
-            launch.run_id = run_id
+            launch.run_id, launch.sweep = run_id, sweep
+            self._note(launch, request, log)
         return run_id
 
     def stop(self, store: RunStore) -> None:
         """Ask the run of ``store`` to stop after its current unit (the stop file, ADR-041).
 
         Works for any running run, also one started from a terminal. 409 if the run has already
-        ended, or if this server started it and its process is gone (it was killed: the request
-        would never be read; ``nd resume`` continues such a run).
+        ended, or if its process is gone (it was killed: the request would never be read;
+        ``nd resume`` continues such a run).
         """
-        status = store.read_meta()["status"]
-        if status != "running":
-            raise LaunchError(409, f"the run is already {status}")
-        code = self.exit_codes().get(store.path.name)
-        if code is not None:
+        meta = store.read_meta()
+        if meta["status"] != "running":
+            raise LaunchError(409, f"the run is already {meta['status']}")
+        if is_alive(meta.get("process")) is False:
+            code = self.exit_codes().get(store.path.name)
+            note = "" if code is None else f" (exit code {code})"
             raise LaunchError(
                 409,
-                f"its training process has ended (exit code {code}) without finishing the run; "
+                f"its training process has ended{note} without finishing the run; "
                 "nd resume can continue it",
             )
         store.request_stop()
 
     def exit_codes(self) -> dict[str, int | None]:
-        """Each launched run's process exit code (None while it still runs)."""
+        """The launched runs, and launched sweeps by their sweep id: the exit code of each one's
+        process (None while it still runs, and for launches of an earlier server)."""
         with self._lock:
-            return {
-                launch.run_id: launch.process.poll()
-                for launch in self._launches
-                if launch.run_id is not None
-            }
+            launches = [*self._earlier[-REMEMBERED_LAUNCHES:], *self._launches]
+            codes = {x.run_id: x.exit_code() for x in launches if x.run_id is not None}
+            return codes | {x.sweep: x.exit_code() for x in launches if x.sweep is not None}
 
     def _active(self) -> int:
-        return sum(launch.process.poll() is None for launch in self._launches)
+        return sum(launch.running() for launch in [*self._earlier, *self._launches])
+
+    def _note(self, launch: _Launch, request: LaunchRequest, log: Path) -> None:
+        """Add the launch to the log; a log that cannot be written only costs the memory."""
+        entry = {
+            "time": datetime.now(UTC).isoformat(timespec="seconds"),
+            "run_id": launch.run_id,
+            "sweep": launch.sweep,
+            "config": request.config,
+            "seeds": request.seeds,
+            "process": launch.record,
+            "log": log.name,
+        }
+        try:
+            with open(log.with_name(LAUNCH_LOG), "a", encoding="utf-8") as f:
+                f.write(json.dumps(entry) + "\n")
+        except OSError as exc:
+            warnings.warn(f"launch not noted: {exc!r}", RuntimeWarning, stacklevel=2)
 
     def _new_log(self) -> Path:
         folder = self.runs_dir / LAUNCH_DIR
@@ -256,18 +331,18 @@ class Launcher:
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
         return folder / f"{stamp}.log"
 
-    def _wait_for_run_id(self, launch: _Launch) -> str:
+    def _wait_for_run_id(self, process: subprocess.Popen, log: Path) -> str:
         deadline = time.monotonic() + self.launch_timeout_s
         while True:
-            text = launch.log.read_text(encoding="utf-8", errors="replace")
+            text = log.read_text(encoding="utf-8", errors="replace")
             match = _RUN_FOLDER_LINE.search(text)
             if match:
                 return Path(match.group(1)).name
-            if launch.process.poll() is not None:
+            if process.poll() is not None:
                 tail = "\n".join(text.strip().splitlines()[-15:])
                 raise LaunchError(500, f"the training process ended before starting:\n{tail}")
             if time.monotonic() > deadline:
-                launch.process.kill()
+                process.kill()
                 raise LaunchError(
                     500, f"the training process did not start within {self.launch_timeout_s:.0f} s"
                 )
@@ -452,7 +527,8 @@ class RunsWatcher:
                 events += tracked.read_new(run_id, replace=start)
                 if meta["status"] != "running":
                     del self._tracked[run_id]
-            if tracked is not None or run_id in exit_codes or (changed and self._primed):
+            launched = run_id in exit_codes or meta.get("sweep") in exit_codes
+            if tracked is not None or launched or (changed and self._primed):
                 status = self._status_message(path, meta, tracked, changed, exit_codes)
                 if status != self._status.get(run_id):
                     self._status[run_id] = status
@@ -467,7 +543,7 @@ class RunsWatcher:
 
     def statuses(self) -> list[RunStatusMessage]:
         """What a newly connected browser is told first: every running run and every run this
-        server launched, by run id."""
+        server, or lately one before it, launched, by run id."""
         return [s for _, s in sorted(self._status.items()) if s.status == "running" or s.launched]
 
     def history(self, run_id: str) -> list[WireModel]:
@@ -533,6 +609,9 @@ class RunsWatcher:
         else:  # a run seen for the first time already finished: count its lines once
             data = (path / "metrics.jsonl").read_bytes()
             units_done = sum(1 for line in data.splitlines() if line.strip())
+        sweep = meta.get("sweep")
+        # A run of a launched sweep belongs to the sweep's process.
+        launch = next((key for key in (run_id, sweep) if key in exit_codes), None)
         return RunStatusMessage(
             run_id=run_id,
             method=meta["method"],
@@ -542,8 +621,10 @@ class RunsWatcher:
             units_done=units_done,
             budget_units=(meta.get("budget") or {}).get("units"),
             stop_requested=meta["status"] == "running" and (path / STOP_FILE).is_file(),
-            launched=run_id in exit_codes,
-            exit_code=exit_codes.get(run_id),
+            launched=launch is not None,
+            exit_code=None if launch is None else exit_codes[launch],
+            alive=is_alive(meta.get("process")) if meta["status"] == "running" else None,
+            sweep=sweep,
         )
 
 

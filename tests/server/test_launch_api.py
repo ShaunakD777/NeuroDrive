@@ -105,8 +105,9 @@ def launch(client: TestClient, **body) -> RunStore:
 
 @pytest.fixture
 def client(runs, configs):
-    with TestClient(create_app(runs_dir=runs, configs_dir=configs)) as test_client:
-        test_client.app_runs_dir = runs
+    launcher = Launcher(runs, configs)
+    with TestClient(create_app(runs_dir=runs, launcher=launcher)) as test_client:
+        test_client.app_runs_dir, test_client.launcher = runs, launcher
         yield test_client
 
 
@@ -203,6 +204,9 @@ def test_bad_launches_are_refused_and_start_nothing(client, runs):
         ),
         ({"config": "toy_xor.yaml", "seed": -1}, "seed"),
         ({"config": "toy_xor.yaml", "tag": "a b"}, "tag"),
+        ({"config": "toy_xor.yaml", "seeds": "4-1"}, "the end is before the start"),
+        ({"config": "toy_xor.yaml", "seeds": "x"}, "use e.g. 0-4"),
+        ({"config": "toy_xor.yaml", "seed": 1, "seeds": "0-1"}, "not both"),
     ]
     for body, message in cases:
         answer = client.post("/api/runs", json=body)
@@ -366,6 +370,108 @@ def test_stop_ends_a_run_cleanly_after_its_current_unit(runs, configs):
         within(300, body)
         for bad in ("nope", "20261102-000000-walk-missing"):
             assert test_client.post(f"/api/runs/{bad}/stop").status_code == 404
+
+
+# ── sweeps, and a restarted server (limitation L5.8, ADR-118, api v1.42) ───────────────────────
+
+
+def statuses(client: TestClient) -> dict[str, dict]:
+    """What a newly connected browser is told: the status of each listed run, by run id."""
+    with client.websocket_connect("/ws/runs") as ws:
+        assert receive(ws)["type"] == "hello"
+        ws.send_text(json.dumps({"type": "watch", "run_id": "../x"}))  # its answer ends the list
+        found = {}
+        while (message := receive(ws))["type"] != "error":
+            found[message["run_id"]] = message
+    return found
+
+
+@pytest.mark.slow
+def test_a_launched_sweep_trains_each_seed_and_survives_a_restart(client, configs, runs, tmp_path):
+    def body() -> None:
+        first = launch(client, config="toy_xor.yaml", seeds="3-4", epochs=200, tag="sw")
+        sweep = first.read_meta()["sweep"]
+        wait_until(lambda: list(client.launcher.exit_codes().values())[0] == 0, 120)
+        (a, b) = sorted(p for p in runs.iterdir() if p.name.startswith("2"))
+        assert a == first.path and a.name.endswith("-sw-s3") and b.name.endswith("-sw-s4")
+        for path, seed in ((a, 3), (b, 4)):
+            config = load_config(configs / "toy_xor.yaml", seed=seed, epochs=200, tag=f"sw-s{seed}")
+            direct = train_toy_run(config, tmp_path / f"direct{seed}")
+            same_folder(RunStore.open(path), direct.store)
+        told = statuses(client)
+        assert set(told) == {a.name, b.name}  # both runs count as launched, not only the first
+        assert all(m["launched"] and m["sweep"] == sweep for m in told.values())
+        with TestClient(create_app(runs_dir=runs, configs_dir=configs)) as restarted:
+            again = statuses(restarted)
+        assert set(again) == {a.name, b.name}
+        assert all(m["launched"] and m["status"] == "completed" for m in again.values())
+        entry = json.loads((runs / ".launches" / "launches.jsonl").read_text())
+        assert (entry["run_id"], entry["sweep"], entry["seeds"]) == (a.name, sweep, "3-4")
+        assert str(tmp_path) not in json.dumps(entry)  # no absolute path in the log
+
+    within(240, body)
+
+
+@pytest.mark.slow
+def test_a_restarted_server_sees_running_and_killed_runs_as_they_are(runs, configs):
+    """Two runs launched by one server; a second server on the same folder finds one still
+    training (it counts against the limit and can be stopped) and one killed from outside."""
+    old = Launcher(runs, configs)
+    with TestClient(create_app(runs_dir=runs, launcher=old)) as client:
+        client.app_runs_dir = runs
+
+        def start() -> None:
+            for tag in ("kept", "killed"):
+                launch(client, config="small_search.yaml", units=500, tag=tag)
+
+        within(120, start)
+    kept, killed = (next(runs.glob(f"2*-{tag}")).name for tag in ("kept", "killed"))
+    new = Launcher(runs, configs, max_active=1)
+    with TestClient(create_app(runs_dir=runs, launcher=new)) as client:
+
+        def body() -> None:
+            told = statuses(client)
+            assert told[kept]["alive"] and told[killed]["alive"]
+            old._launches[1].process.kill()  # from outside, as far as the new server knows
+            wait_until(lambda: statuses(client)[killed]["alive"] is False, 30, "the kill")
+            told = statuses(client)
+            assert told[killed]["status"] == "running" and told[killed]["launched"]
+            assert told[kept]["alive"] is True and told[kept]["launched"]
+            refused = client.post(f"/api/runs/{killed}/stop")
+            assert refused.status_code == 409 and "nd resume" in refused.text
+            busy = client.post("/api/runs", json={"config": "toy_xor.yaml", "epochs": 5})
+            assert busy.status_code == 409  # the remembered process fills the only place
+            assert client.post(f"/api/runs/{kept}/stop").status_code == 200
+            store = RunStore.open(runs / kept)
+            wait_until(lambda: finished(store), what="the stopped run")
+            assert store.read_meta()["stop_reason"] == "stopped"
+
+        within(240, body)
+
+
+@pytest.mark.slow
+def test_stopping_a_run_of_a_sweep_ends_the_sweep(client, runs):
+    def body() -> None:
+        store = launch(client, config="small_search.yaml", seeds="0-2", units=500, tag="sw")
+        wait_until(lambda: len(store.read_metrics()) >= 1, what="the first unit")
+        assert client.post(f"/api/runs/{store.path.name}/stop").status_code == 200
+        wait_until(lambda: list(client.launcher.exit_codes().values())[0] == 0, 120)
+        assert len([p for p in runs.iterdir() if p.name.startswith("2")]) == 1
+        log = next((runs / ".launches").glob("*.log")).read_text()
+        assert "stopped on request; seeds not trained: 1, 2" in log
+
+    within(240, body)
+
+
+def test_only_the_latest_earlier_launches_are_listed_and_bad_lines_are_skipped(runs, configs):
+    folder = runs / ".launches"
+    folder.mkdir(parents=True)
+    lines = [
+        json.dumps({"run_id": f"r{i}", "sweep": None, "process": {"pid": 1}}) for i in range(30)
+    ]
+    (folder / "launches.jsonl").write_text("\n".join([*lines[:29], "{half", lines[29]]) + "\n")
+    codes = Launcher(runs, configs).exit_codes()
+    assert codes == {f"r{i}": None for i in range(10, 30)}
 
 
 def test_a_process_that_does_not_start_in_time_is_reported(runs, configs):

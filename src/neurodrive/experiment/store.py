@@ -9,7 +9,8 @@ A run folder is the master record of a run (ADR-007). Version 1 (task 5.5) adds 
       meta.json          run_version, status, start/end time (UTC), git commit + dirty flag,
                          Python / NumPy / NeuroDrive versions, ``sweep`` (the sweep id)
                          for runs made by ``nd sweep``, and ``study`` (the study id, e.g. S4)
-                         for runs made for a study (task 5.10, ADR-043)
+                         for runs made for a study (task 5.10, ADR-043), and ``process``, the
+                         process that trains it (limitation L5.8, ADR-118, ``process.py``)
       metrics.jsonl      one JSON object per unit (unit, budget totals, wall_clock_s, the
                          learner's native metrics)
       checkpoints/       unit_<n>.npz (network files, core/nn/io.py) + index.json {"units": [...]}
@@ -49,6 +50,7 @@ import yaml
 import neurodrive
 from neurodrive.core.nn.io import AnyNetwork, load_any_network, save_any_network
 from neurodrive.experiment.exam import ExamResult
+from neurodrive.experiment.process import this_process
 from neurodrive.learn.base import LearnerState
 
 RUN_VERSION = 1
@@ -174,6 +176,7 @@ class RunStore:
             "python_version": platform.python_version(),
             "numpy_version": np.__version__,
             "neurodrive_version": neurodrive.__version__,
+            "process": this_process(),  # who trains it (limitation L5.8, ADR-118)
             **(extra_meta or {}),
         }
         store._write_json("meta.json", meta)
