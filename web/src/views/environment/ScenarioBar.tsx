@@ -141,7 +141,7 @@ export function ScenarioBar() {
           data-testid="select-policy"
           value={scenario?.policy ?? "keyboard"}
           disabled={!ready || isRecording}
-          title="Who drives: you, a fixed rule, one neuron you wire, random networks, the scripted expert"
+          title="Who drives: you, a fixed rule, one neuron you wire, random networks, a scripted expert"
           onChange={(e) => {
             loadScenario({ policy: e.target.value as ScenarioRequest["policy"] });
             e.target.blur();
@@ -152,6 +152,8 @@ export function ScenarioBar() {
           <option value="neuron">Neuron (you set its weights)</option>
           <option value="random_networks">Random networks (one per car)</option>
           <option value="expert">Expert (scripted, reads the track)</option>
+          <option value="racing_expert">Racing expert (racing line, the expert's grip)</option>
+          <option value="racing_expert_full">Racing expert, full power (racing line, at the limit)</option>
           {race !== null && (
             <option value="population">
               GA generation: {shortRun(race.run)} · generation {race.unit}

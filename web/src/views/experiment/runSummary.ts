@@ -18,6 +18,8 @@ const METHOD_LABEL: Record<string, string> = {
   hand_neuron: "hand-wired neuron",
   two_neurons: "two hand-wired neurons",
   scripted_expert: "scripted expert",
+  racing_expert: "racing expert",
+  racing_expert_full: "full-power racing expert",
 };
 
 /** The reinforcement learners (task 10.7b): one unit is one policy update. */

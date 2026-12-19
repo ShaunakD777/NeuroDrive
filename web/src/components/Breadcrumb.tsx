@@ -48,6 +48,8 @@ export const DRIVER_LABEL: Record<ScenarioMessage["policy"], string> = {
   neuron: "Neuron",
   random_networks: "Random networks",
   expert: "Expert",
+  racing_expert: "Racing expert",
+  racing_expert_full: "Racing expert, full power",
   checkpoint: "Checkpoint replay",
   population: "GA generation",
 };

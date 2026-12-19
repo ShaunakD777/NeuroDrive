@@ -70,7 +70,7 @@ from neurodrive.core.nn.population import Population
 from neurodrive.core.nn.spec import NetworkSpec
 from neurodrive.core.rng import child_rng, make_rng
 from neurodrive.env.car import CarState, step_cars
-from neurodrive.env.experts import ScriptedExpert
+from neurodrive.env.experts import EXPERTS, make_expert
 from neurodrive.env.feedback import step_with_feedback
 from neurodrive.env.policies import (
     ConstantPolicy,
@@ -471,9 +471,12 @@ class LiveSession:
         replayed: AnyNetwork | None = None
         feedback, critic = DEFAULT_FEEDBACK, None
         laps = WorldConfig.for_track(track).target_laps
-        if command.start_shift is not None and command.policy not in ("checkpoint", "expert"):
+        if command.start_shift is not None and command.policy not in (
+            "checkpoint",
+            *EXPERTS,
+        ):
             return [
-                ErrorMessage(message="start_shift works only with the checkpoint or expert driver")
+                ErrorMessage(message="start_shift works only with the checkpoint or expert drivers")
             ]
         exam_cars = command.policy == "checkpoint" or command.start_shift is not None
         if command.policy == "checkpoint":
@@ -518,9 +521,9 @@ class LiveSession:
         elif replayed is not None:
             # One network for every car, as one batch: exactly how the exam drove it.
             self._policy = MLPPolicy(replayed)
-        elif command.policy == "expert":
+        elif command.policy in EXPERTS:
             # Bound to this world, which Reset reuses, so one expert lasts the whole scenario.
-            self._policy = ScriptedExpert(self._world)
+            self._policy = make_expert(self._world, EXPERTS[command.policy])
         else:
             self._policy = self._keys or self._neuron or ConstantPolicy(0.0, CONSTANT_THROTTLE)
         self.playing = False

@@ -117,10 +117,28 @@ export function updateTrail(trail: Trail | null, car: number, points: TrailPoint
   return { car, steps, x, y, action, reward, value };
 }
 
+/**
+ * The scripted experts (env/experts.py), which read the track and have no network: on the centre
+ * line, on a racing line at the same grip, and on a racing line at full grip and braking (ADR-112).
+ */
+export type ExpertPolicy = "expert" | "racing_expert" | "racing_expert_full";
+
+/** Whether a driver is one of the scripted experts. */
+export function isExpert(policy: string): policy is ExpertPolicy {
+  return policy === "expert" || policy === "racing_expert" || policy === "racing_expert_full";
+}
+
 /** What a `load_scenario` message asks for. */
 export interface ScenarioRequest {
   track: string;
-  policy: "keyboard" | "constant" | "neuron" | "random_networks" | "expert" | "checkpoint" | "population";
+  policy:
+    | "keyboard"
+    | "constant"
+    | "neuron"
+    | "random_networks"
+    | ExpertPolicy
+    | "checkpoint"
+    | "population";
   n_cars: number;
   /**
    * null: every car starts at the track's start line; a number: a seeded random start. With
@@ -133,7 +151,7 @@ export interface ScenarioRequest {
    */
   checkpoint: CheckpointRef | null;
   /**
-   * The "checkpoint" and "expert" drivers only (task 6.5, ADR-048): every exam start moved
+   * The "checkpoint" and expert drivers only (task 6.5, ADR-048): every exam start moved
    * sideways (metres, left positive) and turned (radians, left positive). null: no shift.
    */
   start_shift: StartShift | null;
@@ -343,7 +361,7 @@ export const useLive = create<LiveState & LiveActions>()((set, get) => ({
       // A shift applies only to drivers that start from the exam's starts; it carries over
       // between them, so the expert can be watched from the starts a checkpoint was given.
       start_shift:
-        policy === "checkpoint" || policy === "expert"
+        policy === "checkpoint" || isExpert(policy)
           ? changes.start_shift !== undefined
             ? changes.start_shift
             : (base.start_shift ?? null)

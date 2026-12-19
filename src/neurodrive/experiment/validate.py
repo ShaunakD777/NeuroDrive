@@ -45,7 +45,7 @@ from neurodrive.env.episode import run_episode
 from neurodrive.env.policies import network_policy
 from neurodrive.env.track import Track
 from neurodrive.env.world import World, WorldConfig
-from neurodrive.experiment.baselines import baseline_policy
+from neurodrive.experiment.baselines import ALL_BASELINES, baseline_policy
 from neurodrive.experiment.exam import (
     DEFAULT_TRACKS_DIR,
     EXAM_V1,
@@ -63,7 +63,7 @@ VALIDATION_FOLDER = "validation"  # under the tracks folder
 # The exam's 5 start positions, centred: symmetric, so a mirrored road gets the same starts.
 VALIDATION_SPEC = replace(EXAM_V1, lateral_offsets=(0.0,))
 TRAINING_DEAL = "start k on road k mod K"
-BASELINES = frozenset({"random_network", "hand_neuron", "scripted_expert", "two_neurons"})
+BASELINES = frozenset(ALL_BASELINES)
 
 
 @dataclass(frozen=True)

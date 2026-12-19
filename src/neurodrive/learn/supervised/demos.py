@@ -23,6 +23,9 @@ label is the clipped action the car was given.
 Network demonstrations (task 11.1, ADR-088): ``learn/hybrid/distill.py`` records a trained network
 through the same :func:`record_driver` as the expert; its dataset has teacher kind ``network``.
 
+The racing experts (limitation L5.3, ADR-112) record like the expert; their datasets have teacher
+kind ``racing_expert`` or ``racing_expert_full``.
+
 A dataset is a folder ``<out_dir>/<YYYYMMDD-HHMMSS>-<teacher>-<tag>/`` with
 
 * ``dataset.npz``: ``observation`` (F, 7), ``label`` (F, 2), ``episode`` and ``step`` (F,)
@@ -67,7 +70,7 @@ import neurodrive
 from neurodrive.core.rng import child_rng, make_rng
 from neurodrive.env.car import ACTION_NAMES, ACTION_SIZE, ACTION_VERSION
 from neurodrive.env.episode import PHYSICS_VERSION, EpisodeRecording, run_episode
-from neurodrive.env.experts import DEFAULT_EXPERT, ExpertParams, ScriptedExpert
+from neurodrive.env.experts import DEFAULT_EXPERT, ExpertParams, expert_kind, make_expert
 from neurodrive.env.policies import Policy
 from neurodrive.env.sensors import OBSERVATION_NAMES, OBSERVATION_SIZE, OBSERVATION_VERSION
 from neurodrive.env.track import Track
@@ -485,12 +488,13 @@ def record_expert(
     random_lateral_m: float = RANDOM_START_LATERAL,
     random_heading_rad: float = RANDOM_START_HEADING,
 ) -> DemoDataset:
-    """Let the scripted expert drive and keep what it saw and did, on one training road or
-    several (:func:`record_driver`)."""
+    """Let a scripted expert drive and keep what it saw and did, on one training road or
+    several (:func:`record_driver`). ``params`` says which expert (``env/experts.py: EXPERTS``);
+    its name is the dataset's teacher kind."""
     return record_driver(
         track,
-        lambda world: ScriptedExpert(world, params),
-        {"kind": "expert", "params": asdict(params)},
+        lambda world: make_expert(world, params),
+        {"kind": expert_kind(params), "params": asdict(params)},
         start_fractions=start_fractions,
         lateral_offsets=lateral_offsets,
         random_starts=random_starts,
@@ -678,7 +682,7 @@ def record_expert_from_starts(
             heading_offset=[e["start_heading_offset_rad"] for e in ours],
             speed=[e["start_speed_mps"] for e in ours],
         )
-        recording = run_episode(world, ScriptedExpert(world, params), seed=None)
+        recording = run_episode(world, make_expert(world, params), seed=None)
         arrays = _cut(recording, mine)
         own = driven_steps(recording)
         if match_frames:
@@ -701,7 +705,7 @@ def record_expert_from_starts(
     named = roads_meta(roads, configs)
     meta = {
         "dataset_version": named.pop("dataset_version"),
-        "teacher": {"kind": "expert", "params": asdict(params)},
+        "teacher": {"kind": expert_kind(params), "params": asdict(params)},
         **named,
         "starts": {
             "kind": "from_dataset",

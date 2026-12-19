@@ -1142,6 +1142,9 @@ export interface LaunchResponse {
  * throttle 0.3), ``"neuron"`` (one shared neuron steers; change it with ``set_param``),
  * ``"random_networks"`` (every car is driven by its own random [7, 16, 16, 2] network) or
  * ``"expert"`` (the scripted expert of ``env/experts.py``, which reads the track; api v1.12).
+ * ``"racing_expert"`` and ``"racing_expert_full"`` (api v1.39, limitation L5.3, ADR-112) are the
+ * experts that drive a racing line, at the first expert's grip and at full grip and braking;
+ * everything said below about ``"expert"`` holds for them too.
  * ``seed`` None starts every car at the track's start; an integer gives a seeded random start
  * (position, sideways offset and heading). For ``"random_networks"`` the same ``seed`` also picks
  * the networks (seed 0 when None), so a seed always gives the same 20 drivers.
@@ -1166,7 +1169,16 @@ export interface LaunchResponse {
 export interface LoadScenario {
   checkpoint: CheckpointRef | null;
   n_cars: number;
-  policy: "keyboard" | "constant" | "neuron" | "random_networks" | "expert" | "checkpoint" | "population";
+  policy:
+    | "keyboard"
+    | "constant"
+    | "neuron"
+    | "random_networks"
+    | "expert"
+    | "racing_expert"
+    | "racing_expert_full"
+    | "checkpoint"
+    | "population";
   population: PopulationRef | null;
   seed: number | null;
   start_shift: StartShift | null;
@@ -1751,7 +1763,16 @@ export interface ScenarioMessage {
   geometry: TrackGeometry | null;
   n_cars: number;
   network_kind: ("layered" | "dag") | null;
-  policy: "keyboard" | "constant" | "neuron" | "random_networks" | "expert" | "checkpoint" | "population";
+  policy:
+    | "keyboard"
+    | "constant"
+    | "neuron"
+    | "random_networks"
+    | "expert"
+    | "racing_expert"
+    | "racing_expert_full"
+    | "checkpoint"
+    | "population";
   population: PopulationInfo | null;
   ray_angles: number[];
   ray_range: number;

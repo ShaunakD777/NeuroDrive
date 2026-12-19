@@ -236,6 +236,8 @@ describe("live store: commands", () => {
     expect(sent.at(-1)).toMatchObject({ policy: "checkpoint", checkpoint, start_shift: shift });
     loadScenario({ policy: "expert" });
     expect(sent.at(-1)).toMatchObject({ policy: "expert", checkpoint: null, start_shift: shift });
+    loadScenario({ policy: "racing_expert_full" }); // api v1.39, ADR-112
+    expect(sent.at(-1)).toMatchObject({ policy: "racing_expert_full", start_shift: shift });
     loadScenario({ policy: "constant" });
     expect(sent.at(-1)).toMatchObject({ policy: "constant", start_shift: null });
     loadScenario({ policy: "checkpoint", checkpoint, start_shift: null });

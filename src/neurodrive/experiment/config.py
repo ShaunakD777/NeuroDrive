@@ -115,6 +115,7 @@ from neurodrive.core.nn.spec import NetworkSpec
 from neurodrive.core.optim import OPTIMIZERS
 from neurodrive.core.rng import make_rng
 from neurodrive.env.car import ACTION_SIZE
+from neurodrive.env.experts import EXPERTS
 from neurodrive.env.feedback import REWARD_V1, RewardParams
 from neurodrive.env.sensors import OBSERVATION_NAMES, OBSERVATION_SIZE
 from neurodrive.env.track import Track
@@ -757,7 +758,11 @@ class DaggerSection(_Section):
     laps. The start ranges came with the task 6.6 follow-up (ADR-050).
 
     ``tracks`` (limitation L5.1b, ADR-108) lists several training roads instead of the one
-    ``track``: collection car c then drives road c mod K, so at most R roads."""
+    ``track``: collection car c then drives road c mod K, so at most R roads.
+
+    ``expert`` (limitation L5.3, ADR-112) says which scripted expert labels the collected
+    states: the first one on the ``centre`` line (the default), or a ``racing`` expert. It should
+    be the one that recorded ``data.dataset``, or the two would teach different lines."""
 
     rounds: Annotated[StrictInt, Field(ge=1)]
     track: str | None = TRAINING_TRACK
@@ -766,6 +771,7 @@ class DaggerSection(_Section):
     target_laps: Annotated[StrictInt, Field(ge=1)] = 2
     start_lateral_m: float = Field(RANDOM_START_LATERAL, ge=0.0, le=4.5)
     start_heading_rad: float = Field(RANDOM_START_HEADING, ge=0.0, le=math.pi / 4)
+    expert: Literal["centre", "racing", "racing_full"] = "centre"
 
     @field_validator("track")
     @classmethod
@@ -1171,8 +1177,9 @@ def resolved(config: RunConfig) -> dict[str, Any]:
     only when they are switched on (``DECAY_DEFAULTS``, ADR-103), a toy config's
     ``training.val_split`` only when it is ``balanced`` (ADR-104), and ``fitness.tracks``,
     ``environment.tracks`` or ``dagger.tracks`` only when a list of roads is given (ADR-106,
-    ADR-108), and ``network.blind_inputs`` only when it names an input (ADR-111), so a run
-    without them stores the same config as before they existed.
+    ADR-108), ``network.blind_inputs`` only when it names an input (ADR-111), and
+    ``dagger.expert`` only when a racing expert labels (ADR-112), so a run without them stores the
+    same config as before they existed.
     """
     data = _drop_decay_defaults(config.model_dump(mode="json"))
     network = data.get("network")
@@ -1182,6 +1189,9 @@ def resolved(config: RunConfig) -> dict[str, Any]:
         section = data.get(name)
         if isinstance(section, dict) and section.get("tracks", 0) is None:
             del section["tracks"]
+    dagger = data.get("dagger")
+    if isinstance(dagger, dict) and dagger.get("expert") == "centre":
+        del dagger["expert"]
     training = data.get("training") if data.get("method") == "toy" else None
     if isinstance(training, dict) and training.get("val_split") == "random":
         del training["val_split"]
@@ -1427,8 +1437,13 @@ def to_imitation_settings(config: ImitationRunConfig) -> ImitationSettings:
     )
 
 
+# dagger.expert -> the expert's name in env/experts.py: EXPERTS
+_LABELLERS = {"centre": "expert", "racing": "racing_expert", "racing_full": "racing_expert_full"}
+
+
 def to_dagger_settings(config: DaggerRunConfig) -> DaggerSettings:
-    """The learner's ``DaggerSettings`` for this config (the expert labels with its defaults)."""
+    """The learner's ``DaggerSettings`` for this config (the chosen expert labels with its own
+    settings)."""
     net, opt = config.network, config.optimizer
     settings = optimizer_settings(opt)
     return DaggerSettings(
@@ -1452,6 +1467,7 @@ def to_dagger_settings(config: DaggerRunConfig) -> DaggerSettings:
         target_laps=config.dagger.target_laps,
         start_lateral_m=config.dagger.start_lateral_m,
         start_heading_rad=config.dagger.start_heading_rad,
+        expert=EXPERTS[_LABELLERS[config.dagger.expert]],
     )
 
 

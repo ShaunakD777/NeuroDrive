@@ -13,13 +13,16 @@ Three baselines, each examined with the Driving Exam and stored as a run folder 
 - ``scripted_expert``: the pure-pursuit expert of task 5.3. It reads the track itself, which no
   learner can, so it is the ceiling within these physics.
 
-One more, made only when asked for (limitation L1.1, ADR-100), so it is not in the default set
-``BASELINES`` and old study scripts keep making the same three:
+Others, made only when asked for, so they are not in the default set ``BASELINES`` and old study
+scripts keep making the same three:
 
-- ``two_neurons``: the hand-wired neuron's steering plus a second hand-wired neuron for the
-  throttle (``configs/baselines/two_neurons.yaml``, chosen in study S1c):
+- ``two_neurons`` (limitation L1.1, ADR-100): the hand-wired neuron's steering plus a second
+  hand-wired neuron for the throttle (``configs/baselines/two_neurons.yaml``, chosen in study S1c):
   throttle = tanh(w_c · c + w_v · v + b), with c the centre ray and v the speed reading. It can
   brake. Stored and examined as a 7 → 2 network (:func:`two_neurons_network`).
+- ``racing_expert`` and ``racing_expert_full`` (limitation L5.3, ADR-112): the experts that drive
+  a racing line, at the first expert's share of the grip and at the limit. They read the track,
+  so like the first expert they have no checkpoint.
 
 A baseline run (run folder v1) has budget 0 units, an empty metrics.jsonl, status completed and
 one exam card ``exams/unit_0.json``. Its ``config.yaml`` describes the policy completely, so
@@ -43,7 +46,13 @@ from neurodrive.core.nn.init import init_network
 from neurodrive.core.nn.network import Network
 from neurodrive.core.nn.spec import NetworkSpec
 from neurodrive.core.rng import make_rng
-from neurodrive.env.experts import ExpertParams, ScriptedExpert
+from neurodrive.env.experts import (
+    EXPERTS,
+    ExpertParams,
+    RacingExpert,
+    RacingParams,
+    ScriptedExpert,
+)
 from neurodrive.env.policies import NEURON_INPUTS, MLPPolicy, Policy
 from neurodrive.env.sensors import OBSERVATION_SIZE
 from neurodrive.env.world import World
@@ -52,7 +61,8 @@ from neurodrive.experiment.exam import DEFAULT_TRACKS_DIR, ExamResult, run_exam
 from neurodrive.experiment.store import RunStore
 
 BASELINES = ("random_network", "hand_neuron", "scripted_expert")  # the default set
-OPTIONAL_BASELINES = ("two_neurons",)  # made only when named (limitation L1.1, ADR-100)
+RACING_EXPERTS = ("racing_expert", "racing_expert_full")  # limitation L5.3, ADR-112
+OPTIONAL_BASELINES = ("two_neurons", *RACING_EXPERTS)  # made only when named (ADR-100, ADR-112)
 ALL_BASELINES = BASELINES + OPTIONAL_BASELINES
 DEFAULT_SEEDS = tuple(range(10))  # random networks: 10 seeds, the protocol's headline number
 HAND_NEURON_FILE = (
@@ -162,7 +172,8 @@ def baseline_config(
             "throttle_inputs": _THROTTLE_INPUTS,
             **load_two_neurons(two_neurons_file),
         }
-    return {"method": name, "expert": asdict(ExpertParams())}
+    params = EXPERTS[name] if name in RACING_EXPERTS else ExpertParams()
+    return {"method": name, "expert": asdict(params)}
 
 
 def random_network(config: dict[str, Any]) -> Network:
@@ -236,7 +247,7 @@ def two_neurons_network(neuron: dict[str, Any], throttle_neuron: dict[str, Any])
 
 
 def baseline_network(config: dict[str, Any]) -> Network | None:
-    """The network a baseline config describes, or None for the expert (not a network)."""
+    """The network a baseline config describes, or None for an expert (not a network)."""
     if config["method"] == "random_network":
         return random_network(config)
     if config["method"] == "hand_neuron":
@@ -255,6 +266,9 @@ def baseline_policy(config: dict[str, Any]) -> PolicyFactory:
     if name == "scripted_expert":
         params = ExpertParams(**config["expert"])
         return lambda world: ScriptedExpert(world, params)
+    if name in RACING_EXPERTS:
+        racing = RacingParams(**config["expert"])
+        return lambda world: RacingExpert(world, racing)
     raise ValueError(f"unknown baseline {name!r}")
 
 
@@ -314,7 +328,7 @@ def make_baselines(
     tracks_dir: str | Path = DEFAULT_TRACKS_DIR,
     study: str | None = None,
 ) -> list[BaselineRun]:
-    """Make every baseline in ``names`` (default: the three of ``BASELINES``; ``two_neurons`` only
+    """Make every baseline in ``names`` (default: the three of ``BASELINES``; the others only
     when named): one run per seed for the random network (sharing the sweep id
     ``<YYYYMMDD-HHMMSS>-random_network-baseline``), one run for each other baseline. With
     ``study``, every run gets ``"study": <study>`` in its meta.json (ADR-043)."""

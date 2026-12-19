@@ -515,8 +515,9 @@ def validate(
 def baseline(
     name: str = typer.Option(
         "all",
-        help="random_network, hand_neuron, scripted_expert, or all three; two_neurons (the "
-        "braking driver of study S1c) only by name.",
+        help="random_network, hand_neuron, scripted_expert, or all three; only by name: "
+        "two_neurons (the braking driver of study S1c), racing_expert and racing_expert_full "
+        "(limitation L5.3).",
     ),
     seeds: str | None = typer.Option(
         None, help="Seeds of the random network, e.g. 0-4 or 0,2,7 (default 0-9)."
@@ -568,7 +569,10 @@ def baseline(
 @app.command("demo-record")
 def demo_record(
     teacher: str = typer.Option(
-        "expert", help="Who drives: expert, or network (a trained one, with --run; task 11.1)."
+        "expert",
+        help="Who drives: expert (the centreline), racing_expert (a racing line at the expert's "
+        "grip), racing_expert_full (a racing line at full grip and braking), or network (a "
+        "trained one, with --run; task 11.1).",
     ),
     run: str | None = typer.Option(
         None, "--run", help="With --teacher network: the run folder, e.g. runs/<run_id>."
@@ -613,6 +617,7 @@ def demo_record(
     out_dir: str = typer.Option("data/demos", help="Folder to create the dataset folder in."),
 ) -> None:
     """Record a teacher's driving as a demonstration dataset (dataset.npz + meta.json)."""
+    from neurodrive.env.experts import EXPERTS
     from neurodrive.env.track import Track
     from neurodrive.experiment.exam import DEFAULT_TRACKS_DIR, EXAM_V1
     from neurodrive.experiment.store import _git_info
@@ -648,17 +653,17 @@ def demo_record(
         return [load_road(name) for name in names]
 
     try:
-        if teacher not in ("expert", "network"):
+        if teacher not in EXPERTS and teacher != "network":
             raise ValueError(
-                f"unknown teacher {teacher!r}; expert or network (keyboard demos are recorded "
-                "from the live session, task 6.1b)"
+                f"unknown teacher {teacher!r}; {', '.join(EXPERTS)} or network (keyboard demos are "
+                "recorded from the live session, task 6.1b)"
             )
         if teacher == "network" and run is None:
             raise ValueError("--teacher network needs --run <run folder>")
         if teacher != "network" and (run is not None or unit is not None):
             raise ValueError("--run and --unit need --teacher network")
         if teacher == "network" and starts_from is not None:
-            raise ValueError("--starts-from is only for the expert")
+            raise ValueError("--starts-from is only for the experts")
         if track is not None and tracks is not None:
             raise ValueError("give either --track (one road) or --tracks (several), not both")
         if match_frames and starts_from is None:
@@ -674,6 +679,7 @@ def demo_record(
                 source,
                 match_frames=match_frames,
                 target_laps=EXAM_V1.target_laps,
+                params=EXPERTS[teacher],
             )
         else:
             starts = {
@@ -690,7 +696,7 @@ def demo_record(
                 found = network_teacher(run, unit)
                 dataset = record_network(roads, found.network, found.source, **starts)
             else:
-                dataset = record_expert(roads, **starts)
+                dataset = record_expert(roads, params=EXPERTS[teacher], **starts)
         folder = save_dataset(dataset, out_dir, tag, provenance=_git_info())
     except (ValueError, FileNotFoundError) as exc:
         typer.echo(str(exc), err=True)

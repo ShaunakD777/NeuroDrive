@@ -8,7 +8,20 @@ import pytest
 
 from neurodrive.env.car import DEFAULT_PARAMS
 from neurodrive.env.episode import run_episode
-from neurodrive.env.experts import ExpertParams, ScriptedExpert, pursuit_steer, speed_profile
+from neurodrive.env.experts import (
+    DEFAULT_EXPERT,
+    EXPERTS,
+    FULL_RACING_EXPERT,
+    RACING_EXPERT,
+    ExpertParams,
+    RacingExpert,
+    RacingParams,
+    ScriptedExpert,
+    expert_kind,
+    make_expert,
+    pursuit_steer,
+    speed_profile,
+)
 from neurodrive.env.track import Track
 from neurodrive.env.world import Status, World, WorldConfig
 
@@ -94,14 +107,16 @@ def test_settings_are_checked():
 # ── acceptance: every track, every exam start ───────────────────────────────────────────────
 
 
-def exam_drive(track: Track) -> tuple[World, np.ndarray, float]:
-    """The 10 exam starts at once, driven by the expert. Returns the world, each car's finish
-    time (seconds; inf if it did not finish) and the largest distance any car strayed from the
-    centreline while running."""
+def exam_drive(
+    track: Track, params: ExpertParams = DEFAULT_EXPERT
+) -> tuple[World, np.ndarray, float]:
+    """The 10 exam starts at once, driven by the expert these settings make. Returns the world,
+    each car's finish time (seconds; inf if it did not finish) and the largest distance any car
+    strayed from the centreline while running."""
     world = World(track, WorldConfig.for_track(track))
     s0 = np.concatenate([EXAM_FRACTIONS, EXAM_FRACTIONS]) * track.length
     world.reset(s0=s0, lateral=np.repeat([0.0, 1.5], 5))
-    expert = ScriptedExpert(world)
+    expert = make_expert(world, params)
     finish = np.full(world.n, np.inf)
     widest = 0.0
     while not world.done:
@@ -121,6 +136,82 @@ def test_the_expert_laps_every_track_from_every_exam_start(name):
     assert np.all(world.status == Status.FINISHED), [Status(s).name for s in world.status]
     assert widest < 3.5  # a crash is at 5 m; the prototype stayed within 2.3 m
     assert finish.max() <= 0.8 * world.config.time_limit
+
+
+# ── the racing experts (limitation L5.3, ADR-112) ───────────────────────────────────────────
+
+RACING = {"racing_expert": RACING_EXPERT, "racing_expert_full": FULL_RACING_EXPERT}
+
+
+def test_the_experts_have_names():
+    assert [expert_kind(p) for p in EXPERTS.values()] == list(EXPERTS)
+    assert expert_kind(ExpertParams(look_base=9.0)) == "expert"  # other settings, same line
+    assert expert_kind(RacingParams(max_offset=1.0)) == "racing_expert"
+    # The fair comparison: the racing expert plans with the first expert's grip, brakes and pedal.
+    for name in ("grip_share", "brake_share", "speed_gain", "curvature_window"):
+        assert getattr(RACING_EXPERT, name) == getattr(DEFAULT_EXPERT, name)
+    assert (FULL_RACING_EXPERT.grip_share, FULL_RACING_EXPERT.brake_share) == (1.0, 1.0)
+
+
+def test_a_racing_expert_with_no_room_is_the_first_expert():
+    world = World(load("train_loop_01"))
+    s0 = np.linspace(0.0, 700.0, 40)
+    world.reset(s0=s0, lateral=np.linspace(-3, 3, 40), speed=np.linspace(0.0, 25.0, 40))
+    centred = RacingParams(look_base=8.0, look_per_speed=0.5, max_offset=0.0)
+    ours, first = make_expert(world, centred), make_expert(world)
+    assert type(ours) is RacingExpert and type(first) is ScriptedExpert
+    assert ours.v_ref == pytest.approx(first.v_ref, abs=1e-9)
+    assert ours.label() == pytest.approx(first.label(), abs=1e-9)
+
+
+def test_the_racing_line_allows_more_speed_in_the_sharpest_bend():
+    track = load("train_loop_01")
+    world = World(track)
+    first, racing, full = (make_expert(world, p) for p in EXPERTS.values())
+    # 22.5 m allows sqrt(0.8 * 9 * 22.5) = 12.7 m/s, but averaged over 9 m it reads 13.6; about
+    # 36 m allow sqrt(0.8 * 9 * 36) = 16.1 m/s. The full-power expert's line, with 0.5 m more
+    # room, bends less in all but a little more at its sharpest, 34.6 m: sqrt(9 * 34.6) = 17.7.
+    assert first.v_ref.min() == pytest.approx(13.6, abs=0.1)
+    assert racing.v_ref.min() == pytest.approx(16.1, abs=0.2)
+    assert full.v_ref.min() == pytest.approx(17.7, abs=0.2)
+
+
+def test_racing_settings_are_checked():
+    with pytest.raises(ValueError, match="max_offset"):
+        RacingParams(max_offset=-1.0)
+    with pytest.raises(ValueError, match="below 5 m"):  # a car 5 m off the centreline crashes
+        RacingExpert(World(load("train_loop_01")), RacingParams(max_offset=5.0))
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name", ALL_TRACKS)
+@pytest.mark.parametrize("expert", RACING)
+def test_the_racing_experts_lap_every_track_faster_from_every_exam_start(expert, name):
+    """Limitation L5.3's success criterion: every exam start of every exam track finished, and
+    two laps of the training loop in at most 62.3 s (5 % under the first expert's 65.6 s)."""
+    track = load(name)
+    world, finish, widest = exam_drive(track, RACING[expert])
+    assert np.all(world.status == Status.FINISHED), [Status(s).name for s in world.status]
+    assert widest < 4.6  # a crash is at 5 m
+    _, first, _ = exam_drive(track)
+    assert np.median(finish) < 0.97 * np.median(first)
+    if name == "train_loop_01":
+        assert np.median(finish) <= 62.3
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("expert", RACING)
+def test_the_racing_experts_recover_from_wide_starts(expert):
+    """DAgger's wide collection starts (±3 m, ±0.35 rad): the labels lead back to the line."""
+    track = load("train_loop_01")
+    world = World(track, WorldConfig.for_track(track))
+    rng = np.random.default_rng(7)
+    world.reset(n=60, rng=rng, random_s0=True, lateral_jitter=3.0, heading_jitter=0.35)
+    driver = make_expert(world, RACING[expert])
+    while not world.done:
+        action = driver.label()
+        world.step(action[:, 0], action[:, 1])
+    assert np.all(world.status == Status.FINISHED)
 
 
 # ── as a policy ─────────────────────────────────────────────────────────────────────────────

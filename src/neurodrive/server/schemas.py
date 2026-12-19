@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-API_VERSION = "v1.38"
+API_VERSION = "v1.39"
 
 
 class WireModel(BaseModel):
@@ -116,6 +116,9 @@ class LoadScenario(CommandModel):
     throttle 0.3), ``"neuron"`` (one shared neuron steers; change it with ``set_param``),
     ``"random_networks"`` (every car is driven by its own random [7, 16, 16, 2] network) or
     ``"expert"`` (the scripted expert of ``env/experts.py``, which reads the track; api v1.12).
+    ``"racing_expert"`` and ``"racing_expert_full"`` (api v1.39, limitation L5.3, ADR-112) are the
+    experts that drive a racing line, at the first expert's grip and at full grip and braking;
+    everything said below about ``"expert"`` holds for them too.
     ``seed`` None starts every car at the track's start; an integer gives a seeded random start
     (position, sideways offset and heading). For ``"random_networks"`` the same ``seed`` also picks
     the networks (seed 0 when None), so a seed always gives the same 20 drivers.
@@ -141,7 +144,15 @@ class LoadScenario(CommandModel):
     type: Literal["load_scenario"] = "load_scenario"
     track: str
     policy: Literal[
-        "keyboard", "constant", "neuron", "random_networks", "expert", "checkpoint", "population"
+        "keyboard",
+        "constant",
+        "neuron",
+        "random_networks",
+        "expert",
+        "racing_expert",
+        "racing_expert_full",
+        "checkpoint",
+        "population",
     ] = "keyboard"
     n_cars: int = Field(default=1, ge=1, le=100)
     seed: int | None = Field(default=None, ge=0)
@@ -353,7 +364,15 @@ class ScenarioMessage(WireModel):
     type: Literal["scenario"] = "scenario"
     track: str
     policy: Literal[
-        "keyboard", "constant", "neuron", "random_networks", "expert", "checkpoint", "population"
+        "keyboard",
+        "constant",
+        "neuron",
+        "random_networks",
+        "expert",
+        "racing_expert",
+        "racing_expert_full",
+        "checkpoint",
+        "population",
     ]
     n_cars: int
     seed: int | None

@@ -50,7 +50,13 @@ from numpy.typing import NDArray
 from neurodrive.core.nn.network import Network
 from neurodrive.core.rng import Rng, child_rng
 from neurodrive.env.episode import run_episode
-from neurodrive.env.experts import DEFAULT_EXPERT, ExpertParams, ScriptedExpert
+from neurodrive.env.experts import (
+    DEFAULT_EXPERT,
+    ExpertParams,
+    ScriptedExpert,
+    expert_kind,
+    make_expert,
+)
 from neurodrive.env.policies import MLPPolicy, Policy
 from neurodrive.env.sensors import OBSERVATION_SIZE
 from neurodrive.env.track import Track
@@ -97,7 +103,8 @@ class DaggerSettings:
     (each collection drive's goal, with the per-track time limit for it), ``start_lateral_m``
     a and ``start_heading_rad`` h (each collection start is moved sideways by up to ±a and
     turned by up to ±h; the defaults are the dataset's random-start recipe, ±1 m and ±0.1 rad;
-    task 6.6 follow-up, ADR-050) and ``expert`` (the labelling teacher's settings).
+    task 6.6 follow-up, ADR-050) and ``expert`` (the labelling teacher's settings, which also
+    say which expert labels: ``env/experts.py: EXPERTS``, limitation L5.3).
     """
 
     imitation: ImitationSettings = field(default_factory=ImitationSettings)
@@ -218,7 +225,7 @@ def collect(
             lateral_jitter=lateral_m,
             heading_jitter=heading_rad,
         )
-        policy = ExpertLabelled(MLPPolicy(network), ScriptedExpert(world, params))
+        policy = ExpertLabelled(MLPPolicy(network), make_expert(world, params))
         recording = run_episode(world, policy, policy_ref={"kind": "dagger", "round": round_number})
         labels = np.array(policy.labels, dtype=np.float64).reshape(-1, world.n, 2)
         frames = frames_from_recording(recording, labels=labels)
@@ -403,7 +410,7 @@ def collected_dataset(learner: DaggerLearner) -> DemoDataset | None:
         "dataset_version": named.pop("dataset_version"),
         "teacher": {
             "kind": "dagger",
-            "labeller": "expert",
+            "labeller": expert_kind(learner.dagger.expert),
             "params": asdict(learner.dagger.expert),
         },
         **named,

@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from neurodrive.core.nn.network import Network
 from neurodrive.core.nn.spec import NetworkSpec
 from neurodrive.env.episode import run_episode
-from neurodrive.env.experts import ScriptedExpert
+from neurodrive.env.experts import EXPERTS, make_expert
 from neurodrive.env.policies import MLPPolicy
 from neurodrive.env.track import Track
 from neurodrive.env.world import Status, World, WorldConfig
@@ -202,19 +202,24 @@ def test_a_shifted_replay_drives_exactly_the_studys_drive(runs, shift):
 
 
 @pytest.mark.slow
-def test_the_expert_drives_the_same_shifted_starts(runs):
+@pytest.mark.parametrize("name", ["expert", "racing_expert"])
+def test_the_expert_drives_the_same_shifted_starts(runs, name):
     session = session_for(runs)
     replies = send(
         session,
         type="load_scenario",
         track="train_loop_01",
-        policy="expert",
+        policy=name,
         n_cars=3,
         seed=5,
         start_shift={"lateral_m": -3.0, "heading_rad": 0.2618},
     )
     assert replies[0].n_cars == 10 and replies[0].seed is None
-    assert_same_ending(session, drive_shifted("train_loop_01", ScriptedExpert, -3.0, 0.2618))
+
+    def driver(world):
+        return make_expert(world, EXPERTS[name])
+
+    assert_same_ending(session, drive_shifted("train_loop_01", driver, -3.0, 0.2618))
 
 
 @pytest.mark.slow
@@ -306,7 +311,7 @@ def test_a_checkpoint_replay_over_the_live_socket(runs):
     store = run_of(runs, "random_search")
     with TestClient(create_app(runs_dir=runs)) as client:
         with client.websocket_connect("/ws/live") as ws:
-            assert json.loads(ws.receive_text())["api"] == "v1.38"
+            assert json.loads(ws.receive_text())["api"] == "v1.39"
             ws.send_text(
                 json.dumps(
                     {

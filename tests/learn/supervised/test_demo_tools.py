@@ -1,18 +1,20 @@
 """Tests for merging datasets and recording the expert from another dataset's starts
 (task 6.7, ADR-052)."""
 
+from dataclasses import asdict
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-from neurodrive.env.experts import ScriptedExpert
+from neurodrive.env.experts import EXPERTS, ScriptedExpert
 from neurodrive.env.sensors import edge_grid, observe
 from neurodrive.env.track import Track
 from neurodrive.env.world import World, WorldConfig
 from neurodrive.learn.supervised.demos import (
     DemoDataset,
     DemoRecorder,
+    find_dataset,
     merge_datasets,
     record_expert_from_starts,
     save_dataset,
@@ -201,3 +203,23 @@ def test_held_out_and_foreign_tracks_are_refused():
     source.meta["track"] = "monza_cw"
     with pytest.raises(ValueError, match="recorded on"):
         record_expert_from_starts(track_of(), source, match_frames=True)
+
+
+# ── the racing experts (limitation L5.3, ADR-112) ───────────────────────────────────────────
+
+
+@pytest.mark.parametrize("kind", ["racing_expert", "racing_expert_full"])
+def test_a_racing_expert_records_under_its_own_name(kind, tmp_path):
+    source = source_with_starts([3, 5, 40])
+    made = record_expert_from_starts(track_of(), source, match_frames=True, params=EXPERTS[kind])
+    assert made.meta["teacher"] == {"kind": kind, "params": asdict(EXPERTS[kind])}
+    assert save_dataset(made, tmp_path, "m").name.endswith(f"-{kind}-m")
+    first = record_expert_from_starts(track_of(), source, match_frames=True)
+    assert not np.allclose(made.label, first.label)
+    with pytest.raises(ValueError, match="cannot merge different teachers"):
+        merge_datasets([made, first])
+    # The selector <teacher>-<tag> tells the two racing experts apart.
+    assert find_dataset(tmp_path, f"{kind}-m").name.endswith(f"-{kind}-m")
+    other = {"racing_expert", "racing_expert_full"} - {kind}
+    with pytest.raises(FileNotFoundError):
+        find_dataset(tmp_path, f"{other.pop()}-m")

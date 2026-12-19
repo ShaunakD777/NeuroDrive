@@ -35,6 +35,8 @@ from typing import Any
 import numpy as np
 import yaml
 
+from neurodrive.experiment.baselines import ALL_BASELINES
+
 TIMING_KEYS: frozenset[str] = frozenset({"wall_clock_s", "drive_s"})
 """Keys that measure the clock, not the learning; they may differ between two identical runs.
 ``wall_clock_s`` is a run's metrics line; ``drive_s`` is Study S5b's time per network, in its
@@ -353,9 +355,7 @@ class StoredRun:
     status: str
 
 
-BASELINE_METHODS: frozenset[str] = frozenset(
-    {"random_network", "hand_neuron", "scripted_expert", "two_neurons"}  # two_neurons: ADR-100
-)
+BASELINE_METHODS: frozenset[str] = frozenset(ALL_BASELINES)
 
 
 def study_arms(runs_dir: str | Path) -> dict[str, dict[str, list[StoredRun]]]:

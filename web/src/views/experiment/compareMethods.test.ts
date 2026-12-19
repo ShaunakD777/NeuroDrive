@@ -76,7 +76,7 @@ describe("which runs are listed", () => {
   it("lists every driving method and the baselines, not toy runs", () => {
     expect(["ga", "random_search", "imitation", "dagger", "hand_neuron"].every(takesExam)).toBe(true);
     expect(takesExam("toy_xor")).toBe(false);
-    expect(isBaseline("scripted_expert") && isBaseline("random_network") && !isBaseline("ga")).toBe(true);
+    expect(isBaseline("scripted_expert") && isBaseline("racing_expert_full") && isBaseline("random_network") && !isBaseline("ga")).toBe(true);
   });
 
   it("ticks the newest entry of each baseline method", () => {

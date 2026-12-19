@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 import type { NeuronReadout } from "../../api/generated";
 import { Button, ValueBar } from "../../components/ui/controls";
-import { useLive } from "../../state/live";
+import { isExpert, useLive } from "../../state/live";
 import { useSelection } from "../../state/selection";
 import { formatRayAngle } from "../environment/status";
 import { ActivationPlot } from "./ActivationPlot";
@@ -254,11 +254,12 @@ export function NeuronView({
     body = (
       <div className="insp-empty neuron-empty" data-testid="neuron-empty">
         <span className="insp-empty-title">No neuron to show</span>
-        {scenario.policy === "expert" ? (
+        {isExpert(scenario.policy) ? (
           <p data-testid="expert-note">
             The expert has no network: it reads its exact place on the track, aims at a point
-            ahead on the centreline and slows down in time for each bend. A network sees only
-            the 5 rays, its speed and its heading error. Choose the neuron driver to see one.
+            ahead on {scenario.policy === "expert" ? "the centreline" : "a racing line planned from the whole map"}{" "}
+            and slows down in time for each bend. A network sees only the 5 rays, its speed and its
+            heading error. Choose the neuron driver to see one.
           </p>
         ) : (
           <p>
