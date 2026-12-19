@@ -92,7 +92,7 @@ def test_a_killed_random_search_run_finished_by_nd_resume_equals_the_uninterrupt
     assert check(tmp_path) == []  # the database mirror followed the resume
 
 
-def test_resume_refuses_toy_finished_and_missing_runs(reference, tmp_path):
+def test_resume_refuses_finished_and_missing_runs(reference, tmp_path):
     trained = runner.invoke(
         app,
         ["train", "--config", str(CONFIGS / "toy_xor.yaml"), "--epochs", "5"]
@@ -101,7 +101,7 @@ def test_resume_refuses_toy_finished_and_missing_runs(reference, tmp_path):
     assert trained.exit_code == 0, trained.output
     (toy,) = [p for p in tmp_path.iterdir() if p.is_dir()]
     cases = [
-        (toy, "toy_xor runs cannot be resumed"),
+        (toy, "already completed"),
         (reference.path, "already completed"),
         (tmp_path / "nope", "not a run folder"),
     ]

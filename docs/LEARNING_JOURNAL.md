@@ -3981,3 +3981,17 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   - The delaying tool had a fault itself: it could swap two messages, and 24 of 25 failures it showed
     were its own doing. A measuring tool needs a check as much as the thing it measures.
 - Open question: which other program on this machine uses up the network ports almost every day?
+
+### 2026-12-20 — Limitation L5.7 — Toy runs that can be resumed
+- Concept: a learner's *state* is everything the next step depends on, not only the network. Adam also
+  needs its running averages and its step count; the minibatch dealer needs its random generator.
+- Key equation(s) in words:
+  - **Momentum:** running sum = β × old sum + gradient; weight moves by −(learning rate) × sum.
+  - **Example:** β 0.9, rate 0.1, gradient 1 twice, weight from 0: −0.1, then −0.29. Resumed after the
+    first step without the running sum: −0.2 instead of −0.29.
+- What we observed: all 16 combinations of optimizer, batch and decay continue bit for bit, also after
+  a real process was killed. Every method can now be resumed.
+- Surprise or difficulty: forgetting a part of the state raises no error, the run just learns a little
+  differently. And saving is not free: a toy epoch is shorter than writing the file, so saving after
+  each one made a run take 2.5 times as long. Once a second costs about 1 %.
+- Open question: would a longer gap also pay for the fast RL updates, or is losing one update worse?

@@ -23,6 +23,14 @@ kept: the network stays as it was after the last completed epoch, which is the n
 checkpoints under that epoch's number. The defaults (SGD, full batch, no
 validation set) give exactly the runs of Phase 3. This module does no file input/output; the
 runner (``experiment/runner.py``) writes the run folder.
+
+**Resuming** (limitation L5.7, ADR-117). What an epoch leaves behind is the network, the
+optimizer's running averages, its step count t (Adam's bias correction and the decaying rate read
+it) and the state of the generator that shuffles the examples; ``state`` returns these four and
+``restore`` puts them back. The data and the validation split are drawn from the seed again, so
+they are not part of it. An epoch here takes well under a millisecond, less than writing the state
+file, so ``state_interval_s`` asks the runner to save it about once a second instead of after
+every epoch; a resumed run repeats at most that second, with the same random numbers.
 """
 
 from dataclasses import asdict, dataclass, field, replace
@@ -38,9 +46,18 @@ from neurodrive.core.nn.spec import NetworkSpec
 from neurodrive.core.optim import make_optimizer
 from neurodrive.core.optim.base import grads_of, network_from_params, params_of
 from neurodrive.core.rng import Rng, child_rng
-from neurodrive.learn.base import FeedbackKind, UnitResult
+from neurodrive.learn.base import (
+    FeedbackKind,
+    LearnerState,
+    UnitResult,
+    generator_state,
+    set_generator_state,
+)
 from neurodrive.learn.supervised.datasets import MinibatchLoader, train_val_split
 from neurodrive.learn.supervised.toy_tasks import TOY_TASKS, ToyDataset, make_toy_dataset
+
+# The optimizers' memory: lists of arrays shaped like the parameters, None before the first step.
+_OPTIMIZER_BUFFERS = ("velocities", "square_averages", "first_moments", "second_moments")
 
 LOSSES = {"mse": (mse, mse_grad), "huber": (huber, huber_grad)}
 
@@ -186,9 +203,10 @@ def _all_finite(arrays: list[np.ndarray]) -> bool:
 
 
 class ToyLearner:
-    """Gradient descent with a chosen optimizer on one toy task (``learn.base.Learner`` v0)."""
+    """Gradient descent with a chosen optimizer on one toy task (learner v1, resumable)."""
 
     feedback_kind: FeedbackKind = "labels"
+    state_interval_s = 1.0  # the runner saves the state at most this often (module docstring)
 
     def __init__(self, config: ToyConfig, rng: Rng, dataset: ToyDataset | None = None) -> None:
         """Build the data, the split, the starting network and the optimizer from ``rng``.
@@ -297,3 +315,30 @@ class ToyLearner:
 
     def current_networks(self) -> list[Network]:
         return [self.network]
+
+    def state(self) -> LearnerState:
+        """The network, the optimizer's memory and step count, and the shuffling generator."""
+        arrays, buffers = {"genome": self.network.flatten()}, {}
+        for name in _OPTIMIZER_BUFFERS:
+            values = getattr(self.optimizer, name, None)
+            if values is not None:
+                buffers[name] = len(values)
+                arrays.update({f"opt_{name}_{i}": v for i, v in enumerate(values)})
+        return LearnerState(
+            arrays=arrays,
+            info={
+                "optimizer_buffers": buffers,
+                "optimizer_t": getattr(self.optimizer, "t", None),
+                "batches_rng": generator_state(self.loader.rng),
+            },
+        )
+
+    def restore(self, state: LearnerState) -> None:
+        """Become the learner that gave ``state`` (built from the same config and seed)."""
+        info = state.info
+        self.network = Network.unflatten(self.config.spec, state.arrays["genome"])
+        for name, count in info["optimizer_buffers"].items():
+            setattr(self.optimizer, name, [state.arrays[f"opt_{name}_{i}"] for i in range(count)])
+        if info["optimizer_t"] is not None:
+            self.optimizer.t = info["optimizer_t"]
+        set_generator_state(self.loader.rng, info["batches_rng"])

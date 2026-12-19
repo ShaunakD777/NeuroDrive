@@ -258,7 +258,7 @@ def resume(
     run: str = typer.Option(..., "--run", help="Run folder to continue, e.g. runs/<run_id>."),
     datasets_dir: str | None = typer.Option(None, help=_DATASETS_HELP),
 ) -> None:
-    """Continue a killed or failed run exactly where it stopped (resumable methods only)."""
+    """Continue a killed or failed run, of any method, exactly where it stopped."""
     from neurodrive.experiment.config import ConfigError
     from neurodrive.experiment.runner import (
         dagger_result,
@@ -267,7 +267,6 @@ def resume(
     )
     from neurodrive.experiment.runner import resume as resume_run
     from neurodrive.experiment.store import RunStore
-    from neurodrive.learn.base import Resumable
     from neurodrive.learn.supervised.dagger import DaggerLearner
 
     demos = _datasets_dir(datasets_dir)
@@ -276,11 +275,6 @@ def resume(
         learner = learner_from_config(
             store.read_config(), datasets_dir=demos, runs_dir=store.path.parent
         )
-        if not isinstance(learner, Resumable):
-            raise ValueError(
-                f"{learner.name} runs cannot be resumed (the learner saves no state); "
-                "train them again instead"
-            )
         units_before = len(store.read_metrics())
         status = resume_run(learner, store)
     except (FileNotFoundError, ConfigError, ValueError) as exc:
@@ -301,6 +295,8 @@ def resume(
             typer.echo(line)
     elif last.get("val_loss") is not None:
         typer.echo(f"loss: training {last['loss']:.6g}, validation {last['val_loss']:.6g}")
+    elif last.get("loss") is not None:
+        typer.echo(f"loss: {last['loss']:.6g}")
 
 
 @app.command()

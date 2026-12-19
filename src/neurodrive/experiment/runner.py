@@ -15,7 +15,8 @@ to stop* (docs/ARCHITECTURE.md §6.12). Each unit, in this order:
    ...): save a checkpoint and, when exams are on and the network drives (7 inputs, 2 outputs),
    take the Driving Exam and save the card;
 4. save the learner's state (a :class:`~neurodrive.learn.base.Resumable` learner), last in
-   the folder;
+   the folder; a learner with ``state_interval_s`` (the toys, limitation L5.7, ADR-117) has it
+   saved at most once in that many seconds, and after the last unit;
 5. copy the unit into the database mirror ``<runs dir>/neurodrive.db`` (task 5.5b, ADR-038):
    one transaction with its metrics rows and any checkpoint and exam card just saved. The
    folder is written first and is the master copy; a mirror that cannot be written only warns;
@@ -351,7 +352,13 @@ def _loop(
             cards.append((at, card))
             exam_here += time.perf_counter() - t0
 
-    def save_state(at: int) -> None:
+    state_interval = getattr(learner, "state_interval_s", 0.0)
+    state_at, state_time = unit, time.perf_counter()  # the unit and moment of the last save
+
+    def save_state(at: int, now: bool = False) -> None:
+        nonlocal state_at, state_time
+        if not now and time.perf_counter() - state_time < state_interval:
+            return
         if isinstance(learner, Resumable):
             runner = {
                 "unit": at,
@@ -360,6 +367,7 @@ def _loop(
                 "exam_wall_clock_s": exam_clock + exam_here,
             }
             store.save_state(learner.state(), runner)
+            state_at, state_time = at, time.perf_counter()
 
     status, reason = "completed", None
     last_done = unit
@@ -399,6 +407,8 @@ def _loop(
         if last_saved != last_done:
             checkpoint(last_done)
             mirror(None)
+        if state_at != last_done and status == "completed":
+            save_state(last_done, now=True)
     except BaseException:
         store.update_meta(exam_wall_clock_s=exam_clock + exam_here)
         store.finish("failed", "error")

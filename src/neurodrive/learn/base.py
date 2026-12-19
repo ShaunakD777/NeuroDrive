@@ -26,6 +26,10 @@ so a killed run can be resumed exactly (:class:`Resumable`):
 * ``restore(state)`` puts the learner back exactly as it was, generators included, so the next
   unit draws the same random numbers as it would have without the interruption.
 
+A learner whose units are faster than writing a file (the toy learner, limitation L5.7, ADR-117)
+may set ``state_interval_s``: the runner then saves its state at most once in that many seconds,
+and after the last unit, instead of after every unit. A resumed run repeats the units since.
+
 A learner without them still trains; it just cannot be resumed. Wall-clock time is measured by
 the runner.
 """
