@@ -265,6 +265,18 @@ def read_side(arm: str, seed: int, path: Path) -> dict[str, Any]:
 # ── validation drives ───────────────────────────────────────────────────────────────────────
 
 
+def _validate_job(job: tuple[str, int]) -> str:
+    """One checkpoint on the 8 validation roads (S11b's job). Defined here, not borrowed: a worker
+    process can only find a function of this script, which it imports by name."""
+    folder, unit = job
+    store = RunStore.open(folder)
+    roads = val.validation_roads()
+    if not val.is_current(store.load_selection("validation", unit), roads):
+        record = val.drive_validation(val.policy_of(store, unit), roads, unit)
+        store.save_selection("validation", unit, record)
+    return f"{store.path.name} u{unit}"
+
+
 def validate(runs_dir: Path, workers: int) -> None:
     """Drive every checkpoint within 10 M of every S2e run on the 8 validation roads (skipping
     what is done). The twins' drives are S11b's."""
@@ -276,7 +288,7 @@ def validate(runs_dir: Path, workers: int) -> None:
             for p in s11b().points_of(store):
                 if not val.is_current(store.load_selection("validation", p["unit"]), roads):
                     jobs.append((str(path), p["unit"]))
-    s11b()._run(jobs, s11b()._validate_job, workers, "checkpoints on 8 validation roads")
+    s11b()._run(jobs, _validate_job, workers, "checkpoints on 8 validation roads")
 
 
 # ── test drives ─────────────────────────────────────────────────────────────────────────────
