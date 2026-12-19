@@ -37,11 +37,11 @@ Three project commands carry this out (`.claude/commands/`):
 | Phase | Tasks | High effect | Status |
 |---|---|---|---|
 | 0 Foundations | 1 | 0 | ✅ 1 · tag `limitations-phase-0` |
-| 1 One neuron | 8 | 2 | ✅ 6 · ◑ 1 · ⏸ 1 · tag `limitations-phase-1` |
+| 1 One neuron | 8 | 2 | ✅ 7 (L1.8 deferred, then cleared in limitations Phase 5) · ◑ 1 · tag `limitations-phase-1` |
 | 2 Multilayer network | 5 | 1 | ✅ 5 (L2.1 deferred, then cleared in limitations Phase 5) · tag `limitations-phase-2` |
 | 3 Backpropagation | 4 | 0 | ✅ 4 · tag `limitations-phase-3` |
 | 4 Optimisers | 7 | 1 | ✅ 7 · tag `limitations-phase-4` |
-| 5 Exam and training tools | 12 | 4 | ◐ on `limitations-phase-5` (L5.1a ✅, L5.1b ✅, L5.2 ✅, L5.1c ✅, L5.1d ✅, L5.3 ✅, L5.4 ✅, L5.6 ◑; Phase 2's L2.1 ✅) |
+| 5 Exam and training tools | 12 | 4 | ◐ on `limitations-phase-5` (L5.1a ✅, L5.1b ✅, L5.2 ✅, L5.1c ✅, L5.1d ✅, L5.3 ✅, L5.4 ✅, L5.6 ◑; Phase 2's L2.1 ✅, Phase 1's L1.8 ✅) |
 | 6 Imitation | 9 | 3 | ☐ |
 | 7 Genetic algorithm | 8 | 2 | ☐ |
 | 8 Imitation vs evolution | 3 | 1 | ☐ |
@@ -83,7 +83,7 @@ Details, maths and success criteria: the phase's Brief, `task-notes/limitations/
 | L1.5 | Measure how much results depend on grip, drag and braking | Physics values were never tuned | 1.3 | Medium | S | ◑ | 2026-12-17: [S1c part 5](studies/S1c.md). Known numbers and S12's reproduced; 10 changed cars × 4 conclusions. Throttle 0.24 holds only with v1 drag and ≥ v1 grip; "no fixed throttle finishes Monza" breaks only with grip × 1.25; the braking driver holds except brakes × 0.25; the ±30° rays fail with grip × 0.75 and drag × 0.5 (the stall rule stops any throttle < 0.125 off the line). **Remains:** whether physics v1's values are realistic (D2 A, `future/physics-v2/`), and the engine's 8 m/s², not varied |
 | L1.6 | Start at 0 to 30 m/s | Other starting speeds untested | S1 | Low | S | ✅ | 2026-12-17: [S1c part 6](studies/S1c.md). Speed 0 reproduces S1b and part 1. The old neuron finishes the loop 10 of 10 from 0 to 20 m/s and crashes all 10 from 25 and 30 m/s (it needs about 400 m of drag to shed 5 m/s); never finishes `monza_cw`. The braking driver finishes all 140 drives, at most 2.1 s faster from a flying start |
 | L1.7 | Measure the radius the car really drove | The bend's grip speed is only an estimate | S1b | Low | S | ✅ | 2026-12-17: [S1c part 7](studies/S1c.md). S1b's 22 baseline crash reports reproduced; both radii reported per crash. Every car was at its grip limit on an arc of v² / 9 (35–41 m, 1.3–2.3 times the centre line). The braking driver's line through the same places is tighter at 10 of 22 (Monza's tight chicanes, taken at S1b's grip speed) and wider at 12 (2–4 m/s faster): the centre-line estimate is right in chicanes, cautious in open bends |
-| L1.8 | Save a neuron's drive from the live view (optional) | Only keyboard drives can be saved | 1.7 | Low | M | ⏸ | 2026-12-17: skipped in this phase by the user's decision; nothing built. Best done with L5.6, which also stores a whole live drive |
+| L1.8 | Save a neuron's drive from the live view (optional) | Only keyboard drives can be saved | 1.7 | Low | M | ✅ | 2026-12-17: deferred by the user's decision. 2026-12-19: cleared in limitations Phase 5, for every driver except the keyboard (which keeps Record). "Save drive" in the Environment view writes the drive the session remembers (L5.6) as a dataset `<time>-live-<tag>` (`save_drive`, teacher kind `live`, ADR-115, API v1.41); cars that share a driver are all saved, with one network per car only the selected one; the file names the driver, and lists every setting of a neuron with the step it drove from. Proof: the saved settings give every saved action again (10 cars on the loop, 25,876 frames), the three experts' live drives equal `nd demo-record`'s datasets in all eight arrays, a saved start and its actions meet the saved observations again, all bit for bit; imitation trains on a saved drive; held-out tracks and six other cases are refused and write nothing; two planted bugs failed 4 and 1 tests. Full suite 3,413 passed, 1 skipped; browser suite 119 passed. Decisions 2026-12-19 (all recommended): save after driving, all cars that share a driver, moved weights listed. Commit `limitation L1.8: ...` |
 
 ### Phase 2 — Multilayer network and Network view
 

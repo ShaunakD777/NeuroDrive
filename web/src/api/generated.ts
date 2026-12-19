@@ -560,7 +560,8 @@ export interface DatasetMap {
 }
 
 /**
- * A recording was written as dataset v1 (api v1.20); it is listed by ``GET datasets``.
+ * A recording (api v1.20) or a live drive (``save_drive``, api v1.41) was written as dataset
+ * v1; it is listed by ``GET datasets``.
  */
 export interface DatasetSavedMessage {
   dataset_id: string;
@@ -1734,6 +1735,21 @@ export interface RunSummary {
   status: "running" | "completed" | "diverged" | "failed";
   sweep: string | null;
   tag: string;
+}
+
+/**
+ * Save what has been driven so far as a dataset ``<time>-live-<tag>`` in the server's datasets
+ * folder (api v1.41, limitation L1.8, ADR-115); answered with ``dataset_saved``.
+ *
+ * For every driver except the keyboard (which has ``record_start``), on a training track, at
+ * any step after the first, playing or paused; the drive goes on untouched. Cars that share
+ * their driver are all saved, one episode each; for ``"random_networks"`` and
+ * ``"population"``, where every car has its own network, only the selected car. Refused with
+ * ``error`` otherwise, and then nothing is written. ``tag`` is letters, digits, ``_`` and ``-``.
+ */
+export interface SaveDrive {
+  tag: string;
+  type: "save_drive";
 }
 
 /**

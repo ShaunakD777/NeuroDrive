@@ -21,6 +21,7 @@ import type {
   RecordingMessage,
   RecordStart,
   RecordStop,
+  SaveDrive,
   Reset,
   ScenarioMessage,
   SelectCar,
@@ -53,7 +54,8 @@ export type Command =
   | WhatIf
   | InspectStep
   | RecordStart
-  | RecordStop;
+  | RecordStop
+  | SaveDrive;
 
 /** The messages the server sends that the store keeps (hello only confirms the connection). */
 export type ServerMessage =
@@ -216,7 +218,7 @@ export interface LiveState {
   episodeEnd: EpisodeEndMessage | null;
   /** The keyboard recording in progress (api v1.20, task 6.1b): null when none is open. */
   recording: RecordingMessage | null;
-  /** The dataset the last recording was saved as, until the next recording starts. */
+  /** The dataset the last recording or drive was saved as, until the next recording or scenario. */
   savedDataset: DatasetSavedMessage | null;
   /** The last error the server reported, or null. */
   error: string | null;
@@ -393,6 +395,7 @@ export const useLive = create<LiveState & LiveActions>()((set, get) => ({
           moment: null,
           episodeEnd: null,
           recording: null,
+          savedDataset: null,
           error: null,
           keys: NO_KEYS,
         });

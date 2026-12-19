@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-API_VERSION = "v1.40"
+API_VERSION = "v1.41"
 
 
 class WireModel(BaseModel):
@@ -264,6 +264,21 @@ class RecordStop(CommandModel):
     tag: str = Field(default="default", pattern=r"^[A-Za-z0-9_-]{1,40}$")
 
 
+class SaveDrive(CommandModel):
+    """Save what has been driven so far as a dataset ``<time>-live-<tag>`` in the server's datasets
+    folder (api v1.41, limitation L1.8, ADR-115); answered with ``dataset_saved``.
+
+    For every driver except the keyboard (which has ``record_start``), on a training track, at
+    any step after the first, playing or paused; the drive goes on untouched. Cars that share
+    their driver are all saved, one episode each; for ``"random_networks"`` and
+    ``"population"``, where every car has its own network, only the selected car. Refused with
+    ``error`` otherwise, and then nothing is written. ``tag`` is letters, digits, ``_`` and ``-``.
+    """
+
+    type: Literal["save_drive"] = "save_drive"
+    tag: str = Field(default="default", pattern=r"^[A-Za-z0-9_-]{1,40}$")
+
+
 Command = Annotated[
     LoadScenario
     | Play
@@ -277,7 +292,8 @@ Command = Annotated[
     | WhatIf
     | InspectStep
     | RecordStart
-    | RecordStop,
+    | RecordStop
+    | SaveDrive,
     Field(discriminator="type"),
 ]
 COMMAND_ADAPTER: TypeAdapter[Command] = TypeAdapter(Command)
@@ -756,7 +772,8 @@ class RecordingMessage(WireModel):
 
 
 class DatasetSavedMessage(WireModel):
-    """A recording was written as dataset v1 (api v1.20); it is listed by ``GET datasets``."""
+    """A recording (api v1.20) or a live drive (``save_drive``, api v1.41) was written as dataset
+    v1; it is listed by ``GET datasets``."""
 
     type: Literal["dataset_saved"] = "dataset_saved"
     dataset_id: str
@@ -1538,6 +1555,7 @@ WIRE_MODELS: tuple[type[WireModel], ...] = (
     SetParam,
     RecordStart,
     RecordStop,
+    SaveDrive,
     ScenarioMessage,
     CarColumns,
     NeuronReadout,

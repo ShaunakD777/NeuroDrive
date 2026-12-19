@@ -29,6 +29,7 @@ from neurodrive.core.nn.network import Network
 from neurodrive.env.policies import network_policy
 from neurodrive.env.track import Track
 from neurodrive.learn.supervised.demos import (
+    LIVE_TEACHER,
     RANDOM_START_HEADING,
     RANDOM_START_LATERAL,
     DemoDataset,
@@ -81,10 +82,13 @@ def record_network(
 def total_experience(dataset: DemoDataset) -> int:
     """E + D + F: the car-steps and frames the teacher's training took plus the dataset's frames.
 
-    For a teacher nobody trained (the scripted expert, a person) it is F alone.
+    For a teacher nobody trained (the scripted expert, a person) it is F alone. A trained network
+    whose drive was saved from the live view (teacher ``live``, limitation L1.8) carries its cost
+    too, and is charged like teacher ``network``.
     """
     teacher = dataset.meta["teacher"]
-    if teacher["kind"] != TEACHER_KIND:
+    saved_live = teacher["kind"] == LIVE_TEACHER and "cost" in teacher["params"]
+    if teacher["kind"] != TEACHER_KIND and not saved_live:
         return dataset.n_frames
     cost = teacher["params"]["cost"]
     return int(cost["env_steps"] + cost["demo_frames"]) + dataset.n_frames

@@ -30,6 +30,7 @@ import {
 } from "./geometry";
 import { Minimap } from "./Minimap";
 import { RecordBar } from "./RecordBar";
+import { SaveDriveBar } from "./SaveDriveBar";
 import { ScenarioBar } from "./ScenarioBar";
 import { drawScene, readTheme } from "./scene";
 import { StageBanners, Telemetry } from "./Telemetry";
@@ -537,6 +538,7 @@ export function EnvironmentView({
               <div className="stage-top-left">
                 <Transport />
                 {keyboard && <RecordBar />}
+                {!keyboard && scenarioPolicy !== null && <SaveDriveBar key={scenarioPolicy} driver={scenarioPolicy} />}
               </div>
               <div className="stage-top-right">
                 <CameraBar

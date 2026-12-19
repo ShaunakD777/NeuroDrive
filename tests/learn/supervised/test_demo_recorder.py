@@ -1,4 +1,5 @@
-"""Tests for ``DemoRecorder`` (keyboard demonstrations, task 6.1b, ADR-051)."""
+"""Tests for ``DemoRecorder`` (keyboard demonstrations, task 6.1b, ADR-051) and ``live_dataset``
+(drives saved from the live view, limitation L1.8, ADR-115)."""
 
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from neurodrive.env.world import World, WorldConfig
 from neurodrive.learn.supervised.demos import (
     DemoDataset,
     DemoRecorder,
+    live_dataset,
     save_dataset,
     straight_share,
 )
@@ -95,3 +97,34 @@ def test_save_and_load_round_trip(tmp_path):
     folder = save_dataset(dataset, tmp_path, "me")
     assert folder.name.endswith("-keyboard-me")
     assert DemoDataset.load(folder).identical_to(dataset)
+
+
+def test_live_worked_example_a_crash_after_3_steps_and_a_car_still_driving_after_5():
+    """Limitation L1.8's Brief: car A crashes after 3 steps, car B still drives after 5: F = 8."""
+    track = Track.from_json(TRACKS / "train_loop_01.json")
+    world = World(track, WorldConfig.for_track(track))
+    # A heads for the near road edge at 20 m/s (0.67 m a step), B starts on the centre line
+    world.reset(
+        s0=[0.0, 0.0], lateral=[3.4, 0.0], heading_offset=[np.pi / 2, 0.0], speed=[20.0, 0.0]
+    )
+    driven = [0, 0]
+    for _ in range(5):
+        for car in np.flatnonzero(world.running):
+            driven[car] += 1
+        world.step(np.zeros(2), np.full(2, 0.24))
+    assert driven == [3, 5]
+
+    def rows(n: int) -> dict[str, np.ndarray]:
+        arrays = {name: np.zeros(n) for name in ("x", "y", "psi", "v")}
+        return {"observation": np.zeros((n, 7)), "label": np.zeros((n, 2)), **arrays}
+
+    driver = {"driver": "constant", "steer": 0.0, "throttle": 0.24}
+    dataset = live_dataset(world, [(car, rows(n)) for car, n in enumerate(driven)], driver)
+    assert dataset.n_frames == dataset.meta["demo_frames"] == 8
+    episodes = dataset.meta["episodes"]
+    assert [(e["frames"], e["status"]) for e in episodes] == [(3, "crashed"), (5, "stopped")]
+    assert dataset.episode.tolist() == [0, 0, 0, 1, 1, 1, 1, 1]
+    assert dataset.step.tolist() == [0, 1, 2, 0, 1, 2, 3, 4]
+    assert dataset.meta["teacher"] == {"kind": "live", "params": driver}
+    with pytest.raises(ValueError, match="nothing driven"):
+        live_dataset(world, [(0, rows(0))], driver)

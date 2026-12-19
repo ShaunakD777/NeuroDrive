@@ -427,6 +427,14 @@ describe("live store: keyboard recording (task 6.1b)", () => {
     expect(useLive.getState().savedDataset).toBeNull();
   });
 
+  it("a new scenario forgets the saved drive's note (limitation L1.8)", () => {
+    const { receive } = useLive.getState();
+    receive({ type: "dataset_saved", dataset_id: "20261219-120000-live-neuron", frames: 8, episodes: 2 });
+    expect(useLive.getState().savedDataset?.episodes).toBe(2);
+    receive(scenario);
+    expect(useLive.getState().savedDataset).toBeNull();
+  });
+
   it("a lost connection ends the recording (the server's session is gone)", () => {
     useLive.getState().receive({ type: "recording", on: true, episodes: 1, frames: 3 });
     useLive.getState().setStatus("disconnected");

@@ -648,6 +648,16 @@ data/demos/<dataset_id>/
   `starts.random_lateral_m` and `starts.random_heading_rad`); episodes are numbered exam
   starts first. The same options give an identical dataset apart from `dataset_id`, `created_at`
   and provenance.
+- **Teacher `live` (limitation L1.8, ADR-115):** a drive saved from the live view after it was
+  driven (`save_drive`, §7), whoever drove; `demos.live_dataset` builds it. Its name stays `live`
+  so that a saved drive of the expert never becomes the newest `expert-<tag>`. `teacher.params`
+  has `driver` (the scenario's `policy`) and: `neuron` → `settings` [{from_step, weights, bias,
+  activation, throttle}], the settings that really drove, each with the first step it decided;
+  `constant` → `steer`, `throttle`; an expert → `expert`, its parameters; `checkpoint` → what
+  teacher `network` stores (run, unit, method, seed, `cost`, ...); `random_networks` →
+  `layer_sizes`, `seed`, `n_cars`, `car`; `population` → `run`, `unit`, `row` (for the ghost its
+  own unit and row), `cost`. Every episode has `start_kind` `live`; its status is the car's
+  outcome, or `stopped` if it was still driving. `distill.total_experience` counts `cost`.
 - **Dataset v2 (limitation L5.1b, ADR-108): several training roads.** A recording on K > 1
   roads (`nd demo-record --tracks <road,...>`, a DAgger run with `dagger.tracks`, or `nd
   demo-merge` of datasets on different roads) is written with `dataset_version` 2. Its meta.json
@@ -664,7 +674,7 @@ data/demos/<dataset_id>/
   `world_configs`); `--starts-from` drives each source episode on its own road.
 - Shown by the dataset inspector (task 6.2, ADR-045; dense coverage and the comparator, ADR-046): `GET datasets` and `GET datasets/{id}` (§7).
 
-## 7. Server API (api v1.40, ADR-114, ADR-112, ADR-110, ADR-109, ADR-108, ADR-105, ADR-089, ADR-086, ADR-085, ADR-081, ADR-080, ADR-074, ADR-070, ADR-069, ADR-068, ADR-060, ADR-059, ADR-058, ADR-057, ADR-056, ADR-051, ADR-016, ADR-018, ADR-019, ADR-023, ADR-024, ADR-025, ADR-026, ADR-027, ADR-028, ADR-031, ADR-033, ADR-035, ADR-041, ADR-042, ADR-045, ADR-046, ADR-047, ADR-048, ADR-049)
+## 7. Server API (api v1.41, ADR-115, ADR-114, ADR-112, ADR-110, ADR-109, ADR-108, ADR-105, ADR-089, ADR-086, ADR-085, ADR-081, ADR-080, ADR-074, ADR-070, ADR-069, ADR-068, ADR-060, ADR-059, ADR-058, ADR-057, ADR-056, ADR-051, ADR-016, ADR-018, ADR-019, ADR-023, ADR-024, ADR-025, ADR-026, ADR-027, ADR-028, ADR-031, ADR-033, ADR-035, ADR-041, ADR-042, ADR-045, ADR-046, ADR-047, ADR-048, ADR-049)
 
 REST (`/api/...`):
 - `GET health` → `{status: "ok", version}` (`version` is the NeuroDrive package version)
@@ -926,6 +936,14 @@ WebSocket `/ws/live` (one independent session per connection):
     `dataset_saved` then `recording`; with `save` false it forgets the recording; saving with no
     frames is refused and the recording stays open; `tag` is 1 to 40 letters, digits, `_` or `-`
     (default `default`).
+  - `save_drive {tag}` (api v1.41, limitation L1.8, ADR-115): saves what has been driven so far,
+    from the session's memory of the drive, as `<time>-live-<tag>` (§6.16); answered with
+    `dataset_saved`. For every driver except the keyboard, at any step after the first, playing or
+    paused; the drive goes on untouched. Cars that share their driver (neuron, constant, experts,
+    checkpoint) are all saved, one episode each; with `random_networks` and `population` only the
+    selected car. Answered with `error`, writing nothing, for the keyboard, a track that is not a
+    training track, a drive with no steps or whose beginning no longer fits in the memory, a run
+    folder that can no longer be read and a server without a datasets folder.
   - `play`, `pause`, `step` (exactly one physics step, even while paused), `reset` (back to
     step 0 with the same scenario and seed; stays paused or playing as before),
     `set_speed {speed}` (0.1 to 8, default 1), `select_car {index}` (default 0),
@@ -1060,7 +1078,7 @@ WebSocket `/ws/live` (one independent session per connection):
     at least one frame so far and the frames recorded. Sent after `record_start`, with every frame
     while recording, after a `reset` and, with `on` false, after `record_stop`.
   - `dataset_saved {dataset_id, frames, episodes}` (api v1.20): the answer to a saving
-    `record_stop`; the dataset is listed by `GET datasets`.
+    `record_stop` and, since api v1.41, to `save_drive`; the dataset is listed by `GET datasets`.
   - `episode_end {step, time, status, progress, laps}`: sent once when every car has stopped; the
     session then pauses. `status` holds a name per car (`crashed`, `finished`, `stalled`,
     `timeout`). Since api v1.22 also `fitness`: for the population driver every car's fitness on

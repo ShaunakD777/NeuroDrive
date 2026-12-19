@@ -3937,3 +3937,26 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   - The same comparison showed a miss nobody had noticed: with all three views open, a 50-car race gets
     about 28 frames a second instead of 30, with the old code as well. So the task is partly cleared.
 - Open question: would a zoomed strip help to study one bend of a long track?
+
+### 2026-12-19 — Limitation L1.8 — Save a neuron's drive from the live view
+- Concept: any driver can be a teacher. Imitation learns from pairs (what the car saw, what the driver
+  did) and never asks who the driver was, so a neuron with two weights can teach like the expert. The
+  file must then say who drove.
+- Key equation(s) in words:
+  - **Frames in the file** = the steps each car drove before it stopped, added up.
+  - **Example:** car A crashes after 3 steps, car B is still driving after 5: 3 + 5 = 8 frames.
+  - **The neuron's action:** -12 × 0.3 + 12 × 0.4 = 1.2, and tanh(1.2) = 0.8337; throttle 0.24.
+- What we observed:
+  - Ten cars driven by one hand-wired neuron gave 25,876 frames, saved in 0.09 s, all ten finishing
+    the training loop. The settings in the file give every one of those actions again, bit for bit.
+  - The expert's drive saved from the live view is, number for number, the dataset `nd demo-record`
+    writes for the same starts.
+  - Nothing had to be recorded while driving: since L5.6 the session remembers the whole drive.
+- Surprise or difficulty:
+  - Naming was the risky part. Imitation learns from the newest dataset called `expert-default`, so a
+    live drive of the expert saved under that name would silently have replaced it. Live drives are
+    therefore always called `live`.
+  - A neuron's weights can move while it drives. The weights at the moment of saving are then the wrong
+    ones; the file lists every setting with the step from which it drove.
+- Open question: what does a network learn from a drive in which the weights moved, where the same view
+  carries two different answers?

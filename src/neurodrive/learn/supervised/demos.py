@@ -20,6 +20,10 @@ Keyboard demonstrations (task 6.1b, ADR-051): :class:`DemoRecorder` is filled on
 by the live session while a person drives one car; its dataset has teacher ``keyboard`` and the
 label is the clipped action the car was given.
 
+Live drives (limitation L1.8, ADR-115): :func:`live_dataset` turns the drive a live session
+remembers into a dataset with teacher ``live``, whoever was driving: a hand-wired neuron, an
+expert, a saved network. ``teacher.params`` says who (``driver``).
+
 Network demonstrations (task 11.1, ADR-088): ``learn/hybrid/distill.py`` records a trained network
 through the same :func:`record_driver` as the expert; its dataset has teacher kind ``network``.
 
@@ -629,6 +633,67 @@ class DemoRecorder:
             "car_params": asdict(self.car_params),
         }
         return DemoDataset(meta=meta, **arrays)
+
+
+LIVE_TEACHER = "live"  # the teacher kind of every drive saved from the live view (ADR-115)
+
+
+def live_dataset(
+    world: World,
+    drives: Sequence[tuple[int, dict[str, np.ndarray]]],
+    driver: dict[str, Any],
+    *,
+    seed: int | None = None,
+) -> DemoDataset:
+    """The drives a live session remembers as dataset v1, teacher ``live`` (limitation L1.8).
+
+    ``drives`` lists (car, arrays) for the cars to keep, one episode each in this order. A car's
+    arrays hold its running steps 0 .. n_i - 1: ``observation`` (n_i, 7), ``label`` (n_i, 2) the
+    clipped actions it drove with, and ``x``, ``y``, ``psi``, ``v``. ``world`` is the world they
+    drove in: it gives each car's start and outcome (``stopped`` for a car still driving), and the
+    road, which must be a training road (rule 7). ``driver`` describes who drove
+    (``teacher.params``, with its name under ``driver``); ``seed`` is the scenario's.
+
+    Example: car 0 crashed after 3 steps, car 1 is still driving after 5: episodes of 3
+    (``crashed``) and 5 (``stopped``) frames, F = 8.
+    """
+    (road,) = training_roads(world.track)
+    episodes: list[dict[str, Any]] = []
+    parts: dict[str, list[np.ndarray]] = {name: [] for name in _ARRAY_FIELDS}
+    for index, (car, arrays) in enumerate(drives):
+        n = len(arrays["observation"])
+        for name in _FLOAT_FIELDS:
+            parts[name].append(arrays[name])
+        parts["episode"].append(np.full(n, index, dtype=np.int64))
+        parts["step"].append(np.arange(n, dtype=np.int64))
+        status = Status(int(world.status[car]))
+        episodes.append(
+            {
+                "index": index,
+                "start_kind": "live",
+                "start_s0_m": float(world.start["s0"][car]),
+                "start_lateral_m": float(world.start["lateral"][car]),
+                "start_heading_offset_rad": float(world.start["heading_offset"][car]),
+                "start_speed_mps": float(world.start["speed"][car]),
+                "status": "stopped" if status == Status.RUNNING else status.name.lower(),
+                "frames": n,
+            }
+        )
+    frames = sum(e["frames"] for e in episodes)
+    if frames == 0:
+        raise ValueError("nothing driven yet: there are no frames")
+    rows = {name: np.concatenate(chunks) for name, chunks in parts.items()}
+    meta = {
+        "teacher": {"kind": LIVE_TEACHER, "params": driver},
+        **roads_meta((road,), [world.config]),
+        "starts": {"kind": "live", "seed": seed},
+        "episodes": episodes,
+        "demo_frames": frames,
+        "env_steps": frames,
+        "straight_share": straight_share(rows["label"]),
+        **contracts_meta(world),
+    }
+    return DemoDataset(meta=meta, **rows)
 
 
 def record_expert_from_starts(
