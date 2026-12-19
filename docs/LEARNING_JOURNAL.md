@@ -4009,3 +4009,17 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   process. And a process that has ended can still be opened while anyone holds a handle to it, so its
   exit code must be read as well.
 - Open question: should the app train a sweep's seeds side by side when places are free?
+
+### 2026-12-20 — Limitation L5.9 — A clean-up command, and a lighter database check
+- Concept: follow dependencies to the end before deleting. If a study's run started from a test run's
+  network, and that network learned from a test dataset, both must stay, whatever their tags say.
+- Key equation(s) in words: kept = kept by the rules, plus everything a kept item names, repeated until
+  nothing new is added.
+  - **Example:** study run C names B, B names A. Round 1 keeps B, round 2 keeps A, round 3 adds nothing.
+- What we observed: 419 leftovers of 357 MB on the development machine, nearly all from browser tests.
+  The check of 1,037 runs fell from 132 s and 9.2 GB to 59 s and 0.31 GB, with the same lines.
+- Surprise or difficulty: reading one run at a time cut the memory 25 times but hardly the time. The time
+  went into copying every row into a second database only to read it back; comparing the rows
+  directly halved it.
+- Open question: the database is 2.5 times the size of the numbers it copies. Is the copy of every
+  checkpoint's weights in it still worth its space?

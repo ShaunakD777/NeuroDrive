@@ -1,7 +1,7 @@
 """The ``nd`` command-line tool.
 
 Each subcommand is one thing you can ask NeuroDrive to do from a terminal. ``version``,
-``serve``, ``train``, ``sweep``, ``resume``, ``exam``, ``validate``, ``baseline``,
+``serve``, ``train``, ``sweep``, ``resume``, ``exam``, ``validate``, ``baseline``, ``clean``,
 ``demo-record`` and ``db rebuild`` / ``db check`` exist so far; others are added by later
 tasks.
 """
@@ -775,6 +775,53 @@ def demo_merge(
         f"frames: {merged.n_frames:,} from {len(merged.meta['episodes'])} episodes "
         f"of {len(sources)} datasets"
     )
+
+
+def _size(n: float) -> str:
+    """Bytes as text: 1,234,567 -> 1.2 MB (1 MB = 10^6 bytes)."""
+    if n >= 1e9:
+        return f"{n / 1e9:.2f} GB"
+    return f"{n / 1e6:.1f} MB" if n >= 1e6 else f"{n / 1e3:.0f} kB"
+
+
+@app.command()
+def clean(
+    runs_dir: str = typer.Option("runs", help="Folder of run folders."),
+    datasets_dir: str | None = typer.Option(None, help=_DATASETS_HELP),
+    caches: bool = typer.Option(False, "--caches", help="Also list the study caches (kept)."),
+    yes: bool = typer.Option(False, "--yes", help="Delete what is listed. Without it: only list."),
+) -> None:
+    """List what the browser tests, failed runs and old checks left behind; delete it with --yes."""
+    import sqlite3
+
+    from neurodrive.experiment.clean import delete, plan
+
+    found = plan(runs_dir, _datasets_dir(datasets_dir))
+    for item in found.delete:
+        typer.echo(f"  {_size(item.size):>9}  {item.kind}: {item.path.name} ({item.why})")
+    for item in found.spared:
+        typer.echo(f"  kept: {item.path.name} ({item.why})")
+    if caches:
+        for item in found.caches:
+            typer.echo(f"  {_size(item.size):>9}  {item.kind}: {item.path.name} ({item.why})")
+    total = _size(sum(item.size for item in found.delete))
+    if not found.delete:
+        typer.echo("nothing to delete")
+        return
+    if not yes:
+        typer.echo(f"{len(found.delete)} items, {total}. Nothing was deleted; add --yes to delete.")
+        return
+    try:
+        problems = delete(found, runs_dir)
+    except sqlite3.Error as exc:
+        typer.echo(f"the folders are deleted, the database is not up to date: {exc}", err=True)
+        typer.echo("repair it with: nd db rebuild", err=True)
+        raise typer.Exit(code=1) from None
+    for line in problems:
+        typer.echo(line)
+    typer.echo(f"deleted {len(found.delete) - len(problems)} of {len(found.delete)} items, {total}")
+    if problems:
+        raise typer.Exit(code=1)
 
 
 db_app = typer.Typer(
