@@ -1,0 +1,14 @@
+# Settings of the secret scan in CI (gitleaks, the job `secrets`). Every default rule stays on.
+#
+# One thing is let through: the "hashed_secret" lines of .secrets.baseline. There the pre-commit hook
+# (detect-secrets) keeps the SHA-1 of text a person has judged harmless, never the text itself, and
+# gitleaks takes some of those hashes for API keys. Any other line of that file is still scanned.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "SHA-1 hashes written by detect-secrets into its own baseline"
+condition = "AND"
+paths = ['''^\.secrets\.baseline$''']
+regexTarget = "line"
+regexes = ['''^\s*"hashed_secret": "[0-9a-f]{40}",?\s*$''']
