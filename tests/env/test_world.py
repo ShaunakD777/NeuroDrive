@@ -7,8 +7,15 @@ import numpy as np
 import pytest
 
 from neurodrive.core.rng import make_rng
-from neurodrive.env.track import Track
-from neurodrive.env.world import Status, World, WorldConfig, time_limit_for
+from neurodrive.env.track import RoadSet, Track, load_tracks
+from neurodrive.env.world import (
+    WINDOW_HALF_SEGMENTS,
+    Status,
+    World,
+    WorldConfig,
+    WorldGroup,
+    time_limit_for,
+)
 
 TRACK_FILE = Path(__file__).resolve().parents[2] / "tracks" / "train_loop_01.json"
 
@@ -411,3 +418,101 @@ def test_stopped_cars_keep_their_last_place_and_earlier_arrays_are_not_changed(l
         assert world.last_ds[1] == 0.0
         assert {name: getattr(world, name)[1] for name in at_the_crash} == at_the_crash
     assert np.all(world.progress[[0, 2]] > moved)
+
+
+# ── several roads stepped as one group (limitation L7.6) ────────────────────────────────────
+
+GROUP_ROADS = ["training/train_gentle_01", "training/train_tight_02_mirror", "train_loop_01"]
+STATE = (
+    "progress",
+    "last_ds",
+    "_index",
+    "_s_prev",
+    "s",
+    "lateral_offset",
+    "road_heading",
+    "status",
+)
+
+
+def twin_worlds(roads, seed):
+    """Two identical sets of worlds, one per road, with different start counts and places."""
+    rng = make_rng(seed)
+    sets = ([], [])
+    for k, road in enumerate(roads):
+        n = 3 + 2 * k
+        s0, lateral = rng.uniform(0, road.length, n), rng.uniform(-3, 3, n)
+        speed = rng.uniform(0, 15, n)
+        for worlds in sets:
+            w = World(road, WorldConfig.for_track(road))
+            w.reset(s0=s0, lateral=lateral, speed=speed)
+            worlds.append(w)
+    return sets
+
+
+def assert_same_world(a: World, b: World) -> None:
+    assert a.step_count == b.step_count
+    for name in ("x", "y", "psi", "v", "alive"):
+        assert getattr(a.cars, name).tobytes() == getattr(b.cars, name).tobytes(), name
+    for name in STATE:
+        got, want = np.asarray(getattr(a, name)), np.asarray(getattr(b, name))
+        assert got.dtype == want.dtype and got.tobytes() == want.tobytes(), name
+    assert a._history.tobytes() == b._history.tobytes()
+
+
+@pytest.mark.slow
+def test_a_world_group_steps_every_world_exactly_as_it_steps_itself():
+    """Random actions drive cars into walls, stalls, finishes and time-outs on three roads; at
+    every step each grouped world equals its twin stepped alone, bit for bit, also after some
+    worlds have ended."""
+    roads = load_tracks(GROUP_ROADS, TRACK_FILE.parent)
+    alone, grouped = twin_worlds(roads, seed=5)
+    group = WorldGroup(grouped)
+    rng = make_rng(6)
+    endings = set()
+    while not all(w.done for w in alone):
+        active = [k for k, w in enumerate(alone) if not w.done]
+        steer = [rng.uniform(-0.3, 0.3, alone[k].n) for k in active]
+        throttle = [rng.uniform(-0.6, 1.0, alone[k].n) for k in active]
+        for t in throttle:
+            t[0] = -1.0  # the first car of every road brakes to a stall
+        for j, k in enumerate(active):
+            alone[k].step(steer[j], throttle[j])
+        group.step(active, steer, throttle)
+        for a, b in zip(alone, grouped, strict=True):
+            assert_same_world(a, b)
+        endings |= {int(x) for w in alone for x in w.status}
+    assert {Status.CRASHED, Status.STALLED} <= endings  # the drive reached several endings
+
+
+def test_a_road_set_projects_every_point_onto_its_own_road_as_that_road_does():
+    roads = load_tracks(GROUP_ROADS, TRACK_FILE.parent)
+    joined = RoadSet(roads, WINDOW_HALF_SEGMENTS)
+    rng = make_rng(9)
+    road = rng.integers(0, len(roads), 600)
+    near = np.array([rng.integers(0, len(roads[r].points)) for r in road])
+    here = np.array([roads[r].points[i] for r, i in zip(road, near, strict=True)])
+    here = here + rng.uniform(-4, 4, here.shape)
+    near = near + rng.integers(-3, 4, len(near))  # nearby, and below 0 or past the end too
+    got = joined.project_window(road, here, near)
+    for r, track in enumerate(roads):
+        on = road == r
+        want = track.project_window(here[on], near[on], WINDOW_HALF_SEGMENTS)
+        for field in ("s", "e", "heading", "index"):
+            assert getattr(got, field)[on].tobytes() == getattr(want, field).tobytes(), field
+
+
+def test_a_world_group_refuses_worlds_it_cannot_step_together(loop):
+    a, b = World(loop), World(loop, WorldConfig(stall_window=5.0))
+    a.reset(n=2)
+    with pytest.raises(ValueError, match="each reset"):
+        WorldGroup([a, b])
+    b.reset(n=2)
+    with pytest.raises(ValueError, match="share"):
+        WorldGroup([a, b])
+    c = World(loop)
+    c.reset(n=1)
+    group = WorldGroup([a, c])
+    group.step([0], [0.0], [1.0])
+    with pytest.raises(ValueError, match="same step count"):
+        group.step([0, 1], [0.0, 0.0], [1.0, 1.0])

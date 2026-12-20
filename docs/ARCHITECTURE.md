@@ -1568,6 +1568,14 @@ the network's lines have a drawing of their own that is not repainted. The serve
 perfectly even: about two waits per second last 62 ms instead of 31, because Windows' clock moves in
 15.6 ms steps.
 
+*As built (limitation L7.6, ADR-122, 2026-12-21):* a ray now searches two distance bands (walls it can
+meet within 20 m first, the rest only if it met none), and a generation on several roads casts every
+car's rays and steps every road's world in one batch instead of one per road. Pinned, median of 5,
+before → after: a late ten-road generation of S13's GA (1.5 million car-steps) 19.83 → **12.45 s**, a
+late one-road generation of S8a's GA 9.15 → **6.69 s**. Every result is bit-identical; S13's GA
+seed 20 trained again matched its stored run in every number. `scripts/time_road_generation.py`
+repeats the measurement on any GA run with saved generations.
+
 ## 10. Testing layers
 See `EXPERIMENT_PROTOCOL.md` §1 for the component verification table.
 - Unit tests for every maths function, against hand-computed values.

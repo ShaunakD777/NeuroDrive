@@ -43,7 +43,7 @@ Three project commands carry this out (`.claude/commands/`):
 | 4 Optimisers | 7 | 1 | ✅ 7 · tag `limitations-phase-4` |
 | 5 Exam and training tools | 12 | 4 | ✅ 11 · ◑ 1 (L5.6) · also cleared here: Phase 2's L2.1, Phase 1's L1.8 · tag `limitations-phase-5` |
 | 6 Imitation | 10 | 4 | ✅ 8 · ◑ 1 (L6.4) · ☐ 1 (L6.6) |
-| 7 Genetic algorithm | 8 | 2 | ☐ |
+| 7 Genetic algorithm | 8 | 1 | ✅ 1 · ☐ 7 |
 | 8 Imitation vs evolution | 3 | 1 | ☐ |
 | 9 Advanced evolution | 7 | 1 | ☐ |
 | 10 Reinforcement learning | 7 | 4 | ☐ |
@@ -169,11 +169,11 @@ Proposed study: S6b (what evolution is scored on).
 | ID | Task | Limitation it clears | From | Effect | Size | Status | Verified on / notes |
 |---|---|---|---|---|---|---|---|
 | L7.1 | Score each generation on fresh random starts, and on several roads | The same 10 starts can be learned by heart, and driving elsewhere gets worse | 7.2, 7.5, 7.9, S6, S7 | High | L | ☐ | Needs L5.1 |
-| L7.2 | A score that pays for real speed, not for hugging the inside | Progress is measured on the centreline, so the inside line is a shortcut; finish-only scores cannot rank finishers | 7.9, S6 | High | L | ☐ | L10.4 is its RL twin |
+| L7.2 | A score that pays for real speed, not for hugging the inside | Progress is measured on the centreline, so the inside line is a shortcut; finish-only scores cannot rank finishers | 7.9, S6 | Medium | M | ☐ | L10.4 is its RL twin. Effect High → Medium and size L → M (phase 7 Brief, 2026-12-20: inside drivers save about 2 % of distance but also drive about 11 % faster) |
 | L7.3 | Give S6's comparison arms 10 seeds | Those arms had 5, so many verdicts are "unclear" | 7.9, S6 | Medium | L | ☐ | The first S6 took about 4.5 h |
 | L7.4 | Nudge each weight in proportion to its size, and re-tune the defaults | One nudge size for all weights; S6 found stronger mutation helped | 7.4, 7.9 | Medium | L | ☐ | |
 | L7.5 | Compare selection pressures, and watch diversity | Tournament and rank selection were never matched; diversity collapsed within 6 generations | 7.3, 7.5 | Medium | L | ☐ | |
-| L7.6 | Make the world step faster | It is now a quarter of a generation's time | 7.0b, 7.2 | Low | M | ◑ | 2026-12-17, by 12.3: world step 1.7 times faster, worst-case generation 2.15 → 1.24 s; the sensors are now 66 % of a generation |
+| L7.6 | Make the world step faster | It is now a quarter of a generation's time | 7.0b, 7.2 | Low | M | ✅ | 2026-12-17, by 12.3: world step 1.7 times faster, worst-case generation 2.15 → 1.24 s. **Cleared 2026-12-21** (ADR-122): rays search two distance bands, and several roads are cast and stepped as one batch; a late ten-road generation of S13's GA 19.83 → 12.45 s (1.59 times, one core, median of 5), a one-road one of S8a's 9.15 → 6.69 s; every outcome equal to the stored one, and S13's GA seed 20 trained again matched its stored run in all 99,540 numbers |
 | L7.7 | Race a generation on any road | Only on the road it was trained on | 7.6 | Low | M | ☐ | |
 | L7.8 | Ancestry: load only what is needed; draw mutated biases | It reads every saved generation; changed biases are only counted | 7.8 | Low | S | ☐ | |
 

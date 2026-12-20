@@ -22,6 +22,7 @@ actions always give the same trajectories.
 """
 
 import math
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import IntEnum
 
@@ -30,7 +31,7 @@ from numpy.typing import ArrayLike, NDArray
 
 from neurodrive.core.rng import Rng
 from neurodrive.env.car import DEFAULT_PARAMS, DT, CarParams, CarState, step_cars
-from neurodrive.env.track import Track
+from neurodrive.env.track import RoadSet, Track
 
 Array = NDArray[np.float64]
 
@@ -310,3 +311,126 @@ class World:
         self.status = np.where(newly_ended, ended, self.status).astype(np.int8)
         self.cars = self.cars.with_alive(was_running & ~newly_ended)
         return ds
+
+
+class WorldGroup:
+    """Several worlds, each on its own road, stepped as one batch (limitation L7.6).
+
+    A GA generation on ten roads has ten worlds of 50 cars. Stepping them one by one pays the
+    fixed cost of every NumPy call ten times per step. :meth:`step` does what :meth:`World.step`
+    does, for the cars of several worlds at once: the physics in one call, the projection onto
+    each car's own road in one call (:class:`RoadSet`), and the endings with each world's own
+    time limit, loop length and crash offset per car. Then each world gets its own part of
+    every result back, so it can be read exactly as if it had stepped itself, and every number
+    is the same, bit for bit (the tests compare both on stored generations).
+
+    Every world must have been reset, and all must share the car parameters, the time step and
+    the stall and lap rules (only the time limit may differ, as it does between roads of
+    different lengths).
+    """
+
+    def __init__(self, worlds: Sequence[World]) -> None:
+        self.worlds = tuple(worlds)
+        if not self.worlds or not all(w.ready for w in self.worlds):
+            raise ValueError("need at least one world, each reset")
+        first = self.worlds[0]
+        for w in self.worlds:
+            same = (
+                w.params == first.params
+                and w.dt == first.dt
+                and w.stall_steps == first.stall_steps
+                and w.grace_steps == first.grace_steps
+                and w.config.stall_distance == first.config.stall_distance
+                and w.config.target_laps == first.config.target_laps
+            )
+            if not same:
+                raise ValueError("the worlds must share car parameters, time step and rules")
+        self.roads = RoadSet([w.track for w in self.worlds], WINDOW_HALF_SEGMENTS)
+
+    def step(
+        self, which: Sequence[int], steer: Sequence[ArrayLike], throttle: Sequence[ArrayLike]
+    ) -> None:
+        """Advance every running car of the worlds ``which`` by one time step.
+
+        ``steer[j]`` and ``throttle[j]`` are the actions of world ``which[j]``'s cars (a scalar
+        applies to all of them). The worlds must all be at the same step count. The steps are
+        those of :meth:`World.step`, on the joined cars.
+        """
+        worlds = [self.worlds[k] for k in which]
+        if not worlds:
+            return
+        count = worlds[0].step_count + 1
+        if any(w.step_count + 1 != count for w in worlds):
+            raise ValueError("the worlds stepped together must be at the same step count")
+        sizes = [w.n for w in worlds]
+        ends = np.cumsum(sizes)
+        parts = [slice(e - n, e) for e, n in zip(ends, sizes, strict=True)]
+        road = np.repeat(np.asarray(which, dtype=np.intp), sizes)
+
+        def join(get: Callable[[World], ArrayLike]) -> NDArray:
+            return np.concatenate([np.asarray(get(w)) for w in worlds])
+
+        cars = CarState(
+            join(lambda w: w.cars.x),
+            join(lambda w: w.cars.y),
+            join(lambda w: w.cars.psi),
+            join(lambda w: w.cars.v),
+            join(lambda w: w.cars.alive),
+        )
+        steer_all = np.concatenate(
+            [np.broadcast_to(np.asarray(a, float), (n,)) for a, n in zip(steer, sizes, strict=True)]
+        )
+        throttle_all = np.concatenate(
+            [
+                np.broadcast_to(np.asarray(a, float), (n,))
+                for a, n in zip(throttle, sizes, strict=True)
+            ]
+        )
+        first = worlds[0]
+        was_running = cars.alive
+        cars = step_cars(cars, steer_all, throttle_all, first.params, first.dt)
+
+        index, s_prev = join(lambda w: w._index), join(lambda w: w._s_prev)
+        lateral, heading = join(lambda w: w.lateral_offset), join(lambda w: w.road_heading)
+        length = self.roads.length[road]
+        moving = np.flatnonzero(was_running)
+        here = np.stack([cars.x[moving], cars.y[moving]], axis=1)
+        proj = self.roads.project_window(road[moving], here, index[moving])
+        ds = np.zeros(len(road))
+        ds[moving] = _wrap_ds(proj.s - s_prev[moving], length[moving])
+        progress = join(lambda w: w.progress) + ds
+        index = _updated(index, moving, proj.index)
+        s_prev = _updated(s_prev, moving, proj.s)
+        lateral = _updated(lateral, moving, proj.e)
+        heading = _updated(heading, moving, proj.heading)
+
+        rows = len(first._history)
+        for w, part in zip(worlds, parts, strict=True):
+            w._history[count % rows] = progress[part]
+        at = (count - min(count, first.stall_steps)) % rows
+        reference = join(lambda w: w._history[at])
+
+        limit = np.repeat([w.limit_steps for w in worlds], sizes)
+        crash = np.repeat([w.crash_offset for w in worlds], sizes)
+        ended = np.where(count >= limit, Status.TIMEOUT, Status.RUNNING).astype(np.int8)
+        if count >= first.grace_steps:
+            stalled = progress - reference < first.config.stall_distance
+            ended = np.where(stalled, Status.STALLED, ended)
+        laps = np.maximum(np.floor(progress / length), 0).astype(np.intp)
+        ended = np.where(laps >= first.config.target_laps, Status.FINISHED, ended)
+        ended = np.where(np.abs(lateral) > crash, Status.CRASHED, ended)
+
+        newly_ended = was_running & (ended != Status.RUNNING)
+        status = np.where(newly_ended, ended, join(lambda w: w.status)).astype(np.int8)
+        alive = was_running & ~newly_ended
+
+        for w, part in zip(worlds, parts, strict=True):
+            w.cars = CarState(cars.x[part], cars.y[part], cars.psi[part], cars.v[part], alive[part])
+            w.step_count = count
+            w.progress = progress[part]
+            w.last_ds = ds[part]
+            w._index = index[part]
+            w._s_prev = w.s = s_prev[part]
+            w.lateral_offset = lateral[part]
+            w.road_heading = heading[part]
+            w.status = status[part]

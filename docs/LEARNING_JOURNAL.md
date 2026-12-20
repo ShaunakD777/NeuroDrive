@@ -4165,3 +4165,23 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   clumsy driver acted like the rescues of S5e. Relabelling needs exactly the recorded readings back; the check of 1e-9
   makes sure the expert answers the same moments the network learns from.
 - Open question: would a second person's drives, relabelled, do as well? That belongs to L6.6.
+
+### 2026-12-21 — Limitation L7.6 — Make scoring a generation faster
+- Concept: a library call has a fixed cost before it touches any number, so ten small batches cost
+  almost ten times one large one; and a search for the nearest thing can stop early if it looks near
+  first. Both change only how much work is done, never a number.
+- Key equation(s) in words: a ray meets a straight wall at most once, at one distance t. If the
+  shortest hit among the walls that can be met within 20 m is itself within 20 m, no other wall can
+  be nearer, so the far walls need not be tested. Joining roads only renumbers walls and road
+  samples by an offset per road; every car is still computed by the same formula on the same inputs.
+- What we observed: a late generation of S13's ten-road GA (1,535,173 car-steps) went from 19.83 s
+  to 12.45 s on one core (1.59 times), and a late one-road generation of S8a's GA from 9.15 s to
+  6.69 s. Every outcome equals the stored one, and S13's GA seed 20 trained again from its config
+  matched the stored run in all 16 generations: 99,540 numbers and 3.1 MB of arrays, 0 differences.
+- Surprise or difficulty: fewer tests did not mean less time. Three bands cut the tests most but
+  were slower than two, because every band adds its own calls; and storing wall numbers in 4 bytes
+  saved memory but cost a second per generation, because NumPy converts them on every lookup.
+  Timings swing by 30 % between the processor's fast and slow cores, so every comparison was made
+  pinned to one core, old code and new one after the other.
+- Open question: the grids of ten roads now take 62 MB per process instead of 36 MB. Would a single
+  search that walks the cells along each ray (stopping at the first hit) be both smaller and faster?
