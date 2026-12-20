@@ -1588,7 +1588,7 @@ names in committed files. `meta.json` records the git commit and library version
 or host.
 
 **Safety net (layers):** `.gitignore` → pre-commit hooks (detect-secrets, private-key detection,
-large-file check) → CI gitleaks scan of the whole history on every push → GitHub secret scanning and push protection
+large-file check) → CI gitleaks scan of the whole history on every push (`.gitleaks.toml` lets through only the hashes detect-secrets writes into `.secrets.baseline`) → GitHub secret scanning and push protection
 (enabled in the repository settings where available).
 
 **Branches, commits and versions:**
