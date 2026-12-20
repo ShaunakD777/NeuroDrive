@@ -651,7 +651,12 @@ data/demos/<dataset_id>/
   from the `starts` stream of `make_rng(seed)`; default 10, seed 0; since the task 6.6 follow-up,
   ADR-050, `nd demo-record --start-lateral A --start-heading H` widens the two ranges, recorded in
   `starts.random_lateral_m` and `starts.random_heading_rad`); episodes are numbered exam
-  starts first. The same options give an identical dataset apart from `dataset_id`, `created_at`
+  starts first. Since limitation L6.1a (ADR-120) the random starts can begin too fast and their
+  drives can be short: `--start-overspeed X` starts each at min(30, v_plan + u·X) m/s (v_plan the
+  first expert's planned speed there, whoever drives; u uniform on [0, 1), drawn after the road's
+  other draws) and `--cut-after T` keeps at most round(T / dt) steps, status `truncated` for a car
+  still driving; recorded in `starts.random_overspeed_mps` and `starts.random_cut_s`, which are
+  absent when not used. The same options give an identical dataset apart from `dataset_id`, `created_at`
   and provenance.
 - **Teacher `live` (limitation L1.8, ADR-115):** a drive saved from the live view after it was
   driven (`save_drive`, §7), whoever drove; `demos.live_dataset` builds it. Its name stays `live`

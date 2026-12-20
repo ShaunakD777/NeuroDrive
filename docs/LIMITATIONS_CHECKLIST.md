@@ -42,7 +42,7 @@ Three project commands carry this out (`.claude/commands/`):
 | 3 Backpropagation | 4 | 0 | ✅ 4 · tag `limitations-phase-3` |
 | 4 Optimisers | 7 | 1 | ✅ 7 · tag `limitations-phase-4` |
 | 5 Exam and training tools | 12 | 4 | ✅ 11 · ◑ 1 (L5.6) · also cleared here: Phase 2's L2.1, Phase 1's L1.8 · tag `limitations-phase-5` |
-| 6 Imitation | 9 | 3 | ☐ |
+| 6 Imitation | 10 | 4 | ✅ 1 · ☐ 9 |
 | 7 Genetic algorithm | 8 | 2 | ☐ |
 | 8 Imitation vs evolution | 3 | 1 | ☐ |
 | 9 Advanced evolution | 7 | 1 | ☐ |
@@ -147,9 +147,12 @@ Proposed study: S3b (optimisers, continued).
 
 Proposed studies: S5e (what the teacher shows) and S5f (when to stop, and DAgger). (Renamed 2026-12-19 from S5d and S5e: limitation L5.3's study took the name S5d.)
 
+> 2026-12-20, by the user's decisions on the phase Brief (local task notes): L6.1 is split into L6.1a (the recorder) and L6.1b (study S5e). Further studies: S5g (L6.4), S5h (L6.5), S5i (L6.7, L6.6). Order: L6.1a → L6.8 → L6.9 → L6.2 → L6.4 → L6.1b → L6.3 → L6.5 → L6.7 → L6.6.
+
 | ID | Task | Limitation it clears | From | Effect | Size | Status | Verified on / notes |
 |---|---|---|---|---|---|---|---|
-| L6.1 | Demonstrations from tight roads, wide starts and higher speeds | The expert's data never steers beyond 0.29 of full lock; one dataset, one track | 6.1a, 6.4, 6.5, S5a, S5b, S7 | High | L | ☐ | Needs L5.1; datasets from different tracks cannot be joined today |
+| L6.1a | Short recovery drives for the recorder: wide starts, higher start speeds, a cut after a few seconds | The expert can only be recorded from rest and over whole laps, so its data hardly ever steers beyond 0.29 of full lock | 6.1a, 6.5, S5b | High | M | ✅ | 2026-12-20: cleared. `nd demo-record --start-overspeed X` (random starts up to X m/s above the expert's planned speed, at most 30) and `--cut-after T` (random drives cut after T s, status `truncated`), for the experts and network teachers; the exam-like starts stay whole laps; no dataset version change (ADR-120). Proof: (1) the same command twice gives the same `dataset.npz`, for both recipes; (2) the stored default, wide and S13 datasets recorded again are byte-identical, metadata included apart from name, time and commit; (3) whole laps plus 380 two-second drives from rest (±3 m, ±20°) on the 10 training roads: 5.54 % of the file's frames beyond 0.29, median of seeds 0–4 (4.64–6.09 %; S13's dataset 0.01 %). Starts up to 8 m/s too fast give only 0.75 %, but 3.1 % of their short-drive frames brake harder than any whole lap does; the expert crashes in 13–18 % of them (kept). The cut is 2 s, not the 5 s first approved (at most 2.4 %), by the user's decision. Three planted bugs fail 3, 2 and 2 tests; a 2-epoch imitation run trained on one; the Datasets tab shows both; suite 3,473 passed, 1 skipped. Commit `limitation L6.1a: ...` |
+| L6.1b | Study S5e: what should the teacher show? | Nobody tested other demonstrations: tight roads, wide starts, higher speeds | 6.1a, 6.4, 6.5, S5a, S5b, S7, S13, S5d | High | L | ☐ | Needs L6.1a |
 | L6.2 | Test "stop a few epochs after the first lap" on fresh seeds | The best stopping point was found after seeing the results | 6.4, 8.4, S7 | High | M | ☐ | Needs L5.2 |
 | L6.3 | Compare DAgger with cloning, round by round, at equal training | S7 mostly read DAgger as plain cloning, so it was hardly tested; in S12, 7 of its 10 networks come from round 1 | 6.6, 6.7, 8.2, 12.2, S7, S12 | High | L | ☐ | Includes equal gradient steps |
 | L6.4 | Find why driving collapses while the loss falls, in every seed | The cause was shown in one inspected case | 6.4, S5a | Medium | M | ☐ | Also tests weight decay (L4.2) |

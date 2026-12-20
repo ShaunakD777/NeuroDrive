@@ -32,6 +32,9 @@ def test_refusals_create_nothing(tmp_path):
         (["--track", "nowhere"], "unknown track"),
         (["--teacher", "keyboard"], "task 6.1b"),
         (["--random-starts", "-1"], "random_starts must be 0 or more"),
+        (["--start-overspeed", "-1"], "extra start speed must be 0 or more"),
+        (["--cut-after", "0"], "at least one step"),
+        (["--starts-from", "expert-a", "--cut-after", "2"], "do not go with --starts-from"),
     ):
         result = runner.invoke(app, ["demo-record", *args, "--out-dir", str(tmp_path)])
         assert result.exit_code == 2, args
@@ -56,3 +59,19 @@ def test_records_a_racing_expert_from_another_datasets_starts(tmp_path):
     assert b.n_frames < a.n_frames  # the same starts, the faster driver
     refused = runner.invoke(app, ["demo-record", "--teacher", "racer", *out])
     assert refused.exit_code == 2 and "racing_expert_full" in refused.output
+
+
+@pytest.mark.slow
+def test_records_short_recovery_drives(tmp_path):
+    """Limitation L6.1a (ADR-120): whole laps from the exam's starts plus cut, too fast drives."""
+    args = ["demo-record", "--random-starts", "30", "--start-lateral", "3", "--start-heading"]
+    args += ["0.35", "--start-overspeed", "8", "--cut-after", "2", "--tag", "r"]
+    result = runner.invoke(app, [*args, "--out-dir", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    (folder,) = list(tmp_path.iterdir())
+    episodes = DemoDataset.load(folder).meta["episodes"]
+    assert [e["status"] for e in episodes[:10]] == ["finished"] * 10
+    assert {e["status"] for e in episodes[10:]} == {"truncated", "crashed"}
+    assert max(e["frames"] for e in episodes[10:]) == 60
+    cut = sum(e["status"] == "truncated" for e in episodes)
+    assert f"{cut} truncated" in result.stdout

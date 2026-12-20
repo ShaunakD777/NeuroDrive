@@ -4042,3 +4042,17 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Open questions: L5.6's 30 frames a second with all three views open (LV.4); why imitation gets
   worse on ten roads; why a racing line is harder to copy; hybrids and robustness (S10, S12) on
   several roads.
+
+### 2026-12-20 — Limitation L6.1a — Short recovery drives for the demonstration recorder
+- Concept: a recovery demonstration, a short drive that starts in trouble and shows the way out. What
+  a dataset teaches depends on how much of it shows the rescue, not only on whether one is in it.
+- Key equation(s) in words: start speed = the expert's planned speed there + a random share of X, at
+  most the car's top speed; frames kept = the cut in seconds x 30.
+- What we observed: cut after 5 s, rescues from ±3 m and ±20° put 2.4 % of a half-and-half dataset
+  beyond 0.29 of steering; cut after 2 s, 5.5 % (S13's dataset: 0.01 %). Old commands still give
+  their old files byte for byte.
+- Surprise or difficulty: cars started too fast steer *less* (0.75 % beyond 0.29), because the expert
+  looks further ahead at speed. They teach braking instead. The expert itself crashes in about one in
+  six of them.
+- Open question: which of the two lessons, hard steering or hard braking, is the one a clone lacks on
+  new roads? Study S5e (L6.1b) tests it.

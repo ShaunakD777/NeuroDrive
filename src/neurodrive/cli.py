@@ -613,6 +613,16 @@ def demo_record(
     start_heading: float = typer.Option(
         0.1, help="Random starts are turned by up to this many radians (default 0.1)."
     ),
+    start_overspeed: float | None = typer.Option(
+        None,
+        help="Random starts begin at the expert's planned speed there plus up to this many m/s, "
+        "at most the car's top speed (default: at rest; limitation L6.1a).",
+    ),
+    cut_after: float | None = typer.Option(
+        None,
+        help="Random drives are cut after this many seconds (default: whole drives; the exam's "
+        "starts always drive to their end).",
+    ),
     starts_from: str | None = typer.Option(
         None,
         help="A dataset id or <teacher>-<tag>: the expert drives from the starts that dataset "
@@ -678,6 +688,8 @@ def demo_record(
             raise ValueError("give either --track (one road) or --tracks (several), not both")
         if match_frames and starts_from is None:
             raise ValueError("--match-frames needs --starts-from")
+        if starts_from is not None and (start_overspeed is not None or cut_after is not None):
+            raise ValueError("--start-overspeed and --cut-after do not go with --starts-from")
         if starts_from is not None:
             source = DemoDataset.load(find_dataset(out_dir, starts_from))
             if track is None and tracks is None:  # the source's own roads
@@ -700,6 +712,8 @@ def demo_record(
                 "target_laps": EXAM_V1.target_laps,
                 "random_lateral_m": start_lateral,
                 "random_heading_rad": start_heading,
+                "random_overspeed_mps": start_overspeed,
+                "random_cut_s": cut_after,
             }
             roads = named_roads()
             if run is not None:
