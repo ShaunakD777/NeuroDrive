@@ -4056,3 +4056,16 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   six of them.
 - Open question: which of the two lessons, hard steering or hard braking, is the one a clone lacks on
   new roads? Study S5e (L6.1b) tests it.
+
+### 2026-12-20 — Limitation L6.8 — Keep the database right after a DAgger run
+- Concept: a mirror, a second copy of data, is right only if it is updated after the *last* change to
+  the master copy. Two steps that are each correct can still be wrong in their order.
+- Key equation(s) in words: none. The order is: end the run, copy it, save the collected frames, note
+  their dataset's name in the folder, and now copy the run once more.
+- What we observed: before the fix every DAgger run of two or more rounds left one differing row; now
+  a trained run, a 3-seed sweep and a run killed after round 4 and resumed leave none. The extra copy
+  takes about 0.04 s for a 10-round run.
+- Surprise or difficulty: none in the fix. The bug was reported four times, from task 7.9 on, and hidden
+  each time by a rebuild, because no test ever asked the database after a DAgger run.
+- Open question: a run killed in the moment between its end and the saving of its dataset counts as
+  completed and cannot be resumed, so its collected frames are lost. Is that worth closing?

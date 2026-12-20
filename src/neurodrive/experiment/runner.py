@@ -717,6 +717,10 @@ def save_dagger_dataset(
     """Save the frames a DAgger run collected as a dataset v1 (teacher kind ``dagger``) in
     ``datasets_dir``, tagged with the run's tag, and name it in ``meta.json`` as
     ``dagger_dataset`` (ADR-049, D4A). Returns its id, or None when nothing was collected.
+
+    The name is written after the run has ended, so after :func:`run`'s or :func:`resume`'s last
+    database write; the run is therefore copied into the database mirror once more, as after
+    ``nd exam`` (limitation L6.8).
     """
     dataset = collected_dataset(learner)
     if dataset is None:
@@ -724,6 +728,9 @@ def save_dagger_dataset(
     provenance = {**_git_info(), "dagger_run": store.path.name}
     folder = save_dataset(dataset, datasets_dir, store.read_config()["tag"], provenance)
     store.update_meta(dagger_dataset=folder.name)
+    mirror = _mirror_of(store)
+    mirror.sync_run(store)
+    mirror.close()
     return folder.name
 
 
