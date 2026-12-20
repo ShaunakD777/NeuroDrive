@@ -13,10 +13,12 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from neurodrive.env.track import Track
 from neurodrive.experiment.config import load_config
 from neurodrive.experiment.db import check
 from neurodrive.experiment.runner import train_random_search_run, train_toy_run
 from neurodrive.experiment.store import STOP_FILE, RunStore
+from neurodrive.learn.supervised.demos import dataset_sha256, record_expert, save_dataset
 from neurodrive.server.app import create_app
 from neurodrive.server.runs_watch import Launcher
 
@@ -335,6 +337,75 @@ def test_ws_runs_sends_exam_cards_and_refuses_bad_commands(client, runs):
                 assert problem in answer["message"], answer
 
     within(300, body)
+
+
+# ── the server's datasets folder (limitation L6.9) ─────────────────────────────────────────────
+
+
+@pytest.fixture
+def other_demos(tmp_path) -> Path:
+    """A datasets folder of the server's own, beside the runs folder's parent, holding one small
+    expert dataset whose tag ``only_here`` no other folder has."""
+    folder = tmp_path / "elsewhere" / "demos"
+    track = Track.from_json(CONFIGS.parent / "tracks" / "train_loop_01.json")
+    demo = record_expert(
+        track, start_fractions=(0.0, 0.5), lateral_offsets=(0.0,), random_starts=2, seed=0
+    )
+    save_dataset(demo, folder, tag="only_here")
+    return folder
+
+
+@pytest.mark.slow
+def test_launched_runs_use_the_servers_datasets_folder(runs, configs, other_demos, tmp_path):
+    """A clone, a DAgger run and a sweep launched from a server with its own datasets folder learn
+    from the dataset that exists only there; DAgger saves its collected frames there too."""
+    for name in ("imitation", "dagger"):
+        text = (CONFIGS / f"{name}.yaml").read_text(encoding="utf-8")
+        text = text.replace("dataset: expert-default", "dataset: expert-only_here")
+        text = text.replace("exams: true", "exams: false")  # the exam is not what is tested here
+        (configs / f"{name}.yaml").write_text(text, encoding="utf-8")
+    (dataset,) = other_demos.iterdir()
+    checksum = dataset_sha256(dataset)
+    app = create_app(runs_dir=runs, configs_dir=configs, datasets_dir=other_demos)
+    with TestClient(app) as client:
+        client.app_runs_dir = runs
+        (shown,) = client.get("/api/datasets").json()["datasets"]
+        assert shown["dataset_id"] == dataset.name  # the page shows what the runs will use
+
+        def body() -> None:
+            clone = launch(client, config="imitation.yaml", epochs=1, tag="clone")
+            sweep = launch(client, config="imitation.yaml", epochs=1, tag="sw", seeds="3")
+            dagger = launch(client, config="dagger.yaml", units=2, tag="rounds")
+            for store in (clone, sweep, dagger):
+                wait_until(lambda store=store: finished(store), what=store.path.name)
+                assert store.read_meta()["status"] == "completed"
+                data = store.read_config()["data"]
+                assert (data["dataset"], data["sha256"]) == (dataset.name, checksum)
+            wait_until(lambda: "dagger_dataset" in dagger.read_meta(), 30, "the saved frames")
+            collected = dagger.read_meta()["dagger_dataset"]
+            assert {p.name for p in other_demos.iterdir()} == {dataset.name, collected}
+
+        within(300, body)
+    for log in (runs / ".launches").glob("*.log"):
+        assert str(tmp_path) not in log.read_text(encoding="utf-8")  # no absolute path
+
+
+def test_the_datasets_folder_is_named_from_the_runs_folders_parent(tmp_path, monkeypatch):
+    def named(datasets: Path | None) -> str | None:
+        return Launcher(tmp_path / "work" / "runs", tmp_path, datasets_dir=datasets).datasets_arg
+
+    assert named(None) is None  # nd train then uses its own default
+    assert named(tmp_path / "work" / "data" / "demos") == "data/demos"
+    assert named(tmp_path / "work" / "other") == "other"
+    assert named(tmp_path / "elsewhere" / "demos") == "../elsewhere/demos"
+    monkeypatch.chdir(tmp_path)  # a relative folder is meant from where the server started
+    assert named(Path("elsewhere")) == "../elsewhere"
+
+    def other_drive(*_args):
+        raise ValueError("path is on mount 'C:', start on mount 'D:'")
+
+    monkeypatch.setattr("neurodrive.server.runs_watch.os.path.relpath", other_drive)
+    assert named(tmp_path / "demos") == (tmp_path / "demos").resolve().as_posix()
 
 
 # ── stopping ───────────────────────────────────────────────────────────────────────────────────

@@ -10,6 +10,9 @@ Brief on 2026-12-19, approved by the user on the same day, and committed here wi
 
 *Status: predictions written 2026-12-19; runs 2026-12-19; results below (done).*
 
+> 2026-12-20: [S5e](S5e.md) (limitation L6.1b) repeated the racing expert's lesson on ten roads: its copy is
+> clearly worse there too (Q 0.18 instead of 0.68). Rescues shown by the first expert help instead.
+
 ## Question and predictions
 
 **Question.** Does a faster teacher give a faster student, a worse one, or both? A better driver is

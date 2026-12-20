@@ -4042,3 +4042,126 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Open questions: L5.6's 30 frames a second with all three views open (LV.4); why imitation gets
   worse on ten roads; why a racing line is harder to copy; hybrids and robustness (S10, S12) on
   several roads.
+
+### 2026-12-20 — Limitation L6.1a — Short recovery drives for the demonstration recorder
+- Concept: a recovery demonstration, a short drive that starts in trouble and shows the way out. What
+  a dataset teaches depends on how much of it shows the rescue, not only on whether one is in it.
+- Key equation(s) in words: start speed = the expert's planned speed there + a random share of X, at
+  most the car's top speed; frames kept = the cut in seconds x 30.
+- What we observed: cut after 5 s, rescues from ±3 m and ±20° put 2.4 % of a half-and-half dataset
+  beyond 0.29 of steering; cut after 2 s, 5.5 % (S13's dataset: 0.01 %). Old commands still give
+  their old files byte for byte.
+- Surprise or difficulty: cars started too fast steer *less* (0.75 % beyond 0.29), because the expert
+  looks further ahead at speed. They teach braking instead. The expert itself crashes in about one in
+  six of them.
+- Open question: which of the two lessons, hard steering or hard braking, is the one a clone lacks on
+  new roads? Study S5e (L6.1b) tests it.
+
+### 2026-12-20 — Limitation L6.8 — Keep the database right after a DAgger run
+- Concept: a mirror, a second copy of data, is right only if it is updated after the *last* change to
+  the master copy. Two steps that are each correct can still be wrong in their order.
+- Key equation(s) in words: none. The order is: end the run, copy it, save the collected frames, note
+  their dataset's name in the folder, and now copy the run once more.
+- What we observed: before the fix every DAgger run of two or more rounds left one differing row; now
+  a trained run, a 3-seed sweep and a run killed after round 4 and resumed leave none. The extra copy
+  takes about 0.04 s for a 10-round run.
+- Surprise or difficulty: none in the fix. The bug was reported four times, from task 7.9 on, and hidden
+  each time by a rebuild, because no test ever asked the database after a DAgger run.
+- Open question: a run killed in the moment between its end and the saving of its dataset counts as
+  completed and cannot be resumed, so its collected frames are lost. Is that worth closing?
+
+### 2026-12-20 — Limitation L6.9 — Browser test for an imitation run; other dataset folders in the app
+- Concept: a process knows only what its command tells it. The server showed the datasets of one
+  folder and started runs that looked in another.
+- Key equation(s) in words: none. The folder is named as the way from the process's working folder:
+  runs in `work/runs`, datasets in `elsewhere/demos`, so the process is told `../elsewhere/demos`.
+- What we observed: before the fix, a launch on a dataset only the server's folder held ended with "no
+  dataset". Now the clone, the sweep and the DAgger run pin that very dataset by checksum. The tiny
+  test clone laps the training loop after one epoch, and its held-out finishes go 0, 50, 75 % over
+  its three epochs.
+- Surprise or difficulty: the tour test had always passed here, because this machine holds Study S7's
+  runs. Only a fresh copy of the project could show the gap, so the proof was run on one.
+- Open question: a run does not note which folder its dataset came from, so `nd resume` needs
+  `--datasets-dir` again. Should the run folder remember it?
+
+### 2026-12-20 — Limitation L6.2 — Test "stop a few epochs after the first lap" on fresh seeds
+- Concept: a rule made by looking at results is an idea, not evidence. It becomes evidence only when it
+  is written down first and then tested on runs it was not made from.
+- Key equation(s) in words: gain of a seed = average progress of the network two epochs after the first
+  lap, minus that of the network another rule keeps from the same run.
+- What we observed: two more epochs help (+0.075, 17 of 20 seeds), training to epoch 100 ruins the driver
+  (the rule is +0.318 better, 20 of 20), and choosing on validation roads is clearly better still (by
+  0.130). Most of the gain is on tight roads; the median run solves the gentle ones at its first lap.
+- Surprise or difficulty: the best epoch is not close to the first lap. The validation rule picks a
+  median 8 epochs after it, anywhere from 1 to 27. In the inspected failure, both networks steer about
+  half as much as the expert in a bend tighter than the training loop's; the earlier one survived only
+  because it came in further inside.
+- Open question: would waiting about 10 epochs be as good as validation roads? That number comes from
+  these runs, so it needs its own fresh seeds.
+
+### 2026-12-20 — Limitation L6.4 — Why driving collapses while the loss falls
+- Concept: a swap test changes one part and keeps the rest, so it can find a cause. But a test must first
+  be tried on cases known to be good; otherwise nobody knows what failing it means.
+- Key equation(s) in words: late score of a run = the mean of its average progress on the validation roads
+  over epochs 51 to 300; gain of a remedy = its late score minus that of the same seed without it.
+- What we observed: of 19 collapsed networks, 11 lap again with the early throttle, 6 steer wrongly even
+  beside the expert's throttle, and 2 fail only as a pair. 81 % of the failed drives came faster than the
+  expert ever was there; the early network did so in 28 %. Weight decay 0.1 and a falling rate lift the
+  late score by 0.21 and 0.24; decay 1 stops the learning.
+- Surprise or difficulty: the planned swap blamed the late throttle in all 20 seeds, even in the one that
+  still laps. The control showed that 43 of 44 healthy late throttles fail the same swap. Beside the
+  expert's steering every late throttle laps. And the two remedies were no better than a run without
+  them read at the same loss: they mostly stop the training early.
+- Open question: would a clone that also sees the expert's corrections from beside the path keep driving
+  while its loss falls? Study S5e (L6.1b) can look at that.
+
+### 2026-12-20 — Limitation L6.1b — What should the teacher show?
+- Concept: a copy knows what to do only where its teacher has been. A teacher who is never in trouble
+  leaves a gap in the lesson, and the gap can be filled by placing the teacher in trouble on purpose.
+- Key equation(s) in words: gain of a lesson = the median, over ten seeds, of the average progress with the
+  new lesson minus that of the same seed with the old one.
+- What we observed: with the same number of frames, 380 two-second rescues instead of ten ordinary drives lift
+  the score on unseen tight roads from 0.36 to 0.96, in all ten seeds, close to DAgger's 1.00. Wide starts
+  give a high peak that later collapses; too-fast starts give a lower peak that lasts; half of each gives
+  both. More tight roads and a network three times as large did not clearly help.
+- Surprise or difficulty: the prediction that the best lesson would stay clearly below DAgger failed. And the
+  racing expert, the better driver, makes by far the worst copy (0.18 instead of 0.68). Its replayed failure
+  is a car that stands in front of a bend and keeps braking for ever.
+- Open question: is it the rescue, or only the 380 different starting places? A lesson of short drives
+  without any trouble would tell.
+
+### 2026-12-21 — Limitation L6.3 — Compare DAgger with cloning, round by round, at equal training
+- Concept: a fair control gives the rival everything except the one thing under test. Only then does the
+  difference belong to that thing.
+- Key equation(s) in words: gradient steps of a training = epochs × (training frames ÷ 256, rounded up), added up
+  over DAgger's rounds, because its data grows.
+- What we observed: on ten roads a clone with the same steps and no fewer labels still falls 0.19 short of DAgger, in
+  all ten seeds. The clones collapse after their first epochs; DAgger climbs to 1.00 and stays there.
+- Surprise or difficulty: on one road the clones clearly win. Their best networks appear in the first 20 epochs,
+  inside DAgger's 30-epoch first round, where DAgger is never read.
+- Open question: would DAgger with short rounds also win on one road?
+
+### 2026-12-21 — Limitation L6.5 — Clones that start moving, and the +30° weakness
+- Concept: the mirror test. Change the road's side and keep the network; what stays on its side is the network's.
+- Key equation(s) in words: the network's part = half the sum of the gaps on the road and on its mirror image; the
+  road's part = half their difference.
+- What we observed: clones finish more starts when they are already moving (+0.131 at 15 m/s). Their usual failure is not
+  a crash but a car that stands and brakes for ever. Turned 30° left at rest, the one-road clone answers −0.56 on the
+  throttle and stays put in 89 % of the starts, on the mirror image too.
+- Surprise or difficulty: two. The prediction about speed was wrong in direction. And I had blamed the steering, which is
+  equally strong on both sides; the fault sits in the other output.
+- Open question: would a one-road lesson with its left-right throttle difference removed lose the weakness? That would
+  test the last link.
+
+### 2026-12-21 — Limitation L6.7 — Let the expert relabel your own drives
+- Concept: relabelling. Keep the moments one driver reached and replace that driver's answers with a teacher's; it splits
+  "where the driver went" from "what the driver did there". It is one round of DAgger with someone else at the wheel.
+- Key equation(s) in words: the new label is the expert's answer in the recorded state, limited to [−1, 1]; for the
+  throttle 0.5 × (planned speed − speed). At 18.7 m/s where it plans 12.7: 0.5 × (−6) = −3, limited to −1, full braking.
+- What we observed: the same 33,812 states with the expert's answers give clones that lap the loop in 10 of 10 seeds
+  (the person's: 0) and score 0.69 on the test roads instead of 0.16. They stay good for all 300 epochs, while the
+  expert's own clones collapse after 50.
+- Surprise or difficulty: the person's line cost almost nothing (0.69 against 0.82, not clear). And the wandering of a
+  clumsy driver acted like the rescues of S5e. Relabelling needs exactly the recorded readings back; the check of 1e-9
+  makes sure the expert answers the same moments the network learns from.
+- Open question: would a second person's drives, relabelled, do as well? That belongs to L6.6.

@@ -613,6 +613,16 @@ def demo_record(
     start_heading: float = typer.Option(
         0.1, help="Random starts are turned by up to this many radians (default 0.1)."
     ),
+    start_overspeed: float | None = typer.Option(
+        None,
+        help="Random starts begin at the expert's planned speed there plus up to this many m/s, "
+        "at most the car's top speed (default: at rest; limitation L6.1a).",
+    ),
+    cut_after: float | None = typer.Option(
+        None,
+        help="Random drives are cut after this many seconds (default: whole drives; the exam's "
+        "starts always drive to their end).",
+    ),
     starts_from: str | None = typer.Option(
         None,
         help="A dataset id or <teacher>-<tag>: the expert drives from the starts that dataset "
@@ -678,6 +688,8 @@ def demo_record(
             raise ValueError("give either --track (one road) or --tracks (several), not both")
         if match_frames and starts_from is None:
             raise ValueError("--match-frames needs --starts-from")
+        if starts_from is not None and (start_overspeed is not None or cut_after is not None):
+            raise ValueError("--start-overspeed and --cut-after do not go with --starts-from")
         if starts_from is not None:
             source = DemoDataset.load(find_dataset(out_dir, starts_from))
             if track is None and tracks is None:  # the source's own roads
@@ -700,6 +712,8 @@ def demo_record(
                 "target_laps": EXAM_V1.target_laps,
                 "random_lateral_m": start_lateral,
                 "random_heading_rad": start_heading,
+                "random_overspeed_mps": start_overspeed,
+                "random_cut_s": cut_after,
             }
             roads = named_roads()
             if run is not None:
@@ -774,6 +788,50 @@ def demo_merge(
     typer.echo(
         f"frames: {merged.n_frames:,} from {len(merged.meta['episodes'])} episodes "
         f"of {len(sources)} datasets"
+    )
+
+
+@app.command("demo-relabel")
+def demo_relabel(
+    dataset: Annotated[
+        str, typer.Argument(help="Dataset id, or <teacher>-<tag> for the newest such dataset.")
+    ],
+    expert: str = typer.Option(
+        "expert", help="Who answers: expert, racing_expert or racing_expert_full."
+    ),
+    tag: str | None = typer.Option(None, help="Label in the new folder's name (default: same)."),
+    datasets_dir: str = typer.Option("data/demos", help="Folder holding the datasets."),
+) -> None:
+    """Replace a dataset's labels by a scripted expert's answers to the same states, as a new
+    dataset <time>-relabelled-<tag> (the source is left as it is)."""
+    from neurodrive.env.experts import EXPERTS
+    from neurodrive.env.track import Track
+    from neurodrive.experiment.store import _git_info
+    from neurodrive.learn.supervised.demos import (
+        DemoDataset,
+        find_dataset,
+        relabel_dataset,
+        road_file,
+        save_dataset,
+    )
+
+    if expert not in EXPERTS:
+        typer.echo(f"unknown expert {expert!r}; one of: {', '.join(EXPERTS)}", err=True)
+        raise typer.Exit(code=2)
+    try:
+        source = DemoDataset.load(find_dataset(datasets_dir, dataset))
+        roads = [Track.from_json(road_file(name)) for name in source.roads]
+        made = relabel_dataset(roads, source, EXPERTS[expert])
+        name = tag or source.meta.get("tag", "default")
+        folder = save_dataset(made, datasets_dir, name, provenance=_git_info())
+    except (ValueError, FileNotFoundError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=2) from None
+    far = abs(made.label - source.label).mean(axis=0)
+    typer.echo(f"dataset folder: {folder.as_posix()}")
+    typer.echo(
+        f"frames: {made.n_frames:,}, every sensor reading as recorded; mean change of the labels: "
+        f"steer {far[0]:.3f}, throttle {far[1]:.3f}"
     )
 
 

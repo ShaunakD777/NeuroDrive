@@ -74,7 +74,8 @@ def create_app(
 ) -> FastAPI:
     """Build the app. A function, so each test can get a fresh one (and its own folders).
 
-    ``launcher`` replaces the default one (``configs_dir``, at most 4 runs at once), for tests.
+    ``launcher`` replaces the default one (``configs_dir``, at most 4 runs at once, demonstrations
+    from ``datasets_dir``), for tests.
     """
     app = FastAPI(title="NeuroDrive", version=__version__)
     tracks = TrackLibrary(DEFAULT_TRACKS_DIR if tracks_dir is None else tracks_dir)
@@ -82,7 +83,7 @@ def create_app(
     datasets = DatasetLibrary(DEFAULT_DATASETS_DIR if datasets_dir is None else datasets_dir)
     if launcher is None:
         configs = DEFAULT_CONFIGS_DIR if configs_dir is None else configs_dir
-        launcher = Launcher(runs.runs_dir, configs)
+        launcher = Launcher(runs.runs_dir, configs, datasets_dir=datasets.datasets_dir)
     hub = RunsHub(RunsWatcher(runs.runs_dir, launcher))
 
     @app.get("/api/health")

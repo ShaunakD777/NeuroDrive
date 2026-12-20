@@ -519,7 +519,7 @@ runs/<YYYYMMDD-HHMMSS>-<method>-<tag>/
 Mirror: `runs/neurodrive.db` (ADR-007). Folders are the master copy; the database can always be
 rebuilt from them with `nd db rebuild`. All of `runs/` is git-ignored.
 
-*Mirror db v1 (task 5.5b, ADR-038), as built (`experiment/db.py`):* `<runs dir>/neurodrive.db`, SQLite in WAL mode (`synchronous=NORMAL`, 5 s busy timeout), schema version in `PRAGMA user_version` (1). Tables (key columns first): `runs` (run_id; meta fields as columns: run_version, method, tag, status, stop_reason, started_at, ended_at, seed, sweep, git_commit, git_dirty, budget (JSON), exams, exam_wall_clock_s, resumes; plus the whole config and meta as JSON), `metrics` (run_id, unit, name → value; one row per value of a metrics line, booleans 0/1, a list `x` as `x[0]`, `x[1]`, …), `checkpoints` (run_id, unit → layer_sizes, n_parameters, `weights` = the `.npz` file's bytes), `exams` (run_id, unit → exam_version, env_steps, policy, training and held-out completion rate, crash rate and median progress, both summaries as JSON), `exam_episodes` (run_id, unit, track, start_index → split, start and every episode metric). The runner writes the folder first and then, per unit, one transaction with that unit's rows (`Mirror.add_unit`); on start and resume it re-copies the run from its folder (`Mirror.sync_run`). A mirror that cannot be written warns once and stops for that run; the run goes on. Mirror time is kept out of the training clock. `nd db check` builds a copy from the folders in memory and lists differences per table and run (exit 1). No `studies` table yet (5.10). Since limitation L5.9 (ADR-119) `check` compares one run folder at a time, and `nd clean` (`experiment/clean.py`) deletes what the browser tests, failed runs, old launch logs and `.repro/` left behind, with the deleted runs' rows; it never touches a study's run, anything a kept run or dataset names, or a study cache, and only lists without `--yes`.
+*Mirror db v1 (task 5.5b, ADR-038), as built (`experiment/db.py`):* `<runs dir>/neurodrive.db`, SQLite in WAL mode (`synchronous=NORMAL`, 5 s busy timeout), schema version in `PRAGMA user_version` (1). Tables (key columns first): `runs` (run_id; meta fields as columns: run_version, method, tag, status, stop_reason, started_at, ended_at, seed, sweep, git_commit, git_dirty, budget (JSON), exams, exam_wall_clock_s, resumes; plus the whole config and meta as JSON), `metrics` (run_id, unit, name → value; one row per value of a metrics line, booleans 0/1, a list `x` as `x[0]`, `x[1]`, …), `checkpoints` (run_id, unit → layer_sizes, n_parameters, `weights` = the `.npz` file's bytes), `exams` (run_id, unit → exam_version, env_steps, policy, training and held-out completion rate, crash rate and median progress, both summaries as JSON), `exam_episodes` (run_id, unit, track, start_index → split, start and every episode metric). The runner writes the folder first and then, per unit, one transaction with that unit's rows (`Mirror.add_unit`); on start and resume it re-copies the run from its folder (`Mirror.sync_run`), and so does `save_dagger_dataset` after it has named a DAgger run's dataset in `meta.json` (limitation L6.8). A mirror that cannot be written warns once and stops for that run; the run goes on. Mirror time is kept out of the training clock. `nd db check` builds a copy from the folders in memory and lists differences per table and run (exit 1). No `studies` table yet (5.10). Since limitation L5.9 (ADR-119) `check` compares one run folder at a time, and `nd clean` (`experiment/clean.py`) deletes what the browser tests, failed runs, old launch logs and `.repro/` left behind, with the deleted runs' rows; it never touches a study's run, anything a kept run or dataset names, or a study cache, and only lists without `--yes`.
 
 *Studies and mirror db v2 (task 5.10, ADR-043):* a run made for a study has `"study": "<ID>"` in `meta.json` (letters, digits, `_`, `-`; written by `--study` on `nd train`, `nd sweep`, `nd baseline`, or by a study script such as `scripts/study_s4.py`); other runs are unchanged (no field), and the run folder version stays 1. Mirror **db v2** (`PRAGMA user_version` 2): `runs` gains a `study` column (indexed, after `sweep`), and the new table `studies` (study_id → n_runs, methods, sweeps, git_commits as sorted JSON lists, started_at = the earliest start, ended_at = the latest end or NULL while any run of the study has none) is *derived* from `runs`: its row is recomputed whenever a run row of that study is written or deleted, so rebuild, check and incremental mirroring treat it like every other table. `db.runs_of_study(conn, id)` lists a study's runs. A v1 file is refused with the "rebuild" message (a training run warns and goes on, ADR-038); `nd db rebuild` upgrades it.
 
@@ -651,7 +651,12 @@ data/demos/<dataset_id>/
   from the `starts` stream of `make_rng(seed)`; default 10, seed 0; since the task 6.6 follow-up,
   ADR-050, `nd demo-record --start-lateral A --start-heading H` widens the two ranges, recorded in
   `starts.random_lateral_m` and `starts.random_heading_rad`); episodes are numbered exam
-  starts first. The same options give an identical dataset apart from `dataset_id`, `created_at`
+  starts first. Since limitation L6.1a (ADR-120) the random starts can begin too fast and their
+  drives can be short: `--start-overspeed X` starts each at min(30, v_plan + u·X) m/s (v_plan the
+  first expert's planned speed there, whoever drives; u uniform on [0, 1), drawn after the road's
+  other draws) and `--cut-after T` keeps at most round(T / dt) steps, status `truncated` for a car
+  still driving; recorded in `starts.random_overspeed_mps` and `starts.random_cut_s`, which are
+  absent when not used. The same options give an identical dataset apart from `dataset_id`, `created_at`
   and provenance.
 - **Teacher `live` (limitation L1.8, ADR-115):** a drive saved from the live view after it was
   driven (`save_drive`, §7), whoever drove; `demos.live_dataset` builds it. Its name stays `live`
@@ -663,6 +668,13 @@ data/demos/<dataset_id>/
   `layer_sizes`, `seed`, `n_cars`, `car`; `population` → `run`, `unit`, `row` (for the ghost its
   own unit and row), `cost`. Every episode has `start_kind` `live`; its status is the car's
   outcome, or `stopped` if it was still driving. `distill.total_experience` counts `cost`.
+- **Teacher `relabelled` (limitation L6.7, ADR-121):** another dataset's states with a scripted
+  expert's answers (`nd demo-relabel <dataset> [--expert <kind>] [--tag]`, `demos.relabel_dataset`).
+  `teacher` = `{kind: "relabelled", labeller, params, driver}`: which expert answered, and the
+  teacher who drove. The metadata adds `relabelled_from` (the source's id) and `teacher_queries`
+  (= F); every other array and the episodes equal the source's. The readings are computed again
+  first and must equal the stored ones within 1e-9. `distill.total_experience` counts the driver's
+  cost.
 - **Dataset v2 (limitation L5.1b, ADR-108): several training roads.** A recording on K > 1
   roads (`nd demo-record --tracks <road,...>`, a DAgger run with `dagger.tracks`, or `nd
   demo-merge` of datasets on different roads) is written with `dataset_version` 2. Its meta.json
@@ -744,7 +756,9 @@ REST (`/api/...`):
   (`0-4`, `0,2,7`; `seed` then null) starts a sweep and `run_id` is its first run's; stopping one
   run of a sweep ends the sweep. *Since api v1.17 (task 6.3, ADR-047):*
   `method` may also be `imitation` (`length_field` `epochs`, `task` null); a launched imitation run
-  finds its dataset in the default `<repo>/data/demos`. *Since api v1.19 (task 6.6, ADR-049):*
+  finds its dataset in the default `<repo>/data/demos`; since limitation L6.9 in the datasets
+  folder the server itself uses (`nd serve --datasets-dir`), where a launched DAgger run also saves
+  its collected frames (no message changed). *Since api v1.19 (task 6.6, ADR-049):*
   `method` may also be `dagger` (`length_field` `units`: its rounds, `length` = `dagger.rounds`;
   the launch's `units` override sets the rounds). *Since api v1.21 (task 7.5, ADR-056):* `method`
   may also be `ga` (`length_field` `units`: its generations, `length` = `budget.units`).

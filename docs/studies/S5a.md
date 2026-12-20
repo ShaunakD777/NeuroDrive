@@ -8,6 +8,8 @@ Task 6.4. It builds on:
 
 The runs carry `"study": "S5a"` in their meta.json (ADR-043).
 
+> 2026-12-20: [S5g](S5g.md) (limitation L6.4) looked for the cause of the late collapse in all ten seeds.
+
 ## Question and hypotheses
 
 **Question.** Behavioural cloning lowers one number, the mean squared error between the network's (steer, throttle) and the expert's on the expert's own frames. Does a network with a lower validation loss also drive better on the Driving Exam? Where, during training, do the two part? And which checkpoint should be kept, when the held-out tracks may not be used to choose (protocol rules 7 and 8)?

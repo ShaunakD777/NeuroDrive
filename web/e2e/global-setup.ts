@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -143,6 +143,42 @@ function hasDataset(tag: string): boolean {
   return readdirSync(demosDir).some((name) => name.endsWith(`-expert-${tag}`) && existsSync(join(demosDir, name, "meta.json")));
 }
 
+// A clone and a DAgger run for the tour's stops 7 and 8 and the replay test (limitation L6.9, about
+// a minute together): 3 epochs of configs/imitation.yaml and 2 rounds of configs/dagger.yaml,
+// both learning from the "e2e" expert dataset above. DAgger saves the frames it collected as a
+// dataset of its own (tag "e2e").
+export const E2E_TEACHER_RUNS = [
+  { method: "imitation", length: ["--epochs", "3"], lastUnit: 3 },
+  { method: "dagger", length: ["--units", "2"], lastUnit: 2 },
+];
+export const E2E_TEACHER_TAG = "e2e";
+const configsDir = join(repoRoot, "web", "node_modules", ".e2e-configs"); // git-ignored
+
+function hasCompletedTeacherRun(method: string, lastUnit: number): boolean {
+  if (!existsSync(runsDir)) return false;
+  return readdirSync(runsDir)
+    .filter((name) => name.endsWith(`-${method}-${E2E_TEACHER_TAG}`))
+    .some((name) => {
+      const meta = join(runsDir, name, "meta.json");
+      const last = join(runsDir, name, "exams", `unit_${lastUnit}.json`);
+      return existsSync(meta) && existsSync(last) && JSON.parse(readFileSync(meta, "utf8")).status === "completed";
+    });
+}
+
+/**
+ * A copy of a shipped config that learns from the "e2e" dataset: `nd train` has no option for the
+ * dataset, and a file of its own in configs/ would be offered in the Training tab.
+ */
+function configOnTestDataset(method: string): string {
+  const shipped = readFileSync(join(repoRoot, "configs", `${method}.yaml`), "utf8");
+  const line = /^( *dataset:) \S+/m;
+  if (!line.test(shipped)) throw new Error(`configs/${method}.yaml names no dataset`);
+  mkdirSync(configsDir, { recursive: true });
+  const path = join(configsDir, `${method}.yaml`);
+  writeFileSync(path, shipped.replace(line, `$1 expert-${E2E_DATASET_TAG}`));
+  return path;
+}
+
 export default function globalSetup(): void {
   for (const [tag, randomStarts, roads] of [
     [E2E_DATASET_TAG, "0", []],
@@ -196,6 +232,14 @@ export default function globalSetup(): void {
     execFileSync(
       "uv",
       ["run", "python", "-m", "neurodrive", "train", "--config", "configs/ppo.yaml", "--units", "3", "--tag", E2E_PPO_TAG],
+      { cwd: repoRoot, stdio: "inherit" },
+    );
+  }
+  for (const { method, length, lastUnit } of E2E_TEACHER_RUNS) {
+    if (hasCompletedTeacherRun(method, lastUnit)) continue;
+    execFileSync(
+      "uv",
+      ["run", "python", "-m", "neurodrive", "train", "--config", configOnTestDataset(method), ...length, "--tag", E2E_TEACHER_TAG],
       { cwd: repoRoot, stdio: "inherit" },
     );
   }
