@@ -668,6 +668,13 @@ data/demos/<dataset_id>/
   `layer_sizes`, `seed`, `n_cars`, `car`; `population` → `run`, `unit`, `row` (for the ghost its
   own unit and row), `cost`. Every episode has `start_kind` `live`; its status is the car's
   outcome, or `stopped` if it was still driving. `distill.total_experience` counts `cost`.
+- **Teacher `relabelled` (limitation L6.7, ADR-121):** another dataset's states with a scripted
+  expert's answers (`nd demo-relabel <dataset> [--expert <kind>] [--tag]`, `demos.relabel_dataset`).
+  `teacher` = `{kind: "relabelled", labeller, params, driver}`: which expert answered, and the
+  teacher who drove. The metadata adds `relabelled_from` (the source's id) and `teacher_queries`
+  (= F); every other array and the episodes equal the source's. The readings are computed again
+  first and must equal the stored ones within 1e-9. `distill.total_experience` counts the driver's
+  cost.
 - **Dataset v2 (limitation L5.1b, ADR-108): several training roads.** A recording on K > 1
   roads (`nd demo-record --tracks <road,...>`, a DAgger run with `dagger.tracks`, or `nd
   demo-merge` of datasets on different roads) is written with `dataset_version` 2. Its meta.json

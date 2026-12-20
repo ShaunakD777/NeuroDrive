@@ -791,6 +791,50 @@ def demo_merge(
     )
 
 
+@app.command("demo-relabel")
+def demo_relabel(
+    dataset: Annotated[
+        str, typer.Argument(help="Dataset id, or <teacher>-<tag> for the newest such dataset.")
+    ],
+    expert: str = typer.Option(
+        "expert", help="Who answers: expert, racing_expert or racing_expert_full."
+    ),
+    tag: str | None = typer.Option(None, help="Label in the new folder's name (default: same)."),
+    datasets_dir: str = typer.Option("data/demos", help="Folder holding the datasets."),
+) -> None:
+    """Replace a dataset's labels by a scripted expert's answers to the same states, as a new
+    dataset <time>-relabelled-<tag> (the source is left as it is)."""
+    from neurodrive.env.experts import EXPERTS
+    from neurodrive.env.track import Track
+    from neurodrive.experiment.store import _git_info
+    from neurodrive.learn.supervised.demos import (
+        DemoDataset,
+        find_dataset,
+        relabel_dataset,
+        road_file,
+        save_dataset,
+    )
+
+    if expert not in EXPERTS:
+        typer.echo(f"unknown expert {expert!r}; one of: {', '.join(EXPERTS)}", err=True)
+        raise typer.Exit(code=2)
+    try:
+        source = DemoDataset.load(find_dataset(datasets_dir, dataset))
+        roads = [Track.from_json(road_file(name)) for name in source.roads]
+        made = relabel_dataset(roads, source, EXPERTS[expert])
+        name = tag or source.meta.get("tag", "default")
+        folder = save_dataset(made, datasets_dir, name, provenance=_git_info())
+    except (ValueError, FileNotFoundError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=2) from None
+    far = abs(made.label - source.label).mean(axis=0)
+    typer.echo(f"dataset folder: {folder.as_posix()}")
+    typer.echo(
+        f"frames: {made.n_frames:,}, every sensor reading as recorded; mean change of the labels: "
+        f"steer {far[0]:.3f}, throttle {far[1]:.3f}"
+    )
+
+
 def _size(n: float) -> str:
     """Bytes as text: 1,234,567 -> 1.2 MB (1 MB = 10^6 bytes)."""
     if n >= 1e9:

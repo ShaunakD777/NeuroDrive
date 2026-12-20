@@ -32,6 +32,7 @@ from neurodrive.learn.supervised.demos import (
     LIVE_TEACHER,
     RANDOM_START_HEADING,
     RANDOM_START_LATERAL,
+    RELABELLED_TEACHER,
     DemoDataset,
     record_driver,
 )
@@ -89,9 +90,12 @@ def total_experience(dataset: DemoDataset) -> int:
 
     For a teacher nobody trained (the scripted expert, a person) it is F alone. A trained network
     whose drive was saved from the live view (teacher ``live``, limitation L1.8) carries its cost
-    too, and is charged like teacher ``network``.
+    too, and is charged like teacher ``network``. In a relabelled dataset (limitation L6.7) the
+    driver counts: its states are what the student learns from.
     """
     teacher = dataset.meta["teacher"]
+    if teacher["kind"] == RELABELLED_TEACHER:
+        teacher = teacher["driver"]
     saved_live = teacher["kind"] == LIVE_TEACHER and "cost" in teacher["params"]
     if teacher["kind"] != TEACHER_KIND and not saved_live:
         return dataset.n_frames

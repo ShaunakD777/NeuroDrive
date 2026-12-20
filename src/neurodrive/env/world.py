@@ -240,6 +240,22 @@ class World:
         self._history = np.zeros((self.stall_steps + 1, count))  # ring buffer of past P values
         self._ready = True
 
+    def place(self, x: ArrayLike, y: ArrayLike, psi: ArrayLike, v: ArrayLike) -> None:
+        """Put one car at every given pose: position (``x``, ``y``) in metres, heading ``psi`` in
+        radians, speed ``v`` in m/s (limitation L6.7, ADR-121).
+
+        :meth:`reset` places cars by road coordinates; this takes world coordinates, exactly as a
+        recording stored them, so that what a car would see or an expert would do there can be
+        asked again. Progress, step count and endings start afresh: it is a set of separate
+        moments, not the rest of a drive, and ``start`` does not describe it.
+        """
+        cars = CarState.from_pose(x, y, psi, v)
+        self.reset(n=len(cars.x))
+        self.cars = cars
+        proj = self.track.project(np.stack([cars.x, cars.y], axis=1))
+        self._index, self._s_prev = proj.index, proj.s
+        self.s, self.lateral_offset, self.road_heading = proj.s, proj.e, proj.heading
+
     # ── step ────────────────────────────────────────────────────────────────────────────────
 
     def step(self, steer: ArrayLike, throttle: ArrayLike) -> Array:

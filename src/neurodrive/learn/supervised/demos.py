@@ -30,6 +30,9 @@ through the same :func:`record_driver` as the expert; its dataset has teacher ki
 The racing experts (limitation L5.3, ADR-112) record like the expert; their datasets have teacher
 kind ``racing_expert`` or ``racing_expert_full``.
 
+Relabelled datasets (limitation L6.7, ADR-121): :func:`relabel_dataset` keeps a dataset's states
+and replaces every label by a scripted expert's answer; the teacher kind is ``relabelled``.
+
 A dataset is a folder ``<out_dir>/<YYYYMMDD-HHMMSS>-<teacher>-<tag>/`` with
 
 * ``dataset.npz``: ``observation`` (F, 7), ``label`` (F, 2), ``episode`` and ``step`` (F,)
@@ -92,7 +95,13 @@ from neurodrive.env.experts import (
     speed_profile,
 )
 from neurodrive.env.policies import Policy
-from neurodrive.env.sensors import OBSERVATION_NAMES, OBSERVATION_SIZE, OBSERVATION_VERSION
+from neurodrive.env.sensors import (
+    OBSERVATION_NAMES,
+    OBSERVATION_SIZE,
+    OBSERVATION_VERSION,
+    edge_grid,
+    observe,
+)
 from neurodrive.env.track import Track
 from neurodrive.env.world import Status, World, WorldConfig
 
@@ -845,6 +854,84 @@ def record_expert_from_starts(
     }
     return DemoDataset(meta=meta, **arrays)
 
+
+RELABELLED_TEACHER = "relabelled"  # someone else's states, a scripted expert's answers (ADR-121)
+SAME_OBSERVATION = 1e-9  # how far a recomputed reading may be from the stored one: rounding only
+_RELABEL_BATCH = 1000  # frames asked about at once, to keep the arrays small
+
+
+def relabel_dataset(
+    track: Track | Sequence[Track],
+    source: DemoDataset,
+    params: ExpertParams = DEFAULT_EXPERT,
+) -> DemoDataset:
+    """Ask a scripted expert what it would do in every state of a recorded dataset
+    (limitation L6.7, ADR-121). It is one round of DAgger with ``source``'s driver at the wheel.
+
+    1. ``track`` must be the source's roads, in its order; all must be training roads (rule 7).
+    2. For every road, put one car at the pose of every frame recorded there (:meth:`World.place`).
+    3. Compute what each car sees. If any reading differs from the stored one by more than
+       ``SAME_OBSERVATION``, refuse: the dataset was recorded with another road, car or sensor, and
+       the expert would be answering about other moments than the network learns from.
+    4. The expert's (steer, throttle) there, limited to [-1, 1], becomes the frame's label. States,
+       episodes and steps stay as they are.
+
+    Example: a person takes a bend at 18.7 m/s with the accelerator down, label (-1, +1). The
+    expert plans 12.7 m/s there, so its throttle is 0.5 x (12.7 - 18.7) = -3, limited to -1. The
+    frame keeps its state and gets the expert's answer, full braking.
+
+    The teacher is ``{kind: "relabelled", labeller, params, driver}``: which expert answered, and
+    the source's teacher, who drove (of a relabelled source: its driver). ``teacher_queries``
+    equals the number of frames.
+    """
+    roads = training_roads(track, "relabelling")
+    names, theirs = [road.name for road in roads], dataset_roads(source.meta)
+    if names != theirs:
+        raise ValueError(f"the source dataset was recorded on {theirs!r}, not {names!r}")
+    road_of = np.array([names.index(name) for name in episode_roads(source.meta)], dtype=np.int64)
+    label = np.empty_like(source.label)
+    for r, road in enumerate(roads):
+        world = World(road, WorldConfig.for_track(road))
+        expert, segments = make_expert(world, params), edge_grid(road)
+        mine = np.flatnonzero(road_of[source.episode] == r)
+        for rows in np.array_split(mine, max(1, -(-len(mine) // _RELABEL_BATCH))):
+            if not len(rows):
+                continue
+            world.place(source.x[rows], source.y[rows], source.psi[rows], source.v[rows])
+            off = np.abs(observe(world, segments) - source.observation[rows]).max()
+            if not off <= SAME_OBSERVATION:
+                raise ValueError(
+                    f"the sensor readings recomputed on {road.name!r} differ from the stored ones "
+                    f"by up to {off:.3g}: the dataset was recorded with another road, car or sensor"
+                )
+            label[rows] = np.clip(expert.label(), -1.0, 1.0)
+    drove = source.meta["teacher"]
+    meta = {
+        **{k: v for k, v in source.meta.items() if k not in _OF_ONE_FOLDER},
+        "teacher": {
+            "kind": RELABELLED_TEACHER,
+            "labeller": expert_kind(params),
+            "params": asdict(params),
+            "driver": drove["driver"] if drove["kind"] == RELABELLED_TEACHER else drove,
+        },
+        "relabelled_from": source.meta.get("dataset_id"),
+        "teacher_queries": source.n_frames,
+        "straight_share": straight_share(label),
+    }
+    arrays = {name: getattr(source, name) for name in _ARRAY_FIELDS if name != "label"}
+    return DemoDataset(meta=meta, label=label, **arrays)
+
+
+# What ``save_dataset`` and the commands write about one folder: a copy must not inherit it.
+_OF_ONE_FOLDER = (
+    "dataset_id",
+    "tag",
+    "created_at",
+    "neurodrive_version",
+    "git_commit",
+    "git_dirty",
+    "merged_from",
+)
 
 _SAME_IN_ALL = (
     "observation_version",
