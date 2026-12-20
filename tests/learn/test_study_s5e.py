@@ -249,3 +249,16 @@ def test_the_failure_is_the_largest_loss_then_the_lowest_seed_then_the_arm_order
     rows = [row("wide", 20, -0.1, 0.4), row("tight", 21, 0.0, 0.2), row("large", 20, -0.2, 0.3)]
     picked = study.pick_failure(rows)
     assert (picked["arm"], picked["lost_any"]) == ("tight", False)
+
+
+def test_the_post_hoc_gaps_are_paired_and_unfinished_roads_are_counted(study):
+    """Made-up scores of 10 seeds on 20 roads: the first 10 gentle, the last 10 tight."""
+    both, wide = np.ones((10, 20)), np.ones((10, 20))
+    both[:, 19] = 0.6  # one tight road of ten misses 0.4 in every seed
+    wide[:, 10:] = 0.8
+    gaps = study.lesson_gaps({"both": both, "wide": wide, "fast": wide})
+    assert gaps["both_minus_wide"]["tight"]["estimate"] == pytest.approx(0.96 - 0.80)
+    assert gaps["both_minus_wide"]["tight"]["sign"] == 1
+    assert gaps["wide_minus_fast"]["all"]["estimate"] == 0.0
+    missed = study.unfinished_roads(both, [f"road{i}" for i in range(20)])
+    assert missed == {"road19": {"seeds_below_1": 10, "mean": pytest.approx(0.6), "lowest": 0.6}}

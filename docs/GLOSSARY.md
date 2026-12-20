@@ -593,3 +593,5 @@ Add a term the first time a task uses it. Keep definitions short and concrete.
 | Control (of a test) | Running a test on cases known to be good, to see whether the test can be trusted. S5g's swap failed 43 of 44 healthy late throttles, so failing that swap proved nothing. |
 | V_late | The mean validation score V over the examined epochs 51 to 300 of a run (Study S5g). Low means the driving collapsed as training went on. Example: V = 0.5, 0.3, 0.1 gives 0.30. |
 | Fresh seeds | Seeds no earlier run used. A pattern noticed in old runs may be luck that fits just those runs, so the rule made from it is tested on new ones. S7's idea came from seeds 10–19 and was tested on 30–49. |
+| Lesson (of a copy) | The set of recorded frames a clone learns from: which roads, which starting places, which speeds, which teacher. Study S5e kept the number of frames and changed only the lesson: the same clone scored 0.36 or 0.96 on unseen tight roads. |
+| Deadlock (at a standstill) | A car that stands still sees the same inputs at every step, so its network gives the same answer at every step. If that answer is "brake", the car never moves again. |

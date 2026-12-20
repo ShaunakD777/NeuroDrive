@@ -4114,3 +4114,18 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   them read at the same loss: they mostly stop the training early.
 - Open question: would a clone that also sees the expert's corrections from beside the path keep driving
   while its loss falls? Study S5e (L6.1b) can look at that.
+
+### 2026-12-20 — Limitation L6.1b — What should the teacher show?
+- Concept: a copy knows what to do only where its teacher has been. A teacher who is never in trouble
+  leaves a gap in the lesson, and the gap can be filled by placing the teacher in trouble on purpose.
+- Key equation(s) in words: gain of a lesson = the median, over ten seeds, of the average progress with the
+  new lesson minus that of the same seed with the old one.
+- What we observed: with the same number of frames, 380 two-second rescues instead of ten ordinary drives lift
+  the score on unseen tight roads from 0.36 to 0.96, in all ten seeds, close to DAgger's 1.00. Wide starts
+  give a high peak that later collapses; too-fast starts give a lower peak that lasts; half of each gives
+  both. More tight roads and a network three times as large did not clearly help.
+- Surprise or difficulty: the prediction that the best lesson would stay clearly below DAgger failed. And the
+  racing expert, the better driver, makes by far the worst copy (0.18 instead of 0.68). Its replayed failure
+  is a car that stands in front of a bend and keeps braking for ever.
+- Open question: is it the rescue, or only the 380 different starting places? A lesson of short drives
+  without any trouble would tell.

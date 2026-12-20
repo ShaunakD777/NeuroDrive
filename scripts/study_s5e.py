@@ -635,6 +635,64 @@ def written(side: dict[str, Any]) -> dict[str, Any]:
     return {**kept, "x_lap": s13().finite(side["x_lap"])}
 
 
+# ── post hoc: asked after the results were seen ─────────────────────────────────────────────
+
+PAIRS = (("both", "wide"), ("both", "fast"), ("wide", "fast"))
+
+
+def lesson_gaps(quality: dict[str, np.ndarray]) -> dict[str, Any]:
+    """How far one lesson's networks get beyond another's, seed by seed. ``quality[arm]`` is
+    (seeds, 20 roads); the runs of one seed start from the same network, so they are paired."""
+    return {
+        f"{a}_minus_{b}": {
+            band: s11().contrast(quality[a] - quality[b], w) for band, w in s11().BANDS.items()
+        }
+        for a, b in PAIRS
+    }
+
+
+def unfinished_roads(quality: np.ndarray, names: list[str]) -> dict[str, dict[str, Any]]:
+    """The roads (a road and its mirror image count as one) that some seed does not finish from
+    every start: how many seeds, and the mean and lowest progress over the seeds."""
+    return {
+        name: {
+            "seeds_below_1": int(np.sum(q < 1.0)),
+            "mean": float(q.mean()),
+            "lowest": float(q.min()),
+        }
+        for name, q in zip(names, quality.T, strict=True)
+        if np.any(q < 1.0)
+    }
+
+
+def labels_used(path: Path, unit: int) -> int:
+    """Frames a DAgger run had the expert label up to ``unit``, the recorded dataset included."""
+    row = next(r for r in RunStore.open(path).read_metrics() if r["unit"] == unit)
+    return int(row["demo_frames_total"] + row["teacher_queries_total"])
+
+
+def post_hoc(
+    runs_dir: Path,
+    quality: dict[str, np.ndarray],
+    dagger_quality: np.ndarray,
+    dagger: list[dict[str, Any]],
+) -> dict[str, Any]:
+    roads = s11b().test_roads()
+    names = [n for n in roads.names if not n.endswith("_mirror")]
+    sharpest = {t.name: round(tightest_radius(t), 1) for t in roads.tracks}
+    missed = {
+        "both": unfinished_roads(quality["both"], names),
+        "dagger": unfinished_roads(dagger_quality, names),
+    }
+    labels = [labels_used(runs_dir / r["run_id"], r["valid"]["unit"]) for r in dagger]
+    return {
+        "lesson_gaps": lesson_gaps(quality),
+        "unfinished_roads": missed,
+        "sharpest_bend_m": {n: sharpest[n] for n in names},
+        "dagger_labels_at_pick": script("study_s7").band(labels),
+    }
+
+
 def analyse(runs_dir: Path, workers: int) -> dict[str, Any]:
     """Score every pair of twins, give the verdicts, replay the failure, write the file."""
     for arm in RECIPES:
@@ -661,6 +719,7 @@ def analyse(runs_dir: Path, workers: int) -> dict[str, Any]:
     stats: dict[str, Any] = {}
     shown: dict[str, Any] = {}
     against: dict[str, Any] = {}
+    quality: dict[str, np.ndarray] = {}
     for arm in ARMS:
         group, made = [], []
         for k in seeds():  # twins matched by their seed, never by position
@@ -671,9 +730,9 @@ def analyse(runs_dir: Path, workers: int) -> dict[str, Any]:
             made.append(tables)
         mine = stacked(made)
         stats[arm], shown[arm] = arm_summary(group, mine, twin_tables), curves(group)
+        quality[arm] = s11().quality(mine["pick"])
         against[arm] = {
-            b: s11().contrast(s11().quality(mine["pick"]), w, dagger_quality)
-            for b, w in s11().BANDS.items()
+            b: s11().contrast(quality[arm], w, dagger_quality) for b, w in s11().BANDS.items()
         }
         rows += group
     guard = guards(runs_dir, rows, {k: r for k, (r, _) in dagger.items()})
@@ -702,6 +761,7 @@ def analyse(runs_dir: Path, workers: int) -> dict[str, Any]:
         },
         "curves": shown,
         "failure": failure(runs_dir, rows),
+        "post_hoc": post_hoc(runs_dir, quality, dagger_quality, [r for r, _ in dagger.values()]),
         "per_run": [{**r, "new": written(r["new"]), "twin": written(r["twin"])} for r in rows],
     }
     text = json.dumps(result, indent=1, sort_keys=True, allow_nan=False)
