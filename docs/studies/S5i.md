@@ -7,7 +7,14 @@ A study in parts, one per limitation of limitations Phase 6, as S1c was (ADR-100
 
 ## Part 1 — The expert relabels the person's own drives
 
-*Status: predictions written 2026-12-21, before any run of this part.*
+*Status: done 2026-12-21. Predictions written before any run of this part (commit `4ade35d`).*
+
+### The answer
+
+**The labels were the problem, not the line.** Keep the person's own states and let the expert answer in them, and the
+clones change from never lapping the training loop (0 of 10 seeds) to lapping it in **10 of 10**. On the 40 test roads Q
+rises from **0.16 to 0.69** (median gain +0.551, 95 % interval +0.461 to +0.662). What is left between them and clones of
+the expert's own drives (0.82) is not clear: −0.057 (−0.235 to +0.078).
 
 ### Question and predictions
 
@@ -54,3 +61,73 @@ clones. The person, the sitting and the keyboard are the same single ones as in 
 **The failure to inspect** (rule fixed before the runs): the relabelled clone with the lowest Q (ties: the
 lowest seed), on the test road where it got least far, from its worst start there, beside the human clone of its
 seed.
+
+### Results
+
+**Guards.** All 10 new runs start from the same network as their S5c twin and hold back the same drives; the only changes
+in their configs are the tag and the dataset. S5c's 20 stored runs give their published choices again. Relabelling
+recomputed all 33,812 sets of readings within 1e-9 of the stored ones.
+
+**How different the answers are.** In the same 33,812 states:
+
+| | The person | The expert |
+|---|---|---|
+| Steering at full lock (beyond 0.9) | 75 % of frames | 0 % |
+| Braking (throttle below 0) | 8 % | 47 % |
+| Mean distance between the two answers | steering 0.71, throttle 0.98 (on a scale of −1 to +1) | |
+| Throttle of opposite sign | 32 % of frames | |
+
+**The clones**, picked by the validation rule, median of ten seeds:
+
+| Lesson | Seeds that lap the loop | Chosen epoch | V | Q, 40 test roads | gentle | tight | 23 circuits |
+|---|---|---|---|---|---|---|---|
+| `human` (your states, your answers) | 0 | 210 | 0.19 | **0.16** | 0.22 | 0.09 | 0.09 |
+| `relabelled` (your states, the expert's answers) | 10 | 119 | 0.80 | **0.69** | 1.00 | 0.39 | 0.30 |
+| `e_match` (the expert's states and answers) | 10 | 16.5 | 0.91 | **0.82** | 1.00 | 0.64 | 0.44 |
+
+| Paired by seed, Q | All 40 roads | Gentle | Tight | Circuits |
+|---|---|---|---|---|
+| `relabelled` − `human` | **+0.551** (+0.461 to +0.662), clear, 10 of 10 | +0.782, clear | +0.291 (+0.124 to +0.545), clear | +0.208, clear |
+| `relabelled` − `e_match` | −0.057 (−0.235 to +0.078), not clear, 5 of 10 better | 0.000 | −0.115, not clear | −0.114, not clear |
+| `e_match` − `human` | +0.637 (+0.567 to +0.736), clear | +0.770 | +0.492 | |
+
+![Q per seed, and V over the epochs](figures/S5i_relabelled.png)
+
+**Over the epochs** (right of the figure) the three lessons behave differently. Clones of the expert's own drives peak
+early (median V 0.88 around epoch 18) and then collapse to about 0.3, as in S5a. Clones of the relabelled drives climb
+to about 0.58 by epoch 50 and **stay there** until epoch 300; in 80 to 100 of their 100 examined epochs they lap the
+training loop. The person's states go to more places than the expert's, beside the line and at odd angles, so the
+relabelled lesson already holds some rescues, like S5e's lessons.
+
+### Predictions
+
+- **R1 (laps in at least 5 of 10 seeds): holds**, in 10 of 10. The first lap comes at epoch 1 to 3 in nine seeds, 18 in one.
+- **R2 (Q clearly above the human clones'): holds**, +0.551.
+
+### The failure, replayed
+
+The rule picks seed 1 (Q 0.589, chosen at epoch 2), on `test_tight_09_mirror` (sharpest bend 13.6 m), where it covered
+8 % of two laps on average.
+
+- From its worst start it **crashes after 2.5 s**, in a right bend of 17.9 m. In its last second it drives 11.0 m/s, points 16°
+  off the road and drifts from 1.5 to 4.9 m left of the middle. It steers **+0.15**, where the expert in the same moments
+  steers **+0.45**, and brakes in 30 % of the steps where the expert would keep full throttle. It turns too little and too slowly.
+- The human clone of seed 1 crashes there too, later and differently: after 5.5 s at 25.5 m/s with the throttle at +0.83
+  where the expert would give +0.26.
+
+### Conclusion
+
+A person's drives were not a bad lesson because of where the person drove. They were bad because of what the keyboard
+told the network to do there: full lock or nothing, and almost never the brake. Given the expert's answers, the same
+states teach a clone that laps the loop in every seed and keeps doing so for 300 epochs. Whether the person's states are
+slightly worse than the expert's own is not settled by ten seeds (−0.06, interval across 0).
+
+**What this does not show.** One person, one sitting, one keyboard (part 2, limitation L6.6, needs another). The
+relabelled clones learn from a lesson whose answers are the expert's, so they are no longer copies of the person at all.
+The expert answers each moment by itself; what would have happened after its answer is not in the lesson.
+
+### What this teaches about neural networks
+
+- **The labels decide what a copy learns; the states decide where it knows it.** Here the labels were the fault.
+- **A clumsy driver can be a useful explorer.** The person's wandering states, answered by a good teacher, gave a lesson that
+  does not collapse with long training.

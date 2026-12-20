@@ -4152,3 +4152,16 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   equally strong on both sides; the fault sits in the other output.
 - Open question: would a one-road lesson with its left-right throttle difference removed lose the weakness? That would
   test the last link.
+
+### 2026-12-21 — Limitation L6.7 — Let the expert relabel your own drives
+- Concept: relabelling. Keep the moments one driver reached and replace that driver's answers with a teacher's; it splits
+  "where the driver went" from "what the driver did there". It is one round of DAgger with someone else at the wheel.
+- Key equation(s) in words: the new label is the expert's answer in the recorded state, limited to [−1, 1]; for the
+  throttle 0.5 × (planned speed − speed). At 18.7 m/s where it plans 12.7: 0.5 × (−6) = −3, limited to −1, full braking.
+- What we observed: the same 33,812 states with the expert's answers give clones that lap the loop in 10 of 10 seeds
+  (the person's: 0) and score 0.69 on the test roads instead of 0.16. They stay good for all 300 epochs, while the
+  expert's own clones collapse after 50.
+- Surprise or difficulty: the person's line cost almost nothing (0.69 against 0.82, not clear). And the wandering of a
+  clumsy driver acted like the rescues of S5e. Relabelling needs exactly the recorded readings back; the check of 1e-9
+  makes sure the expert answers the same moments the network learns from.
+- Open question: would a second person's drives, relabelled, do as well? That belongs to L6.6.
