@@ -588,3 +588,5 @@ Add a term the first time a task uses it. Keep definitions short and concrete.
 | Flaky test | A test that fails now and then although nothing is broken. It teaches people to ignore failures, so a real fault can slip through. |
 | Rule of three | What zero failures can still hide: after n clean repeats the true failure rate may be up to about 3 / n. After 50 repeats that is 6 %, after 200 it is 1.5 %. |
 | Built app | The web app packed into a few files, ready to be served (`vite build`). While developing, the same app is served as many separate files (134 per page opening instead of 12), so that a change shows up at once. |
+| Stopping rule | The rule, fixed in advance, that says which moment of a training run to keep. Examples: the first epoch that laps, two epochs after it, the last one, or the best on validation roads. The same 20 clones of Study S5f score a median 0.61, 0.70, 0.37 or 0.82 on unseen roads depending only on this rule. |
+| Fresh seeds | Seeds no earlier run used. A pattern noticed in old runs may be luck that fits just those runs, so the rule made from it is tested on new ones. S7's idea came from seeds 10–19 and was tested on 30–49. |

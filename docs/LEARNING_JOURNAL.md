@@ -4083,3 +4083,18 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   runs. Only a fresh copy of the project could show the gap, so the proof was run on one.
 - Open question: a run does not note which folder its dataset came from, so `nd resume` needs
   `--datasets-dir` again. Should the run folder remember it?
+
+### 2026-12-20 — Limitation L6.2 — Test "stop a few epochs after the first lap" on fresh seeds
+- Concept: a rule made by looking at results is an idea, not evidence. It becomes evidence only when it
+  is written down first and then tested on runs it was not made from.
+- Key equation(s) in words: gain of a seed = average progress of the network two epochs after the first
+  lap, minus that of the network another rule keeps from the same run.
+- What we observed: two more epochs help (+0.075, 17 of 20 seeds), training to epoch 100 ruins the driver
+  (the rule is +0.318 better, 20 of 20), and choosing on validation roads is clearly better still (by
+  0.130). Most of the gain is on tight roads; the median run solves the gentle ones at its first lap.
+- Surprise or difficulty: the best epoch is not close to the first lap. The validation rule picks a
+  median 8 epochs after it, anywhere from 1 to 27. In the inspected failure, both networks steer about
+  half as much as the expert in a bend tighter than the training loop's; the earlier one survived only
+  because it came in further inside.
+- Open question: would waiting about 10 epochs be as good as validation roads? That number comes from
+  these runs, so it needs its own fresh seeds.

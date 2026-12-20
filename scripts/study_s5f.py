@@ -45,6 +45,9 @@ from typing import Any  # noqa: E402
 import numpy as np  # noqa: E402
 
 from neurodrive.env.generate import tightest_radius  # noqa: E402
+from neurodrive.env.policies import network_policy  # noqa: E402
+from neurodrive.env.sensors import OBSERVATION_NAMES  # noqa: E402
+from neurodrive.env.track import Track  # noqa: E402
 from neurodrive.experiment import validate as val  # noqa: E402
 from neurodrive.experiment.compare import (  # noqa: E402
     Checkpoint,
@@ -56,6 +59,7 @@ from neurodrive.experiment.config import load_config, resolved  # noqa: E402
 from neurodrive.experiment.exam import exam_track  # noqa: E402
 from neurodrive.experiment.runner import learner_from_config, resume  # noqa: E402
 from neurodrive.experiment.store import RunStore  # noqa: E402
+from neurodrive.explain.sensitivity import sensitivity  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG = ROOT / "configs" / "imitation.yaml"
@@ -69,6 +73,7 @@ STUDY = "S5f"
 SEEDS = tuple(range(30, 50))
 EPOCHS = 100
 AFTER = 2  # the rule under test: this many epochs after the first lap
+BACK = (35, 25, 15, 5, 0)  # the failure: metres of road before the tested network's end
 WINDOW = 20  # V is shown up to this many epochs after the first lap
 DATASET = "20261104-084617-expert-default"  # 39,338 expert frames, as in S7, S10 and S11
 RULES = ("first", "plus2", "valid", "last")
@@ -370,6 +375,38 @@ def pick_failure(rows: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def moments(path: Path, units: dict[str, int], track: Track, start: int) -> list[dict[str, Any]]:
+    """Both networks at the same places: ``BACK`` metres of road before the point where the tested
+    network's drive ended, each when it first got there. How far left (+) or right (-) of the
+    centreline the car is, its speed, what it did, what the expert would have done in that state,
+    and how much its steering reacts to each input (the Network view's sensitivity)."""
+    drives, networks, spec = {}, {}, s11().starts_on(track)
+    for rule, unit in units.items():
+        networks[rule] = RunStore.open(path).load_checkpoint(unit)
+        policy = network_policy(networks[rule])
+        drives[rule] = script("study_s9").labelled_drive(policy, track, start, spec)
+    end, out = drives["plus2"]["progress_m"][-1], []
+    for back in BACK:
+        place: dict[str, Any] = {"metres_before_the_end": back}
+        for rule, d in drives.items():
+            i = min(int(np.argmax(d["progress_m"] >= end - back)), d["steps"] - 1)
+            at = track.project(np.array([[d["x"][i], d["y"][i]]]))
+            reacts = sensitivity(networks[rule], d["observation"][i])[0]
+            place[rule] = {
+                "step": i,
+                "s_m": round(float(at.s[0]), 1),
+                "offset_m": round(float(at.e[0]), 2),
+                "speed_mps": round(float(d["v"][i]), 2),
+                "action": [round(float(a), 2) for a in d["action"][i]],
+                "expert": [round(float(a), 2) for a in d["label"][i]],
+                "steer_sensitivity": {
+                    n: round(float(g), 2) for n, g in zip(OBSERVATION_NAMES, reacts, strict=True)
+                },
+            }
+        out.append(place)
+    return out
+
+
 def failure(runs_dir: Path, rows: list[dict[str, Any]]) -> dict[str, Any]:
     """The picked seed: its first-lap network and the one two epochs later, on the test road where
     the later one lost the most against the earlier (if it lost nowhere: where it got least far),
@@ -391,6 +428,7 @@ def failure(runs_dir: Path, rows: list[dict[str, Any]]) -> dict[str, Any]:
         "start_index": start,
         "first": s11b().replay(path, f["first_unit"], track, start),
         "plus2": s11b().replay(path, f["plus2_unit"], track, start),
+        "moments": moments(path, {r: f[f"{r}_unit"] for r in ("first", "plus2")}, track, start),
     }
 
 

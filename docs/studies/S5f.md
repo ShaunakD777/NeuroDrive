@@ -7,8 +7,25 @@ A study in parts, one per limitation of limitations Phase 6, as S1c was (ADR-100
 
 ## Part 1 — Is "two epochs after the first lap" a good place to stop?
 
-*Status: predictions written 2026-12-20 and committed with `scripts/study_s5f.py` **before any S5f
-run**. No results yet.*
+*Status: done 2026-12-20. The predictions below are unchanged since their commit; the answer, the
+setup, the results, the failure analysis and the conclusion were added after the runs. Every number
+comes from [`S5f_results.json`](S5f_results.json), key `part1`, unless the text says otherwise.
+Numbers marked *(descriptive)* were planned without a prediction; *(post hoc)* ones were looked at
+after the results were known.*
+
+### The answer in short
+
+- **Waiting two epochs helps.** The network two epochs after the first lap drives the test roads
+  clearly further than the first-lap network: median gain +0.075, better in 17 of 20 seeds (W1
+  holds).
+- **Training on to the end is far worse.** The tested rule beats the network of epoch 100 in all 20
+  seeds, median gain +0.318 (W2 holds).
+- **It is no substitute for validation roads.** The validation rule's networks are clearly better
+  still: the tested rule falls a median 0.130 short of them (W3 does not hold).
+- **Two was too early** *(descriptive)*. The validation rule's networks come a median 8 epochs after
+  the first lap, not 2.
+- **The gain over the first lap is mostly on tight roads.** On gentle roads the median seed already
+  scores 1.00 at its first lap.
 
 ### Question and predictions
 
@@ -86,4 +103,149 @@ one's worst start there, with the expert's answers to the same moments.
 
 ### Setup
 
-To be filled in after the runs.
+- **Script:** `scripts/study_s5f.py`, committed with the predictions (`cc108fb`) before the first run.
+- **Runs:** 20, all completed, 13:38 to 14:03 on 2026-12-20 with 11 processes. One run trains for 20 to
+  27 s; most of the time went into its 101 exams.
+- **Drives:** 2,020 checkpoints on the validation roads (33 min), then 78 different chosen networks on
+  the circuits and on the test roads (22 min). The whole study took 80 minutes.
+- **Checks before any new number was read:** on S10's ten stored runs this script's first-lap and
+  validation picks and their Q equal S11b's 20 stored values exactly. All 20 configs are the shipped
+  one except for seed, tag and dataset name, and all runs read the same frames. Before the runs, seed
+  20 trained again for 3 epochs gave S10's losses and checkpoints exactly (a separate check, not in
+  the results file).
+- **One change after the runs:** the failure record also stores both cars at five places on the road
+  (`moments`). Everything else in the results file stayed the same.
+
+### Results
+
+All 20 runs lap. The first lap comes at epoch 1 to 7, median 2.5. Medians over the 20 seeds, with the
+quartiles for Q:
+
+| Rule | Epoch | V | **Q, 40 test roads** | Q gentle | Q tight | Q, 23 circuits | Car-steps driven to choose |
+|---|---|---|---|---|---|---|---|
+| first lap | 2.5 | 0.619 | **0.614** (0.597 to 0.649) | 1.000 | 0.229 | 0.268 | 28,584 |
+| **first lap + 2** | 4.5 | 0.786 | **0.698** (0.661 to 0.725) | 1.000 | 0.396 | 0.353 | 28,584 |
+| validation | 10 | 0.901 | **0.817** (0.752 to 0.880) | 1.000 | 0.634 | 0.448 | 5,714,480 |
+| last epoch | 100 | 0.391 | **0.365** (0.160 to 0.525) | 0.608 | 0.125 | 0.132 | 0 |
+
+![Test scores of the four rules](figures/S5f_rules.png)
+
+**The gains of "first lap + 2"** (median over seeds of Q(first lap + 2) − Q(other rule)):
+
+| Against | Median gain | Interval, seeds | Interval, seeds and roads | Better / worse / same network | Verdict |
+|---|---|---|---|---|---|
+| first lap | **+0.075** | +0.029 to +0.123 | +0.017 to +0.155 | 17 / 3 / 0 | **W1 holds** |
+| last epoch | **+0.318** | +0.181 to +0.507 | +0.175 to +0.510 | 20 / 0 / 0 | **W2 holds** |
+| validation | **−0.130** | −0.183 to −0.072 | −0.196 to −0.048 | 2 / 16 / 2 | **W3 does not hold** |
+
+**By kind of road** *(descriptive)*. Against the first lap the gain is 0.000 on gentle roads and +0.113
+on tight ones (clear). Against the validation rule it is 0.000 and −0.259 (clear). On the real
+circuits it is +0.107 against the first lap, +0.225 against the last epoch and −0.096 against the
+validation rule; all three seed intervals exclude 0.
+
+**The whole gain that was available** *(descriptive)*. The validation rule beats the first lap by a
+median +0.182 (clear). Two extra epochs bring +0.075, less than half of that.
+
+**Was 2 a good number?** *(descriptive)* V in the epochs after the first lap:
+
+| Epochs after the first lap | 0 | 1 | 2 | 3 | 5 | 8 | 10 | 12 | 16 | 20 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| median V | 0.619 | 0.724 | 0.786 | 0.801 | 0.789 | 0.809 | 0.852 | 0.800 | 0.796 | 0.699 |
+| median change since the first lap | 0 | +0.109 | +0.119 | +0.156 | +0.108 | +0.190 | +0.188 | +0.193 | +0.211 | +0.086 |
+| runs that still finish every training start | 20 | 20 | 20 | 20 | 20 | 20 | 19 | 19 | 17 | 17 |
+
+![V after the first lap](figures/S5f_after_the_first_lap.png)
+
+The first two epochs bring the steepest rise. After that the median stays level until about epoch 16,
+then drops. But single runs move a lot from one epoch to the next, and two of them fall far below the
+rest. The best epoch differs from run to run: the validation rule picks 1 to 27 epochs after the first
+lap, median 8. So no fixed wait can match a rule that looks at each run.
+
+**What choosing costs** *(descriptive)*. The validation rule drives 5.7 million car-steps per run, about
+200 times as many as finding the first lap, and it needs all 100 epochs trained. The tested rule can
+stop training after a median of 4.5 epochs, about a second of training.
+
+### Failure analysis
+
+**Chosen by the rule fixed before the runs:** seed 34, run `20261220-080818-imitation-s5f-imitation-s34`,
+where waiting cost the most: Q fell by 0.053 between its first lap (epoch 7) and epoch 9. The road it
+lost most on is `test_tight_09`: average progress 0.90 at epoch 7, 0.28 at epoch 9. The start is the
+exam's sixth (index 5). The epoch 7 network finishes both laps. The epoch 9 network crashes after 291
+steps (9.7 s), having covered 8 % of the two laps.
+
+**Where.** The first bend is a left-hander with a radius of 15.7 m, tighter than any on the training
+loop (25.8 m). The car leaves the road on the outside, just after it. The results file's `bend_at_end` names
+the *next* bend (30.6 m), because the crash lies between the two. At epoch 9 all ten starts end at
+this one place *(post hoc, from the saved drives)*.
+
+Both networks at the same places (positive offset: left of the centreline, towards the inside; the
+road's edges are at ±5 m; steering to the left is negative):
+
+| Metres before the crash | Offset, epoch 7 | Offset, epoch 9 | Speed 7 / 9 | Steering 7 / 9 | The expert would steer 7 / 9 |
+|---|---|---|---|---|---|
+| 35 | +3.49 m | +0.76 m | 12.2 / 13.9 m/s | −0.17 / −0.16 | −0.06 / −0.20 |
+| 25 | +3.25 m | +0.72 m | 6.2 / 9.3 m/s | −0.20 / −0.17 | −0.17 / −0.33 |
+| 15 | +0.35 m | −2.11 m | 12.3 / 14.9 m/s | −0.14 / −0.16 | −0.32 / −0.34 |
+| 5 | −2.88 m | −4.50 m | 16.6 / 18.5 m/s | −0.14 / −0.21 | −0.27 / −0.25 |
+| 0 | −3.85 m | −5.00 m, off the road | 18.1 / 19.5 m/s | −0.13 / −0.21 | −0.22 / −0.21 |
+
+**What happened.** Both networks make the same mistake: in the second half of the bend they steer about
+half as much as the expert would, with the accelerator nearly fully down, and slide outwards. The
+network of epoch 7 came in about 2.5 m further to the inside and slower, so it had room to slide and
+stayed on the road. The network of epoch 9 had no such room.
+
+**What the Network view's numbers show.** The *sensitivity* says how much the steering output moves when
+one input moves a little. 15 m before the crash it is almost the same in both networks: +1.36 and
++1.48 for the right ray, −1.29 and −1.31 for the far right ray, −0.10 and −0.07 for the speed. So the
+two networks react alike; the later one did not forget the bend. Neither had learned it, and the
+earlier one got through with room to spare on the inside. This reads one drive; it is not a test.
+
+### Conclusion
+
+- **The idea from S7 survives a fair test.** On one training road, "two epochs after the first lap" is
+  clearly better than the first lap, at no extra driving cost. It is also far better than training to
+  the end.
+- **But it is second best.** Choosing on separate validation roads is clearly better. Use those when
+  they exist; wait two epochs when they do not.
+- **A longer wait may be better** *(descriptive)*. V suggests that about 8 to 12 epochs would gain
+  more than 2. That number was read off these very runs, so it is an idea of the same kind S7's was:
+  it would need its own fresh seeds.
+- **Where it applies.** One road, one dataset of the first expert, one network size and learning rate.
+  On ten training roads no clone of Study S13 ever finished all its training starts, so there is no
+  first lap to count from. The test roads were not new to the project, only to these networks.
+
+### What this teaches about AI
+
+The same 20 training runs look good (0.70 to 0.82) or poor (0.37) depending only on the moment they are
+read, so *when to stop* is part of the method and not a detail. A rule found by looking back can be
+right and still promise too much: its direction held on fresh seeds, its claim to be as good as a
+real validation set did not. And the failure shows why stopping is hard to time: on a bend sharper
+than any the teacher showed, whether an epoch's network survives can depend on a few metres of
+luck, which the training road cannot reveal.
+
+### Run IDs
+
+All under `runs/` (local, never committed), each with `"study": "S5f"` in `meta.json`.
+
+| Seed | Run ID |
+|---|---|
+| 30 | `20261220-080818-imitation-s5f-imitation-s30` |
+| 31 | `20261220-080818-imitation-s5f-imitation-s31` |
+| 32 | `20261220-080818-imitation-s5f-imitation-s32` |
+| 33 | `20261220-080818-imitation-s5f-imitation-s33` |
+| 34 | `20261220-080818-imitation-s5f-imitation-s34` |
+| 35 | `20261220-080818-imitation-s5f-imitation-s35` |
+| 36 | `20261220-080818-imitation-s5f-imitation-s36` |
+| 37 | `20261220-080818-imitation-s5f-imitation-s37` |
+| 38 | `20261220-080818-imitation-s5f-imitation-s38` |
+| 39 | `20261220-080818-imitation-s5f-imitation-s39` |
+| 40 | `20261220-080818-imitation-s5f-imitation-s40` |
+| 41 | `20261220-081757-imitation-s5f-imitation-s41` |
+| 42 | `20261220-081759-imitation-s5f-imitation-s42` |
+| 43 | `20261220-081830-imitation-s5f-imitation-s43` |
+| 44 | `20261220-081837-imitation-s5f-imitation-s44` |
+| 45 | `20261220-081929-imitation-s5f-imitation-s45` |
+| 46 | `20261220-082023-imitation-s5f-imitation-s46` |
+| 47 | `20261220-082037-imitation-s5f-imitation-s47` |
+| 48 | `20261220-082044-imitation-s5f-imitation-s48` |
+| 49 | `20261220-082114-imitation-s5f-imitation-s49` |
