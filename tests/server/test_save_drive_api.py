@@ -1,9 +1,9 @@
 """Tests for saving a live drive after it was driven (api v1.41, limitation L1.8, ADR-115).
 
 The central checks: every saved row is the drive's own, bit for bit. The neuron with the saved
-settings gives every saved action again, the expert's live drive from the exam's starts is the
-dataset ``nd demo-record`` writes for them, and a car driven again from its saved start by its
-saved actions meets its saved observations.
+settings gives every saved action again (within ``SAME``), the expert's live drive from the exam's
+starts is the dataset ``nd demo-record`` writes for them, and a car driven again from its saved
+start by its saved actions meets its saved observations.
 """
 
 import json
@@ -47,6 +47,9 @@ TRACKS = Path(__file__).resolve().parents[2] / "tracks"
 TRACK = "train_loop_01"
 ROAD = Track.from_json(TRACKS / f"{TRACK}.json")
 NEURON = {"w_left": -12.0, "w_right": 12.0, "throttle": 0.24}  # Study S1's neuron
+# A drive computes a few cars at a time, the tests all its rows at once. Some processors (AVX-512)
+# round the last digit of a value by its place in the batch, so recomputed actions may differ there.
+SAME = 1e-12
 
 
 def send(session: LiveSession, **command) -> list:
@@ -133,7 +136,7 @@ def test_the_neuron_with_the_saved_settings_gives_every_saved_action_again(tmp_p
         "throttle": 0.24,
     }
     neuron = NeuronPolicy(tuple(setting["weights"]), setting["bias"], "tanh", setting["throttle"])
-    assert np.array_equal(neuron.act(dataset.observation), dataset.label)
+    assert np.allclose(neuron.act(dataset.observation), dataset.label, rtol=0, atol=SAME)
     assert dataset.meta["starts"] == {"kind": "live", "seed": 3}
 
 
@@ -152,7 +155,8 @@ def test_weights_moved_while_driving_are_listed_with_the_step_they_drove_from(tm
         until = settings[k + 1]["from_step"] if k + 1 < len(settings) else 10**9
         rows = (dataset.step >= s["from_step"]) & (dataset.step < until)
         neuron = NeuronPolicy(tuple(s["weights"]), s["bias"], s["activation"], s["throttle"])
-        assert np.array_equal(neuron.act(dataset.observation[rows]), dataset.label[rows])
+        again = neuron.act(dataset.observation[rows])
+        assert np.allclose(again, dataset.label[rows], rtol=0, atol=SAME)
     send(session, type="reset")  # a new drive: the list starts again
     session._advance(3)
     assert [s["from_step"] for s in driver_of(save(session))["settings"]] == [0]
