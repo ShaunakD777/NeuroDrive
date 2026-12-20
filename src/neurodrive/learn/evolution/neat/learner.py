@@ -59,7 +59,6 @@ from neurodrive.core.rng import Rng, child_rng
 from neurodrive.env.car import ACTION_SIZE
 from neurodrive.env.policies import DagPopulationPolicy
 from neurodrive.env.sensors import OBSERVATION_SIZE
-from neurodrive.env.track import Track
 from neurodrive.env.world import Status
 from neurodrive.learn.base import LearnerState, UnitResult
 from neurodrive.learn.evolution.neat.genome import (
@@ -85,7 +84,10 @@ from neurodrive.learn.evolution.neat.speciation import (
 from neurodrive.learn.evolution.random_search import (
     Evaluation,
     RandomSearchSettings,
+    Roads,
     drive_population,
+    road_of_start,
+    training_roads,
 )
 
 Array = NDArray[np.float64]
@@ -142,7 +144,7 @@ class NeatSettings:
 
 
 def evaluate_dag_networks(
-    networks: list[DagNetwork], track: Track, settings: RandomSearchSettings
+    networks: list[DagNetwork], track: Roads, settings: RandomSearchSettings
 ) -> Evaluation:
     """Drive every DAG network from every start of ``settings`` on ``track`` in one world, and
     score them with random search's ``drive_population``: one ``DagPopulation`` holding each
@@ -239,12 +241,10 @@ class NeatLearner:
     name = "neat"
     feedback_kind = "episode_score"
 
-    def __init__(self, settings: NeatSettings, track: Track, rng: Rng) -> None:
-        if track.split != "train":
-            raise ValueError(
-                f"{track.name!r} is a held-out track; fitness may only use training tracks"
-            )
-        self.settings, self.track = settings, track
+    def __init__(self, settings: NeatSettings, track: Roads, rng: Rng) -> None:
+        self.tracks = training_roads(track)  # one road or several (limitation L5.1a)
+        road_of_start(settings.evaluation().starts_per_network, len(self.tracks))
+        self.settings, self.track = settings, self.tracks[0]
         self.tracker = InnovationTracker(OBSERVATION_SIZE, ACTION_SIZE)
         init = child_rng(rng, "init")
         limit = settings.reproduction.mutation.weight_limit
@@ -270,7 +270,7 @@ class NeatLearner:
         g = self.units
         genomes = self.genomes
         networks = [genome_to_network(x) for x in genomes]
-        ev = evaluate_dag_networks(networks, self.track, st.evaluation())
+        ev = evaluate_dag_networks(networks, self.tracks, st.evaluation())
         f = ev.fitness
         drift = None
         if self.elite_rows:

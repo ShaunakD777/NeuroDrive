@@ -141,3 +141,8 @@ def test_total_experience_adds_the_teachers_training():
     assert total_experience(data) == 100 + 20 + 49_804  # queries label steps already counted
     data.meta["teacher"] = {"kind": "expert", "params": {}}
     assert total_experience(data) == 49_804
+    # drives saved from the live view (L1.8): a trained network is charged, a hand-wired neuron not
+    data.meta["teacher"] = {"kind": "live", "params": {"driver": "checkpoint", "cost": cost}}
+    assert total_experience(data) == 100 + 20 + 49_804
+    data.meta["teacher"] = {"kind": "live", "params": {"driver": "neuron", "settings": []}}
+    assert total_experience(data) == 49_804

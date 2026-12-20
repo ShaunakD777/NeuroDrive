@@ -3670,3 +3670,375 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   +0.0 by the other (pre-existing, found by Hypothesis; now always +0.0).
 - Open questions: decay settings for the driving learners (L6.4, L9.3); a smaller compare answer
   from the server for large comparisons.
+
+### 2026-12-18 — Limitation L5.1a — Train on several roads; training, validation and test roads; 23 real circuits
+- Concept: training data that varies, kept in three separate sets. Training roads to learn from,
+  validation roads to choose with, test roads to report on; a road in two sets would flatter the
+  report. A network that practises one road can memorise it; on ten roads only a general rule
+  scores well.
+- Key equation(s) in words: with S starts and K roads, start k drives road k mod K and the fitness
+  stays the mean F = (f_1 + … + f_S) / S of f_k = p_k + c_k (1 − t_k / T), T that road's time limit.
+  S = 4, K = 2, f = 1.2, 0.3, 0.5, 1.2 gives F = 0.8; with K = 1 every start is on the one road,
+  today's formula exactly. GPS to metres: x = R cos φ₀ Δλ, y = R Δφ; at 26° north 0.001° east is
+  99.9 m, 0.001° north 111.2 m.
+- What we observed: the 7 shipped configs gave run folders identical to the old code's, and each
+  of the 7 methods on the 10 training roads gave identical folders twice with the same seed (2,713
+  to 8,250 numbers compared per run); their numbers differ from the one-road runs. All 23 circuits
+  passed the four checks; the scripted expert finished one lap from all 5 starts on every one (115
+  of 115; Monaco 156 s, Spa 276 s). The GPS laps are within 0.8 % of the stated lengths.
+- Surprise or difficulty: GPS lines are polylines with a kink at every point, which a 12 m road
+  cannot follow (15 of 23 circuits had bends under 9 m before smoothing); a radial push to open
+  bends diverged, and a summed push between two close parts overshot, so the fixes are a local
+  average and a mean of pushes. Monaco's Loews hairpin needed a kept-out circle. The source lines
+  do not start on the start line, and Marina Bay's runs the wrong way round; fitting each circuit
+  onto its map can slide 10 to 15 px along a straight inside the drawn road, so the start line was
+  placed only after the fit was pulled to the middle of the road.
+- Open question: what several roads change in what the methods learn (S13, L5.1c); the
+  checkpoint rule for multi-road runs (L5.2).
+
+### 2026-12-18 — Limitation L5.1b — Let the teacher methods (imitation, DAgger, distillation) learn on several roads
+- Concept: the data decides what a clone can learn. Behavioural cloning copies the teacher only
+  in the states the teacher visited; ten roads show the same teacher in many more bends, so a
+  good copy must have picked up the rule, not the place. Dataset v2 is the bookkeeping: every
+  episode names its road, and each road keeps its own time limit.
+- Key equation(s) in words: exam-like start k drives road k mod K, random start j road j mod K;
+  with roads A (966 m) and B (870 m), 4 exam-like and 2 random starts, starts 0, 2, 4 drive A and
+  1, 3, 5 drive B; the time limits are ceil(2 x 966 / 16) = 121 s and ceil(2 x 870 / 16) = 109 s.
+  The frame count does not care about roads: 3 frames on A and 5 on B give F = 8. DAgger: car c
+  on road c mod K, A's starts drawn before B's; 300 + 250 + 400 + 350 steps give M = 1,300.
+- What we observed: the expert over the 10 training roads gave 45,842 frames from 20 drives, all
+  finished, twice identical; imitation and DAgger on it, and DAgger collecting on all 10 roads,
+  gave identical run folders twice with one seed; the old configs gave the old code's folders.
+  A one-seed sanity check: DAgger, 10 rounds on the 10 roads, finished all 10 exam starts on
+  `train_loop_01`, a road it never drove, and 3 of 4 held-out tracks (not the hairpins); plain
+  cloning for 100 epochs crashed early everywhere, the compounding-error failure of S5a and S7.
+- Surprise or difficulty: the default server offers only the top level of `tracks/`, so the
+  Datasets map could not fetch a training road; the dataset detail now carries its map road's
+  geometry. `reproduce.py --inputs` compares re-recorded datasets with the stored ones, which is
+  why a one-road recording must stay a dataset v1 byte for byte.
+- Open question: whether several roads make the teacher methods more general than one road, and
+  whether DAgger's lead over cloning holds over seeds (S13, L5.1c).
+
+### 2026-12-18 — Limitation L5.2 — A checkpoint rule that does not stop at the first lap, read on separate validation roads
+- Concept: a validation set. The score used to *choose* a model must come from data the model did
+  not train on and that the final test will not reuse. On the training loop "finished every start"
+  stops telling networks apart once training works, and the old rule falls back to "the earliest".
+  Eight validation roads, drawn like the test roads but never trained on or reported, keep telling
+  them apart.
+- Key equation(s) in words: the validation score V is the average progress of 40 drives (8 roads x
+  5 centred starts, 2 laps); the rule takes the highest V, then the earliest. Three tied checkpoints
+  with drives (1.0, 0.6, 0.4, 0.48), (1.0, 1.0, 0.5, 0.74), (1.0, 0.9, 0.5, 0.56) score V = 0.62,
+  0.81, 0.74, so the rule picks the second, where the training rule took the first. A run on K roads
+  is judged as it trained: start k on road k mod K (K = 2: all 5 on road A and 3 of 5 on road B, the
+  others at 0.4 and 0.6, give T = 0.8 and G = 1.0). Selection steps add every checkpoint's
+  validation drives: 70,000 + 85,000 + 90,000 = 245,000.
+- What we observed (Study S11b, S11's 130 runs, nothing trained): under the training rule 110 of
+  the 119 lapping runs have two or more different networks tied for the top; under the validation
+  rule 1 does (imitation seed 20, two checkpoints with V = 1). Inside a run, V orders the networks
+  almost exactly as 40 fresh test roads do (median Spearman's rho 0.96). The validation pick drives
+  the test roads further: median +0.038 over the 90 runs from scratch, clear by both intervals, and
+  +0.212 for imitation, whose training pick was always one of its first epochs. Not more so on tight
+  roads (V4 failed), and on the 23 real circuits the gain (+0.018) is not clear (V5 failed). The
+  price is about three times the selection steps.
+- Surprise or difficulty: the gain is not where we predicted. We expected the tight roads to separate
+  the networks; instead the gain spreads over both kinds of road. A count copied into the Brief by
+  hand (123 lapping runs) was an addition slip; the printed numbers add up to 119, which the
+  analysis found too. Compare's old rules give the same picks, steps and budget tables for all 737
+  examined runs, before and after the change.
+- Open question: does S11's order of methods change when every method is read by the validation
+  rule? S13 (L5.1c) trains on several roads and can use it from the start.
+
+### 2026-12-19 — Limitation L5.1c — Study S13: do several training roads change the order of the methods, or teach the general rule?
+- Concept: training-set diversity, and paired comparisons.
+  - **Diversity.** What a network can learn is bounded by what its training data asks of it. One
+    left-turning loop never asks for a hard right-hand hairpin, so no feedback rewards it. Ten roads,
+    some with sharp bends and each with its mirror image, do.
+  - **Paired twins.** Every learner draws its first network from its own named random stream. So the
+    10-road run of method m and seed k starts from exactly the network its one-road twin started
+    from, and the difference between the twins is only what they practised on.
+- Key equation(s) in words:
+  - **The gain** of seed k is Δ_k = Q_multi,k − Q_one,k, where Q is the average progress on the 40
+    test roads. An arm's gain is the median over its seeds. Example: one road 0.30, 0.20, 0.40 and
+    ten roads 0.45, 0.15, 0.50 give Δ = +0.15, −0.05, +0.10, median +0.10.
+  - **One-sidedness** is |M| = |Q(originals) − Q(mirrors)|. A network at 0.80 and 0.50 has |M| =
+    0.30; its twin at 0.70 and 0.60 has 0.10, which is less one-sided.
+- What we observed (Study S13: 90 new runs, seeds 20–29, 10 M of experience each):
+  - On the test roads, 8 of 9 methods drive further (7 clearly), mostly on the tight roads. The
+    median gain of the 7 score and reward methods is +0.267. 8 of 9 are less one-sided.
+  - DAgger gains +0.341 and finishes every test road in 6 of 10 seeds.
+  - Plain imitation loses: −0.151 on all test roads, −0.301 on the tight ones, both clear. It falls
+    from first to eighth; with 10 roads it is clearly behind NEAT and PPO.
+  - No GA run finishes all 10 training roads within 10 M, although they drive the unseen test roads
+    further than their twins.
+  - In the replayed failure, the 10-road imitation network brakes for a 13.1 m bend exactly as often
+    as the expert would, but holds its steering at −0.04 where the expert steers +0.59.
+- Surprise or difficulty:
+  - We predicted the two teacher methods would gain little, since the teacher already showed them
+    the speed rule. Instead they went opposite ways. Cloning the expert's own drives on 10 roads made
+    imitation worse. Asking the expert about the student's own states (DAgger) made it the best.
+  - The analysis first stopped on its own guard: a config field (`pretrained`) missing from S8a's
+    older configs and null in S13's. Missing and null mean the same, so the check was relaxed for
+    exactly that case, and a test pins it down.
+  - The laptop slept for 10 h mid-study. The processes froze and carried on, but the training clock
+    counted the sleep, so the analysis takes such jumps off.
+  - The reward methods ran about 3 times slower per run on 10 roads: 20 cars spread 2 to a road
+    batch poorly.
+- Open question: why does plain imitation under-steer after learning from 10 roads? Is the network
+  too small to copy 10 roads' steering, or are the frames from the tight roads too few? A larger
+  network or more tight-road frames would tell them apart.
+
+### 2026-12-19 — Limitation L5.1d — Race a GA generation trained on several roads
+- Concept: exact replay of an evaluation.
+  - A GA scores each network by driving it from S starts; on K roads start k is dealt to road
+    k mod K. To show "the drive that earned this score", the live view must deal the same start
+    to the same road, at the same spot, against the same time limit and lap count.
+  - Then the score the live view computes equals the stored one to the last digit, so any slip
+    (wrong road, wrong length, wrong time limit) shows up as a different number. The equality is
+    the test.
+- Key equation(s) in words:
+  - **The deal:** road r(k) = k mod K. With 3 roads and 10 starts: 0, 1, 2, 0, 1, 2, 0, 1, 2, 0.
+  - **The start spot:** s0 = a_k · L_r, start k's lap fraction times that road's length. Start 7
+    on `train_gentle_01_mirror` (966.37 m) at fraction 0.4 starts 386.548 m along.
+  - **The score:** f = p + c · (1 − t / T_r). Finishing `train_gentle_02` (T = 109 s) in 87.2 s
+    gives 1 + (1 − 0.8) = 1.2. The same finish judged against the wrong road's 121 s would give
+    1.279, which is how a wrong road gets caught.
+- What we observed:
+  - On a small run on 3 roads, every start of 2 generations, ghost included, matched the GA's own
+    scoring to the last digit.
+  - On S13's GA seed 20, generation 16, all 10 starts (500 drives, 94 of them finished laps) matched
+    their stored per-start results with 0 differences.
+  - Two planted bugs were caught by the tests: every start on road 0 failed 6 tests, and the right
+    road with road 0's time limit failed 4.
+  - The road's outline now rides along in the scenario message, because the training roads are not
+    in the server's track list.
+- Surprise or difficulty:
+  - Comparing a car's arc length after it was placed 1.5 m off the centre line gave 483.196 m
+    against 483.185 m asked for. That is not a bug: projecting a point back onto a polyline of
+    straight pieces moves it by about a centimetre. The fair test places cars the way the GA does
+    and compares positions exactly.
+  - The refusal blocked more than "Race generation": the Timeline's outcome grid and the ancestry
+    went through the same function, so lifting it fixed all three.
+- Open question: an RL or NEAT run on several roads has no "race" view of its own. Its checkpoint
+  replay still drives the exam's track, not its training roads. Would a "replay on the training
+  deal" view help see what it learned on each road?
+
+### 2026-12-19 — Limitation L2.1 — Train with and without the heading-error input
+- Concept: an ablation of one input, done fairly.
+  - To learn what an input is worth, train the same learner twice, once without it, and compare.
+    The fair way is "twins": the same seed, the same config, the same first network, with only the
+    input taken away. Then any difference comes from the input, or from where the two training
+    paths drift apart afterwards.
+  - Taking an input away by zeroing its weights keeps everything else identical: the network file,
+    the exam and every view stay the same, and the learner's random draws stay in step with the
+    twin's. It only works if the weights stay at exactly 0, so every learner must mask its updates.
+- Key equation(s) in words:
+  - **Blind input:** hidden neuron j adds up z_j = w_{j,1} o1 + … + w_{j,7} o7 + b_j. With every
+    w_{j,7} = 0, the last term is 0 whatever o7 is. Example: weights (0.5, −0.2, 0) on inputs
+    (0.4, 1.0, 0.9) and bias 0.1 give z = 0.2 − 0.2 + 0 + 0.1 = 0.1, and the same 0.1 for any o7.
+  - **The mask in gradient learning:** set the gradient of each blind weight to 0 before the
+    optimizer step. Adam's running averages for that weight then stay 0, so its step is 0/(0 + ε) = 0.
+  - **The gain:** Δ_k = Q_blind,k − Q_with,k per seed, the median over seeds, with two bootstrap
+    intervals. Imitation seeds 20–22: 0.935 − 0.976, 0.727 − 0.855, … give −0.041, −0.128, +0.009.
+- What we observed:
+  - No method's score on the 40 unseen test roads changed clearly: imitation −0.018, GA +0.006,
+    PPO −0.063. 29 of 30 blind runs still learned to lap; imitation stayed clearly first.
+  - Blind networks were less one-sided on mirrored roads, and blind imitation and GA drove the 23
+    real circuits clearly further.
+  - The clearest losses were cars that brake at a standing start: 9 of 10 blind clones at two starts
+    of one gentle road, and one PPO run that never learned to move. At a standing start the heading
+    error is 0 anyway, so both twins get the same 7 numbers; the blind networks answer them
+    differently because their other weights learned differently.
+- Surprise or difficulty:
+  - The first guess for the stalls ("the seeing twin goes because o7 = 0 says it is lined up") was
+    wrong: given ±20° of heading error at that start, most seeing twins still accelerate.
+  - S11b's validation job could not be sent to worker processes from another script (Python pickles
+    a function by its module name); the job had to be defined in the S2e script itself.
+- Open question: why are the blind networks less one-sided, and better on the circuits? One guess,
+  not tested: on one training loop the heading error can stand in for "which way the loop turns",
+  a habit that does not mirror; the rays alone mirror cleanly.
+
+### 2026-12-19 — Limitation L5.3 — A second, faster expert that uses the width of the road
+- Concept: the racing line, and what makes a good teacher.
+  - A car's grip allows a speed of v = √(g · a · r) in a bend of radius r. The road is 12 m wide, so a
+    car may drive a larger circle than the centreline does: wide in, close to the inside in the
+    middle, wide out.
+  - A good driver is not automatically a good teacher. A student copies *choices*, so it must be able
+    to read from its own inputs why the teacher made them, and it needs room for small errors.
+- Key equation(s) in words:
+  - **Least bend:** J = the sum over the lap of (how far each point of the line lies from the middle of
+    its neighbours, times 2)². One turn in one place: 1² = 1. The same turn over two points:
+    0.5² + 0.5² = 0.5. So the smallest J turns as gently as the road's width allows.
+  - **What it buys:** the loop's sharpest bend grows from 22.5 m to 35.9 m, so the planned speed there
+    grows from √(0.8 × 9 × 22.5) = 12.7 m/s to √(0.8 × 9 × 35.9) = 16.1 m/s.
+- What we observed:
+  - Both racing experts finish every start on every road. Two laps of the loop take 61.4 s (racing
+    expert) and 56.3 s (full power) instead of 65.6 s.
+  - Their imitation clones are far worse than the old expert's: on 40 unseen roads they cover 25 % and
+    12 % of the distance instead of 83 %, and only 1 of 20 ever laps its own training loop.
+  - With DAgger all 10 networks of the racing expert lap the loop, 2 s faster than their twins and
+    3.3 m inside the bends, but they reach less far on new roads (52 % instead of 63 %).
+  - The clones run wide and leave the road on the outside at 29 m/s, turning in half as much as their
+    teacher would.
+- Surprise or difficulty:
+  - The line rule first planned ("move each point to the middle of its neighbours") finds the
+    *shortest* path, not the straightest. It keeps bends sharp and misses the 5 % target.
+  - I predicted that the clones would be faster but fragile. Nearly none survived to be timed, so three
+    of five predictions failed, one of them because there was nothing to measure.
+  - A test of my post hoc count found that it used the side of the *next* bend for cars that left the
+    road between bends. Fixed, 81 of 84 failures are on the outside.
+- Open question: why is the racing line harder to copy? One guess, not tested: the teacher moves over
+  for a bend the student cannot see yet, so two equal-looking places need different steering.
+
+### 2026-12-19 — Limitation L5.4 — A second smoothness measure
+- Concept: one number can hide two behaviours. Smoothness says how *much* the wheel moves, reversals per
+  second how *often* it turns back. Hysteresis (a turn back counts only once it is larger than a gap)
+  keeps tiny wobbles out of the count.
+- Key equation(s) in words:
+  - **Reversals per second** = the number of times the steering came back by at least 0.05 from its
+    furthest point ÷ the seconds driven.
+  - **Example:** steering 0, 0, 0, 1, 1, 1 and 0, 0.2, 0, 0.2, 0, 0.2 both have smoothness 0.2, but 0
+    and 4 reversals.
+- What we observed:
+  - Of the pairs of S11's networks that tie on smoothness, a quarter differ at least twofold in
+    reversals. REINFORCE seed 20 swings from lock to lock 0.32 times a second; GA → student seed 22
+    hardly moves the wheel and then flips it at nearly every step, 2.09 times a second. Same smoothness.
+  - PPO moves the wheel clearly more than the GA; on reversals the two are not clearly apart, and
+    PPO's median is the lower one.
+  - Imitation and DAgger are the calmest, like the expert they copied.
+- Surprise or difficulty:
+  - The chatter has a visible cause: a distance ray grazes a road edge, its reading jumps between 24 m
+    and "nothing seen", and the steering jumps with it. 70 % of all reversals come with such a jump.
+  - Students copied their GA teacher's chatter almost step for step.
+  - The rule first planned, comparing neighbouring steps only, counts 0 for a car that weaves slowly.
+  - I had assumed that nearly every chosen network finishes the training loop. Only 91 of 130 do; the
+    verdicts are the same among those.
+- Open question: would calmer sensors (or a small penalty on reversals) remove the chatter, and would the
+  car then drive further or faster?
+
+### 2026-12-19 — Limitation L5.6 — Store and scrub a whole drive
+- Concept: a memory *budget* instead of a time limit. The live session writes each step into a ring
+  buffer. Before, everyone got 60 s; now the number of rows follows from 100 MB and the number of cars.
+- Key equation(s) in words:
+  - **Bytes per step** = 121 × cars + 8 (15 numbers of 8 bytes and one status byte per car, and the time).
+  - **Steps kept** = the smaller of the whole drive and 100,000,000 ÷ bytes per step.
+  - **Example:** 10 cars on Monza need 1,218 bytes a step, so all 10,890 steps fit in 13.3 MB. 100 cars
+    need 12,108, so the last 8,259 steps (275 s) are kept.
+- What we observed:
+  - Both laps of a Monza replay can be dragged back to the start line; the network's inputs and outputs
+    at step 0 and step 958 are exactly those shown when they happened.
+  - On the long strip the two laps show as two copies of the same pattern: the same bends, the same
+    brakes.
+  - Keeping everything costs no drawing speed, because the number of points drawn did not grow.
+- Surprise or difficulty:
+  - Remembering was the easy half. Drawing 10,890 steps on 1,000 pixels is the real question: taking
+    every 11th step can lose a hard brake, keeping each column's largest and smallest step cannot.
+  - The first speed measurement looked like a slowdown (28 updates a second instead of 33). Old and new
+    code measured in turn, six times each, were the same: it was noise.
+  - The same comparison showed a miss nobody had noticed: with all three views open, a 50-car race gets
+    about 28 frames a second instead of 30, with the old code as well. So the task is partly cleared.
+- Open question: would a zoomed strip help to study one bend of a long track?
+
+### 2026-12-19 — Limitation L1.8 — Save a neuron's drive from the live view
+- Concept: any driver can be a teacher. Imitation learns from pairs (what the car saw, what the driver
+  did) and never asks who the driver was, so a neuron with two weights can teach like the expert. The
+  file must then say who drove.
+- Key equation(s) in words:
+  - **Frames in the file** = the steps each car drove before it stopped, added up.
+  - **Example:** car A crashes after 3 steps, car B is still driving after 5: 3 + 5 = 8 frames.
+  - **The neuron's action:** -12 × 0.3 + 12 × 0.4 = 1.2, and tanh(1.2) = 0.8337; throttle 0.24.
+- What we observed:
+  - Ten cars driven by one hand-wired neuron gave 25,876 frames, saved in 0.09 s, all ten finishing
+    the training loop. The settings in the file give every one of those actions again, bit for bit.
+  - The expert's drive saved from the live view is, number for number, the dataset `nd demo-record`
+    writes for the same starts.
+  - Nothing had to be recorded while driving: since L5.6 the session remembers the whole drive.
+- Surprise or difficulty:
+  - Naming was the risky part. Imitation learns from the newest dataset called `expert-default`, so a
+    live drive of the expert saved under that name would silently have replaced it. Live drives are
+    therefore always called `live`.
+  - A neuron's weights can move while it drives. The weights at the moment of saving are then the wrong
+    ones; the file lists every setting with the step from which it drove.
+- Open question: what does a network learn from a drive in which the weights moved, where the same view
+  carries two different answers?
+
+### 2026-12-20 — Limitation L5.5 — Browser tests that do not fail by chance, on their own ports
+- Concept: a race condition. A test and the app run side by side; if the test acts before the app is
+  ready, the faster of the two decides the result. Wait for the app's sign, never for a length of time.
+- Key equation(s) in words:
+  - **Chance that n repeats all pass** = (1 − p) multiplied by itself n times, p being the chance that
+    one run fails.
+  - **Example:** p = 0.02: 50 repeats all pass 36 % of the time with nothing fixed, 200 repeats 1.8 %.
+- What we observed:
+  - Before: 29 of 700 repeats failed. After: 0 of 800, 0 of 400 for the two rarer ones, and three full
+    suites in a row with 120 of 120.
+  - Holding the server's messages back on purpose shows a race at once: a ghost test that failed about
+    once in several full runs then failed 10 of 10, and 0 of 10 once it waited.
+  - About 1 page opening in 1,000 stayed blank because Windows refused a connection. The development
+    version loads 134 files per opening, so the tests now open the built app, which loads 12.
+- Surprise or difficulty:
+  - My first explanation of the blank page was wrong. I thought the page was slow and gave it 15 s
+    instead of 5; it came back with 15 s too. Only the browser's own error message settled it.
+  - The delaying tool had a fault itself: it could swap two messages, and 24 of 25 failures it showed
+    were its own doing. A measuring tool needs a check as much as the thing it measures.
+- Open question: which other program on this machine uses up the network ports almost every day?
+
+### 2026-12-20 — Limitation L5.7 — Toy runs that can be resumed
+- Concept: a learner's *state* is everything the next step depends on, not only the network. Adam also
+  needs its running averages and its step count; the minibatch dealer needs its random generator.
+- Key equation(s) in words:
+  - **Momentum:** running sum = β × old sum + gradient; weight moves by −(learning rate) × sum.
+  - **Example:** β 0.9, rate 0.1, gradient 1 twice, weight from 0: −0.1, then −0.29. Resumed after the
+    first step without the running sum: −0.2 instead of −0.29.
+- What we observed: all 16 combinations of optimizer, batch and decay continue bit for bit, also after
+  a real process was killed. Every method can now be resumed.
+- Surprise or difficulty: forgetting a part of the state raises no error, the run just learns a little
+  differently. And saving is not free: a toy epoch is shorter than writing the file, so saving after
+  each one made a run take 2.5 times as long. Once a second costs about 1 %.
+- Open question: would a longer gap also pay for the fast RL updates, or is losing one update worse?
+
+### 2026-12-20 — Limitation L5.8 — Sweeps from the app, and launches that survive a restart
+- Concept: is a process alive? A run that was killed cannot write that it ended, so somebody else has to
+  look. The system's process number is not enough, because it is given to a new program later; number and
+  start time together are.
+- Key equation(s) in words: alive = a process with this number exists and it started at the noted moment.
+  - **Example:** the run noted number 4312, started at 100. Today 4312 started at 250: another program,
+    the run is dead.
+- What we observed: a server was stopped, one of its runs killed, a new server started: the sweep shows
+  as completed, one run as training, one as killed. Nothing had to be asked of the old server.
+- Surprise or difficulty: on Windows the usual way to ask "are you there?" (`os.kill(pid, 0)`) ends the
+  process. And a process that has ended can still be opened while anyone holds a handle to it, so its
+  exit code must be read as well.
+- Open question: should the app train a sweep's seeds side by side when places are free?
+
+### 2026-12-20 — Limitation L5.9 — A clean-up command, and a lighter database check
+- Concept: follow dependencies to the end before deleting. If a study's run started from a test run's
+  network, and that network learned from a test dataset, both must stay, whatever their tags say.
+- Key equation(s) in words: kept = kept by the rules, plus everything a kept item names, repeated until
+  nothing new is added.
+  - **Example:** study run C names B, B names A. Round 1 keeps B, round 2 keeps A, round 3 adds nothing.
+- What we observed: 419 leftovers of 357 MB on the development machine, nearly all from browser tests.
+  The check of 1,037 runs fell from 132 s and 9.2 GB to 59 s and 0.31 GB, with the same lines.
+- Surprise or difficulty: reading one run at a time cut the memory 25 times but hardly the time. The time
+  went into copying every row into a second database only to read it back; comparing the rows
+  directly halved it.
+- Open question: the database is 2.5 times the size of the numbers it copies. Is the copy of every
+  checkpoint's weights in it still worth its space?
+
+### 2026-12-20 — Limitations Phase 5 complete (tag `limitations-phase-5`)
+- What was cleared: ✅ 11 · ◑ 1 · ✗ 0 · ⏸ 0, and the deferred L2.1 and L1.8 ✅. Training, validation
+  and test roads and 23 real circuits; every method can train on several roads (ADR-105 to 108, 110);
+  a rule that chooses networks on validation roads (ADR-109); two faster experts (ADR-112); steering
+  reversals (ADR-113); whole drives kept and saved (ADR-114, 115); browser tests that do not fail by
+  chance (ADR-116); toy runs that resume, sweeps from the app, a clean-up command (ADR-117 to 119).
+  Five studies: S11b, S13, S2e, S5d, S11d.
+- What was learned: one training road was not a detail of the setup, it decided the result. On ten
+  roads scores and rewards teach a general way of driving, and imitation, first on one road, falls
+  behind PPO and NEAT. Labels in the states the student reaches (DAgger) are worth more than labels
+  in the teacher's own. A faster driver was a worse teacher. A selection score that everyone can
+  max out no longer selects.
+- Conclusions changed: "imitation drives new roads best" now holds for one training road and the
+  centreline expert only (dated notes in `FINAL.md`; the old text stays); S2a, S5c and S11 gained
+  dated follow-up lines. 9 of the 24 predictions failed and are reported.
+- Open questions: L5.6's 30 frames a second with all three views open (LV.4); why imitation gets
+  worse on ten roads; why a racing line is harder to copy; hybrids and robustness (S10, S12) on
+  several roads.

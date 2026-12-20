@@ -123,6 +123,10 @@ export function ScenarioBar() {
           }}
         >
           {scenario === null && <option value="">…</option>}
+          {/* A raced generation's training road, which the server's list does not offer (L5.1d). */}
+          {scenario !== null && !tracks.some((t) => t.name === scenario.track) && (
+            <option value={scenario.track}>{scenario.track}</option>
+          )}
           {tracks.map((t) => (
             <option key={t.name} value={t.name}>
               {t.name}
@@ -137,7 +141,7 @@ export function ScenarioBar() {
           data-testid="select-policy"
           value={scenario?.policy ?? "keyboard"}
           disabled={!ready || isRecording}
-          title="Who drives: you, a fixed rule, one neuron you wire, random networks, the scripted expert"
+          title="Who drives: you, a fixed rule, one neuron you wire, random networks, a scripted expert"
           onChange={(e) => {
             loadScenario({ policy: e.target.value as ScenarioRequest["policy"] });
             e.target.blur();
@@ -148,6 +152,8 @@ export function ScenarioBar() {
           <option value="neuron">Neuron (you set its weights)</option>
           <option value="random_networks">Random networks (one per car)</option>
           <option value="expert">Expert (scripted, reads the track)</option>
+          <option value="racing_expert">Racing expert (racing line, the expert's grip)</option>
+          <option value="racing_expert_full">Racing expert, full power (racing line, at the limit)</option>
           {race !== null && (
             <option value="population">
               GA generation: {shortRun(race.run)} · generation {race.unit}
@@ -248,6 +254,8 @@ export function ScenarioBar() {
             }
           />
           <span className="camera-note" data-testid="race-start-place">
+            {/* A run on several roads races start k on road k mod K (limitation L5.1d). */}
+            {race.start_roads !== null && `on ${race.start_roads[race.start]}, `}
             {race.start_s0_m.toFixed(0)} m along, {race.start_lateral_m.toFixed(1)} m left
           </span>
           <IntField

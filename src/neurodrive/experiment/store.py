@@ -9,12 +9,18 @@ A run folder is the master record of a run (ADR-007). Version 1 (task 5.5) adds 
       meta.json          run_version, status, start/end time (UTC), git commit + dirty flag,
                          Python / NumPy / NeuroDrive versions, ``sweep`` (the sweep id)
                          for runs made by ``nd sweep``, and ``study`` (the study id, e.g. S4)
-                         for runs made for a study (task 5.10, ADR-043)
+                         for runs made for a study (task 5.10, ADR-043), and ``process``, the
+                         process that trains it (limitation L5.8, ADR-118, ``process.py``)
       metrics.jsonl      one JSON object per unit (unit, budget totals, wall_clock_s, the
                          learner's native metrics)
       checkpoints/       unit_<n>.npz (network files, core/nn/io.py) + index.json {"units": [...]}
       exams/             unit_<n>.json: Driving Exam cards of examined checkpoints (exam v1)
       state/             latest.npz: the learner's state after the latest unit, for resuming
+      validation/        unit_<n>.json: the checkpoint's drives on the validation roads and
+                         its score V, written by ``nd validate`` after training (limitation
+                         L5.2, ADR-109; ``experiment/validate.py``)
+      training_roads/    unit_<n>.json: for a run trained on several roads, the checkpoint's
+                         drives on its own training roads, for its training rule (L5.2)
       extra/             method-specific data: arrays, e.g. the toy dataset (extra/dataset.npz),
                          and per-unit lines, e.g. the GA's extra/population.jsonl (task 7.5),
                          and per-unit arrays, extra/<name>/unit_<n>.npz, e.g. every scored GA
@@ -44,10 +50,13 @@ import yaml
 import neurodrive
 from neurodrive.core.nn.io import AnyNetwork, load_any_network, save_any_network
 from neurodrive.experiment.exam import ExamResult
+from neurodrive.experiment.process import this_process
 from neurodrive.learn.base import LearnerState
 
 RUN_VERSION = 1
 STATUSES = ("running", "completed", "diverged", "failed")
+# Drives read only to choose a checkpoint, each in its own folder (limitation L5.2, ADR-109).
+SELECTION_KINDS = ("validation", "training_roads")
 STOP_FILE = "stop_requested"  # task 5.8, ADR-041: another process asks a run to stop
 _NAME_CHARS = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")
 
@@ -167,6 +176,7 @@ class RunStore:
             "python_version": platform.python_version(),
             "numpy_version": np.__version__,
             "neurodrive_version": neurodrive.__version__,
+            "process": this_process(),  # who trains it (limitation L5.8, ADR-118)
             **(extra_meta or {}),
         }
         store._write_json("meta.json", meta)
@@ -271,6 +281,10 @@ class RunStore:
         for u in self.exam_units():
             if u > unit:
                 (self.path / "exams" / f"unit_{u}.json").unlink()
+        for kind in SELECTION_KINDS:
+            for u in self.selection_units(kind):
+                if u > unit:
+                    (self.path / kind / f"unit_{u}.json").unlink()
         for name in self.extra_line_names():
             lines = [r for r in self.read_extra_lines(name) if r["unit"] <= unit]
             text = "".join(json.dumps(r, allow_nan=False) + "\n" for r in lines)
@@ -345,6 +359,35 @@ class RunStore:
 
     def load_exam(self, unit: int) -> ExamResult:
         return ExamResult.load(self.path / "exams" / f"unit_{unit}.json")
+
+    def save_selection(self, kind: str, unit: int, record: dict[str, Any]) -> None:
+        """Save a checkpoint's selection drives as <kind>/unit_<unit>.json, atomically (``kind``
+        one of ``SELECTION_KINDS``: ``validation`` or ``training_roads``, limitation L5.2)."""
+        self._check_kind(kind)
+        (self.path / kind).mkdir(exist_ok=True)
+        self._write_json(f"{kind}/unit_{unit}.json", record)
+
+    def selection_units(self, kind: str) -> list[int]:
+        """Units with a saved <kind>/unit_<n>.json, in order ([] if none)."""
+        self._check_kind(kind)
+        folder = self.path / kind
+        if not folder.is_dir():
+            return []
+        names = (p.name for p in folder.glob("unit_*.json"))
+        stems = (n.removesuffix(".json").removeprefix("unit_") for n in names)
+        return sorted(int(s) for s in stems if s.isdigit())
+
+    def load_selection(self, kind: str, unit: int) -> dict[str, Any] | None:
+        """The record of <kind>/unit_<unit>.json, or None when that unit has none."""
+        self._check_kind(kind)
+        path = self.path / kind / f"unit_{unit}.json"
+        return _read_json(path) if path.is_file() else None
+
+    @staticmethod
+    def _check_kind(kind: str) -> None:
+        if kind not in SELECTION_KINDS:
+            valid = ", ".join(SELECTION_KINDS)
+            raise ValueError(f"unknown selection kind {kind!r}; valid: {valid}")
 
     def load_extra(self, name: str) -> dict[str, np.ndarray]:
         with np.load(self.path / "extra" / f"{name}.npz") as data:

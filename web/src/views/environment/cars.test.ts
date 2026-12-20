@@ -37,6 +37,7 @@ function race(ghost: boolean): PopulationInfo {
     ghost_unit: ghost ? 2 : null,
     ghost_car: ghost ? 4 : null,
     ghost_fitness: ghost ? 1.5 : null,
+    start_roads: null,
   };
 }
 

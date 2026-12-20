@@ -15,7 +15,8 @@ to stop* (docs/ARCHITECTURE.md §6.12). Each unit, in this order:
    ...): save a checkpoint and, when exams are on and the network drives (7 inputs, 2 outputs),
    take the Driving Exam and save the card;
 4. save the learner's state (a :class:`~neurodrive.learn.base.Resumable` learner), last in
-   the folder;
+   the folder; a learner with ``state_interval_s`` (the toys, limitation L5.7, ADR-117) has it
+   saved at most once in that many seconds, and after the last unit;
 5. copy the unit into the database mirror ``<runs dir>/neurodrive.db`` (task 5.5b, ADR-038):
    one transaction with its metrics rows and any checkpoint and exam card just saved. The
    folder is written first and is the master copy; a mirror that cannot be written only warns;
@@ -73,7 +74,7 @@ from neurodrive.core.rng import make_rng
 from neurodrive.env.car import ACTION_SIZE
 from neurodrive.env.policies import network_policy
 from neurodrive.env.sensors import OBSERVATION_SIZE
-from neurodrive.env.track import Track
+from neurodrive.env.track import load_tracks
 from neurodrive.experiment.config import (
     ActorCriticRunConfig,
     DaggerRunConfig,
@@ -103,6 +104,7 @@ from neurodrive.experiment.config import (
 )
 from neurodrive.experiment.db import DB_NAME, Mirror
 from neurodrive.experiment.exam import DEFAULT_TRACKS_DIR, ExamResult, run_exam
+from neurodrive.experiment.process import this_process
 from neurodrive.experiment.store import RunStore, _git_info
 from neurodrive.experiment.teachers import checkpoint_sha256, find_run, network_teacher
 from neurodrive.learn.base import Learner, Resumable
@@ -114,7 +116,7 @@ from neurodrive.learn.hybrid.pretrain_finetune import pretrained_founders
 from neurodrive.learn.rl.actor_critic import ActorCriticLearner
 from neurodrive.learn.rl.ppo import PPOLearner
 from neurodrive.learn.rl.reinforce import ReinforceLearner
-from neurodrive.learn.rl.rollout import TrackEnv
+from neurodrive.learn.rl.rollout import MultiTrackEnv, TrackEnv
 from neurodrive.learn.supervised.dagger import DaggerLearner, collected_dataset
 from neurodrive.learn.supervised.demos import (
     DEFAULT_DATASETS_DIR,
@@ -276,6 +278,7 @@ def resume(
         status="running",
         ended_at=None,
         resumed_at=[*meta["resumed_at"], datetime.now(UTC).isoformat(timespec="seconds")],
+        process=this_process(),
     )
     budget = Budget(**meta["budget"])
     db = _mirror_of(store) if mirror else None
@@ -351,7 +354,13 @@ def _loop(
             cards.append((at, card))
             exam_here += time.perf_counter() - t0
 
-    def save_state(at: int) -> None:
+    state_interval = getattr(learner, "state_interval_s", 0.0)
+    state_at, state_time = unit, time.perf_counter()  # the unit and moment of the last save
+
+    def save_state(at: int, now: bool = False) -> None:
+        nonlocal state_at, state_time
+        if not now and time.perf_counter() - state_time < state_interval:
+            return
         if isinstance(learner, Resumable):
             runner = {
                 "unit": at,
@@ -360,6 +369,7 @@ def _loop(
                 "exam_wall_clock_s": exam_clock + exam_here,
             }
             store.save_state(learner.state(), runner)
+            state_at, state_time = at, time.perf_counter()
 
     status, reason = "completed", None
     last_done = unit
@@ -399,6 +409,8 @@ def _loop(
         if last_saved != last_done:
             checkpoint(last_done)
             mirror(None)
+        if state_at != last_done and status == "completed":
+            save_state(last_done, now=True)
     except BaseException:
         store.update_meta(exam_wall_clock_s=exam_clock + exam_here)
         store.finish("failed", "error")
@@ -572,19 +584,19 @@ def learner_from_config(
     """
     config = parse_config(data, source="run config")
     if isinstance(config, RandomSearchRunConfig):
-        track = Track.from_json(Path(tracks_dir) / f"{config.fitness.track}.json")
+        track = load_tracks(config.fitness.roads, tracks_dir)
         return RandomSearchLearner(to_random_search_settings(config), track, make_rng(config.seed))
     if isinstance(config, GARunConfig):
-        track = Track.from_json(Path(tracks_dir) / f"{config.fitness.track}.json")
+        track = load_tracks(config.fitness.roads, tracks_dir)
         _, start = pin_pretrained(config, runs_dir)
         settings, rng = to_ga_settings(config), make_rng(config.seed)
         founders = None if start is None else pretrained_founders(start.network, settings, rng)
         return GALearner(settings, track, rng, founders)
     if isinstance(config, ESRunConfig):
-        track = Track.from_json(Path(tracks_dir) / f"{config.fitness.track}.json")
+        track = load_tracks(config.fitness.roads, tracks_dir)
         return ESLearner(to_es_settings(config), track, make_rng(config.seed))
     if isinstance(config, NeatRunConfig):
-        track = Track.from_json(Path(tracks_dir) / f"{config.fitness.track}.json")
+        track = load_tracks(config.fitness.roads, tracks_dir)
         return NeatLearner(to_neat_settings(config), track, make_rng(config.seed))
     if isinstance(config, ReinforceRunConfig | ActorCriticRunConfig | PPORunConfig):
         return _rl_learner(config, tracks_dir, runs_dir)
@@ -593,24 +605,37 @@ def learner_from_config(
         return ImitationLearner(to_imitation_settings(config), dataset, make_rng(config.seed))
     if isinstance(config, DaggerRunConfig):
         _, dataset = pin_dataset(config, datasets_dir)
-        track = Track.from_json(Path(tracks_dir) / f"{config.dagger.track}.json")
-        return DaggerLearner(to_dagger_settings(config), dataset, track, make_rng(config.seed))
+        roads = load_tracks(config.dagger.roads, tracks_dir)
+        return DaggerLearner(to_dagger_settings(config), dataset, roads, make_rng(config.seed))
     toy = to_toy_config(config)
     return ToyLearner(toy, make_rng(toy.seed))
 
 
-def rl_env(config: RLRunConfig, tracks_dir: str | Path = DEFAULT_TRACKS_DIR) -> TrackEnv:
-    """The training world an RL config describes: N cars on its training track, its start ranges
-    and its reward (``TrackEnv`` refuses a held-out track as well)."""
+def dataset_roads_meta(dataset: DemoDataset) -> dict[str, Any]:
+    """``{"tracks": [...]}`` for a dataset on several roads (v2, limitation L5.1b, ADR-108), to go
+    into a run's ``meta.json`` beside the dataset's id; nothing for a dataset on one road, so such
+    a run's ``meta.json`` stays as before."""
+    roads = dataset.roads
+    return {"tracks": roads} if len(roads) > 1 else {}
+
+
+def rl_env(
+    config: RLRunConfig, tracks_dir: str | Path = DEFAULT_TRACKS_DIR
+) -> TrackEnv | MultiTrackEnv:
+    """The training world an RL config describes: N cars on its training track (or spread over
+    its training roads, car i on road i mod K: ``MultiTrackEnv``, limitation L5.1a), its start
+    ranges and its reward (both refuse a road that is not a training road as well)."""
     env = config.environment
-    return TrackEnv(
-        Track.from_json(Path(tracks_dir) / f"{env.track}.json"),
-        env.cars,
-        target_laps=env.target_laps,
-        lateral_m=env.start_lateral,
-        heading_rad=env.start_heading,
-        reward=to_reward_params(config),
-    )
+    roads = load_tracks(env.roads, tracks_dir)
+    settings = {
+        "target_laps": env.target_laps,
+        "lateral_m": env.start_lateral,
+        "heading_rad": env.start_heading,
+        "reward": to_reward_params(config),
+    }
+    if env.tracks is None:
+        return TrackEnv(roads[0], env.cars, **settings)
+    return MultiTrackEnv(roads, env.cars, **settings)
 
 
 def _rl_learner(config: RLRunConfig, tracks_dir: str | Path, runs_dir: str | Path) -> Learner:
@@ -651,6 +676,7 @@ def train_imitation_run(
             "demo_frames": dataset.n_frames,
             "train_frames": int(learner.x_train.shape[0]),
             "val_episodes": learner.val_episodes,
+            **dataset_roads_meta(dataset),
         },
     }
     store = RunStore.create(runs_dir, learner.name, pinned.tag, resolved(pinned), extra_meta=meta)
@@ -737,8 +763,8 @@ def train_dagger_run(
     (:func:`save_dagger_dataset`).
     """
     pinned, dataset = pin_dataset(config, datasets_dir)
-    track = Track.from_json(Path(tracks_dir) / f"{pinned.dagger.track}.json")
-    learner = DaggerLearner(to_dagger_settings(pinned), dataset, track, make_rng(pinned.seed))
+    roads = load_tracks(pinned.dagger.roads, tracks_dir)
+    learner = DaggerLearner(to_dagger_settings(pinned), dataset, roads, make_rng(pinned.seed))
     meta = {
         **(extra_meta or {}),
         "dataset": {
@@ -747,6 +773,7 @@ def train_dagger_run(
             "demo_frames": dataset.n_frames,
             "train_frames": int(learner.x_train.shape[0]),
             "val_episodes": learner.val_episodes,
+            **dataset_roads_meta(dataset),
         },
     }
     store = RunStore.create(runs_dir, learner.name, pinned.tag, resolved(pinned), extra_meta=meta)
@@ -1000,8 +1027,9 @@ def sweep_seeds(
     when: datetime | None = None,
     study: str | None = None,
     datasets_dir: str | Path = DEFAULT_DATASETS_DIR,
+    on_start: Callable[[RunStore], None] | None = None,
 ) -> tuple[str, list[Any]]:
-    """Train ``config`` once per seed; returns the sweep id and one result per seed.
+    """Train ``config`` once per seed; returns the sweep id and one result per trained seed.
 
     The sweep id is ``<YYYYMMDD-HHMMSS>-<method>-<tag>`` (formed like a run id; the method is
     ``toy_<task>``, ``random_search``, ``imitation``, ``dagger``, ``ga``, ``es``, ``neat``,
@@ -1011,7 +1039,11 @@ def sweep_seeds(
     (ADR-043). Runs are trained one after another. An imitation or DAgger config's dataset is
     pinned once, before the first run, so every seed learns from the same frames even if a newer
     dataset is recorded meanwhile; a GA or PPO config's pretrained run likewise (every seed then
-    starts from the same network).
+    starts from the same network). ``on_start(store)`` is called as each run's folder exists.
+
+    A sweep ends early when one of its runs was asked to stop (stop reason "stopped", limitation
+    L5.8, ADR-118): whoever stops it wants the training to end, not the next seed to start. The
+    results are then shorter than ``seeds``.
     """
     if not seeds:
         raise ValueError("need at least one seed")
@@ -1027,23 +1059,31 @@ def sweep_seeds(
         meta = {"sweep": sweep_id} if study is None else {"sweep": sweep_id, "study": study}
         meta |= start_meta or {}
         if isinstance(one, ToyRunConfig):
-            results.append(train_toy_run(one, runs_dir, extra_meta=meta))
+            results.append(train_toy_run(one, runs_dir, extra_meta=meta, on_start=on_start))
         elif isinstance(one, ImitationRunConfig):
             results.append(
-                train_imitation_run(one, runs_dir, extra_meta=meta, datasets_dir=datasets_dir)
+                train_imitation_run(
+                    one, runs_dir, extra_meta=meta, datasets_dir=datasets_dir, on_start=on_start
+                )
             )
         elif isinstance(one, DaggerRunConfig):
             results.append(
-                train_dagger_run(one, runs_dir, extra_meta=meta, datasets_dir=datasets_dir)
+                train_dagger_run(
+                    one, runs_dir, extra_meta=meta, datasets_dir=datasets_dir, on_start=on_start
+                )
             )
         elif isinstance(one, GARunConfig):
-            results.append(train_ga_run(one, runs_dir, extra_meta=meta))
+            results.append(train_ga_run(one, runs_dir, extra_meta=meta, on_start=on_start))
         elif isinstance(one, ESRunConfig):
-            results.append(train_es_run(one, runs_dir, extra_meta=meta))
+            results.append(train_es_run(one, runs_dir, extra_meta=meta, on_start=on_start))
         elif isinstance(one, NeatRunConfig):
-            results.append(train_neat_run(one, runs_dir, extra_meta=meta))
+            results.append(train_neat_run(one, runs_dir, extra_meta=meta, on_start=on_start))
         elif isinstance(one, ReinforceRunConfig | ActorCriticRunConfig | PPORunConfig):
-            results.append(train_rl_run(one, runs_dir, extra_meta=meta))
+            results.append(train_rl_run(one, runs_dir, extra_meta=meta, on_start=on_start))
         else:
-            results.append(train_random_search_run(one, runs_dir, extra_meta=meta))
+            results.append(
+                train_random_search_run(one, runs_dir, extra_meta=meta, on_start=on_start)
+            )
+        if results[-1].store.read_meta().get("stop_reason") == "stopped":
+            break
     return sweep_id, results

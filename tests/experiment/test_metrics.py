@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from neurodrive.core.rng import make_rng
 from neurodrive.env.episode import EpisodeRecording, run_episode
 from neurodrive.env.policies import ConstantPolicy, NeuronPolicy
 from neurodrive.env.track import Track
@@ -15,6 +16,9 @@ from neurodrive.experiment.metrics import (
     aggregate,
     episode_metrics,
     lap_crossing_times,
+    reversal_rates,
+    reversal_steps,
+    steering_reversals,
 )
 
 TRACKS = Path(__file__).resolve().parents[2] / "tracks"
@@ -119,6 +123,61 @@ def test_smoothness_is_the_mean_absolute_change_in_steering():
     (car,) = episode_metrics(rec, L)
     assert car.smoothness == pytest.approx(0.1)  # changes 0.2, 0.1, 0.0
     assert car.status == "stalled" and not car.crashed and not car.completed
+
+
+# ── steering reversals (limitation L5.4) ────────────────────────────────────────────────────
+
+ONE_CORRECTION = [0.0, 0.0, 0.0, 1.0, 1.0, 1.0]
+JITTER = [0.0, 0.2, 0.0, 0.2, 0.0, 0.2]
+OUT_AND_BACK = [0.0, 0.05, 0.10, 0.13, 0.14, 0.13, 0.10, 0.05, 0.0]
+
+
+def test_the_worked_example_ties_on_smoothness_and_differs_on_reversals():
+    rec = make_recording(
+        [[0.0] * 7, [0.0] * 7],
+        steps=[6, 6],
+        status=[Status.STALLED, Status.STALLED],
+        steer=[ONE_CORRECTION, JITTER],
+    )
+    once, jitter = episode_metrics(rec, L)
+    assert once.smoothness == pytest.approx(0.2) and jitter.smoothness == pytest.approx(0.2)
+    assert steering_reversals(ONE_CORRECTION) == 0 and steering_reversals(JITTER) == 4
+    assert reversal_steps(JITTER) == [2, 3, 4, 5]
+    rec.meta["dt"] = 1 / 30  # the physics step: six steps take 0.2 s
+    assert reversal_rates(rec) == pytest.approx([0.0, 20.0])
+
+
+def test_a_slow_turn_back_counts_although_its_steps_are_small():
+    assert reversal_steps(OUT_AND_BACK) == [7]  # back at 0.05, 0.09 below the extreme 0.14
+    t = np.arange(300) / 30  # 10 s of weaving between -0.3 and 0.3, once a second
+    assert steering_reversals(0.3 * np.sin(2 * np.pi * t)) == 20
+
+
+def test_a_reversal_needs_the_whole_gap():
+    # Values that binary numbers hold exactly, so "at the gap" means exactly at it.
+    assert steering_reversals([0.0, 1.0, 0.75], gap=0.25) == 1
+    assert steering_reversals([0.0, 1.0, 0.875], gap=0.25) == 0
+    assert steering_reversals([0.0, 1.0, 0.875, 0.75], gap=0.25) == 1  # measured from the extreme
+    assert steering_reversals([0.5, 0.5, 0.5]) == 0 and steering_reversals([0.5]) == 0
+    assert steering_reversals([]) == 0
+    with pytest.raises(ValueError, match="gap must be positive"):
+        steering_reversals(JITTER, gap=0.0)
+
+
+def test_mirrored_steering_has_the_same_reversals():
+    steer = np.cumsum(make_rng(3).normal(0.0, 0.05, 500))
+    assert steering_reversals(steer) == steering_reversals(-steer) > 10
+
+
+def test_reversals_stop_where_the_episode_ends():
+    rec = make_recording(
+        [FINISHER, CRASHER, [0.0] * 15],
+        steps=[14, 3, 0],
+        status=[Status.FINISHED, Status.CRASHED, Status.STALLED],
+        steer=[JITTER + [0.2] * 8, [0.0, 0.5, 0.0] + JITTER + [1.0, -1.0] * 2 + [1.0], [0.0] * 14],
+    )
+    # 4 in 14 steps of 0.5 s; 1 in 3 steps; a car that never drove.
+    assert reversal_rates(rec) == pytest.approx([4 / 7, 1 / 1.5, 0.0])
 
 
 def test_driving_backwards_scores_zero_progress():

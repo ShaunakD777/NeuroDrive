@@ -234,6 +234,27 @@ def test_rebuild_reads_version_0_folders_and_skips_unreadable_ones(tmp_path):
     assert db.check(tmp_path)[0].startswith(f"cannot read run folder {broken.path.name}")
 
 
+def test_the_rows_check_expects_are_the_rows_rebuild_inserts(runs):
+    """`nd db check` makes a folder's rows without a database (limitation L5.9, ADR-119)."""
+    conn, skipped = db.from_folders(runs)
+    with closing(conn):
+        inserted = db.dump(conn)
+    assert skipped == []
+    made = [db._folder_rows(RunStore.open(path)) for path in db.run_folders(runs)]
+    for table in ("metrics", "checkpoints", "exams", "exam_episodes"):
+        rows = [row for folder in made for row in folder[table].values()]
+        assert sorted(rows) == sorted(inserted[table]) and len(rows) > 0, table
+
+
+def test_check_reports_a_folder_whose_rows_no_table_would_take(tmp_path):
+    store = RunStore.create(tmp_path, "toy", "twice", {})
+    db.rebuild(tmp_path)
+    for _ in range(2):
+        store.append_metrics({"unit": 1, "loss": 0.5})
+    (line, *_) = db.check(tmp_path)
+    assert line.startswith(f"cannot read run folder {store.path.name}") and "same key" in line
+
+
 # --- studies (db v2, task 5.10, ADR-043) -------------------------------------------------------
 
 

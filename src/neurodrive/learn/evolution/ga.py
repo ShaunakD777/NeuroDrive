@@ -83,19 +83,22 @@ from typing import Any
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
+from neurodrive.core.nn.blind import blind_genes, blind_rows, check_blind
 from neurodrive.core.nn.network import Network
 from neurodrive.core.nn.spec import NetworkSpec
 from neurodrive.core.rng import Rng, child_rng
 from neurodrive.env.car import ACTION_SIZE
 from neurodrive.env.sensors import OBSERVATION_SIZE
-from neurodrive.env.track import Track
 from neurodrive.env.world import Status
 from neurodrive.learn.base import LearnerState, UnitResult, generator_state, set_generator_state
 from neurodrive.learn.evolution.genome import networks_of, random_genomes
 from neurodrive.learn.evolution.random_search import (
     Evaluation,
     RandomSearchSettings,
+    Roads,
     evaluate,
+    road_of_start,
+    training_roads,
 )
 from neurodrive.learn.evolution.selection import rank_selection, tournament_selection
 from neurodrive.learn.evolution.variation import (
@@ -161,7 +164,9 @@ class GASettings:
     ``lateral_offsets`` give the evaluation starts exactly as for random search (every offset with
     every fraction of the track length, offsets in the outer loop: the exam's layout);
     ``breeding`` makes the next generation (task 7.5); ``fitness_formula`` picks f (time_bonus,
-    finish_bonus or progress, task 7.9).
+    finish_bonus or progress, task 7.9); ``blind_inputs`` the inputs (counted from 0) the networks
+    must not see: their first-layer genes start at 0 and are never mutated (limitation L2.1,
+    ADR-111; empty: every input seen, as before).
     """
 
     spec: NetworkSpec = field(default_factory=NetworkSpec)
@@ -172,8 +177,10 @@ class GASettings:
     target_laps: int = 2
     breeding: BreedingSettings = field(default_factory=BreedingSettings)
     fitness_formula: str = "time_bonus"  # random search's FITNESS_FORMULAS (task 7.9, ADR-062)
+    blind_inputs: tuple[int, ...] = ()
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "blind_inputs", check_blind(self.spec, self.blind_inputs))
         if isinstance(self.population, bool) or not isinstance(self.population, int):
             raise ValueError(f"population must be a whole number, got {self.population!r}")
         if self.population < 2:
@@ -250,9 +257,10 @@ def ranking(fitness: ArrayLike) -> tuple[NDArray[np.intp], NDArray[np.intp]]:
 
 
 def evaluate_genomes(
-    genomes: ArrayLike, track: Track, settings: GASettings
+    genomes: ArrayLike, track: Roads, settings: GASettings
 ) -> GenerationEvaluation:
-    """Score and rank one generation (genome matrix (N, P)) on a training track.
+    """Score and rank one generation (genome matrix (N, P)) on a training track, or on several
+    training roads (start k on road k mod K, limitation L5.1a).
 
     1. Check the matrix: one row per network of the settings' population, P columns.
     2. Turn the rows into networks (``networks_of``).
@@ -266,11 +274,8 @@ def evaluate_genomes(
     want = (settings.population, settings.spec.n_parameters)
     if g.shape != want:
         raise ValueError(f"genomes must have shape {want}, got {g.shape}")
-    if track.split != "train":
-        raise ValueError(
-            f"{track.name!r} is a held-out track; fitness may only use training tracks"
-        )
-    result = evaluate(networks_of(settings.spec, g), track, settings.evaluation())
+    roads = training_roads(track)
+    result = evaluate(networks_of(settings.spec, g), roads, settings.evaluation())
     order, places = ranking(result.fitness)
     return GenerationEvaluation(result, order, places)
 
@@ -323,7 +328,11 @@ class Breeding:
 
 
 def next_generation(
-    genomes: ArrayLike, fitness: ArrayLike, breeding: BreedingSettings, generators: GAGenerators
+    genomes: ArrayLike,
+    fitness: ArrayLike,
+    breeding: BreedingSettings,
+    generators: GAGenerators,
+    frozen: NDArray[np.bool_] | None = None,
 ) -> Breeding:
     """Make generation g + 1 from generation g's genome matrix (N, P) and fitness (N,).
 
@@ -334,6 +343,12 @@ def next_generation(
     3. Cross each pair (rate c, "crossover" generator), then mutate the children (rate p,
        strength sigma, "mutation" generator). The elite is never mutated.
     4. Stack the elite on top of the children.
+
+    ``frozen`` (P,), optional: genes that never move (limitation L2.1, a blind input's weights).
+    Mutation still draws for them, so the generators stay where they would be without it, but a
+    frozen gene keeps its value after crossover and is not listed as mutated. Example, 6 genes,
+    genes 2 and 5 frozen, p = 0.02 and draws v = 0.01, 0.5, 0.015, 0.7, 0.3, 0.005: the draws
+    would move genes 0, 2 and 5; only gene 0 moves.
 
     Only the fitness order matters, never driving: any fitness works (the tests use a quadratic).
     Raises ``ValueError`` for mismatched shapes or E >= N.
@@ -366,6 +381,11 @@ def next_generation(
         rate=breeding.mutation_rate,
         strength=breeding.mutation_strength,
     )
+    if frozen is not None and np.any(frozen):
+        mutated = MutationResult(
+            genomes=np.where(frozen, crossed.genomes, mutated.genomes),
+            mutated=mutated.mutated & ~frozen,
+        )
     children = np.vstack([g[elite], mutated.genomes])
     return Breeding(children, elite, a, b, crossed, mutated)
 
@@ -456,18 +476,16 @@ class GALearner:
     feedback_kind = "episode_score"
 
     def __init__(
-        self, settings: GASettings, track: Track, rng: Rng, founders: Founders | None = None
+        self, settings: GASettings, track: Roads, rng: Rng, founders: Founders | None = None
     ) -> None:
-        if track.split != "train":
-            raise ValueError(
-                f"{track.name!r} is a held-out track; fitness may only use training tracks"
-            )
+        self.tracks = training_roads(track)  # one road or several (limitation L5.1a)
+        road_of_start(settings.evaluation().starts_per_network, len(self.tracks))
         if settings.breeding.elite >= settings.population:
             raise ValueError(
                 f"the elite ({settings.breeding.elite}) must be smaller than the population "
                 f"({settings.population}), or no child is ever made"
             )
-        self.settings, self.track = settings, track
+        self.settings, self.track = settings, self.tracks[0]
         self.generators = GAGenerators.from_master(rng)
         if founders is None:
             founders = Founders(
@@ -482,7 +500,11 @@ class GALearner:
                 f"the first generation must have shape {want} and a lineage record per row, got "
                 f"{founders.genomes.shape} and {len(founders.lineage)} records"
             )
+        self.blind = blind_genes(settings.spec, settings.blind_inputs)  # (P,), L2.1
+        # the blind genes zeroed after the same draw (a twin with every input starts the same)
         self.genomes = founders.genomes
+        if self.blind.any():
+            self.genomes = blind_rows(founders.genomes, settings.spec, settings.blind_inputs)
         self.champion = self.genomes[0].copy()  # the generation's best; row 0 before unit 1
         self.champion_fitness: float | None = None
         self.best_fitness: float | None = None  # the best of every generation so far
@@ -495,7 +517,7 @@ class GALearner:
     def train_unit(self) -> UnitResult:
         """Score this generation, record its best and statistics, breed the next one."""
         self.units += 1
-        scored = evaluate_genomes(self.genomes, self.track, self.settings)
+        scored = evaluate_genomes(self.genomes, self.tracks, self.settings)
         f, ev = scored.fitness, scored.evaluation
         e = self.settings.breeding.elite
         drift = None
@@ -534,7 +556,9 @@ class GALearner:
             "champion": champion,
         }
         scored_genomes = self.genomes  # generation g, the matrix just scored (task 7.6)
-        bred = next_generation(scored_genomes, f, self.settings.breeding, self.generators)
+        bred = next_generation(
+            scored_genomes, f, self.settings.breeding, self.generators, frozen=self.blind
+        )
         lineage = {"rows": self.lineage}  # how generation g was made (task 7.8)
         self.genomes, self.elite_fitness = bred.genomes, f[bred.elite].copy()
         self.lineage = lineage_record(bred)  # how generation g + 1 was made, written next unit

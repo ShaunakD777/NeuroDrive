@@ -6,6 +6,11 @@ dataset v1, ARCHITECTURE §6.16) and turns them into the message models of ``sch
 numbers come from ``experiment/dataset_view.py``. It only reads: ``nd demo-record`` writes the
 folders. A dataset id must look like a dataset folder name (``<YYYYMMDD-HHMMSS>-<teacher>-<tag>``,
 letters, digits, ``_`` and ``-``), so a request can never reach outside the datasets directory.
+
+Since api v1.36 (limitation L5.1b, ADR-108) a dataset may span several roads (dataset v2): the
+list gives every dataset's ``tracks``, and the detail's map shows one road's frames
+(``?track=<road>``, which must be one of the dataset's roads), with that road's geometry, found
+under ``tracks/`` by its name.
 """
 
 import json
@@ -15,14 +20,23 @@ from pathlib import Path
 
 import numpy as np
 
+from neurodrive.env.track import Track
 from neurodrive.experiment.dataset_view import Histogram, dataset_view
-from neurodrive.learn.supervised.demos import META_FILE, DemoDataset
+from neurodrive.learn.supervised.demos import (
+    META_FILE,
+    TRACKS_DIR,
+    DemoDataset,
+    dataset_roads,
+    road_file,
+)
+from neurodrive.server.live import track_geometry
 from neurodrive.server.schemas import (
     DatasetDetail,
     DatasetHistogram,
     DatasetListResponse,
     DatasetMap,
     DatasetSummary,
+    TrackGeometry,
 )
 
 DATASET_ID = re.compile(r"\d{8}-\d{6}-[A-Za-z0-9_-]+")
@@ -46,8 +60,22 @@ def _histogram(h: Histogram) -> DatasetHistogram:
 class DatasetLibrary:
     """Read-only access to the dataset folders in ``datasets_dir`` (it may not exist yet)."""
 
-    def __init__(self, datasets_dir: Path) -> None:
+    def __init__(self, datasets_dir: Path, tracks_dir: Path = TRACKS_DIR) -> None:
         self.datasets_dir = Path(datasets_dir)
+        self.tracks_dir = Path(tracks_dir)  # where a dataset's roads are found (L5.1b)
+        self._geometry: dict[str, TrackGeometry | None] = {}
+
+    def road_geometry(self, name: str) -> TrackGeometry | None:
+        """The road ``name`` to draw (found under ``tracks/`` by its name, cached), or None when
+        there is no such road file."""
+        if name not in self._geometry:
+            try:
+                self._geometry[name] = track_geometry(
+                    Track.from_json(road_file(name, self.tracks_dir))
+                )
+            except (FileNotFoundError, ValueError):
+                self._geometry[name] = None
+        return self._geometry[name]
 
     def _folder(self, dataset_id: str) -> Path:
         """The folder called ``dataset_id``; ``KeyError`` if the name is malformed or unknown."""
@@ -69,12 +97,14 @@ class DatasetLibrary:
                 try:
                     meta = json.loads((path / META_FILE).read_text(encoding="utf-8"))
                     episodes = meta["episodes"]
+                    roads = dataset_roads(meta)
                     datasets.append(
                         DatasetSummary(
                             dataset_id=path.name,
                             teacher=meta["teacher"]["kind"],
                             tag=meta.get("tag", ""),
-                            track=meta["track"],
+                            track=roads[0],
+                            tracks=roads,
                             created_at=meta.get("created_at", ""),
                             demo_frames=meta["demo_frames"],
                             episodes=len(episodes),
@@ -86,15 +116,16 @@ class DatasetLibrary:
                     continue
         return DatasetListResponse(datasets=datasets)
 
-    def detail(self, dataset_id: str) -> DatasetDetail:
-        """The inspector's view of one dataset. ``KeyError`` for an unknown id, ``ValueError`` for
-        a folder that does not load as dataset v1."""
+    def detail(self, dataset_id: str, track: str | None = None) -> DatasetDetail:
+        """The inspector's view of one dataset, its map on road ``track`` (the first road when
+        None). ``KeyError`` for an unknown id, ``ValueError`` for a folder that does not load as
+        dataset v1 or v2, or a road the dataset does not have."""
         path = self._folder(dataset_id)
         try:
             dataset = DemoDataset.load(path)
         except (OSError, KeyError, zipfile.BadZipFile) as error:
             raise ValueError(f"dataset {dataset_id!r} cannot be read: {error}") from None
-        view = dataset_view(dataset)
+        view = dataset_view(dataset, track=track)
         rows = view.rows
         return DatasetDetail(
             dataset_id=dataset_id,
@@ -109,4 +140,7 @@ class DatasetLibrary:
                 throttle=np.round(dataset.label[rows, 1], 4).tolist(),
                 episode=dataset.episode[rows].tolist(),
             ),
+            tracks=dataset.roads,
+            map_track=view.track,
+            map_geometry=self.road_geometry(view.track),
         )

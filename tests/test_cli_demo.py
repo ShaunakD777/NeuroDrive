@@ -37,3 +37,22 @@ def test_refusals_create_nothing(tmp_path):
         assert result.exit_code == 2, args
         assert message in result.output
     assert not tmp_path.exists() or list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.slow
+def test_records_a_racing_expert_from_another_datasets_starts(tmp_path):
+    """Limitation L5.3 (ADR-112): `--teacher racing_expert --starts-from`, as Study S5d records."""
+    out = ["--out-dir", str(tmp_path)]
+    first = ["demo-record", "--teacher", "racing_expert", "--random-starts", "0", "--tag", "a"]
+    assert runner.invoke(app, [*first, *out]).exit_code == 0
+    again = ["demo-record", "--teacher", "racing_expert_full", "--starts-from", "racing_expert-a"]
+    result = runner.invoke(app, [*again, "--tag", "b", *out])
+    assert result.exit_code == 0, result.output
+    a, b = (DemoDataset.load(p) for p in sorted(tmp_path.iterdir(), key=lambda p: p.name[-1]))
+    assert a.meta["teacher"]["kind"] == "racing_expert"
+    assert b.meta["teacher"]["kind"] == "racing_expert_full"
+    starts = [[e["start_s0_m"], e["start_lateral_m"]] for e in a.meta["episodes"]]
+    assert starts == [[e["start_s0_m"], e["start_lateral_m"]] for e in b.meta["episodes"]]
+    assert b.n_frames < a.n_frames  # the same starts, the faster driver
+    refused = runner.invoke(app, ["demo-record", "--teacher", "racer", *out])
+    assert refused.exit_code == 2 and "racing_expert_full" in refused.output

@@ -11,9 +11,10 @@ import yaml
 from neurodrive.core.nn.init import init_network
 from neurodrive.core.nn.spec import NetworkSpec
 from neurodrive.core.rng import make_rng
-from neurodrive.env.experts import ExpertParams
+from neurodrive.env.experts import EXPERTS, ExpertParams, RacingExpert
 from neurodrive.env.policies import MLPPolicy, NeuronPolicy
 from neurodrive.env.track import Track
+from neurodrive.env.world import World
 from neurodrive.experiment import db
 from neurodrive.experiment.baselines import (
     ALL_BASELINES,
@@ -142,9 +143,21 @@ def example_file(tmp_path, data=EXAMPLE, name="two_neurons.yaml"):
     return path
 
 
-def test_two_neurons_is_a_baseline_only_when_named():
-    assert "two_neurons" not in BASELINES  # old study scripts keep making the same three
-    assert ALL_BASELINES == (*BASELINES, "two_neurons")
+def test_the_other_baselines_are_made_only_when_named():
+    assert BASELINES == ("random_network", "hand_neuron", "scripted_expert")  # as old studies make
+    assert ALL_BASELINES == (*BASELINES, "two_neurons", "racing_expert", "racing_expert_full")
+
+
+def test_a_racing_experts_config_rebuilds_it():
+    """Limitation L5.3 (ADR-112): its settings, the line's room included, are the whole policy."""
+    for name in ("racing_expert", "racing_expert_full"):
+        config = yaml.safe_load(yaml.safe_dump(baseline_config(name)))
+        world = World(Track.from_json(DEFAULT_TRACKS_DIR / f"{TRAINING_TRACK}.json"))
+        policy = baseline_policy(config)(world)
+        assert isinstance(policy, RacingExpert) and policy.params == EXPERTS[name]
+        with pytest.raises(ValueError):
+            baseline_config(name, seed=1)
+    assert "max_offset" not in baseline_config("scripted_expert")["expert"]  # as stored before
 
 
 def test_the_throttle_neuron_in_the_worked_example_accelerates_on_a_clear_road_and_brakes(

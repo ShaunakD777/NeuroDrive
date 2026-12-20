@@ -139,8 +139,10 @@ export async function fetchDatasets(): Promise<DatasetListResponse> {
  * One dataset's metadata, label and observation histograms and thinned map, computed by the
  * server (`GET /api/datasets/{id}`).
  */
-export async function fetchDataset(datasetId: string): Promise<DatasetDetail> {
-  return getJson<DatasetDetail>(`/api/datasets/${encodeURIComponent(datasetId)}`);
+export async function fetchDataset(datasetId: string, track?: string | null): Promise<DatasetDetail> {
+  // api v1.36 (limitation L5.1b): `track` picks the road whose frames are on the map
+  const query = track ? `?track=${encodeURIComponent(track)}` : "";
+  return getJson<DatasetDetail>(`/api/datasets/${encodeURIComponent(datasetId)}${query}`);
 }
 
 // Launching and stopping training runs (api v1.13, task 5.8, ADR-041). The server starts the

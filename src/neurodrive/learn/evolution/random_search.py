@@ -29,8 +29,18 @@ fitness so far never decreases. The environment steps of a unit are the car-step
 
 Sensors are computed only for cars still running (a stopped car's actions are ignored), which
 gives the same readings and about 9× less work: most random networks stop within seconds.
+
+**Several training roads** (limitation L5.1a, ADR-106). Given K roads instead of one, start k is
+driven on road k mod K, at its fraction of *that* road's length and against *that* road's time
+limit, so a network still drives each of its S starts once and F is still the mean over S. Every
+road gets its own world; the worlds are stepped together, with one call of the policy per step
+for all cars. With K = 1 this is the one-road evaluation exactly. Example, S = 4 and K = 2 (road
+A 1,000 m, T = 125 s; road B 800 m, T = 100 s): starts 0 and 2 drive A, 1 and 3 drive B; a finish
+at 100 s on A gives f = 1.2, a crash at 30 % on B 0.3, a crash at 50 % on A 0.5 and a finish at
+80 s on B 1.2, so F = 3.2 / 4 = 0.8.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -51,6 +61,34 @@ from neurodrive.learn.base import LearnerState, UnitResult, generator_state, set
 Array = NDArray[np.float64]
 
 FITNESS_FORMULAS = ("time_bonus", "finish_bonus", "progress")  # task 7.9, ADR-062
+
+Roads = Track | Sequence[Track]  # one training road, or several (limitation L5.1a)
+
+
+def as_roads(roads: Roads) -> tuple[Track, ...]:
+    """One road or several, as a tuple of at least one road."""
+    out = (roads,) if isinstance(roads, Track) else tuple(roads)
+    if not out:
+        raise ValueError("need at least one road")
+    return out
+
+
+def training_roads(roads: Roads) -> tuple[Track, ...]:
+    """The roads as a tuple, refusing any road whose split is not ``train`` (EXPERIMENT_PROTOCOL
+    rule 7: validation roads and held-out tracks are never trained on)."""
+    out = as_roads(roads)
+    for road in out:
+        if road.split != "train":
+            kind = "a validation road" if road.split == "validation" else "a held-out track"
+            raise ValueError(f"{road.name!r} is {kind}; fitness may only use training tracks")
+    return out
+
+
+def road_of_start(starts: int, roads: int) -> NDArray[np.intp]:
+    """Which road each of S starts is driven on: start k on road k mod K (K <= S)."""
+    if not 1 <= roads <= starts:
+        raise ValueError(f"{roads} roads but {starts} starts: every road needs at least one start")
+    return np.arange(starts) % roads
 
 
 @dataclass(frozen=True)
@@ -132,8 +170,9 @@ class Evaluation:
     env_steps: int  # car-steps driven (cars running at the start of each step)
 
 
-def evaluate(networks: list[Network], track: Track, settings: RandomSearchSettings) -> Evaluation:
-    """Drive every network from every start of ``settings`` on ``track`` in one world, and score.
+def evaluate(networks: list[Network], track: Roads, settings: RandomSearchSettings) -> Evaluation:
+    """Drive every network from every start of ``settings`` on ``track`` (one road, or several:
+    start k on road k mod K) and score.
 
     Builds one layered population with every network repeated S times (car j is network j // S)
     and hands it to :func:`drive_population`.
@@ -145,54 +184,77 @@ def evaluate(networks: list[Network], track: Track, settings: RandomSearchSettin
 
 
 def drive_population(
-    policy: Policy, n: int, track: Track, settings: RandomSearchSettings
+    policy: Policy, n: int, track: Roads, settings: RandomSearchSettings
 ) -> Evaluation:
-    """Drive n networks from every start of ``settings`` on ``track`` in one world, and score.
+    """Drive n networks from every start of ``settings`` and score them.
 
-    ``policy`` gives the N · S cars their actions; car j must belong to network j // S (each
-    network's S starts side by side). The GA, ES and random search pass a layered population;
-    NEAT (task 9B.4a) passes one of DAG networks, so every method's fitness is measured by this
-    same code. Steps: place N · S cars; each step, compute the sensors of the cars still running,
-    let the policy act once for every car, step the physics and note when a car finishes; when no
-    car runs any more, turn progress, finish and time into fitness.
+    ``track`` is one road or several; with K roads, start k is driven on road k mod K. ``policy``
+    gives the N · S cars their actions; car j must belong to network j // S (each network's S
+    starts side by side). The GA, ES and random search pass a layered population; NEAT (task
+    9B.4a) passes one of DAG networks, so every method's fitness is measured by this same code.
+    Steps: deal the starts to the roads; place every road's cars in its own world (network by
+    network, as car j = network j // S orders them); each step, compute the sensors of the cars
+    still running on every road still running, let the policy act once for all N · S cars, step
+    each of those worlds and note when a car finishes; when no car runs any more, turn each car's
+    progress, finish and time into fitness on its own road's time limit.
     """
-    s0, lateral = settings.starts(track.length)
-    s = len(s0)
-    world = World(track, WorldConfig.for_track(track, settings.target_laps))
-    world.reset(s0=np.tile(s0, n), lateral=np.tile(lateral, n))
-    segments = edge_grid(track)
-    obs = np.zeros((world.n, OBSERVATION_SIZE))
-    finish_step = np.full(world.n, -1)
+    roads = as_roads(track)
+    s = settings.starts_per_network
+    deal = road_of_start(s, len(roads))
+    total = n * s
+    worlds: list[World] = []
+    cars_of: list[NDArray[np.intp]] = []  # the global car indices of each world's cars
+    for r, road in enumerate(roads):
+        starts = np.flatnonzero(deal == r)
+        s0_all, lateral_all = settings.starts(road.length)
+        world = World(road, WorldConfig.for_track(road, settings.target_laps))
+        world.reset(s0=np.tile(s0_all[starts], n), lateral=np.tile(lateral_all[starts], n))
+        worlds.append(world)
+        cars_of.append((np.arange(n)[:, None] * s + starts[None, :]).ravel())
+    segments = [edge_grid(road) for road in roads]
+    obs = np.zeros((total, OBSERVATION_SIZE))
+    finish_step = np.full(total, -1)
     env_steps = 0
-    while not world.done:
-        run = world.running
-        env_steps += int(run.sum())
-        cars = world.cars
-        obs[run] = build_observation(
-            segments,
-            cars.x[run],
-            cars.y[run],
-            cars.psi[run],
-            cars.v[run],
-            world.road_heading[run],
-            world.params.v_max,
-        )
+    while not all(world.done for world in worlds):
+        active = [r for r, world in enumerate(worlds) if not world.done]
+        for r in active:
+            world, cars = worlds[r], cars_of[r]
+            run = world.running
+            env_steps += int(run.sum())
+            state = world.cars
+            obs[cars[run]] = build_observation(
+                segments[r],
+                state.x[run],
+                state.y[run],
+                state.psi[run],
+                state.v[run],
+                world.road_heading[run],
+                world.params.v_max,
+            )
         action = np.clip(policy.act(obs), -1.0, 1.0)
-        world.step(action[:, 0], action[:, 1])
-        finished = (world.status == Status.FINISHED) & (finish_step < 0)
-        finish_step[finished] = world.step_count
-    progress_frac = np.clip(world.progress / (settings.target_laps * track.length), 0.0, 1.0)
-    completed = world.status == Status.FINISHED
-    finish_time = np.where(completed, finish_step * world.dt, np.nan)
-    per_start = start_fitness(
-        progress_frac, completed, finish_time, world.config.time_limit, settings.fitness_formula
-    )
+        for r in active:
+            world, cars = worlds[r], cars_of[r]
+            world.step(action[cars, 0], action[cars, 1])
+            finished = (world.status == Status.FINISHED) & (finish_step[cars] < 0)
+            finish_step[cars[finished]] = world.step_count
+    progress_frac = np.zeros(total)
+    status = np.zeros(total, dtype=np.int8)
+    finish_time = np.full(total, np.nan)
+    per_start = np.zeros(total)
+    for road, world, cars in zip(roads, worlds, cars_of, strict=True):
+        frac = np.clip(world.progress / (settings.target_laps * road.length), 0.0, 1.0)
+        completed = world.status == Status.FINISHED
+        time = np.where(completed, finish_step[cars] * world.dt, np.nan)
+        progress_frac[cars], status[cars], finish_time[cars] = frac, world.status, time
+        per_start[cars] = start_fitness(
+            frac, completed, time, world.config.time_limit, settings.fitness_formula
+        )
     shape = (n, s)
     return Evaluation(
         fitness=per_start.reshape(shape).mean(axis=1),
         per_start=per_start.reshape(shape),
         progress_frac=progress_frac.reshape(shape),
-        status=world.status.reshape(shape).copy(),
+        status=status.reshape(shape),
         finish_time=finish_time.reshape(shape),
         env_steps=env_steps,
     )
@@ -203,13 +265,16 @@ class RandomSearchLearner:
 
     The unit-0 network is the learner's first draw, not yet evaluated: with seed k it is the
     random-network baseline of seed k. Each unit draws ``settings.candidates`` new networks.
+    ``track`` is one training road or several (limitation L5.1a); ``self.track`` is the first.
     """
 
     name = "random_search"
     feedback_kind = "episode_score"
 
-    def __init__(self, settings: RandomSearchSettings, track: Track, rng: Rng) -> None:
-        self.settings, self.track, self.rng = settings, track, rng
+    def __init__(self, settings: RandomSearchSettings, track: Roads, rng: Rng) -> None:
+        self.tracks = training_roads(track)
+        road_of_start(settings.starts_per_network, len(self.tracks))  # every road needs a start
+        self.settings, self.track, self.rng = settings, self.tracks[0], rng
         self.best = init_network(settings.spec, rng, settings.init_scheme)
         self.best_fitness: float | None = None  # None until the first unit evaluated anything
         self.best_unit = 0
@@ -220,7 +285,7 @@ class RandomSearchLearner:
         self.units += 1
         n, spec, scheme = self.settings.candidates, self.settings.spec, self.settings.init_scheme
         batch = [init_network(spec, self.rng, scheme) for _ in range(n)]
-        result = evaluate(batch, self.track, self.settings)
+        result = evaluate(batch, self.tracks, self.settings)
         self.candidates_total += n
         winner = int(np.argmax(result.fitness))  # the first of equal bests
         unit_best = float(result.fitness[winner])

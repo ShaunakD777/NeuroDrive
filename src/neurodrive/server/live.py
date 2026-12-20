@@ -41,6 +41,9 @@ calculation (sensors, the car's own network, the physics) uses only that car's n
 i's drive is exactly the drive the GA scored for network i at that start: the ``episode_end``
 message's per-car ``fitness`` equals the GA's per-start fitness f = p + c (1 - t / T) bit for
 bit. The session notes the step at which each car stops (t = that step times dt) for it.
+A run trained on K roads (limitation L5.1d, ADR-110, api v1.38) races start k on road k mod K, as
+the GA dealt it, loaded by ``RunLibrary.road`` from where training found it. When the server's
+track list does not offer that road, the scenario message carries its outline (``geometry``).
 
 Rewards, values and returns (task 10.8, ADR-086, api v1.33). Every step of every driver is scored
 with the step reward of ``env/feedback.py``, and the trail points carry it. A replayed
@@ -48,10 +51,20 @@ reinforcement-learning checkpoint uses its run's own reward and discount; an act
 one also brings the critic that judged it, whose V(s) goes with every trail point. While paused,
 frames carry the selected car's real returns G and the advantages G - V
 (``experiment/rl_view.py``). None of this changes the drive.
+
+Looking back over the whole drive (limitation L5.6, ADR-114, api v1.40). The session remembers as
+many steps as the drive can have, or as many as fit in ``DRIVE_MEMORY_BYTES`` if that is fewer
+(:func:`remembered_steps`). Until then it was always the last 60 s.
+
+Saving a drive after it was driven (limitation L1.8, ADR-115, api v1.41). ``save_drive`` writes
+the remembered drive of any driver but the keyboard as a dataset with teacher ``live``: every car
+when one driver steers them all, else the selected one. While a neuron drives, ``_advance`` notes
+its settings whenever they differ from those of the step before, so the file lists the settings
+that really drove, not those at the moment of saving.
 """
 
 import json
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Literal
 
@@ -67,7 +80,7 @@ from neurodrive.core.nn.population import Population
 from neurodrive.core.nn.spec import NetworkSpec
 from neurodrive.core.rng import child_rng, make_rng
 from neurodrive.env.car import CarState, step_cars
-from neurodrive.env.experts import ScriptedExpert
+from neurodrive.env.experts import EXPERTS, make_expert
 from neurodrive.env.feedback import step_with_feedback
 from neurodrive.env.policies import (
     ConstantPolicy,
@@ -91,13 +104,14 @@ from neurodrive.experiment.rl_view import (
     run_feedback,
 )
 from neurodrive.experiment.store import _git_info
+from neurodrive.experiment.teachers import network_teacher, training_cost
 from neurodrive.explain.contributions import layer_contributions, neuron_contributions
 from neurodrive.explain.dag import dag_contributions, dag_receipt, dag_sensitivity
 from neurodrive.explain.sensitivity import sensitivity
 from neurodrive.learn.evolution.ga import ranking
 from neurodrive.learn.evolution.random_search import start_fitness
 from neurodrive.learn.rl.actor_critic import critic_values
-from neurodrive.learn.supervised.demos import DemoRecorder, save_dataset
+from neurodrive.learn.supervised.demos import DemoRecorder, live_dataset, save_dataset
 from neurodrive.server.runs import RunLibrary
 from neurodrive.server.schemas import (
     COMMAND_ADAPTER,
@@ -130,6 +144,7 @@ from neurodrive.server.schemas import (
     RecordStop,
     Reset,
     ReturnTrace,
+    SaveDrive,
     ScenarioMessage,
     SelectCar,
     SelectedCar,
@@ -148,7 +163,7 @@ CONSTANT_THROTTLE = 0.3  # throttle of the "constant" policy
 RANDOM_START_LATERAL = 1.0  # metres: random-start sideways range for seeded scenarios
 RANDOM_START_HEADING = 0.1  # radians: random-start heading range for seeded scenarios
 GHOST_SECONDS = 2.0  # how far ahead the what-if ghost car is drawn (slow cars need time to part)
-TRAIL_SECONDS = 60.0  # how much of the drive the session remembers for the decision trail (ADR-027)
+DRIVE_MEMORY_BYTES = 100_000_000  # the most one session's drive memory may use (ADR-114)
 MAX_POPULATION = 200  # the largest GA generation the live view races (plus the ghost)
 
 
@@ -164,6 +179,17 @@ class Race:
     formula: str = "time_bonus"  # the run's fitness formula (task 7.9, ADR-062)
 
 
+def remembered_steps(limit_steps: int, n_cars: int, *, values: bool = False) -> int:
+    """How many steps of a drive the session keeps: R = min(L, M // b) (ADR-114).
+
+    L = ``limit_steps`` is the most steps the drive can have (its time limit), M =
+    ``DRIVE_MEMORY_BYTES`` the cap, b the bytes one step of ``n_cars`` cars needs
+    (``DriveMemory.step_bytes``). Example: 10 cars on Monza need 1,218 bytes per step, so all
+    10,890 steps fit (13.3 MB); 100 cars need 12,108, so the last 8,259 steps are kept (275 s).
+    """
+    return max(1, min(limit_steps, DRIVE_MEMORY_BYTES // DriveMemory.step_bytes(n_cars, values)))
+
+
 class DriveMemory:
     """The last ``capacity`` steps of a live drive, for every car (ADR-027).
 
@@ -171,9 +197,11 @@ class DriveMemory:
     pose (x, y, psi), speed v, cumulative progress, status code (0 = still running),
     observation o_t (7 numbers), the action a_t chosen from it, and the time. Step t lives in
     row ``t % capacity`` of fixed-size arrays, so the oldest step is overwritten once
-    ``capacity`` steps are stored and memory never grows (60 s of 100 cars is about 20 MB, ADR-028
-    added progress and status). The observation is stored at full precision, so a
-    past forward pass recomputed from it is bit-identical to the one made live.
+    ``capacity`` steps are stored and memory never grows. One step takes 121 bytes per car (15
+    numbers of 8 bytes and a status byte; 129 with a critic) and 8 for the time, see
+    :meth:`step_bytes`. The operating system hands out the arrays' memory only as rows are first
+    written, so a short drive uses little of a large capacity. The observation is stored at full
+    precision, so a past forward pass recomputed from it is bit-identical to the one made live.
 
     After the physics step, :meth:`record_reward` adds the reward that step earned to the same
     row, and ``value`` holds the critic's V(o_t) when the driver has a critic (task 10.8).
@@ -193,6 +221,12 @@ class DriveMemory:
         self.action = np.zeros((capacity, n_cars, 2))
         self.time = np.zeros(capacity)
         self.end = 0  # one past the last recorded step
+
+    @staticmethod
+    def step_bytes(n_cars: int, values: bool = False) -> int:
+        """The bytes one remembered step of ``n_cars`` cars takes: b = (121 or 129) n + 8."""
+        numbers = 6 + 7 + 2 + (1 if values else 0)  # reward, pose, v, progress; o; a; V
+        return n_cars * (8 * numbers + 1) + 8
 
     @property
     def first(self) -> int:
@@ -285,17 +319,22 @@ class TrackLibrary:
 
     def geometry(self, name: str) -> TrackGeometry:
         """Everything the browser needs to draw a track (see :class:`TrackGeometry`)."""
-        track = self.get(name)
-        return TrackGeometry(
-            name=track.name,
-            split=track.split,  # type: ignore[arg-type]
-            width=track.width,
-            length=round(track.length, 3),
-            start_s0=track.start_s0,
-            centerline=np.round(track.points, 2).tolist(),
-            left=np.round(track.left, 2).tolist(),
-            right=np.round(track.right, 2).tolist(),
-        )
+        return track_geometry(self.get(name))
+
+
+def track_geometry(track: Track) -> TrackGeometry:
+    """Everything the browser needs to draw ``track`` (see :class:`TrackGeometry`; also the
+    Datasets tab's map road, limitation L5.1b)."""
+    return TrackGeometry(
+        name=track.name,
+        split=track.split,  # type: ignore[arg-type]
+        width=track.width,
+        length=round(track.length, 3),
+        start_s0=track.start_s0,
+        centerline=np.round(track.points, 2).tolist(),
+        left=np.round(track.left, 2).tolist(),
+        right=np.round(track.right, 2).tolist(),
+    )
 
 
 class LiveSession:
@@ -318,6 +357,7 @@ class LiveSession:
         self._policy: Policy | None = None
         self._keys: KeyboardPolicy | None = None
         self._neuron: NeuronPolicy | None = None
+        self._neuron_settings: list[dict[str, Any]] = []  # those that drove, with ``from_step``
         # The neuron driver's settings live for the whole session: Reset, a new track, more cars,
         # a random start or a detour through another driver all keep the same weights.
         self._saved_neuron: NeuronPolicy | None = None
@@ -393,6 +433,8 @@ class LiveSession:
             return self._record_start()
         if isinstance(command, RecordStop):
             return self._record_stop(command)
+        if isinstance(command, SaveDrive):
+            return self._save_drive(command)
         if isinstance(command, Reset):
             self._reset_world()
             self._restart_clock()
@@ -440,29 +482,35 @@ class LiveSession:
                     message="a recording is open: save or discard it before loading another one"
                 )
             ]
-        race: tuple[Race, Population, str] | None = None
+        race: tuple[Race, Population, Track] | None = None
         if command.policy == "population":
             # Checked before anything changes: a refused generation keeps the old scenario.
             try:
                 race = self._population(command)
             except ValueError as error:
                 return [ErrorMessage(message=str(error))]
-            # The run's fitness track and one car per network (plus the ghost).
+            # The road of the raced start and one car per network (plus the ghost).
             command = command.model_copy(
-                update={"track": race[2], "n_cars": race[1].size, "seed": None}
+                update={"track": race[2].name, "n_cars": race[1].size, "seed": None}
             )
         elif command.population is not None:
             return [ErrorMessage(message="population works only with the population driver")]
-        try:
-            track = self.tracks.get(command.track)
-        except KeyError:
-            return [ErrorMessage(message=f"unknown track {command.track!r}")]
+        if race is not None:
+            track = race[2]  # the run's own road, which the track list may not offer (L5.1d)
+        else:
+            try:
+                track = self.tracks.get(command.track)
+            except KeyError:
+                return [ErrorMessage(message=f"unknown track {command.track!r}")]
         replayed: AnyNetwork | None = None
         feedback, critic = DEFAULT_FEEDBACK, None
         laps = WorldConfig.for_track(track).target_laps
-        if command.start_shift is not None and command.policy not in ("checkpoint", "expert"):
+        if command.start_shift is not None and command.policy not in (
+            "checkpoint",
+            *EXPERTS,
+        ):
             return [
-                ErrorMessage(message="start_shift works only with the checkpoint or expert driver")
+                ErrorMessage(message="start_shift works only with the checkpoint or expert drivers")
             ]
         exam_cars = command.policy == "checkpoint" or command.start_shift is not None
         if command.policy == "checkpoint":
@@ -507,9 +555,9 @@ class LiveSession:
         elif replayed is not None:
             # One network for every car, as one batch: exactly how the exam drove it.
             self._policy = MLPPolicy(replayed)
-        elif command.policy == "expert":
+        elif command.policy in EXPERTS:
             # Bound to this world, which Reset reuses, so one expert lasts the whole scenario.
-            self._policy = ScriptedExpert(self._world)
+            self._policy = make_expert(self._world, EXPERTS[command.policy])
         else:
             self._policy = self._keys or self._neuron or ConstantPolicy(0.0, CONSTANT_THROTTLE)
         self.playing = False
@@ -534,7 +582,12 @@ class LiveSession:
             car_half_width=world.params.half_width,
             ray_angles=[round(float(a), 6) for a in RAY_ANGLES],
             ray_range=RAY_RANGE,
-            trail_seconds=TRAIL_SECONDS,
+            trail_seconds=round(self._memory.capacity * world.dt, 4),
+            geometry=(
+                track_geometry(track)
+                if race is not None and track.name not in self.tracks.names()
+                else None
+            ),
             feedback=FeedbackInfo(
                 progress_scale=feedback.reward.progress_scale,
                 crash_penalty=feedback.reward.crash_penalty,
@@ -582,16 +635,19 @@ class LiveSession:
         if self._recorder is not None:  # a reset ends the drive in progress and opens the next
             self._recorder.end_episode("stopped")
             self._recorder.begin_episode(self._world.start)
-        capacity = round(TRAIL_SECONDS / self._world.dt)
-        # A new drive: forget the old one.
-        self._memory = DriveMemory(capacity, scenario.n_cars, values=self._critic is not None)
+        # A new drive: forget the old one. Keep all of this one if it fits (ADR-114).
+        values = self._critic is not None
+        capacity = remembered_steps(self._world.limit_steps, scenario.n_cars, values=values)
+        self._memory = DriveMemory(capacity, scenario.n_cars, values=values)
+        self._neuron_settings = []
         self._returns = None
         self._trail_sent = 0
         self._trail_full = True
 
-    def _population(self, command: LoadScenario) -> tuple[Race, Population, str]:
+    def _population(self, command: LoadScenario) -> tuple[Race, Population, Track]:
         """The generation ``command.population`` names, as a race, its networks (the ghost last)
-        and the track to race on; ``ValueError`` (in plain words) if it cannot race."""
+        and the road to race on (start k's road, k mod K, for a run on K roads); ``ValueError``
+        (in plain words) if it cannot race."""
         ref = command.population
         if ref is None:
             raise ValueError("the population driver needs population {run, unit, start}")
@@ -610,10 +666,7 @@ class LiveSession:
             raise ValueError(
                 f"start {ref.start} does not exist: the run has starts 0 to {n_starts - 1}"
             )
-        try:
-            track = self.tracks.get(gen.track)
-        except KeyError:
-            raise ValueError(f"the run's fitness track {gen.track!r} is not available") from None
+        track = self.runs.road(gen.start_track(ref.start))  # ValueError if it cannot be read
         s0, lateral = settings.evaluation().starts(track.length)
         genomes = gen.genomes
         ghost_fitness = None
@@ -647,6 +700,7 @@ class LiveSession:
             ghost_unit=ref.ghost_unit,
             ghost_car=None if ref.ghost_unit is None else n,
             ghost_fitness=None if ghost_fitness is None else float(f"{ghost_fitness:.6g}"),
+            start_roads=gen.start_roads(),
         )
         race = Race(
             s0=float(s0[ref.start]),
@@ -655,7 +709,7 @@ class LiveSession:
             info=info,
             formula=settings.fitness_formula,
         )
-        return race, Population.from_genomes(settings.spec, genomes), gen.track
+        return race, Population.from_genomes(settings.spec, genomes), track
 
     def _network_kind(self) -> Literal["layered", "dag"] | None:
         """What kind of network drives now (``ScenarioMessage.network_kind``, api v1.30)."""
@@ -719,6 +773,7 @@ class LiveSession:
             if world.done:
                 break
             obs = self._observe()
+            self._note_neuron(world.step_count)
             action = np.clip(np.asarray(policy.act(obs), dtype=np.float64), -1.0, 1.0)
             value = None if self._critic is None else critic_values(self._critic, obs)
             self._memory.record(world, obs, action, value)  # step t: the state, then the decision
@@ -982,6 +1037,116 @@ class LiveSession:
             activation=r.activation,  # type: ignore[arg-type]
             throttle=r.throttle,
         )
+
+    def _note_neuron(self, step: int) -> None:
+        """Remember the settings the neuron decides step ``step`` with, if they are new."""
+        if self._neuron is None:
+            return
+        neuron = self._neuron.neuron
+        now = {
+            "weights": [float(w) for w in neuron.weights],
+            "bias": float(neuron.bias),
+            "activation": neuron.activation,
+            "throttle": float(self._neuron.throttle),
+        }
+        if self._neuron_settings:
+            last = self._neuron_settings[-1]
+            if all(last[key] == value for key, value in now.items()):
+                return
+        self._neuron_settings.append({"from_step": step, **now})
+
+    def _save_drive(self, command: SaveDrive) -> list[WireModel]:
+        """Write the remembered drive as a dataset with teacher ``live`` (ADR-115), or say why not.
+
+        1. Refuse: the keyboard, a track that is not for training, no step driven, a beginning
+           that the memory has already overwritten, a server without a datasets folder.
+        2. Take every car if they share one driver, else only the selected one.
+        3. A car's rows are the remembered steps at which it was running.
+        """
+        world, scenario, memory = self._world, self._scenario, self._memory
+        assert world is not None and scenario is not None
+        if self.datasets_dir is None:
+            return [ErrorMessage(message="this server has no datasets folder to save into")]
+        if scenario.policy == "keyboard":
+            return [
+                ErrorMessage(message="keyboard drives are saved with Record: press it at step 0")
+            ]
+        if world.track.split != "train":
+            return [
+                ErrorMessage(
+                    message=f"{world.track.name!r} is not a training track; demonstrations may "
+                    "only use training tracks"
+                )
+            ]
+        if memory.end == 0:
+            return [ErrorMessage(message="nothing driven yet: press Play first, then save")]
+        if memory.first > 0:
+            return [
+                ErrorMessage(
+                    message=f"the drive's first {memory.first} steps are no longer in memory; "
+                    "Reset and save earlier, or drive fewer cars"
+                )
+            ]
+        own_network = scenario.policy in ("random_networks", "population")
+        cars = [self.selected] if own_network else list(range(world.n))
+        drives = []
+        for car in cars:
+            _, rows = memory.drive(car)
+            arrays = {
+                "observation": memory.observation[rows, car],
+                "label": memory.action[rows, car],
+            }
+            for name in ("x", "y", "psi", "v"):
+                arrays[name] = getattr(memory, name)[rows, car]
+            drives.append((car, arrays))
+        try:
+            driver = self._driver()
+        except (KeyError, ValueError, OSError) as error:  # its run folder was moved or deleted
+            return [ErrorMessage(message=f"cannot read the driver's run folder: {error}")]
+        dataset = live_dataset(world, drives, driver, seed=scenario.seed)
+        folder = save_dataset(dataset, self.datasets_dir, command.tag, provenance=_git_info())
+        return [
+            DatasetSavedMessage(
+                dataset_id=folder.name, frames=dataset.n_frames, episodes=len(drives)
+            )
+        ]
+
+    def _driver(self) -> dict[str, Any]:
+        """Who drives the cars a saved drive keeps (its ``teacher.params``, JSON-friendly)."""
+        scenario, policy = self._scenario, self._policy
+        assert scenario is not None
+        name = scenario.policy
+        if name == "neuron":
+            return {"driver": name, "settings": list(self._neuron_settings)}
+        if name in EXPERTS:
+            return {"driver": name, "expert": asdict(EXPERTS[name])}
+        if name == "checkpoint":
+            assert self.runs is not None and scenario.checkpoint is not None
+            ref = scenario.checkpoint
+            return {
+                "driver": name,
+                **network_teacher(self.runs.store(ref.run).path, ref.unit).source,
+            }
+        if name == "random_networks":
+            assert isinstance(policy, PopulationPolicy)
+            return {
+                "driver": name,
+                "layer_sizes": list(policy.network_of(self.selected).spec.layer_sizes),
+                "seed": scenario.seed or 0,
+                "n_cars": scenario.n_cars,
+                "car": self.selected,
+            }
+        if name == "population":
+            assert self.runs is not None and self._race is not None
+            info = self._race.info
+            unit, row = info.unit, self.selected
+            if info.ghost_car == row:  # the ghost is an earlier generation's champion
+                assert info.ghost_unit is not None
+                unit = info.ghost_unit
+                row = int(self.runs.ga_generation(info.run, unit).line["champion"])
+            cost = training_cost(self.runs.store(info.run), unit)
+            return {"driver": name, "run": info.run, "unit": unit, "row": row, "cost": cost}
+        return {"driver": name, "steer": 0.0, "throttle": CONSTANT_THROTTLE}
 
     def _recording_messages(self) -> list[WireModel]:
         """The ``recording`` status while a recording is open, else nothing."""

@@ -76,13 +76,29 @@ export function runsNewestFirst(state: RunsWatchState): RunStatusMessage[] {
   return Object.values(state.runs).sort((a, b) => (a.run_id < b.run_id ? 1 : a.run_id > b.run_id ? -1 : 0));
 }
 
+/**
+ * Whether a run marked "running" lost its process: it was killed, so nobody wrote that it ended
+ * (api v1.42, limitation L5.8). The server looks the process up; null means it cannot know.
+ */
+export function wasKilled(run: RunStatusMessage): boolean {
+  return run.status === "running" && (run.alive === null ? run.exit_code !== null : !run.alive);
+}
+
 /** What the run list says about a run's state, in words. */
 export function statusLabel(run: RunStatusMessage): string {
   if (run.status === "running") {
-    if (run.exit_code !== null) return `killed (exit code ${run.exit_code}); nd resume can continue it`;
+    if (wasKilled(run))
+      return `killed${run.exit_code !== null ? ` (exit code ${run.exit_code})` : ""}; nd resume can continue it`;
     return run.stop_requested ? "stopping after this unit…" : "running";
   }
   return run.stop_reason === "stopped" ? "stopped" : run.status;
+}
+
+/** The Seeds field as the launch request has it: one number is `seed`, a list or range is `seeds` (a sweep). */
+export function seedFields(text: string): { seed: number | null; seeds: string | null } {
+  const typed = text.replaceAll(" ", "");
+  if (typed === "") return { seed: null, seeds: null };
+  return /^\d+$/.test(typed) ? { seed: Number(typed), seeds: null } : { seed: null, seeds: typed };
 }
 
 /** The numbers the metrics lines contain that can be drawn (number-valued in some line), in first-seen order. */

@@ -1,6 +1,7 @@
 """Tests for the run-folder REST endpoints (api v1.10, ADR-031)."""
 
 import json
+import shutil
 
 import numpy as np
 import pytest
@@ -57,6 +58,44 @@ def test_list_newest_first_with_status(client, runs_dir):
     assert by_tag["a"].status == "completed" and by_tag["a"].last_unit == 5
     assert by_tag["a"].method == "toy_xor" and by_tag["a"].checkpoints == 4  # 0, 1, 2, 5
     assert by_tag["b"].status == "diverged"
+
+
+def test_the_list_reads_a_folder_again_only_when_its_files_changed(client, runs_dir, monkeypatch):
+    # limitation L5.5: reading every folder for every list was slow with many runs
+    a, b = make_run(runs_dir, "xor", 5, tag="a"), make_run(runs_dir, "xor", 5, tag="b")
+    read = []
+    original = RunStore.read_meta
+    monkeypatch.setattr(
+        RunStore, "read_meta", lambda store: read.append(store.path.name) or original(store)
+    )
+
+    def listed():
+        read.clear()
+        runs = RunListResponse.model_validate(client.get("/api/runs").json()).runs
+        return {r.tag: r for r in runs}, sorted(read)
+
+    first, names = listed()
+    assert names == sorted([a.path.name, b.path.name])
+    assert listed() == (first, [])  # nothing changed: the same lines, no folder read
+
+    a.update_meta(status="running")  # as long as "stopped": the file's time tells them apart
+    read_a = listed()
+    assert read_a[0]["a"].status == "running" and read_a[1] == [a.path.name]
+    b.save_checkpoint(6, b.load_checkpoint(5))  # only the checkpoint list changes
+    after, names = listed()
+    assert after["b"].last_unit == 6 and after["b"].checkpoints == 5 and names == [b.path.name]
+
+    c = make_run(runs_dir, "xor", 5, tag="c")
+    shutil.rmtree(a.path)
+    after, names = listed()
+    assert sorted(after) == ["b", "c"] and names == [c.path.name]
+
+
+def test_a_run_folder_still_being_created_is_left_out_of_the_list(client, runs_dir):
+    done, new = make_run(runs_dir, "xor", 5, tag="done"), make_run(runs_dir, "xor", 5, tag="new")
+    (new.path / "checkpoints" / "index.json").unlink()  # meta.json is written first
+    runs = RunListResponse.model_validate(client.get("/api/runs").json()).runs
+    assert [r.run_id for r in runs] == [done.path.name]
 
 
 def test_detail_and_checkpoints(client, runs_dir):

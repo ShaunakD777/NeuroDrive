@@ -278,9 +278,9 @@ def create_app(
         return datasets.list()
 
     @app.get("/api/datasets/{dataset_id}")
-    def dataset_detail(dataset_id: str) -> DatasetDetail:
+    def dataset_detail(dataset_id: str, track: str | None = None) -> DatasetDetail:
         try:
-            return datasets.detail(dataset_id)
+            return datasets.detail(dataset_id, track)
         except KeyError:
             raise missing(f"dataset {dataset_id!r}") from None
         except ValueError as error:

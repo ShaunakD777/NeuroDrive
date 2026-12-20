@@ -2,6 +2,7 @@
 drives, the expert labels, the budget counts every frame), round 1 as behavioural cloning,
 aggregation, divergence, an exact resume and the dataset of collected frames."""
 
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -10,7 +11,7 @@ import pytest
 from neurodrive.core.nn.init import init_network
 from neurodrive.core.rng import child_rng, make_rng
 from neurodrive.env.episode import run_episode
-from neurodrive.env.experts import ScriptedExpert
+from neurodrive.env.experts import DEFAULT_EXPERT, RACING_EXPERT, ScriptedExpert, make_expert
 from neurodrive.env.policies import MLPPolicy
 from neurodrive.env.track import Track
 from neurodrive.env.world import World, WorldConfig
@@ -330,3 +331,32 @@ def test_the_expert_records_from_wide_starts(track):
     heading = [abs(e["start_heading_offset_rad"]) for e in wide.meta["episodes"]]
     assert max(heading) > 0.1 and max(heading) <= 0.35
     assert wide.meta["starts"]["random_heading_rad"] == 0.35
+
+
+# ── a racing expert labels (limitation L5.3, ADR-112) ───────────────────────────────────────
+
+
+def test_the_racing_expert_labels_the_states_the_network_reached(demo, track):
+    network = init_network(IMITATION.spec, make_rng(3))
+    first, racing = (
+        collect(network, track, make_rng(5), n_starts=3, target_laps=2, params=p)
+        for p in (DEFAULT_EXPERT, RACING_EXPERT)
+    )
+    # The network drives, so the states are the same; only the teacher's answers differ.
+    assert np.array_equal(first.frames["observation"], racing.frames["observation"])
+    assert np.array_equal(first.action, racing.action)
+    assert not np.allclose(first.frames["label"], racing.frames["label"])
+    # Frame 0 of car 0, labelled by a racing expert in a world put into that state.
+    world = World(track, WorldConfig.for_track(track))
+    e = racing.episodes[0]
+    world.reset(
+        s0=[e["start_s0_m"]], lateral=[e["start_lateral_m"]],
+        heading_offset=[e["start_heading_offset_rad"]],
+    )  # fmt: skip
+    assert make_expert(world, RACING_EXPERT).label()[0] == pytest.approx(racing.frames["label"][0])
+
+    dagger = DaggerLearner(replace(SETTINGS, expert=RACING_EXPERT), demo, track, make_rng(0))
+    for _ in range(2):
+        dagger.train_unit()
+    teacher = collected_dataset(dagger).meta["teacher"]
+    assert teacher["labeller"] == "racing_expert" and teacher["params"]["max_offset"] == 3.5

@@ -67,11 +67,16 @@ from neurodrive.core.optim.base import Optimizer
 from neurodrive.core.rng import Rng, child_rng
 from neurodrive.env.car import ACTION_SIZE
 from neurodrive.env.sensors import OBSERVATION_SIZE
-from neurodrive.env.track import Track
 from neurodrive.env.world import Status
 from neurodrive.learn.base import LearnerState, UnitResult, generator_state, set_generator_state
 from neurodrive.learn.evolution.genome import networks_of
-from neurodrive.learn.evolution.random_search import RandomSearchSettings, evaluate
+from neurodrive.learn.evolution.random_search import (
+    RandomSearchSettings,
+    Roads,
+    evaluate,
+    road_of_start,
+    training_roads,
+)
 
 Array = NDArray[np.float64]
 
@@ -244,12 +249,10 @@ class ESLearner:
     name = "es"
     feedback_kind = "episode_score"
 
-    def __init__(self, settings: ESSettings, track: Track, rng: Rng) -> None:
-        if track.split != "train":
-            raise ValueError(
-                f"{track.name!r} is a held-out track; fitness may only use training tracks"
-            )
-        self.settings, self.track = settings, track
+    def __init__(self, settings: ESSettings, track: Roads, rng: Rng) -> None:
+        self.tracks = training_roads(track)  # one road or several (limitation L5.1a)
+        road_of_start(settings.evaluation().starts_per_network, len(self.tracks))
+        self.settings, self.track = settings, self.tracks[0]
         self.noise_rng = child_rng(rng, "noise")
         self.theta = init_network(
             settings.spec, child_rng(rng, "init"), settings.init_scheme
@@ -270,7 +273,7 @@ class ESLearner:
         theta = self.theta
         noise = draw_noise(self.noise_rng, st.population, theta.size, st.antithetic)
         genomes = np.vstack([theta[None, :], theta + st.sigma * noise])
-        ev = evaluate(networks_of(st.spec, genomes), self.track, st.evaluation())
+        ev = evaluate(networks_of(st.spec, genomes), self.tracks, st.evaluation())
         f_centre, f = float(ev.fitness[0]), ev.fitness[1:]
         self.centre, self.centre_fitness = theta.copy(), f_centre
         improved = self.best_fitness is None or f_centre > self.best_fitness

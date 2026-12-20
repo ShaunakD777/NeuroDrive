@@ -4,7 +4,15 @@ import type { ConfigInfo, LaunchRequest, RunStatusMessage } from "../../api/gene
 import { fetchConfigs, launchRun, stopRun } from "../../api/rest";
 import { Button, Chip, Field, Select, Stat, type ChipKind } from "../../components/ui/controls";
 import { useRunsSocket } from "../../state/runsSocket";
-import { defaultMetric, plottableKeys, runsNewestFirst, series, statusLabel } from "../../state/runsWatch";
+import {
+  defaultMetric,
+  plottableKeys,
+  runsNewestFirst,
+  seedFields,
+  series,
+  statusLabel,
+  wasKilled,
+} from "../../state/runsWatch";
 import { formatNumber, progressShare, shortName } from "./charts";
 import { LiveChart } from "./LiveChart";
 import { Figure } from "./Plot";
@@ -17,11 +25,11 @@ function wholeOrNull(text: string): number | null {
 }
 
 /** Whether a run is training right now (a killed process still reads "running" in its folder). */
-const isLive = (r: RunStatusMessage) => r.status === "running" && r.exit_code === null;
+const isLive = (r: RunStatusMessage) => r.status === "running" && !wasKilled(r);
 
 /** The status chip of a run card: live while it trains, then by how it ended. */
 function chipKind(r: RunStatusMessage): ChipKind {
-  if (r.status === "running") return r.exit_code !== null ? "bad" : r.stop_requested ? "warn" : "run";
+  if (r.status === "running") return wasKilled(r) ? "bad" : r.stop_requested ? "warn" : "run";
   if (r.stop_reason === "stopped") return "idle";
   if (r.status === "completed") return "ok";
   return "bad";
@@ -88,7 +96,7 @@ export function TrainingRuns({ headerExtra }: { headerExtra?: ReactNode }) {
     const n = wholeOrNull(length);
     const request: LaunchRequest = {
       config: config.name,
-      seed: wholeOrNull(seed),
+      ...seedFields(seed),
       tag: tag.trim() === "" ? null : tag.trim(),
       epochs: config.length_field === "epochs" ? n : null,
       units: config.length_field === "units" ? n : null,
@@ -142,13 +150,13 @@ export function TrainingRuns({ headerExtra }: { headerExtra?: ReactNode }) {
                 testId="launch-config"
               />
             </Field>
-            <Field label="Seed">
+            <Field label="Seeds">
               <input
                 className="input"
-                type="number"
-                min={0}
-                step={1}
+                type="text"
                 value={seed}
+                pattern=" *\d+( *- *\d+)?( *, *\d+( *- *\d+)?)* *"
+                title="One seed (3), or a sweep of several, trained one after another (0-4 or 0,2,7)"
                 placeholder={config ? String(config.seed) : ""}
                 onChange={(e) => setSeed(e.target.value)}
                 data-testid="launch-seed"
@@ -187,8 +195,12 @@ export function TrainingRuns({ headerExtra }: { headerExtra?: ReactNode }) {
             </button>
           </form>
           <p className="figure-note launch-command">
-            The server runs <code>nd train --config configs/{configName || "<config>"}</code> with these overrides
-            (empty fields keep the file&apos;s values). Runs started in a terminal appear here as well.
+            The server runs{" "}
+            <code>
+              nd {seedFields(seed).seeds === null ? "train" : "sweep"} --config configs/{configName || "<config>"}
+            </code>{" "}
+            with these overrides (empty fields keep the file&apos;s values). Several seeds, such as 0-4, train one
+            after another and take one of the 4 places. Runs started in a terminal appear here as well.
           </p>
           {connection !== "connected" && (
             <p className="camera-note" data-testid="runs-connection">
@@ -205,8 +217,8 @@ export function TrainingRuns({ headerExtra }: { headerExtra?: ReactNode }) {
           <ul className="runcards" data-testid="training-runs">
             {runs.length === 0 && (
               <li className="runcards-none">
-                No run is training. Choose a config and press Start training; runs that train now, and runs started here
-                since the server started, are listed. Every finished run is in the Timeline.
+                No run is training. Choose a config and press Start training; runs that train now, and the latest runs
+                started here, are listed. Every finished run is in the Timeline.
               </li>
             )}
             {runs.map((r) => {
@@ -226,7 +238,7 @@ export function TrainingRuns({ headerExtra }: { headerExtra?: ReactNode }) {
                       {shortName(r.run_id)}
                     </button>
                     <span className="runcard-status" data-testid="training-run-status">
-                      <Chip kind={chipKind(r)}>{statusLabel(r)}</Chip>
+                      <Chip kind={chipKind(r)}>{wasKilled(r) ? "killed" : statusLabel(r)}</Chip>
                     </span>
                   </div>
                   {share !== null && (
@@ -248,13 +260,18 @@ export function TrainingRuns({ headerExtra }: { headerExtra?: ReactNode }) {
                         {r.units_done}
                         {r.budget_units !== null ? ` / ${r.budget_units}` : ""} units
                       </span>
+                      {wasKilled(r) && " · nd resume can continue it"}
                     </span>
                     {canStop && (
                       <Button
                         variant="ghost"
                         icon="pause"
                         onClick={() => onStop(r.run_id)}
-                        title="Finish the current unit, examine it, then stop"
+                        title={
+                          r.sweep === null
+                            ? "Finish the current unit, examine it, then stop"
+                            : "Finish the current unit, examine it, then stop; the sweep's later seeds are not trained"
+                        }
                         testId="training-stop"
                       >
                         Stop

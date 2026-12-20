@@ -6,9 +6,11 @@ it), log pi(a_t | s_t), the reward r_t and the two ending flags of ``env/feedbac
 (terminated: nothing more could be earned; truncated: the time limit stopped it). Policy-gradient
 learners (REINFORCE here, actor-critic in 10.6, PPO in 10.7) all start from one.
 
-Two worlds speak the same small interface (:class:`RLEnv`): :class:`CorridorEnv`, the toy
-corridor of 10.4, and :class:`TrackEnv`, a batched ``World`` on a training track whose rewards
-and flags come from ``env/feedback.step_with_feedback`` (reward v1, ADR-083).
+Three worlds speak the same small interface (:class:`RLEnv`): :class:`CorridorEnv`, the toy
+corridor of 10.4; :class:`TrackEnv`, a batched ``World`` on a training track whose rewards and
+flags come from ``env/feedback.step_with_feedback`` (reward v1, ADR-083); and
+:class:`MultiTrackEnv`, one ``TrackEnv`` per training road with car i on road i mod K
+(limitation L5.1a, ADR-106).
 
 :func:`collect`, step by step:
 
@@ -26,6 +28,7 @@ The rows are the budget: every row is one environment step (a car-step driven wh
 the ledger of ARCHITECTURE §6.12).
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -150,8 +153,9 @@ class TrackEnv:
         starts: tuple[ArrayLike, ArrayLike] | None = None,
     ) -> None:
         if track.split != "train":
+            kind = "a validation road" if track.split == "validation" else "a held-out track"
             raise ValueError(
-                f"{track.name!r} is a held-out track; reinforcement learning may only drive "
+                f"{track.name!r} is {kind}; reinforcement learning may only drive "
                 "training tracks (EXPERIMENT_PROTOCOL rule 7)"
             )
         if isinstance(n, bool) or not isinstance(n, int | np.integer) or n < 1:
@@ -237,6 +241,95 @@ class TrackEnv:
         a = np.clip(a, -1.0, 1.0)
         self._stepped = self.world.running.copy()
         return step_with_feedback(self.world, a[:, 0], a[:, 1], self.reward)
+
+
+class MultiTrackEnv:
+    """N cars spread over K training roads as an :class:`RLEnv` (limitation L5.1a, ADR-106).
+
+    Car i drives road i mod K: with N = 20 and K = 10, cars 0 and 10 drive road 0, cars 1 and 11
+    road 1, and so on. Each road is a :class:`TrackEnv` of its own cars (so each refuses a road
+    that is not a training road), with the same start ranges, laps and reward. Every reset draws
+    the roads' random starts from the one generator, road after road. Each step hands every road
+    still running the actions of its cars; a road whose cars have all stopped is not stepped, and
+    its cars get reward 0 and no ending flag, as a stopped car does in one world. The learners see
+    N cars, exactly as with one road.
+    """
+
+    n_observations = OBSERVATION_SIZE
+    n_actions = ACTION_SIZE
+
+    def __init__(
+        self,
+        tracks: Sequence[Track],
+        n: int,
+        target_laps: int = 2,
+        lateral_m: float = TRACK_START_LATERAL,
+        heading_rad: float = TRACK_START_HEADING,
+        reward: RewardParams = REWARD_V1,
+    ) -> None:
+        roads = tuple(tracks)
+        if isinstance(n, bool) or not isinstance(n, int | np.integer) or n < 1:
+            raise ValueError(f"n must be a whole number >= 1, got {n!r}")
+        if not 1 <= len(roads) <= n:
+            raise ValueError(f"{len(roads)} roads but {n} cars: every road needs at least one car")
+        self.n, self.tracks, self.track = int(n), roads, roads[0]
+        self.cars_of = [np.arange(r, self.n, len(roads)) for r in range(len(roads))]
+        self.envs = [
+            TrackEnv(road, len(cars), target_laps, lateral_m, heading_rad, reward)
+            for road, cars in zip(roads, self.cars_of, strict=True)
+        ]
+
+    def _gather(self, parts: Sequence[np.ndarray], fill: np.ndarray) -> np.ndarray:
+        """Put each road's per-car values into ``fill`` at its cars' places."""
+        for cars, values in zip(self.cars_of, parts, strict=True):
+            fill[cars] = values
+        return fill
+
+    @property
+    def running(self) -> NDArray[np.bool_]:
+        """True for every car still driving, on any road."""
+        return self._gather([env.running for env in self.envs], np.zeros(self.n, dtype=bool))
+
+    @property
+    def done(self) -> bool:
+        """True when every car on every road has stopped."""
+        return all(env.done for env in self.envs)
+
+    @property
+    def status(self) -> NDArray[np.int8]:
+        """The world's ``Status`` of every car."""
+        return self._gather([env.status for env in self.envs], np.zeros(self.n, dtype=np.int8))
+
+    def reset(self, rng: Rng | None = None) -> Array:
+        """New episodes on every road, random starts drawn from ``rng`` road after road."""
+        if rng is None:
+            raise ValueError("random track starts need a generator")
+        for env in self.envs:
+            env.reset(rng)
+        return self.observe()
+
+    def observe(self) -> Array:
+        """The 7 observations of every car, (N, 7) (see :meth:`TrackEnv.observe`)."""
+        return self._gather(
+            [env.observe() for env in self.envs], np.zeros((self.n, OBSERVATION_SIZE))
+        )
+
+    def step(self, actions: ArrayLike, rng: Rng | None = None) -> StepFeedback:
+        """Step every road that still runs with its cars' actions; reward v1 and the flags."""
+        a = np.asarray(actions, dtype=np.float64)
+        if a.shape != (self.n, ACTION_SIZE):
+            raise ValueError(f"actions must have shape ({self.n}, {ACTION_SIZE}), got {a.shape}")
+        reward = np.zeros(self.n)
+        terminated = np.zeros(self.n, dtype=bool)
+        truncated = np.zeros(self.n, dtype=bool)
+        for env, cars in zip(self.envs, self.cars_of, strict=True):
+            if env.done:
+                continue
+            feedback = env.step(a[cars])
+            reward[cars] = feedback.reward
+            terminated[cars] = feedback.terminated
+            truncated[cars] = feedback.truncated
+        return StepFeedback(reward=reward, terminated=terminated, truncated=truncated)
 
 
 @dataclass(frozen=True)

@@ -72,6 +72,7 @@ test("the ghost also shows in the Network page's drawer while the sliders are mo
   await randomNetworks(page);
   await page.getByTestId("select-car").selectOption("4");
   for (let i = 0; i < 12; i++) await page.getByTestId("btn-step").click();
+  await expect(page.getByTestId("hud-step")).toHaveText("12"); // a step that arrives later removes the ghost
   await page.getByRole("link", { name: "Network" }).click();
   await page.getByTestId("net-node-3-0").click();
   await page.getByTestId("whatif-6").fill("0.9");

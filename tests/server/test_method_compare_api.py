@@ -225,3 +225,42 @@ def test_a_card_changed_on_disk_is_read_again(runs, tmp_path):
     second = client.post("/api/compare", json={"run_ids": [run_id]}).json()
     assert first["groups"][0]["table"]["heldout_progress"]["median"] != 0.5
     assert second["groups"][0]["table"]["heldout_progress"]["median"] == 0.5
+
+
+def test_the_validation_selection(runs, tmp_path):
+    """Limitation L5.2 (ADR-109, api v1.37): refused, naming the command, until `nd validate` has
+    driven every checkpoint; then each run's checkpoint with the highest V (the earliest of
+    equals), and the validation drives as selection steps. A baseline needs no drives."""
+    import shutil
+
+    from neurodrive.experiment.store import RunStore
+    from neurodrive.experiment.validate import validate_run
+
+    copy = tmp_path / "runs"
+    ga = [shutil.copytree(s.path, copy / s.path.name) for s in runs["ga"]]
+    neuron = shutil.copytree(runs["neuron"].path, copy / runs["neuron"].path.name)
+    client = TestClient(create_app(runs_dir=copy, datasets_dir=copy / "none"))
+    names = [p.name for p in ga]
+    refused = client.post("/api/compare", json={"run_ids": names, "selection": "validation"})
+    assert refused.status_code == 400
+    assert f"nd validate --run {names[0]}" in refused.json()["detail"]
+    for path in ga:
+        validate_run(path)
+    answer = client.post(
+        "/api/compare", json={"run_ids": [*names, neuron.name], "selection": "validation"}
+    )
+    assert answer.status_code == 200, answer.text
+    result = MethodCompareResponse.model_validate(answer.json())
+    assert result.selection == "validation"
+    group, baseline = result.groups
+    wanted, steps = [], []
+    for path in ga:
+        store = RunStore.open(path)
+        records = {u: store.load_selection("validation", u) for u in store.exam_units()}
+        scores = {u: r["summary"]["score"] for u, r in records.items()}
+        best = max(scores.values())
+        wanted.append(min(u for u, s in scores.items() if s == best))
+        steps.append(sum(r["summary"]["steps"] for r in records.values()))
+    assert group.units == wanted
+    assert group.budget.selection_steps.median == pytest.approx(summarise(steps).median, rel=1e-5)
+    assert baseline.units == [0] and baseline.budget.selection_steps is None

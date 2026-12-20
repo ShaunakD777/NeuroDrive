@@ -4,7 +4,9 @@ GA or PPO run starts from (task 11.2, ADR-089; :func:`find_run`, :func:`checkpoi
 A run holds many checkpoints. Which one teaches is decided by the protocol's training-track rule,
 the one Compare methods and the studies use (``compare.select_checkpoint``): the highest share of
 training-track exam starts finished, then the most progress there, then the earliest. It reads no
-held-out number, so the student inherits no peeking. A caller may name a unit instead.
+held-out number, so the student inherits no peeking. A caller may name a unit instead. A run
+trained on several roads is ranked on its own training roads, which ``nd validate`` drives first
+(limitation L5.2, ADR-109); the training rule stays the default, never the validation rule.
 
 The teacher's price goes with it, read from the run's own metrics lines at that unit: environment
 steps, demonstration frames and teacher queries, plus the selection steps S the rule had to read
@@ -77,6 +79,13 @@ def checkpoint_sha256(run: str | Path, unit: int) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def training_cost(store: RunStore, unit: int) -> dict[str, int]:
+    """What training had cost by the end of ``unit``, from the run's own metrics lines:
+    environment steps, demonstration frames and teacher queries."""
+    spent = budget_at({int(r["unit"]): r for r in store.read_metrics()}, unit)
+    return {key: int(spent[key]) for key in _COST}
+
+
 def network_teacher(run: str | Path, unit: int | None = None) -> Teacher:
     """The teacher in run folder ``run``: checkpoint ``unit``, or by default the training-track
     rule's choice. ``ValueError`` when there is nothing to choose from, the unit was not saved or
@@ -99,7 +108,6 @@ def network_teacher(run: str | Path, unit: int | None = None) -> Teacher:
         raise ValueError(f"run {name} has no checkpoint for unit {chosen}; saved units: {saved}")
     network = store.load_checkpoint(chosen)
     network_policy(network)  # refuses a network that is not 7 inputs -> 2 outputs
-    spent = budget_at({int(r["unit"]): r for r in store.read_metrics()}, chosen)
     return Teacher(
         network=network,
         source={
@@ -108,7 +116,7 @@ def network_teacher(run: str | Path, unit: int | None = None) -> Teacher:
             "method": meta["method"],
             "seed": store.read_config().get("seed"),
             "chosen_by": chosen_by,
-            "cost": {key: int(spent[key]) for key in _COST},
+            "cost": training_cost(store, chosen),
             "selection_steps": read,
         },
     )

@@ -1,4 +1,5 @@
-"""Tests for racing a GA generation in the live session (task 7.6, ADR-057, api v1.22).
+"""Tests for racing a GA generation in the live session (task 7.6, ADR-057, api v1.22; a run
+trained on several roads races start k on road k mod K since limitation L5.1d, ADR-110).
 
 The central check: generation g raced from evaluation start k drives exactly the drives the GA
 scored, car for car and to the last digit: every car ends with the status, progress, finish time
@@ -15,7 +16,7 @@ import pytest
 
 from neurodrive.core.nn.network import Network
 from neurodrive.env.track import Track
-from neurodrive.env.world import Status
+from neurodrive.env.world import Status, World, WorldConfig
 from neurodrive.experiment.config import parse_config, to_ga_settings
 from neurodrive.experiment.runner import train_ga_run
 from neurodrive.experiment.store import RunStore
@@ -322,3 +323,152 @@ def test_other_drivers_send_no_race_fitness(runs):
     send(session, type="load_scenario", track="train_loop_01", policy="constant", n_cars=2)
     end = play_to_the_end(session)
     assert end.fitness is None
+
+
+# ── a run trained on several roads (limitation L5.1d, ADR-110, api v1.38) ─────────────────────
+
+ROADS = ["training/train_gentle_01", "training/train_tight_01_mirror", "training/train_gentle_02"]
+ROAD_TRACKS = [Track.from_json(TRACKS / f"{name}.json") for name in ROADS]
+ROAD_STARTS = 4  # 2 fractions x 2 offsets: road 0 drives starts 0 and 3, roads 1, 2 one each
+
+
+@pytest.fixture(scope="module")
+def road_runs(tmp_path_factory) -> Path:
+    """A runs folder with a small GA run on 3 training roads (6 networks, 4 starts, 1 lap,
+    2 generations): start k is driven on road k mod 3."""
+    folder = tmp_path_factory.mktemp("road_runs")
+    config = parse_config(
+        {
+            "method": "ga",
+            "seed": 3,
+            "tag": "roads",
+            "population": {"size": N, "elite": 1},
+            "variation": {"mutation_rate": 0.2, "mutation_strength": 0.3},
+            "fitness": {
+                "tracks": ROADS,
+                "start_fractions": [0.0, 0.5],
+                "lateral_offsets": [0.0, 1.5],
+                "target_laps": 1,
+            },
+            "budget": {"units": 2},
+            "exams": False,
+        }
+    )
+    train_ga_run(config, folder)
+    return folder
+
+
+def road_settings(road_runs: Path) -> GASettings:
+    store = RunStore.open(road_runs / run_id(road_runs, "roads"))
+    return to_ga_settings(parse_config(store.read_config()))
+
+
+@pytest.mark.parametrize("unit", [1, 2])
+@pytest.mark.parametrize("start", range(ROAD_STARTS))
+def test_each_start_races_on_its_own_road_exactly_as_the_ga_scored_it(road_runs, unit, start):
+    """Start k races on road k mod K, at that road's start and against its time limit: every car
+    ends as ``evaluate_genomes`` scored that network at that start on the same 3 roads, and as
+    the saved outcome grid records (progress and finish time to the last digit, f to the 6
+    digits the message carries)."""
+    run, settings = run_id(road_runs, "roads"), road_settings(road_runs)
+    store = RunStore.open(road_runs / run)
+    genomes = store.load_unit_arrays("generations", unit)["genomes"]
+    arrays = store.load_unit_arrays("generations", unit)
+    road = ROAD_TRACKS[start % len(ROADS)]
+    session = session_for(road_runs)
+    ghost = None if unit == 1 else 1
+    scenario = race(session, run, unit, start, ghost)[0]
+    assert scenario.type == "scenario" and scenario.track == road.name
+    world = session._world
+    assert world.track.name == road.name and world.config.time_limit == (
+        WorldConfig.for_track(road, 1).time_limit
+    )
+    s0, lateral = settings.evaluation().starts(road.length)
+    placed = World(road, WorldConfig.for_track(road, 1))  # placed as drive_population places it
+    placed.reset(s0=np.full(world.n, s0[start]), lateral=np.full(world.n, lateral[start]))
+    assert np.array_equal(world.cars.x, placed.cars.x) and np.array_equal(
+        world.cars.y, placed.cars.y
+    )
+    assert np.array_equal(world.cars.psi, placed.cars.psi)
+    scored = evaluate_genomes(genomes, ROAD_TRACKS, settings).evaluation
+    end = play_to_the_end(session)
+    for car in range(N):
+        assert int(world.status[car]) == int(scored.status[car, start])
+        assert int(world.status[car]) == int(arrays["status"][car, start])
+        progress = np.clip(world.progress[car] / road.length, 0.0, 1.0)
+        assert progress == scored.progress_frac[car, start] == arrays["progress"][car, start]
+        if world.status[car] == Status.FINISHED:
+            assert session._end_step[car] * world.dt == scored.finish_time[car, start]
+        assert end.fitness[car] == round(float(scored.per_start[car, start]), 6)
+        assert end.fitness[car] == round(float(arrays["start_fitness"][car, start]), 6)
+    if ghost is not None:  # the ghost: generation 1's champion, at the same start on the same road
+        champion = line_of(road_runs, 1)["champion"]
+        ghost_scored = evaluate_genomes(
+            store.load_unit_arrays("generations", 1)["genomes"], ROAD_TRACKS, settings
+        ).evaluation
+        assert end.fitness[N] == round(float(ghost_scored.per_start[champion, start]), 6)
+
+
+def line_of(road_runs: Path, unit: int) -> dict:
+    store = RunStore.open(road_runs / run_id(road_runs, "roads"))
+    return {r["unit"]: r for r in store.read_extra_lines("population")}[unit]
+
+
+def test_the_scenario_carries_the_roads_outline_and_every_starts_road(road_runs):
+    session = session_for(road_runs)
+    scenario = race(session, run_id(road_runs, "roads"), 2, start=1)[0]
+    road = ROAD_TRACKS[1]
+    assert scenario.track == "train_tight_01_mirror"
+    assert scenario.population.start_roads == [
+        "train_gentle_01",
+        "train_tight_01_mirror",
+        "train_gentle_02",
+        "train_gentle_01",
+    ]
+    geometry = scenario.geometry
+    assert geometry is not None and geometry.name == road.name and geometry.split == "train"
+    assert geometry.length == round(road.length, 3) and geometry.width == road.width
+    assert geometry.centerline == np.round(road.points, 2).tolist()
+    # a server that lists the training roads itself sends no outline: the browser fetches it
+    listed = LiveSession(TrackLibrary(TRACKS / "training"), RunLibrary(road_runs))
+    assert race(listed, run_id(road_runs, "roads"), 2, start=1)[0].geometry is None
+
+
+def test_a_race_on_one_road_sends_no_outline_and_no_start_roads(runs):
+    scenario = race(session_for(runs), run_id(runs, "race"), 1)[0]
+    assert scenario.geometry is None and scenario.population.start_roads is None
+
+
+def test_another_start_moves_the_race_to_its_road_and_reset_keeps_it(road_runs):
+    session = session_for(road_runs)
+    run = run_id(road_runs, "roads")
+    race(session, run, 2, start=0)
+    first = play_to_the_end(session)
+    assert race(session, run, 2, start=2)[0].track == "train_gentle_02"
+    send(session, type="reset")
+    assert session._world.track.name == "train_gentle_02"
+    assert race(session, run, 2, start=3)[0].track == "train_gentle_01"  # 3 mod 3 = 0
+    assert play_to_the_end(session).fitness != first.fitness  # start 3 is 1.5 m left of start 0
+
+
+@pytest.mark.parametrize(
+    "name, message",
+    [
+        ("validation/val_gentle_01", "whose split is 'validation', not a training road"),
+        ("test/test_gentle_01", "whose split is 'heldout', not a training road"),
+        ("training/no_such_road", "is not available"),
+        ("../tracks/train_loop_01", "will not open"),
+        ("training/../train_loop_01", "will not open"),
+        ("C:/x", "will not open"),
+    ],
+)
+def test_a_road_a_run_names_is_read_only_if_it_is_a_training_road(tmp_path, name, message):
+    with pytest.raises(ValueError, match=message):
+        RunLibrary(tmp_path).road(name)
+
+
+def test_the_road_library_reads_training_roads_from_the_tracks_folder(tmp_path):
+    library = RunLibrary(tmp_path, roads_dir=TRACKS)
+    road = library.road("training/train_gentle_02")
+    assert road.name == "train_gentle_02" and library.road("training/train_gentle_02") is road
+    assert library.road("train_loop_01").name == "train_loop_01"

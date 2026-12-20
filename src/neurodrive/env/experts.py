@@ -22,6 +22,21 @@ The Policy protocol hands a policy only the 7 observations, which do not hold th
 :class:`ScriptedExpert` is bound to the :class:`~neurodrive.env.world.World` it drives and reads
 the state from it. ``label()`` is the teacher-label tap (any state, for imitation and DAgger);
 ``act(observations)`` makes it a Policy for ``run_episode`` and the exam.
+
+Since limitation L5.3 (ADR-112) there are two more, :class:`RacingExpert` with two settings. They
+use the same two rules along the *racing line* (``env/driving_line.py``: the straightest path that
+stays within h metres of the centreline) instead of the centreline:
+
+* ``racing_expert`` (``RACING_EXPERT``) plans with the first expert's shares of grip and braking,
+  so what differs is the line (and the shorter look-ahead that following it needs);
+* ``racing_expert_full`` (``FULL_RACING_EXPERT``) drives at the limit: all of the grip, all of the
+  brakes, a sharper pedal and more of the road.
+
+Example: the training loop's sharpest bend has a centreline radius of 22.5 m, so the first expert
+takes it at sqrt(0.8 * 9 * 22.5) = 12.7 m/s; the racing line's sharpest bend is about 36 m, which
+allows sqrt(0.8 * 9 * 36) = 16.1 m/s, and the full-power expert's about 34.6 m, sqrt(9 * 34.6) =
+17.7 m/s with all of the grip.
+``EXPERTS`` lists the three by the name datasets and baselines use.
 """
 
 from dataclasses import dataclass
@@ -30,6 +45,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from neurodrive.env.car import DEFAULT_PARAMS, CarParams
+from neurodrive.env.driving_line import racing_line
 from neurodrive.env.sensors import OBSERVATION_SIZE
 from neurodrive.env.track import Track
 from neurodrive.env.world import World
@@ -62,6 +78,52 @@ class ExpertParams:
 DEFAULT_EXPERT = ExpertParams()
 
 
+@dataclass(frozen=True)
+class RacingParams(ExpertParams):
+    """A racing expert's settings: the first expert's, plus how much of the road it may use.
+
+    The look-ahead is shorter than the first expert's: a car aiming far ahead cuts across a
+    line that runs close to the edge. h and the look-ahead were chosen on the 12 training-split
+    roads only (limitation L5.3's Brief).
+    """
+
+    look_base: float = 5.0
+    look_per_speed: float = 0.25
+    max_offset: float = 3.5  # h: the line stays within this many metres of the centreline
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if not self.max_offset >= 0:
+            raise ValueError("max_offset must be 0 or more")
+
+
+RACING_EXPERT = RacingParams()
+FULL_RACING_EXPERT = RacingParams(
+    look_base=4.0,
+    look_per_speed=0.2,
+    grip_share=1.0,
+    brake_share=1.0,
+    speed_gain=2.0,
+    max_offset=4.0,
+)
+# Every scripted expert by its name: the teacher kind of its datasets and, except for the first
+# (whose baseline is called scripted_expert), its baseline run's method.
+EXPERTS: dict[str, ExpertParams] = {
+    "expert": DEFAULT_EXPERT,
+    "racing_expert": RACING_EXPERT,
+    "racing_expert_full": FULL_RACING_EXPERT,
+}
+
+
+def expert_kind(params: ExpertParams) -> str:
+    """The name of the expert these settings make (settings not in ``EXPERTS`` count as the
+    plain expert of their line)."""
+    for name, known in EXPERTS.items():
+        if type(known) is type(params) and known == params:
+            return name
+    return "racing_expert" if isinstance(params, RacingParams) else "expert"
+
+
 def speed_profile(
     track: Track, car: CarParams = DEFAULT_PARAMS, params: ExpertParams = DEFAULT_EXPERT
 ) -> Array:
@@ -74,8 +136,13 @@ def speed_profile(
        b = brake_share * a_brk, so the car can slow down in time for every bend. Two rounds let
        the start line's wrap-round settle.
     """
-    turn = np.angle(np.exp(1j * np.diff(np.append(track.heading, track.heading[0]))))
-    ds = np.diff(np.append(track.s, track.length))
+    return _profile(track.heading, np.diff(np.append(track.s, track.length)), car, params)
+
+
+def _profile(heading: Array, ds: Array, car: CarParams, params: ExpertParams) -> Array:
+    """:func:`speed_profile` for any closed path, given the direction of travel at every sample
+    and the distance from each sample to the next."""
+    turn = np.angle(np.exp(1j * np.diff(np.append(heading, heading[0]))))
     kappa = np.abs(turn) / ds
     half = params.curvature_window // 2
     padded = np.concatenate([kappa[len(kappa) - half :], kappa, kappa[:half]])
@@ -125,11 +192,16 @@ class ScriptedExpert:
         world, track, p = self.world, self.world.track, self.params
         cars = world.cars
         ahead = p.look_base + p.look_per_speed * cars.v
-        target_x, target_y, _ = track.point_at(world.s + ahead)
+        target_x, target_y = self._target(world.s + ahead)
         steer = pursuit_steer(cars.x, cars.y, cars.psi, target_x, target_y, world.params)
         sample = np.clip(np.searchsorted(track.s, world.s, side="right") - 1, 0, len(track.s) - 1)
         throttle = np.clip(p.speed_gain * (self.v_ref[sample] - cars.v), -1.0, 1.0)
         return np.stack([steer, throttle], axis=1)
+
+    def _target(self, s: Array) -> tuple[Array, Array]:
+        """The point to aim at for arc length ``s``: here on the centreline."""
+        x, y, _ = self.world.track.point_at(s)
+        return x, y
 
     def act(self, observations: Array) -> Array:
         """Policy protocol: the expert's actions. The observations are checked, not used."""
@@ -138,3 +210,46 @@ class ScriptedExpert:
         if obs.shape != expected:
             raise ValueError(f"observations must have shape {expected}, got {obs.shape}")
         return self.label()
+
+
+class RacingExpert(ScriptedExpert):
+    """The first expert's two rules along the racing line (limitation L5.3, ADR-112).
+
+    Places on the line are named by the centreline's arc length s, as everywhere else: the line's
+    point i sits beside centreline sample i, and between two samples the line runs straight. With
+    ``max_offset`` 0 and the first expert's look-ahead it is the first expert, apart from rounding.
+    """
+
+    def __init__(self, world: World, params: RacingParams = RACING_EXPERT) -> None:
+        self.world = world
+        self.params = params
+        track, car = world.track, world.params
+        if params.max_offset >= world.crash_offset:
+            raise ValueError(
+                f"max_offset must be below {world.crash_offset:g} m, where a car crashes"
+            )
+        self.line = racing_line(track, params.max_offset)
+        self._piece = np.roll(self.line, -1, axis=0) - self.line
+        self._spacing = np.diff(np.append(track.s, track.length))  # along the centreline
+        # The line's direction at sample i runs from the sample before it to the one after it,
+        # as the centreline's does; distances are measured along the line itself.
+        chord = np.roll(self.line, -1, axis=0) - np.roll(self.line, 1, axis=0)
+        chord = chord / np.linalg.norm(chord, axis=1, keepdims=True)
+        heading = np.arctan2(chord[:, 1], chord[:, 0])
+        self.v_ref = _profile(heading, np.hypot(*self._piece.T), car, params)
+
+    def _target(self, s: Array) -> tuple[Array, Array]:
+        """The point of the line beside centreline arc length ``s``."""
+        track = self.world.track
+        s_ = np.asarray(s, dtype=np.float64) % track.length
+        i = np.clip(np.searchsorted(track.s, s_, side="right") - 1, 0, len(track.s) - 1)
+        u = (s_ - track.s[i]) / self._spacing[i]
+        point = self.line[i] + u[:, None] * self._piece[i]
+        return point[:, 0], point[:, 1]
+
+
+def make_expert(world: World, params: ExpertParams = DEFAULT_EXPERT) -> ScriptedExpert:
+    """The scripted expert with these settings, driving ``world``."""
+    if isinstance(params, RacingParams):
+        return RacingExpert(world, params)
+    return ScriptedExpert(world, params)

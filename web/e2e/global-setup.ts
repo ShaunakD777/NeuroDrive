@@ -80,6 +80,21 @@ function hasCompletedGA(): boolean {
     });
 }
 
+// A 1-generation GA run of configs/ga_roads.yaml (the 10 training roads) for racing a generation
+// trained on several roads (limitation L5.1d, about 40 s): start k drives road k mod 10.
+export const E2E_ROADS_GA_TAG = "e2eroads";
+
+function hasCompletedRoadsGA(): boolean {
+  if (!existsSync(runsDir)) return false;
+  return readdirSync(runsDir)
+    .filter((name) => name.endsWith(`-ga-${E2E_ROADS_GA_TAG}`))
+    .some((name) => {
+      const meta = join(runsDir, name, "meta.json");
+      const saved = join(runsDir, name, "extra", "generations", "unit_1.npz");
+      return existsSync(meta) && existsSync(saved) && JSON.parse(readFileSync(meta, "utf8")).status === "completed";
+    });
+}
+
 // A 9-generation NEAT run of the shipped config, seed 1, for the Network view of DAG networks
 // (task 9B.5, about 1.5 min): its checkpoint 8 is the first champion with a hidden neuron (16) and
 // checkpoint 9 has two (13 and 17), so the view has columns, skip wires and grown structure to show.
@@ -116,8 +131,11 @@ function hasCompletedPPO(): boolean {
 // `nd demo-record` unless one is there. The expert is deterministic, so it is always the same.
 // A second one for the comparator (6.2 follow-up): the same 10 starts plus 2 seeded random starts
 // (tag "e2ecmp"), so the two datasets share the track and most of their bins.
+// A third on the 10 training roads (tag "e2eroads", limitation L5.1b): the exam's 10 starts, one
+// per road, a dataset v2 for the road picker.
 export const E2E_DATASET_TAG = "e2e";
 export const E2E_COMPARE_TAG = "e2ecmp";
+export const E2E_ROADS_TAG = "e2eroads";
 const demosDir = join(repoRoot, "data", "demos");
 
 function hasDataset(tag: string): boolean {
@@ -126,14 +144,15 @@ function hasDataset(tag: string): boolean {
 }
 
 export default function globalSetup(): void {
-  for (const [tag, randomStarts] of [
-    [E2E_DATASET_TAG, "0"],
-    [E2E_COMPARE_TAG, "2"],
-  ]) {
+  for (const [tag, randomStarts, roads] of [
+    [E2E_DATASET_TAG, "0", []],
+    [E2E_COMPARE_TAG, "2", []],
+    [E2E_ROADS_TAG, "0", ["--tracks", "training"]],
+  ] as const) {
     if (hasDataset(tag)) continue;
     execFileSync(
       "uv",
-      ["run", "python", "-m", "neurodrive", "demo-record", "--teacher", "expert", "--random-starts", randomStarts, "--seed", "1", "--tag", tag],
+      ["run", "python", "-m", "neurodrive", "demo-record", "--teacher", "expert", ...roads, "--random-starts", randomStarts, "--seed", "1", "--tag", tag],
       { cwd: repoRoot, stdio: "inherit" },
     );
   }
@@ -151,6 +170,21 @@ export default function globalSetup(): void {
       { cwd: repoRoot, stdio: "inherit" },
     );
   }
+  if (!hasCompletedRoadsGA()) {
+    execFileSync(
+      "uv",
+      ["run", "python", "-m", "neurodrive", "train", "--config", "configs/ga_roads.yaml", "--units", "1", "--tag", E2E_ROADS_GA_TAG],
+      { cwd: repoRoot, stdio: "inherit" },
+    );
+  }
+  // The validation rule in Compare methods (limitation L5.2) needs the GA run's validation drives:
+  // `nd validate` drives its examined checkpoints on the 8 validation roads (about 20 s the first
+  // time; units already done are skipped). The random-search run is left unvalidated on purpose.
+  const gaRuns = readdirSync(runsDir).filter((name) => name.endsWith(`-ga-${E2E_GA_TAG}`)).sort();
+  execFileSync("uv", ["run", "python", "-m", "neurodrive", "validate", "--run", join(runsDir, gaRuns[gaRuns.length - 1])], {
+    cwd: repoRoot,
+    stdio: "inherit",
+  });
   if (!hasCompletedNeat()) {
     execFileSync(
       "uv",

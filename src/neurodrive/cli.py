@@ -1,10 +1,12 @@
 """The ``nd`` command-line tool.
 
 Each subcommand is one thing you can ask NeuroDrive to do from a terminal. ``version``,
-``serve``, ``train``, ``sweep``, ``resume``, ``exam``, ``baseline``, ``demo-record`` and
-``db rebuild`` / ``db check`` exist so far; others are added by later tasks.
+``serve``, ``train``, ``sweep``, ``resume``, ``exam``, ``validate``, ``baseline``, ``clean``,
+``demo-record`` and ``db rebuild`` / ``db check`` exist so far; others are added by later
+tasks.
 """
 
+import sys
 from pathlib import Path
 from typing import Annotated
 
@@ -122,6 +124,13 @@ def _check_study_option(study: str | None) -> None:
         check_study(study)
 
 
+def _announce(store) -> None:
+    """Print a run's folder as soon as it exists, not at the end: the server reads this line to
+    learn the id of a run or sweep it launched (task 5.8, ADR-041)."""
+    typer.echo(f"run folder: {store.path.as_posix()}")
+    sys.stdout.flush()
+
+
 @app.command()
 def train(
     config: str = typer.Option(
@@ -138,8 +147,6 @@ def train(
 ) -> None:
     """Train from a config file (toy, random_search, imitation, dagger, ga, es, neat, reinforce,
     actor_critic, ppo); write a run folder."""
-    import sys
-
     from neurodrive.experiment.config import (
         ConfigError,
         DaggerRunConfig,
@@ -188,16 +195,10 @@ def train(
         )
     meta = {"study": study} if study is not None else None
 
-    def announce(store) -> None:
-        # Printed as soon as the folder exists, not at the end: the server reads this line to
-        # learn the id of a run it launched (task 5.8, ADR-041).
-        typer.echo(f"run folder: {store.path.as_posix()}")
-        sys.stdout.flush()
-
     if isinstance(run_config, ImitationRunConfig):
         typer.echo(f"dataset: {run_config.data.dataset}")
         cloned = train_imitation_run(
-            run_config, runs_dir, meta, on_start=announce, datasets_dir=demos
+            run_config, runs_dir, meta, on_start=_announce, datasets_dir=demos
         )
         typer.echo(f"status: {cloned.status} after {cloned.epochs_done} epochs")
         typer.echo(_loss_line(cloned))
@@ -205,7 +206,7 @@ def train(
     if isinstance(run_config, DaggerRunConfig):
         typer.echo(f"dataset: {run_config.data.dataset}")
         aggregated = train_dagger_run(
-            run_config, runs_dir, meta, on_start=announce, datasets_dir=demos
+            run_config, runs_dir, meta, on_start=_announce, datasets_dir=demos
         )
         typer.echo(f"status: {aggregated.status} after {aggregated.rounds_done} rounds")
         for line in _dagger_lines(aggregated):
@@ -218,21 +219,21 @@ def train(
             train_evolution = train_es_run
         else:
             train_evolution = train_neat_run
-        evolved = train_evolution(run_config, runs_dir, meta, on_start=announce)
+        evolved = train_evolution(run_config, runs_dir, meta, on_start=_announce)
         typer.echo(f"status: {evolved.status} after {evolved.units_done} generations")
         typer.echo(_best_line(evolved))
         return
     if isinstance(run_config, RLRunConfig):
-        learned = train_rl_run(run_config, runs_dir, meta, on_start=announce)
+        learned = train_rl_run(run_config, runs_dir, meta, on_start=_announce)
         typer.echo(f"status: {learned.status} after {learned.units_done} updates")
         typer.echo(_return_line(learned.best_return, learned.best_unit))
         return
     if not isinstance(run_config, ToyRunConfig):
-        found = train_random_search_run(run_config, runs_dir, meta, on_start=announce)
+        found = train_random_search_run(run_config, runs_dir, meta, on_start=_announce)
         typer.echo(f"status: {found.status} after {found.units_done} units")
         typer.echo(_best_line(found))
         return
-    result = train_toy_run(run_config, runs_dir, meta, on_start=announce)
+    result = train_toy_run(run_config, runs_dir, meta, on_start=_announce)
     typer.echo(f"status: {result.status} after {result.epochs_done} epochs")
     end = f"{result.end_loss:.6g}" if result.end_loss is not None else "none (diverged at once)"
     typer.echo(f"loss: {result.start_loss:.6g} at the start -> {end} at the last finite epoch")
@@ -257,7 +258,7 @@ def resume(
     run: str = typer.Option(..., "--run", help="Run folder to continue, e.g. runs/<run_id>."),
     datasets_dir: str | None = typer.Option(None, help=_DATASETS_HELP),
 ) -> None:
-    """Continue a killed or failed run exactly where it stopped (resumable methods only)."""
+    """Continue a killed or failed run, of any method, exactly where it stopped."""
     from neurodrive.experiment.config import ConfigError
     from neurodrive.experiment.runner import (
         dagger_result,
@@ -266,7 +267,6 @@ def resume(
     )
     from neurodrive.experiment.runner import resume as resume_run
     from neurodrive.experiment.store import RunStore
-    from neurodrive.learn.base import Resumable
     from neurodrive.learn.supervised.dagger import DaggerLearner
 
     demos = _datasets_dir(datasets_dir)
@@ -275,11 +275,6 @@ def resume(
         learner = learner_from_config(
             store.read_config(), datasets_dir=demos, runs_dir=store.path.parent
         )
-        if not isinstance(learner, Resumable):
-            raise ValueError(
-                f"{learner.name} runs cannot be resumed (the learner saves no state); "
-                "train them again instead"
-            )
         units_before = len(store.read_metrics())
         status = resume_run(learner, store)
     except (FileNotFoundError, ConfigError, ValueError) as exc:
@@ -300,6 +295,8 @@ def resume(
             typer.echo(line)
     elif last.get("val_loss") is not None:
         typer.echo(f"loss: training {last['loss']:.6g}, validation {last['val_loss']:.6g}")
+    elif last.get("loss") is not None:
+        typer.echo(f"loss: {last['loss']:.6g}")
 
 
 @app.command()
@@ -348,9 +345,13 @@ def sweep(
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=2) from None
     sweep_id, results = sweep_seeds(
-        run_config, seed_list, runs_dir, study=study, datasets_dir=demos
+        run_config, seed_list, runs_dir, study=study, datasets_dir=demos, on_start=_announce
     )
     typer.echo(f"sweep: {sweep_id} ({len(results)} runs)")
+    if len(results) < len(seed_list):  # one of its runs was asked to stop (ADR-118)
+        left = ", ".join(str(seed) for seed in seed_list[len(results) :])
+        typer.echo(f"stopped on request; seeds not trained: {left}")
+        seed_list = seed_list[: len(results)]
     if isinstance(run_config, DaggerRunConfig):
         val, onp = [], []
         for seed, aggregated in zip(seed_list, results, strict=True):
@@ -426,10 +427,14 @@ def exam(
     run: str = typer.Option(..., "--run", help="Run folder, e.g. runs/<run_id>."),
     unit: int = typer.Option(..., "--unit", help="Checkpoint unit to examine."),
 ) -> None:
-    """Take the Driving Exam with a checkpoint: write exams/unit_<n>.json and print the card."""
+    """Take the Driving Exam with a checkpoint: write exams/unit_<n>.json and print the card.
+
+    Under the card it prints steering reversals per second, which are not stored (ADR-113).
+    """
     from neurodrive.env.policies import network_policy
     from neurodrive.experiment.db import DB_NAME, Mirror
-    from neurodrive.experiment.exam import format_card, run_exam
+    from neurodrive.experiment.exam import format_card, format_reversals, run_exam
+    from neurodrive.experiment.metrics import reversal_rates
     from neurodrive.experiment.store import RunStore
 
     try:
@@ -444,21 +449,85 @@ def exam(
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=2) from None
     ref = {"kind": "checkpoint", "run": store.path.name, "unit": unit}
-    result = run_exam(lambda world: network_policy(network), ref)
+    rates: dict[str, list[float]] = {}
+    result = run_exam(
+        lambda world: network_policy(network),
+        ref,
+        on_track=lambda part, rec: rates.update({part.track: reversal_rates(rec).tolist()}),
+    )
     path = result.save(store.path / "exams" / f"unit_{unit}.json")
     mirror = Mirror(store.path.parent / DB_NAME)  # copy the run again, new card included
     mirror.sync_run(store)
     mirror.close()
     typer.echo(format_card(result))
+    typer.echo(format_reversals(rates))
     typer.echo(f"exam card: {path.as_posix()}")
+
+
+def _unit_list(text: str) -> list[int]:
+    """``3``, ``0-20`` or ``0-4,10,12`` as a list of units."""
+    units: list[int] = []
+    for part in text.split(","):
+        first, _, last = part.strip().partition("-")
+        units += range(int(first), int(last or first) + 1)
+    return units
+
+
+@app.command()
+def validate(
+    run: str = typer.Option(..., "--run", help="Run id, or a run folder such as runs/<run_id>."),
+    runs_dir: str = typer.Option("runs", "--runs-dir", help="Where a run id is looked up."),
+    units: str | None = typer.Option(
+        None, "--units", help="Only these examined units, e.g. 0-20 or 0-4,10 (default: all)."
+    ),
+    workers: int = typer.Option(1, "--workers", help="Checkpoints driven at once."),
+    again: bool = typer.Option(False, "--again", help="Drive units already validated again."),
+) -> None:
+    """Drive every examined checkpoint on the validation roads (limitation L5.2, ADR-109).
+
+    Writes validation/unit_<n>.json into the run folder: 8 validation roads x the exam's 5
+    centred starts, 2 laps, and the score V (average progress). A run trained on several roads
+    also gets training_roads/unit_<n>.json, the drives its training rule reads. Units already
+    done on the same roads are skipped. Prints every unit's V and each rule's pick.
+    """
+    from neurodrive.experiment.compare import run_series, select_checkpoint, selection_steps
+    from neurodrive.experiment.store import RunStore
+    from neurodrive.experiment.validate import validate_run
+
+    folder = Path(run) if (Path(run) / "meta.json").is_file() else Path(runs_dir) / run
+    try:
+        done = validate_run(
+            folder, None if units is None else _unit_list(units), workers, again=again
+        )
+    except (FileNotFoundError, KeyError, ValueError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=2) from None
+    for kind, driven in done.driven.items():
+        typer.echo(f"{kind}: {len(driven)} checkpoints driven now")
+    if done.training_roads is not None:
+        typer.echo(f"training roads: {', '.join(done.training_roads)}")
+    for unit, score in done.scores.items():
+        typer.echo(f"  unit {unit:5d}  V {score:.4f}")
+    series = run_series(RunStore.open(folder))
+    if series is None:
+        return
+    for rule in ("training", "validation"):
+        try:
+            c = select_checkpoint(series, rule)
+        except ValueError as exc:
+            typer.echo(f"{rule} rule: {exc}")
+            continue
+        steps = selection_steps(series, rule)
+        typer.echo(f"{rule} rule picks unit {c.unit} (selection steps {steps:,})")
 
 
 @app.command()
 def baseline(
     name: str = typer.Option(
         "all",
-        help="random_network, hand_neuron, scripted_expert, or all three; two_neurons (the "
-        "braking driver of study S1c) only by name.",
+        help="random_network, hand_neuron, scripted_expert, or all three; only by name: "
+        "two_neurons (the braking driver of study S1c), racing_expert and racing_expert_full "
+        "(limitation L5.3).",
     ),
     seeds: str | None = typer.Option(
         None, help="Seeds of the random network, e.g. 0-4 or 0,2,7 (default 0-9)."
@@ -510,7 +579,10 @@ def baseline(
 @app.command("demo-record")
 def demo_record(
     teacher: str = typer.Option(
-        "expert", help="Who drives: expert, or network (a trained one, with --run; task 11.1)."
+        "expert",
+        help="Who drives: expert (the centreline), racing_expert (a racing line at the expert's "
+        "grip), racing_expert_full (a racing line at full grip and braking), or network (a "
+        "trained one, with --run; task 11.1).",
     ),
     run: str | None = typer.Option(
         None, "--run", help="With --teacher network: the run folder, e.g. runs/<run_id>."
@@ -521,7 +593,16 @@ def demo_record(
         help="With --teacher network: the checkpoint that drives (default: the best one on the "
         "training track).",
     ),
-    track: str = typer.Option("train_loop_01", help="Training track to record on."),
+    track: str | None = typer.Option(
+        None, help="Training track to record on (default train_loop_01)."
+    ),
+    tracks: str | None = typer.Option(
+        None,
+        "--tracks",
+        help="Several training roads, comma-separated (training/train_gentle_01,...), or a "
+        "folder of tracks/ such as training for every road in it, sorted: exam-like start k "
+        "and random start j drive roads k mod K and j mod K (dataset v2, limitation L5.1b).",
+    ),
     random_starts: int = typer.Option(
         10, help="Seeded random starts besides the exam's 10 starts (0: exam starts only)."
     ),
@@ -546,6 +627,7 @@ def demo_record(
     out_dir: str = typer.Option("data/demos", help="Folder to create the dataset folder in."),
 ) -> None:
     """Record a teacher's driving as a demonstration dataset (dataset.npz + meta.json)."""
+    from neurodrive.env.experts import EXPERTS
     from neurodrive.env.track import Track
     from neurodrive.experiment.exam import DEFAULT_TRACKS_DIR, EXAM_V1
     from neurodrive.experiment.store import _git_info
@@ -556,33 +638,58 @@ def demo_record(
         find_dataset,
         record_expert,
         record_expert_from_starts,
+        road_file,
         save_dataset,
     )
 
+    def load_road(name: str) -> Track:
+        path = DEFAULT_TRACKS_DIR / f"{name}.json"
+        if not path.is_file():
+            raise ValueError(f"unknown track {name!r}")
+        return Track.from_json(path)
+
+    def named_roads() -> list[Track]:
+        """--track, or --tracks (a folder name means every road in it, sorted)."""
+        if tracks is None:
+            return [load_road(track or "train_loop_01")]
+        names = [n.strip() for n in tracks.split(",") if n.strip()]
+        if len(names) == 1 and (DEFAULT_TRACKS_DIR / names[0]).is_dir():
+            folder = names[0]
+            names = sorted(
+                f"{folder}/{p.stem}" for p in (DEFAULT_TRACKS_DIR / folder).glob("*.json")
+            )
+        if not names:
+            raise ValueError(f"no roads in --tracks {tracks!r}")
+        return [load_road(name) for name in names]
+
     try:
-        if teacher not in ("expert", "network"):
+        if teacher not in EXPERTS and teacher != "network":
             raise ValueError(
-                f"unknown teacher {teacher!r}; expert or network (keyboard demos are recorded "
-                "from the live session, task 6.1b)"
+                f"unknown teacher {teacher!r}; {', '.join(EXPERTS)} or network (keyboard demos are "
+                "recorded from the live session, task 6.1b)"
             )
         if teacher == "network" and run is None:
             raise ValueError("--teacher network needs --run <run folder>")
         if teacher != "network" and (run is not None or unit is not None):
             raise ValueError("--run and --unit need --teacher network")
         if teacher == "network" and starts_from is not None:
-            raise ValueError("--starts-from is only for the expert")
-        path = DEFAULT_TRACKS_DIR / f"{track}.json"
-        if not path.is_file():
-            raise ValueError(f"unknown track {track!r}")
+            raise ValueError("--starts-from is only for the experts")
+        if track is not None and tracks is not None:
+            raise ValueError("give either --track (one road) or --tracks (several), not both")
         if match_frames and starts_from is None:
             raise ValueError("--match-frames needs --starts-from")
         if starts_from is not None:
             source = DemoDataset.load(find_dataset(out_dir, starts_from))
+            if track is None and tracks is None:  # the source's own roads
+                roads = [Track.from_json(road_file(n, DEFAULT_TRACKS_DIR)) for n in source.roads]
+            else:
+                roads = named_roads()
             dataset = record_expert_from_starts(
-                Track.from_json(path),
+                roads,
                 source,
                 match_frames=match_frames,
                 target_laps=EXAM_V1.target_laps,
+                params=EXPERTS[teacher],
             )
         else:
             starts = {
@@ -594,13 +701,12 @@ def demo_record(
                 "random_lateral_m": start_lateral,
                 "random_heading_rad": start_heading,
             }
+            roads = named_roads()
             if run is not None:
                 found = network_teacher(run, unit)
-                dataset = record_network(
-                    Track.from_json(path), found.network, found.source, **starts
-                )
+                dataset = record_network(roads, found.network, found.source, **starts)
             else:
-                dataset = record_expert(Track.from_json(path), **starts)
+                dataset = record_expert(roads, params=EXPERTS[teacher], **starts)
         folder = save_dataset(dataset, out_dir, tag, provenance=_git_info())
     except (ValueError, FileNotFoundError) as exc:
         typer.echo(str(exc), err=True)
@@ -611,6 +717,8 @@ def demo_record(
         outcomes[episode["status"]] = outcomes.get(episode["status"], 0) + 1
     size = sum(p.stat().st_size for p in folder.iterdir())
     typer.echo(f"dataset folder: {folder.as_posix()}")
+    if len(dataset.roads) > 1:
+        typer.echo(f"roads: {len(dataset.roads)} ({', '.join(dataset.roads)}), dataset v2")
     typer.echo(
         f"frames: {dataset.n_frames:,} from {len(meta['episodes'])} episodes "
         f"({', '.join(f'{n} {s}' for s, n in sorted(outcomes.items()))}); {size / 1e6:.1f} MB"
@@ -661,10 +769,59 @@ def demo_merge(
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=2) from None
     typer.echo(f"dataset folder: {folder.as_posix()}")
+    if len(merged.roads) > 1:
+        typer.echo(f"roads: {len(merged.roads)} ({', '.join(merged.roads)}), dataset v2")
     typer.echo(
         f"frames: {merged.n_frames:,} from {len(merged.meta['episodes'])} episodes "
         f"of {len(sources)} datasets"
     )
+
+
+def _size(n: float) -> str:
+    """Bytes as text: 1,234,567 -> 1.2 MB (1 MB = 10^6 bytes)."""
+    if n >= 1e9:
+        return f"{n / 1e9:.2f} GB"
+    return f"{n / 1e6:.1f} MB" if n >= 1e6 else f"{n / 1e3:.0f} kB"
+
+
+@app.command()
+def clean(
+    runs_dir: str = typer.Option("runs", help="Folder of run folders."),
+    datasets_dir: str | None = typer.Option(None, help=_DATASETS_HELP),
+    caches: bool = typer.Option(False, "--caches", help="Also list the study caches (kept)."),
+    yes: bool = typer.Option(False, "--yes", help="Delete what is listed. Without it: only list."),
+) -> None:
+    """List what the browser tests, failed runs and old checks left behind; delete it with --yes."""
+    import sqlite3
+
+    from neurodrive.experiment.clean import delete, plan
+
+    found = plan(runs_dir, _datasets_dir(datasets_dir))
+    for item in found.delete:
+        typer.echo(f"  {_size(item.size):>9}  {item.kind}: {item.path.name} ({item.why})")
+    for item in found.spared:
+        typer.echo(f"  kept: {item.path.name} ({item.why})")
+    if caches:
+        for item in found.caches:
+            typer.echo(f"  {_size(item.size):>9}  {item.kind}: {item.path.name} ({item.why})")
+    total = _size(sum(item.size for item in found.delete))
+    if not found.delete:
+        typer.echo("nothing to delete")
+        return
+    if not yes:
+        typer.echo(f"{len(found.delete)} items, {total}. Nothing was deleted; add --yes to delete.")
+        return
+    try:
+        problems = delete(found, runs_dir)
+    except sqlite3.Error as exc:
+        typer.echo(f"the folders are deleted, the database is not up to date: {exc}", err=True)
+        typer.echo("repair it with: nd db rebuild", err=True)
+        raise typer.Exit(code=1) from None
+    for line in problems:
+        typer.echo(line)
+    typer.echo(f"deleted {len(found.delete) - len(problems)} of {len(found.delete)} items, {total}")
+    if problems:
+        raise typer.Exit(code=1)
 
 
 db_app = typer.Typer(

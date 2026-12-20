@@ -30,10 +30,17 @@ frames and both outputs k: L_on = (1 / (2M)) Σ_t Σ_k (ŷ_t,k − y*_t,k)², ŷ
 did. Actions (0, 0.5), (0.1, 0.9), (0, 1) against labels (0, 0.4), (0.1, 0.3), (−0.2, −0.4):
 2.37 / 6 = 0.395. The validation loss is still measured on the expert's held-back episodes.
 
+**Several roads** (limitation L5.1b, ADR-108): given K training roads, car c of a round drives road
+c mod K, and each road's starts are drawn from the "collect" generator in turn, road after road
+(L5.1a's ``MultiTrackEnv`` rule, ADR-106). With R = 4 and K = 2, cars 0 and 2 drive road A and
+cars 1 and 3 road B; A's two starts are drawn first. R must be at least K. With one road the
+round is the single world it always was.
+
 The learner is resumable: its state is imitation's (network, optimizer, batch generator,
 epochs) plus the collection generator, the round count and every collected frame.
 """
 
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
@@ -42,11 +49,16 @@ from numpy.typing import NDArray
 
 from neurodrive.core.nn.network import Network
 from neurodrive.core.rng import Rng, child_rng
-from neurodrive.env.car import ACTION_NAMES, ACTION_VERSION
-from neurodrive.env.episode import PHYSICS_VERSION, run_episode
-from neurodrive.env.experts import DEFAULT_EXPERT, ExpertParams, ScriptedExpert
+from neurodrive.env.episode import run_episode
+from neurodrive.env.experts import (
+    DEFAULT_EXPERT,
+    ExpertParams,
+    ScriptedExpert,
+    expert_kind,
+    make_expert,
+)
 from neurodrive.env.policies import MLPPolicy, Policy
-from neurodrive.env.sensors import OBSERVATION_NAMES, OBSERVATION_SIZE, OBSERVATION_VERSION
+from neurodrive.env.sensors import OBSERVATION_SIZE
 from neurodrive.env.track import Track
 from neurodrive.env.world import Status, World, WorldConfig
 from neurodrive.learn.base import (
@@ -58,13 +70,15 @@ from neurodrive.learn.base import (
 )
 from neurodrive.learn.supervised.demos import (
     ARRAY_FIELDS,
-    DATASET_VERSION,
     RANDOM_START_HEADING,
     RANDOM_START_LATERAL,
     DemoDataset,
+    contracts_meta,
     driven_steps,
     frames_from_recording,
+    roads_meta,
     straight_share,
+    training_roads,
 )
 from neurodrive.learn.supervised.imitation import ImitationLearner, ImitationSettings
 
@@ -89,7 +103,8 @@ class DaggerSettings:
     (each collection drive's goal, with the per-track time limit for it), ``start_lateral_m``
     a and ``start_heading_rad`` h (each collection start is moved sideways by up to ±a and
     turned by up to ±h; the defaults are the dataset's random-start recipe, ±1 m and ±0.1 rad;
-    task 6.6 follow-up, ADR-050) and ``expert`` (the labelling teacher's settings).
+    task 6.6 follow-up, ADR-050) and ``expert`` (the labelling teacher's settings, which also
+    say which expert labels: ``env/experts.py: EXPERTS``, limitation L5.3).
     """
 
     imitation: ImitationSettings = field(default_factory=ImitationSettings)
@@ -169,7 +184,7 @@ class Collection:
 
 def collect(
     network: Network,
-    track: Track,
+    track: Track | Sequence[Track],
     rng: Rng,
     *,
     n_starts: int,
@@ -182,49 +197,63 @@ def collect(
 ) -> Collection:
     """Drive ``network`` and keep every state it reached, labelled by the expert.
 
-    1. One world with the per-track rules for ``target_laps``; ``n_starts`` cars at seeded
-       random starts drawn from ``rng``: arc length uniform on the lap, sideways uniform on
-       ±``lateral_m``, heading offset uniform on ±``heading_rad``, at rest (by default ±1 m and
-       ±0.1 rad, the dataset's random-start recipe, ADR-044).
-    2. Drive the network (:class:`ExpertLabelled` around an ``MLPPolicy``) until every car has
+    1. ``track`` is one training road or several (K); refuse any other road (rule 7) and fewer
+       cars than roads. Car c drives road c mod K.
+    2. For each road in turn, one world with that road's rules for ``target_laps`` and its cars
+       at seeded random starts drawn from ``rng``: arc length uniform on the lap, sideways
+       uniform on ±``lateral_m``, heading offset uniform on ±``heading_rad``, at rest (by default
+       ±1 m and ±0.1 rad, the dataset's random-start recipe, ADR-044).
+    3. Drive the network (:class:`ExpertLabelled` around an ``MLPPolicy``) until every car has
        stopped, recording the expert's label of every car's state at every step.
-    3. Cut out each car's frames while it drove (:func:`frames_from_recording` with the labels;
-       car c becomes episode ``first_episode + c``) and what the network did in them.
+    4. Cut out each car's frames while it drove (:func:`frames_from_recording` with the labels;
+       car c becomes episode ``first_episode + c``) and what the network did in them, in car
+       order. On several roads every episode also names its road (``track``).
     """
-    if track.split != "train":
-        raise ValueError(
-            f"{track.name!r} is a held-out track; DAgger may only drive training tracks "
-            "(EXPERIMENT_PROTOCOL rule 7)"
+    roads = training_roads(track, "DAgger")
+    k_roads = len(roads)
+    if n_starts < k_roads:
+        raise ValueError(f"{k_roads} roads but {n_starts} cars: every road needs at least one car")
+    parts: list[tuple[dict[str, np.ndarray], Array]] = []
+    episodes: list[dict[str, Any]] = []
+    for r, road in enumerate(roads):
+        cars = np.arange(r, n_starts, k_roads, dtype=np.int64)
+        world = World(road, WorldConfig.for_track(road, target_laps))
+        world.reset(
+            n=len(cars),
+            rng=rng,
+            random_s0=True,
+            lateral_jitter=lateral_m,
+            heading_jitter=heading_rad,
         )
-    world = World(track, WorldConfig.for_track(track, target_laps))
-    world.reset(
-        n=n_starts,
-        rng=rng,
-        random_s0=True,
-        lateral_jitter=lateral_m,
-        heading_jitter=heading_rad,
-    )
-    policy = ExpertLabelled(MLPPolicy(network), ScriptedExpert(world, params))
-    recording = run_episode(world, policy, policy_ref={"kind": "dagger", "round": round_number})
-    labels = np.array(policy.labels, dtype=np.float64).reshape(-1, world.n, 2)
-    frames = frames_from_recording(recording, first_episode, labels=labels)
-    steps = driven_steps(recording)
-    action = np.concatenate([recording.action[:n, car] for car, n in enumerate(steps)])
-    episodes = [
-        {
-            "index": first_episode + car,
-            "start_kind": "dagger",
-            "round": round_number,
-            "start_s0_m": float(recording.start_s0[car]),
-            "start_lateral_m": float(recording.start_lateral[car]),
-            "start_heading_offset_rad": float(recording.start_heading_offset[car]),
-            "start_speed_mps": float(recording.start_speed[car]),
-            "status": Status(int(recording.status[car])).name.lower(),
-            "frames": int(n),
-        }
-        for car, n in enumerate(steps)
-    ]
-    return Collection(frames=frames, action=action, episodes=episodes)
+        policy = ExpertLabelled(MLPPolicy(network), make_expert(world, params))
+        recording = run_episode(world, policy, policy_ref={"kind": "dagger", "round": round_number})
+        labels = np.array(policy.labels, dtype=np.float64).reshape(-1, world.n, 2)
+        frames = frames_from_recording(recording, labels=labels)
+        frames["episode"] = first_episode + cars[frames["episode"]]
+        steps = driven_steps(recording)
+        action = np.concatenate([recording.action[:n, car] for car, n in enumerate(steps)])
+        parts.append((frames, action))
+        episodes += [
+            {
+                "index": int(first_episode + cars[car]),
+                **({"track": road.name} if k_roads > 1 else {}),
+                "start_kind": "dagger",
+                "round": round_number,
+                "start_s0_m": float(recording.start_s0[car]),
+                "start_lateral_m": float(recording.start_lateral[car]),
+                "start_heading_offset_rad": float(recording.start_heading_offset[car]),
+                "start_speed_mps": float(recording.start_speed[car]),
+                "status": Status(int(recording.status[car])).name.lower(),
+                "frames": int(n),
+            }
+            for car, n in enumerate(steps)
+        ]
+    frames = {name: np.concatenate([p[0][name] for p in parts]) for name in ARRAY_FIELDS}
+    action = np.concatenate([p[1] for p in parts])
+    order = np.argsort(frames["episode"], kind="stable")  # car order (unchanged on one road)
+    frames = {name: value[order] for name, value in frames.items()}
+    episodes.sort(key=lambda e: e["index"])
+    return Collection(frames=frames, action=action[order], episodes=episodes)
 
 
 def _empty_frames() -> dict[str, np.ndarray]:
@@ -244,19 +273,26 @@ class DaggerLearner(ImitationLearner):
     feedback_kind: FeedbackKind = "labels"
 
     def __init__(
-        self, settings: DaggerSettings, dataset: DemoDataset, track: Track, rng: Rng
+        self,
+        settings: DaggerSettings,
+        dataset: DemoDataset,
+        track: Track | Sequence[Track],
+        rng: Rng,
     ) -> None:
         """Behavioural cloning's set-up (split, network, optimizer, loader from the generators
-        "split", "init" and "batches"), plus the collection track and the "collect" generator.
+        "split", "init" and "batches"), plus the collection roads (one training road or several,
+        at most R; limitation L5.1b) and the "collect" generator.
         """
-        if track.split != "train":
+        roads = training_roads(track, "DAgger")
+        if settings.random_starts < len(roads):
             raise ValueError(
-                f"{track.name!r} is a held-out track; DAgger may only drive training tracks "
-                "(EXPERIMENT_PROTOCOL rule 7)"
+                f"{len(roads)} roads but {settings.random_starts} random starts: every road "
+                "needs at least one car"
             )
         super().__init__(settings.imitation, dataset, rng)
         self.dagger = settings
-        self.track = track
+        self.roads = roads
+        self.track = roads[0]
         self.base_dataset = dataset.meta.get("dataset_id")
         self.collect_rng = child_rng(rng, "collect")
         self.base_x, self.base_y = self.x_train, self.y_train
@@ -296,7 +332,7 @@ class DaggerLearner(ImitationLearner):
         else:
             found = collect(
                 self.network,
-                self.track,
+                self.roads,
                 self.collect_rng,
                 n_starts=self.dagger.random_starts,
                 target_laps=self.dagger.target_laps,
@@ -357,8 +393,9 @@ class DaggerLearner(ImitationLearner):
 
 
 def collected_dataset(learner: DaggerLearner) -> DemoDataset | None:
-    """The frames the learner collected as a dataset v1 with teacher kind ``dagger`` (the
-    network drove, the expert labelled), or None if it collected none (ADR-049, D4A).
+    """The frames the learner collected as a dataset with teacher kind ``dagger`` (the network
+    drove, the expert labelled), or None if it collected none (ADR-049, D4A): v1 on one road, v2
+    on several (limitation L5.1b, ADR-108).
 
     Its ``demo_frames``, ``env_steps`` and ``teacher_queries`` all equal the frame count. The
     metadata has no ``created_at`` or provenance: ``save_dataset`` adds them (the runner also
@@ -366,17 +403,17 @@ def collected_dataset(learner: DaggerLearner) -> DemoDataset | None:
     """
     if learner.queries == 0:
         return None
-    world = World(learner.track, WorldConfig.for_track(learner.track, learner.dagger.target_laps))
+    configs = [WorldConfig.for_track(r, learner.dagger.target_laps) for r in learner.roads]
+    named = roads_meta(learner.roads, configs)
     frames = learner.queries
     meta = {
-        "dataset_version": DATASET_VERSION,
+        "dataset_version": named.pop("dataset_version"),
         "teacher": {
             "kind": "dagger",
-            "labeller": "expert",
+            "labeller": expert_kind(learner.dagger.expert),
             "params": asdict(learner.dagger.expert),
         },
-        "track": learner.track.name,
-        "track_split": learner.track.split,
+        **named,
         "starts": {
             "random_starts": learner.dagger.random_starts,
             "per_round": True,
@@ -394,13 +431,6 @@ def collected_dataset(learner: DaggerLearner) -> DemoDataset | None:
         "env_steps": frames,
         "teacher_queries": frames,
         "straight_share": straight_share(learner.collected["label"]),
-        "observation_version": OBSERVATION_VERSION,
-        "observation_names": list(OBSERVATION_NAMES),
-        "action_version": ACTION_VERSION,
-        "action_names": list(ACTION_NAMES),
-        "physics_version": PHYSICS_VERSION,
-        "dt": world.dt,
-        "world_config": asdict(world.config),
-        "car_params": asdict(world.params),
+        **contracts_meta(World(learner.track, configs[0])),
     }
     return DemoDataset(meta=meta, **{k: v.copy() for k, v in learner.collected.items()})

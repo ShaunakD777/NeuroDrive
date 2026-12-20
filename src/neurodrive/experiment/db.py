@@ -31,8 +31,8 @@ Three ways in:
   unit) and, by ADR-038, never stops a training run: if the database cannot be written it warns
   once and stops mirroring that run, and ``nd db check`` / ``nd db rebuild`` find and repair it.
 - :func:`rebuild`: empty every table and copy every run folder in again (``nd db rebuild``).
-- :func:`check`: build a fresh copy from the folders in memory and list how the database
-  differs from it (``nd db check``).
+- :func:`check`: copy each folder afresh into memory, one run at a time, and list how the
+  database differs from it (``nd db check``).
 
 Connections use autocommit mode; every change is wrapped in an explicit transaction, so a
 crash leaves either all of a unit's rows or none. WAL mode lets a reader (the server) read while
@@ -351,18 +351,21 @@ def _upsert_run(conn: sqlite3.Connection, store: RunStore) -> None:
         _refresh_study(conn, before)
 
 
-def _insert_metrics(conn: sqlite3.Connection, run_id: str, record: dict[str, Any]) -> None:
+def _metric_rows(run_id: str, record: dict[str, Any]) -> list[tuple[Any, ...]]:
     unit = int(record["unit"])
-    rows = [
+    return [
         (run_id, unit, key, v)
         for name, value in record.items()
         if name != "unit"
         for key, v in _values(name, value)
     ]
-    conn.executemany("INSERT INTO metrics VALUES (?, ?, ?, ?)", rows)
 
 
-def _insert_checkpoint(conn: sqlite3.Connection, store: RunStore, unit: int) -> None:
+def _insert_metrics(conn: sqlite3.Connection, run_id: str, record: dict[str, Any]) -> None:
+    conn.executemany("INSERT INTO metrics VALUES (?, ?, ?, ?)", _metric_rows(run_id, record))
+
+
+def _checkpoint_row(store: RunStore, unit: int) -> tuple[Any, ...]:
     path = store.path / "checkpoints" / f"unit_{unit}.npz"
     network = load_any_network(path)
     if isinstance(network, DagNetwork):
@@ -376,36 +379,36 @@ def _insert_checkpoint(conn: sqlite3.Connection, store: RunStore, unit: int) -> 
         sizes, n_parameters = _json(shape), network.n_parameters
     else:
         sizes, n_parameters = _json(list(network.spec.layer_sizes)), network.spec.n_parameters
+    return (store.path.name, unit, sizes, n_parameters, path.read_bytes())
+
+
+def _insert_checkpoint(conn: sqlite3.Connection, store: RunStore, unit: int) -> None:
+    row = _checkpoint_row(store, unit)
     # A checkpoint saved again (unit 0 after a kill in unit 1) replaces its file, so its row too.
     conn.execute("DELETE FROM checkpoints WHERE run_id = ? AND unit = ?", (store.path.name, unit))
-    conn.execute(
-        "INSERT INTO checkpoints VALUES (?, ?, ?, ?, ?)",
-        (store.path.name, unit, sizes, n_parameters, path.read_bytes()),
-    )
+    conn.execute("INSERT INTO checkpoints VALUES (?, ?, ?, ?, ?)", row)
 
 
-def _insert_exam(conn: sqlite3.Connection, run_id: str, unit: int, card: ExamResult) -> None:
+def _exam_row(run_id: str, unit: int, card: ExamResult) -> tuple[Any, ...]:
     t, h = card.training, card.heldout
-    for table in ("exam_episodes", "exams"):  # an exam taken again replaces the old card
-        conn.execute(f"DELETE FROM {table} WHERE run_id = ? AND unit = ?", (run_id, unit))
-    conn.execute(
-        "INSERT INTO exams VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (
-            run_id,
-            unit,
-            card.exam_version,
-            int(card.env_steps),
-            _json(card.policy),
-            float(t["completion_rate"]),
-            float(t["crash_rate"]),
-            float(t["progress_frac_median"]),
-            float(h["completion_rate"]),
-            float(h["crash_rate"]),
-            float(h["progress_frac_median"]),
-            _json(t),
-            _json(h),
-        ),
+    return (
+        run_id,
+        unit,
+        card.exam_version,
+        int(card.env_steps),
+        _json(card.policy),
+        float(t["completion_rate"]),
+        float(t["crash_rate"]),
+        float(t["progress_frac_median"]),
+        float(h["completion_rate"]),
+        float(h["crash_rate"]),
+        float(h["progress_frac_median"]),
+        _json(t),
+        _json(h),
     )
+
+
+def _episode_rows(run_id: str, unit: int, card: ExamResult) -> list[tuple[Any, ...]]:
     rows = []
     for part in card.tracks:
         for e in part.episodes:
@@ -425,8 +428,18 @@ def _insert_exam(conn: sqlite3.Connection, run_id: str, unit: int, card: ExamRes
                     *values,
                 )
             )
+    return rows
+
+
+def _insert_exam(conn: sqlite3.Connection, run_id: str, unit: int, card: ExamResult) -> None:
+    for table in ("exam_episodes", "exams"):  # an exam taken again replaces the old card
+        conn.execute(f"DELETE FROM {table} WHERE run_id = ? AND unit = ?", (run_id, unit))
+    exam = _exam_row(run_id, unit, card)
+    conn.execute(f"INSERT INTO exams VALUES ({', '.join('?' * len(exam))})", exam)
     marks = ", ".join("?" * (7 + len(_EPISODE_COLUMNS)))
-    conn.executemany(f"INSERT INTO exam_episodes VALUES ({marks})", rows)
+    conn.executemany(
+        f"INSERT INTO exam_episodes VALUES ({marks})", _episode_rows(run_id, unit, card)
+    )
 
 
 def _delete_run(conn: sqlite3.Connection, run_id: str) -> None:
@@ -609,61 +622,145 @@ def dump(conn: sqlite3.Connection) -> dict[str, list[tuple[Any, ...]]]:
     return out
 
 
-def _by_run(rows: list[tuple[Any, ...]], n_key: int) -> dict[str, dict[tuple, tuple]]:
-    grouped: dict[str, dict[tuple, tuple]] = {}
-    for row in rows:
-        grouped.setdefault(row[0], {})[row[:n_key]] = row
-    return grouped
+_Rows = dict[tuple[Any, ...], tuple[Any, ...]]  # a table's rows by primary key
+
+
+def _rows_of(conn: sqlite3.Connection, table: str, run_id: str) -> _Rows:
+    """One run's rows in ``table``, by primary key."""
+    n_key = TABLES[table]
+    rows = conn.execute(f"SELECT * FROM {table} WHERE run_id = ?", (run_id,))
+    return {row[:n_key]: row for row in rows}
+
+
+def _folder_rows(store: RunStore) -> dict[str, _Rows]:
+    """The rows :func:`_copy_run` would insert for a folder, without a database, for every table
+    of a run but ``runs``. ``ValueError`` if two rows share a key, which a table refuses."""
+    run_id = store.path.name
+    if store.read_meta()["run_id"] != run_id:
+        raise ValueError(f"its meta.json is of run {store.read_meta()['run_id']}")
+    cards = [(unit, store.load_exam(unit)) for unit in store.exam_units()]
+    rows = {
+        "metrics": [row for m in store.read_metrics() for row in _metric_rows(run_id, m)],
+        "checkpoints": [_checkpoint_row(store, unit) for unit in store.checkpoint_units()],
+        "exams": [_exam_row(run_id, unit, card) for unit, card in cards],
+        "exam_episodes": [row for u, card in cards for row in _episode_rows(run_id, u, card)],
+    }
+    out = {table: {row[: TABLES[table]]: row for row in found} for table, found in rows.items()}
+    for table, found in rows.items():
+        if len(found) != len(out[table]):
+            raise ValueError(f"two rows of {table} have the same key")
+    return out
+
+
+def _compare_run(expected: dict[str, _Rows], actual: sqlite3.Connection, run_id: str) -> dict:
+    """How one run's rows in ``actual`` differ from ``expected`` (by table; a table left out has
+    no rows), as one line per table that differs."""
+    lines = {}
+    for table in _RUN_TABLES:
+        want, have = expected.get(table, {}), _rows_of(actual, table, run_id)
+        if want == have:
+            continue
+        if table == "runs":
+            if not have:
+                lines[table] = f"runs: {run_id} is in the folders but not in the database"
+            elif not want:
+                lines[table] = f"runs: {run_id} is in the database but has no folder"
+            else:
+                lines[table] = f"runs: {run_id}: its row differs from meta.json / config.yaml"
+            continue
+        missing = sum(k not in have for k in want)
+        extra = sum(k not in want for k in have)
+        changed = sum(k in have and have[k] != row for k, row in want.items())
+        lines[table] = (
+            f"{table}: {run_id}: {missing} rows missing, {extra} extra, {changed} different"
+        )
+    return lines
+
+
+def _compare_studies(expected: sqlite3.Connection, actual: sqlite3.Connection) -> list[str]:
+    want, have = (
+        {row[0]: row for row in conn.execute("SELECT * FROM studies")}
+        for conn in (expected, actual)
+    )
+    lines = []
+    for study in sorted(set(want) | set(have)):
+        if study not in have:
+            lines.append(f"studies: {study} has runs in the folders but no row")
+        elif study not in want:
+            lines.append(f"studies: {study} has a row but no run folder of that study")
+        elif want[study] != have[study]:
+            lines.append(f"studies: {study}: its row differs from its runs' meta.json")
+    return lines
 
 
 def check(runs_dir: str | Path, db_path: str | Path | None = None) -> list[str]:
     """How the database differs from the folders, as readable lines; empty when they match.
 
-    The folders are copied into a fresh database in memory (exactly as :func:`rebuild` would),
-    and each table is compared with the file run by run, row by row on the primary key.
+    One run at a time (limitation L5.9, ADR-119): the folder's rows, exactly those
+    :func:`rebuild` would insert, are compared with the file's on the primary key and forgotten,
+    so never more than one run's metrics and weights are in memory. Only the ``runs`` rows are
+    kept, in a small database in memory, because the ``studies`` are derived from them; those are
+    compared last. The lines come table by table, by run id within each.
     """
     db_path = Path(db_path) if db_path is not None else Path(runs_dir) / DB_NAME
     if not db_path.is_file():
         return [f"no database at {db_path.name}; build it with: nd db rebuild"]
-    expected, skipped = from_folders(runs_dir)
-    lines = [f"cannot read run folder {name}: {reason}" for name, reason in skipped]
-    try:
-        actual = connect(db_path)
-    except sqlite3.Error as exc:
-        expected.close()
-        return [*lines, str(exc)]
-    with closing(expected), closing(actual):
-        want, have = dump(expected), dump(actual)
-    for table, n_key in TABLES.items():
-        w, h = _by_run(want[table], n_key), _by_run(have[table], n_key)
+    folders = run_folders(runs_dir)
+    expected = connect(":memory:")
+    skipped: list[str] = []
+    found: dict[str, dict[str, str]] = {table: {} for table in _RUN_TABLES}
+    with closing(expected):
+        try:
+            actual = connect(db_path)
+        except sqlite3.Error as exc:
+            return [str(exc)]
+        with closing(actual):
+            copied = set()
+            for path in folders:
+                run_id = path.name
+                try:
+                    store = RunStore.open(path)
+                    rows = _folder_rows(store)
+                    with _transaction(expected):
+                        _upsert_run(expected, store)
+                except (OSError, ValueError, KeyError, TypeError, sqlite3.Error) as exc:
+                    skipped.append(f"cannot read run folder {run_id}: {type(exc).__name__}: {exc}")
+                    continue
+                copied.add(run_id)
+                rows["runs"] = _rows_of(expected, "runs", run_id)
+                for table, line in _compare_run(rows, actual, run_id).items():
+                    found[table][run_id] = line
+            # Runs the file holds although their folder is gone or cannot be read.
+            stored = {
+                row[0]
+                for table in _RUN_TABLES
+                for row in actual.execute(f"SELECT DISTINCT run_id FROM {table}")
+            }
+            for run_id in stored - copied:
+                for table, line in _compare_run({}, actual, run_id).items():
+                    found[table][run_id] = line
+            studies = _compare_studies(expected, actual)
+    lines = list(skipped)
+    for table in TABLES:
         if table == "studies":
-            for study in sorted(set(w) | set(h)):
-                if study not in h:
-                    lines.append(f"studies: {study} has runs in the folders but no row")
-                elif study not in w:
-                    lines.append(f"studies: {study} has a row but no run folder of that study")
-                elif w[study] != h[study]:
-                    lines.append(f"studies: {study}: its row differs from its runs' meta.json")
-            continue
-        if table == "runs":
-            for run_id in sorted(set(w) | set(h)):
-                if run_id not in h:
-                    lines.append(f"runs: {run_id} is in the folders but not in the database")
-                elif run_id not in w:
-                    lines.append(f"runs: {run_id} is in the database but has no folder")
-                elif w[run_id] != h[run_id]:
-                    lines.append(f"runs: {run_id}: its row differs from meta.json / config.yaml")
-            continue
-        for run_id in sorted(set(w) | set(h)):
-            rw, rh = w.get(run_id, {}), h.get(run_id, {})
-            missing = sum(k not in rh for k in rw)
-            extra = sum(k not in rw for k in rh)
-            changed = sum(k in rh and rh[k] != row for k, row in rw.items())
-            if missing or extra or changed:
-                lines.append(
-                    f"{table}: {run_id}: {missing} rows missing, {extra} extra, {changed} different"
-                )
+            lines += studies
+        else:
+            lines += [found[table][run_id] for run_id in sorted(found[table])]
     return lines
+
+
+def forget_runs(runs_dir: str | Path, run_ids: list[str]) -> None:
+    """Delete the rows of runs whose folders were deleted (``nd clean``), in one transaction.
+
+    Nothing to do without a database; a database that cannot be changed raises ``sqlite3.Error``
+    (``nd db rebuild`` then makes it match the folders).
+    """
+    path = Path(runs_dir) / DB_NAME
+    if not path.is_file() or not run_ids:
+        return
+    with closing(connect(path)) as conn, _transaction(conn):
+        for run_id in run_ids:
+            _delete_run(conn, run_id)
 
 
 # --- an example query -------------------------------------------------------------------------

@@ -3,6 +3,7 @@
 //
 //   node scripts/live-fps.mjs                          # the newest GA run's last generation
 //   node scripts/live-fps.mjs --run <run_id> --unit 45 --after 35 --seconds 10
+//   node scripts/live-fps.mjs --track monza_cw --after 180   # a long drive (limitation L5.6)
 //
 // It opens Chromium (in its headless mode that paints like the normal one), races one whole GA generation (50 cars, plus the ghost) at normal
 // speed and prints, per layout:
@@ -13,8 +14,11 @@
 //   busy      the share of time the browser's drawing thread was working; near 100 % it stutters
 //   gap p95   95 % of the waits between two arriving frames were shorter than this
 //
-// --after is how long the race runs before the measurement starts: the look-back strip grows for
-// 60 s, so a young race is easier. Timings depend on the machine and on what else runs.
+// --after is how many seconds of driving come before the measurement: the look-back strip grows with
+// the drive (limitation L5.6), so a young race is easier. With --track, 50 cars drive that track
+// with the scripted expert instead of a race, their trail coloured by the reward (the dearest one to
+// draw), and the driving before the measurement runs at speed 4. Timings depend on the machine and
+// on what else runs.
 import { chromium } from "@playwright/test";
 
 const args = process.argv.slice(2);
@@ -25,6 +29,7 @@ const option = (name, fallback) => {
 const url = option("url", "http://127.0.0.1:5173");
 const after = Number(option("after", "35"));
 const seconds = Number(option("seconds", "10"));
+const longTrack = option("track", null);
 const TARGET = 30;
 
 const CASES = [
@@ -39,6 +44,31 @@ async function gaRun(page) {
   const run = wanted !== null ? runs.find((r) => r.run_id === wanted) : runs.filter((r) => r.method === "ga" && r.status === "completed").sort((a, b) => b.run_id.localeCompare(a.run_id))[0];
   if (!run) throw new Error(wanted !== null ? `no run ${wanted}` : "no completed GA run in runs/: train one with configs/ga.yaml");
   return run.run_id;
+}
+
+/** Race the GA run's last generation (or --unit's) from its first start. */
+async function raceGeneration(page) {
+  await page.goto(`${url}/#/experiment`);
+  const run = await gaRun(page);
+  await page.getByTestId("experiment-tab-timeline").click();
+  await page.getByTestId("timeline-run").selectOption(run, { timeout: 60_000 });
+  const slider = page.getByTestId("timeline-slider");
+  await slider.waitFor();
+  await slider.fill(option("unit", await slider.getAttribute("max")));
+  const race = page.getByTestId("timeline-race");
+  await race.click();
+  await page.waitForFunction(() => /races in the/.test(document.querySelector('[data-testid="timeline-race"]')?.textContent ?? ""));
+}
+
+/** 50 expert cars on --track, the trail coloured by the step reward. */
+async function longDrive(page) {
+  await page.goto(`${url}/#/environment`);
+  await page.getByTestId("select-track").selectOption(longTrack);
+  await page.getByTestId("select-policy").selectOption("expert");
+  const cars = page.getByTestId("input-cars");
+  await cars.fill("50");
+  await cars.press("Enter");
+  await page.waitForFunction(() => document.querySelector('[data-testid="select-car"]')?.querySelectorAll("option").length === 50);
 }
 
 async function measure(browser, { name, layout, tab }) {
@@ -62,22 +92,17 @@ async function measure(browser, { name, layout, tab }) {
     };
     requestAnimationFrame(count);
   });
-  await page.goto(`${url}/#/experiment`);
-  const run = await gaRun(page);
-  await page.getByTestId("experiment-tab-timeline").click();
-  await page.getByTestId("timeline-run").selectOption(run, { timeout: 60_000 });
-  const slider = page.getByTestId("timeline-slider");
-  await slider.waitFor();
-  await slider.fill(option("unit", await slider.getAttribute("max")));
-  const race = page.getByTestId("timeline-race");
-  await race.click();
-  await page.waitForFunction(() => /races in the/.test(document.querySelector('[data-testid="timeline-race"]')?.textContent ?? ""));
+  if (longTrack === null) await raceGeneration(page);
+  else await longDrive(page);
   if (layout === "All") await page.getByRole("group", { name: "Layout" }).getByRole("button", { name: "All", exact: true }).click();
   else await page.goto(`${url}/#/${layout.toLowerCase()}`); // only the hash changes: the race stays
   if (tab) await page.getByTestId(tab).click();
-  await page.getByTestId("speed-1").first().click();
+  const fast = longTrack === null ? 1 : 4;
+  await page.getByTestId(`speed-${fast}`).first().click();
   await page.getByTestId("btn-play").first().click();
-  await page.waitForTimeout(after * 1000);
+  if (longTrack !== null) await page.getByTestId("trail-colour").first().selectOption("reward");
+  await page.waitForTimeout((after * 1000) / fast);
+  await page.getByTestId("speed-1").first().click();
 
   const devtools = await page.context().newCDPSession(page);
   await devtools.send("Performance.enable");
@@ -97,7 +122,6 @@ async function measure(browser, { name, layout, tab }) {
   const gaps = arrived.slice(1).map((t, i) => t - arrived[i]).sort((a, b) => a - b);
   return {
     name,
-    run,
     cars: cars.split(",").length,
     frames: arrived.length / span,
     updates: updates / span,

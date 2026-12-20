@@ -8,8 +8,10 @@ import {
   initialRunsWatch,
   plottableKeys,
   runsNewestFirst,
+  seedFields,
   series,
   statusLabel,
+  wasKilled,
   watchRun,
 } from "./runsWatch";
 
@@ -29,6 +31,8 @@ function status(runId: string, extra: Partial<RunStatusMessage> = {}): RunStatus
     stop_requested: false,
     launched: true,
     exit_code: null,
+    alive: null,
+    sweep: null,
     ...extra,
   };
 }
@@ -155,7 +159,21 @@ describe("what is drawn", () => {
     expect(statusLabel(status(A))).toBe("running");
     expect(statusLabel(status(A, { stop_requested: true }))).toBe("stopping after this unit…");
     expect(statusLabel(status(A, { exit_code: 1 }))).toContain("nd resume");
+    // The process named in meta.json decides (limitation L5.8): killed, whoever started it, and
+    // running again after nd resume although the process this server started has ended.
+    expect(statusLabel(status(A, { alive: false }))).toBe("killed; nd resume can continue it");
+    expect(statusLabel(status(A, { alive: true, exit_code: 1 }))).toBe("running");
+    expect(wasKilled(status(A, { status: "completed", alive: null, exit_code: 0 }))).toBe(false);
     expect(statusLabel(status(A, { status: "completed", stop_reason: "stopped" }))).toBe("stopped");
     expect(statusLabel(status(A, { status: "completed", stop_reason: "units" }))).toBe("completed");
+  });
+});
+
+describe("seedFields", () => {
+  it("sends one number as the seed and a list or range as a sweep's seeds", () => {
+    expect(seedFields("")).toEqual({ seed: null, seeds: null });
+    expect(seedFields(" 7 ")).toEqual({ seed: 7, seeds: null });
+    expect(seedFields("0-4")).toEqual({ seed: null, seeds: "0-4" });
+    expect(seedFields("0, 2, 7")).toEqual({ seed: null, seeds: "0,2,7" });
   });
 });

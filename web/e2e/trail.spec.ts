@@ -1,5 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
+import { drivePast, pause, settled } from "./helpers";
+
 // Step R1 (ADR-066): these tests use the All layout, whose views are about 620 px wide in a 1920 px
 // window. In Playwright's default 1280 px window they would be about 412 px, where the Network view
 // shows its compact summary instead of the diagram and the Environment folds its scenario fields.
@@ -119,13 +121,13 @@ test("clicking a point on the trail jumps the views to that step", async ({ page
   await page.getByRole("group", { name: "Layout" }).getByRole("button", { name: "Page" }).click();
   await page.getByTestId("speed-4").click();
   await page.getByTestId("btn-play").click();
-  await page.waitForTimeout(1500); // about 180 steps
-  await page.getByTestId("btn-play").click(); // Pause
-  await expect(page.getByTestId("btn-play")).toHaveText("Play");
+  await drivePast(page, 100);
+  await pause(page);
   await expect(page.getByTestId("trail-readout")).toContainText("Showing now"); // layout settled
   // Random brains are slow (car 5 goes about 9 m): zoom in so its trail spreads out on screen.
   for (let i = 0; i < 5; i++) await page.getByTestId("zoom-in").click();
   const canvas = page.getByTestId("environment-canvas").first();
+  await settled(canvas); // the last zoom is drawn
   const box = await canvas.boundingBox();
   expect(box).not.toBeNull();
   const cars = ((await canvas.getAttribute("data-cars")) ?? "").split(",").map((p) => p.split(":").map(Number));
@@ -207,6 +209,47 @@ test("while looking back the HUD shows that step: speed, status, action, progres
   await page.getByTestId("trail-live").click();
   await expect(page.getByTestId("hud-past")).toHaveCount(0);
   expect(await hud()).toEqual(seen[6]);
+});
+
+test("a drive longer than a minute can be looked back on to its first step", async ({ page }) => {
+  // Limitation L5.6 (ADR-114): the server remembered the last 60 s only. Monza's limit is 363 s.
+  test.setTimeout(120_000);
+  await page.goto("/#/environment");
+  await expect(page.getByTestId("hud-step")).toHaveText("0");
+  await page.getByTestId("select-track").selectOption("monza_cw");
+  await page.getByTestId("select-policy").selectOption("expert");
+  const cars = page.getByTestId("input-cars");
+  await cars.fill("10");
+  await cars.press("Enter");
+  await expect(page.getByTestId("select-car").locator("option")).toHaveCount(10);
+  await expect(page.getByTestId("hud-step")).toHaveText("0");
+  const rays = () => Promise.all([0, 1, 2, 3, 4].map((k) => page.getByTestId(`ray-${k}`).getAttribute("data-value")));
+  const start = await rays();
+
+  await page.getByTestId("speed-4").click();
+  await page.getByTestId("btn-play").click();
+  await expect
+    .poll(async () => Number(await page.getByTestId("hud-step").textContent()), { timeout: 90_000 })
+    .toBeGreaterThan(2000); // 67 s of driving
+  await page.getByTestId("btn-play").click(); // Pause
+  await expect(page.getByTestId("btn-play")).toHaveText("Play");
+  const now = Number(await page.getByTestId("hud-step").textContent());
+  const slider = page.getByTestId("trail-slider");
+  await expect(slider).toHaveAttribute("min", "0");
+  await expect(slider).toHaveAttribute("max", String(now));
+  await expect(page.getByTestId("trail-forgotten")).toHaveCount(0);
+  // on the track: the last 60 s
+  const canvas = page.getByTestId("environment-canvas").first();
+  const drawn = async () => (await trailPoints(canvas)).map((p) => p.step);
+  await expect.poll(drawn).toEqual(Array.from({ length: 1800 }, (_, k) => now - 1800 + k));
+
+  await slider.fill("0");
+  await expect(canvas).toHaveAttribute("data-moment", "0");
+  await expect(page.getByTestId("hud-step")).toHaveText("0");
+  expect(await rays()).toEqual(start); // the sensors at the start line, as they were
+  await expect.poll(drawn).toEqual([...Array(1800).keys()]); // and the 60 s around it
+  await page.getByTestId("trail-live").click();
+  await expect(page.getByTestId("hud-step")).toHaveText(String(now));
 });
 
 test("the camera bar's switches hide the selected car's rays and its trail, and bring them back", async ({ page }) => {

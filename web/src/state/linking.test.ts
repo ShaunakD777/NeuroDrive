@@ -65,6 +65,7 @@ const scenario: ScenarioMessage = {
   ray_range: 50,
   trail_seconds: 60,
   feedback: { progress_scale: 0.1, crash_penalty: 5, gamma: 0.99, from_run: false, critic_unit: null },
+  geometry: null,
 };
 
 let sent: { type: string; index?: number }[];

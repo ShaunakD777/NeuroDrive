@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { driveLoaded } from "./helpers";
+
 // The Network view of NEAT (DAG) networks (task 9B.5, ADR-081). global-setup.ts trains a
 // 9-generation NEAT run of the shipped config with seed 1 (tag "e2e"): its checkpoints 0-5 are
 // the minimal 7 → 2 network, checkpoint 8 the first with a hidden neuron (16), checkpoint 9 has
@@ -26,6 +28,7 @@ async function neatRun(page: Page): Promise<{ runId: string; units: number[] }> 
 async function openAt(page: Page, runId: string, units: number[], unit: number) {
   await page.goto("/#/experiment");
   await page.getByRole("group", { name: "Layout" }).getByRole("button", { name: "All" }).click();
+  await driveLoaded(page);
   await page.getByTestId("experiment-tab-timeline").click();
   await expect(page.getByTestId("timeline-run")).toBeEnabled({ timeout: 15_000 });
   await page.getByTestId("timeline-run").selectOption(runId);

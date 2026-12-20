@@ -30,13 +30,14 @@ import {
 } from "./geometry";
 import { Minimap } from "./Minimap";
 import { RecordBar } from "./RecordBar";
+import { SaveDriveBar } from "./SaveDriveBar";
 import { ScenarioBar } from "./ScenarioBar";
 import { drawScene, readTheme } from "./scene";
 import { StageBanners, Telemetry } from "./Telemetry";
 import { Transport } from "./Transport";
 import { useDrivingKeys } from "./useDrivingKeys";
 import { TrailPanel } from "./Trail";
-import { activeColour, nearestTrailStep, trailValues } from "./trailLayout";
+import { activeColour, nearestTrailStep, TRACK_TRAIL_SECONDS, trackWindow, trailValues } from "./trailLayout";
 import { ViewQuestion } from "../../components/ViewQuestion";
 
 // "free": the user moved or zoomed the view with the mouse; it stays put until Follow car /
@@ -185,6 +186,14 @@ export function EnvironmentView({
     );
     const car = frame === null ? null : frame.cars;
     const trail = (compact || showTrail) && live.trail !== null && live.trail.car === selected ? live.trail : null;
+    // On the track only 60 s of it (the strip has the whole drive): the last ones, or those around the
+    // step being looked at. The colours keep the whole drive's scale, so they don't change with it.
+    const viewStep = usePlayback.getState().viewStep;
+    const span = Math.round(TRACK_TRAIL_SECONDS / (scenario?.dt ?? 1 / 30));
+    const [from, to] = trackWindow(trail?.steps ?? [], viewStep, span);
+    const path =
+      trail === null ? null : { steps: trail.steps.slice(from, to), x: trail.x.slice(from, to), y: trail.y.slice(from, to) };
+    const pathValues = trailValues(trail, output, trailColour)?.slice(from, to) ?? null;
     // Follow the selected car a little ahead of it (task E3), or the place it was at while an
     // earlier step is looked at; or show the whole track clear of the floating panels; or keep the
     // view the mouse left (free).
@@ -247,13 +256,7 @@ export function EnvironmentView({
       showRays: compact || showRays,
       ghost: activeGhost(live, useSelection.getState().whatIf),
       trail:
-        trail === null
-          ? null
-          : {
-              steps: trail.steps,
-              points: trail.x.map((x, k) => [x, trail.y[k]]),
-              values: trailValues(trail, output, trailColour),
-            },
+        path === null ? null : { steps: path.steps, points: path.x.map((x, k) => [x, path.y[k]]), values: pathValues },
       moment:
         moment === null
           ? null
@@ -262,19 +265,19 @@ export function EnvironmentView({
     // Where each trail point is on screen: for clicking one, so only while paused (task 12.3).
     const playing = frame?.playing ?? false;
     const trailScreen =
-      trail === null || playing
+      path === null || playing
         ? []
-        : trail.x.map(
-            (x, k) => worldToScreen(camera, size, x, trail.y[k]).map((v) => Math.round(v)) as [number, number],
+        : path.x.map(
+            (x, k) => worldToScreen(camera, size, x, path.y[k]).map((v) => Math.round(v)) as [number, number],
           );
-    trailRef.current = { steps: playing ? [] : (trail?.steps ?? []), screen: trailScreen };
+    trailRef.current = { steps: playing ? [] : (path?.steps ?? []), screen: trailScreen };
     // For browser tests, also only while paused: each trail point as step:x:y on screen, and the step being looked at.
-    canvas.dataset.trail = trailScreen.map(([sx, sy], k) => `${trail?.steps[k]}:${sx}:${sy}`).join(",");
+    canvas.dataset.trail = trailScreen.map(([sx, sy], k) => `${path?.steps[k]}:${sx}:${sy}`).join(",");
     canvas.dataset.moment = moment === null ? "" : String(moment.step);
     // The camera (centre x, centre y in metres, pixels per metre) and its mode, for browser tests.
     canvas.dataset.camera = `${camera.cx.toFixed(3)}:${camera.cy.toFixed(3)}:${camera.scale.toFixed(4)}`;
     canvas.dataset.cameraMode = mode;
-    canvas.dataset.trailValues = playing ? "" : (trailValues(trail, output, trailColour) ?? []).join(","); // what colours it
+    canvas.dataset.trailValues = playing ? "" : (pathValues ?? []).join(","); // what colours it
     canvas.dataset.rays = compact || showRays ? "shown" : "hidden"; // the camera bar's switch (R2)
     // Where each car is on screen (CSS pixels), so browser tests can click a particular car.
     canvas.dataset.cars =
@@ -460,8 +463,7 @@ export function EnvironmentView({
   const colourChoice = useSelection((s) => s.trailColour);
   const trailColour = useLive((s) => activeColour(s.trail, colourChoice));
   const trailKey = !compact && showTrail && trailShown && (trailColour !== "decision" || output !== null);
-  const trailSeconds = useLive((s) => s.scenario?.trail_seconds ?? 60);
-  const trailHint = `Trail: where the selected car has been in the last ${trailSeconds} s; while paused, click a point of it to look back. Click Steer or Throttle on the Network page to colour it by that decision, or choose the reward or the value in the look-back strip.`;
+  const trailHint = `Trail: where the selected car has been in the last ${TRACK_TRAIL_SECONDS} s, or around the step you look back at; while paused, click a point of it to look back. The strip below has the whole drive. Click Steer or Throttle on the Network page to colour it by that decision, or choose the reward or the value in the look-back strip.`;
 
   return (
     <section
@@ -502,6 +504,7 @@ export function EnvironmentView({
           data-ray-sensitivity={sensitivityAttribute}
           data-ghost={ghostAttribute}
           data-race={race === null ? "" : `${race.unit}:${race.start}:${race.ghost_unit ?? ""}`}
+          data-road={geometry?.name ?? ""}
           style={{ width: size.w, height: size.h }}
           data-dragging={dragging ? "true" : undefined}
           onPointerDown={onPointerDown}
@@ -535,6 +538,7 @@ export function EnvironmentView({
               <div className="stage-top-left">
                 <Transport />
                 {keyboard && <RecordBar />}
+                {!keyboard && scenarioPolicy !== null && <SaveDriveBar key={scenarioPolicy} driver={scenarioPolicy} />}
               </div>
               <div className="stage-top-right">
                 <CameraBar

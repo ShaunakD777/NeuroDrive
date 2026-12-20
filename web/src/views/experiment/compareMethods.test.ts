@@ -15,7 +15,10 @@ import {
   heldIndex,
   isBaseline,
   nativeTitle,
+  SELECTIONS,
   selectionCell,
+  selectionPhrase,
+  selectionStepsNote,
   stepBandPath,
   stepPath,
   takesExam,
@@ -73,7 +76,7 @@ describe("which runs are listed", () => {
   it("lists every driving method and the baselines, not toy runs", () => {
     expect(["ga", "random_search", "imitation", "dagger", "hand_neuron"].every(takesExam)).toBe(true);
     expect(takesExam("toy_xor")).toBe(false);
-    expect(isBaseline("scripted_expert") && isBaseline("random_network") && !isBaseline("ga")).toBe(true);
+    expect(isBaseline("scripted_expert") && isBaseline("racing_expert_full") && isBaseline("random_network") && !isBaseline("ga")).toBe(true);
   });
 
   it("ticks the newest entry of each baseline method", () => {
@@ -217,5 +220,16 @@ describe("the budget table (task 8.2)", () => {
     expect(formatSpent(164255.5, "env_steps")).toBe("164 k");
     expect(selectionCell(table, 3)).toEqual({ main: "950", iqr: "[500, 1.28 M]", at: null });
     expect(selectionCell({ ...table, selection_steps: null }, 3)).toBeNull();
+  });
+});
+
+describe("checkpoint rules (limitation L5.2)", () => {
+  it("offers the validation rule and names each rule in words", () => {
+    expect(SELECTIONS.map((s) => s.id)).toEqual(["last", "training", "validation"]);
+    expect(selectionPhrase("last")).toBe("each run's last examined checkpoint");
+    expect(selectionPhrase("training")).toBe("the checkpoint chosen on the training track");
+    expect(selectionPhrase("validation")).toBe("the checkpoint chosen on the validation roads");
+    expect(selectionStepsNote("last")).toBe("");
+    expect(selectionStepsNote("validation")).toContain("validation-road drives");
   });
 });

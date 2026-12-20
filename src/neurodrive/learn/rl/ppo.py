@@ -54,6 +54,7 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
+from neurodrive.core.nn.blind import blind_first
 from neurodrive.core.nn.network import Network
 from neurodrive.core.nn.spec import NetworkSpec
 from neurodrive.core.rng import Rng, child_rng
@@ -269,10 +270,11 @@ class PPOLearner(ActorCriticLearner):
                     st.entropy_coef,
                 )
                 fractions.append(step.surrogate.clip_fraction)
-                grads = step.gradients.as_list()
+                grads = blind_first(step.gradients.as_list(), st.blind_inputs)  # L2.1
                 if not st.learn_std:
                     grads[-1] = np.zeros_like(grads[-1])
                 new = self.optimizer.step(current.parameters(), [-g for g in grads])
+                new = blind_first(new, st.blind_inputs)
                 std_clipped |= bool(np.any((new[-1] < low) | (new[-1] > high)))
                 new[-1] = np.clip(new[-1], low, high)
                 if not _finite(new):
@@ -349,7 +351,7 @@ class PPOLearner(ActorCriticLearner):
             rollout,
             policy,
             improved,
-            start.gradients.as_list(),
+            blind_first(start.gradients.as_list(), st.blind_inputs),
             new,
             std_clipped,
             diverged,

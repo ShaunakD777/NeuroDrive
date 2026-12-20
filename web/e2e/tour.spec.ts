@@ -31,8 +31,9 @@ async function ringAround(page: Page, target: string) {
   await expect(el).toBeVisible();
   await expect
     .poll(async () => {
-      const r = (await ring.boundingBox())!;
-      const b = (await el.boundingBox())!;
+      const r = await ring.boundingBox();
+      const b = await el.boundingBox();
+      if (r === null || b === null) return false; // being replaced at this moment: look again
       return r.x <= b.x && r.y <= b.y && r.x + r.width >= b.x + b.width - 1 && r.y + r.height >= b.y + b.height - 1;
     })
     .toBe(true);

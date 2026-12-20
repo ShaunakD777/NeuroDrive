@@ -20,8 +20,15 @@ Keyboard demonstrations (task 6.1b, ADR-051): :class:`DemoRecorder` is filled on
 by the live session while a person drives one car; its dataset has teacher ``keyboard`` and the
 label is the clipped action the car was given.
 
+Live drives (limitation L1.8, ADR-115): :func:`live_dataset` turns the drive a live session
+remembers into a dataset with teacher ``live``, whoever was driving: a hand-wired neuron, an
+expert, a saved network. ``teacher.params`` says who (``driver``).
+
 Network demonstrations (task 11.1, ADR-088): ``learn/hybrid/distill.py`` records a trained network
 through the same :func:`record_driver` as the expert; its dataset has teacher kind ``network``.
+
+The racing experts (limitation L5.3, ADR-112) record like the expert; their datasets have teacher
+kind ``racing_expert`` or ``racing_expert_full``.
 
 A dataset is a folder ``<out_dir>/<YYYYMMDD-HHMMSS>-<teacher>-<tag>/`` with
 
@@ -34,6 +41,17 @@ A dataset is a folder ``<out_dir>/<YYYYMMDD-HHMMSS>-<teacher>-<tag>/`` with
 The expert records from the Driving Exam's starts on a training track plus seeded random starts
 (ADR-044), so the data is not tied to the ten starts the exam measures.
 
+Several roads (dataset v2, limitation L5.1b, ADR-108): a recording on K > 1 training roads deals
+its starts as L5.1a dealt the score methods' (ADR-106): exam-like start k drives road k mod K, at
+its fraction of that road's length, and random start j drives road j mod K, each road's random
+starts drawn from the one ``starts`` generator, road after road. Episodes keep their start order.
+Its metadata lists ``tracks`` and one ``world_configs`` entry per road (the time limit depends on
+the road's length), and every episode names its ``track``; ``dataset.npz`` is unchanged, since a
+frame's road is its episode's. A recording on one road is still written as v1, byte for byte.
+:func:`dataset_roads` and :func:`episode_roads` read the roads of either version. Example: roads
+A and B, 4 exam-like starts and 2 random ones: starts 0, 2 and 4 drive A, starts 1, 3 and 5 drive
+B; with 2 laps, A of 966 m gets ceil(2 * 966 / 16) = 121 s and B of 870 m 109 s.
+
 Finding a dataset by name (task 6.3, ADR-047): :func:`find_dataset` accepts a dataset id (the
 folder name) or a selector ``<teacher>-<tag>``, meaning the newest dataset of that teacher and
 tag; :func:`dataset_sha256` fingerprints ``dataset.npz`` so a run can tell whether the frames it
@@ -43,7 +61,7 @@ learned from have changed since.
 import hashlib
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -56,7 +74,7 @@ import neurodrive
 from neurodrive.core.rng import child_rng, make_rng
 from neurodrive.env.car import ACTION_NAMES, ACTION_SIZE, ACTION_VERSION
 from neurodrive.env.episode import PHYSICS_VERSION, EpisodeRecording, run_episode
-from neurodrive.env.experts import DEFAULT_EXPERT, ExpertParams, ScriptedExpert
+from neurodrive.env.experts import DEFAULT_EXPERT, ExpertParams, expert_kind, make_expert
 from neurodrive.env.policies import Policy
 from neurodrive.env.sensors import OBSERVATION_NAMES, OBSERVATION_SIZE, OBSERVATION_VERSION
 from neurodrive.env.track import Track
@@ -64,8 +82,11 @@ from neurodrive.env.world import Status, World, WorldConfig
 
 Array = NDArray[np.float64]
 
-DATASET_VERSION = 1
+DATASET_VERSION = 1  # a dataset on one road (ADR-044)
+DATASET_V2 = 2  # a dataset on several roads (limitation L5.1b, ADR-108)
+DATASET_VERSIONS = (DATASET_VERSION, DATASET_V2)
 DEFAULT_DATASETS_DIR = Path(__file__).resolve().parents[4] / "data" / "demos"  # git-ignored
+TRACKS_DIR = Path(__file__).resolve().parents[4] / "tracks"  # where a dataset's roads are found
 DATASET_FILE = "dataset.npz"
 META_FILE = "meta.json"
 RANDOM_START_LATERAL = 1.0  # metres: random starts are shifted sideways by up to this (live server)
@@ -119,18 +140,25 @@ class DemoDataset:
         (folder / META_FILE).write_text(text, encoding="utf-8")
         return folder
 
+    @property
+    def roads(self) -> list[str]:
+        """The names of the roads the dataset was recorded on (:func:`dataset_roads`)."""
+        return dataset_roads(self.meta)
+
     @classmethod
     def load(cls, folder: str | Path) -> "DemoDataset":
-        """Read a dataset folder written by :meth:`save`; ``ValueError`` if it does not fit v1."""
+        """Read a dataset folder written by :meth:`save`; ``ValueError`` if it fits neither v1
+        nor v2 (:func:`check_roads`)."""
         folder = Path(folder)
         if not (folder / META_FILE).is_file() or not (folder / DATASET_FILE).is_file():
             raise FileNotFoundError(f"{folder.as_posix()} is not a dataset folder")
         meta = json.loads((folder / META_FILE).read_text(encoding="utf-8"))
-        if meta.get("dataset_version") != DATASET_VERSION:
+        if meta.get("dataset_version") not in DATASET_VERSIONS:
             raise ValueError(
                 f"unsupported dataset version {meta.get('dataset_version')!r}; "
-                f"expected {DATASET_VERSION}"
+                f"expected one of {', '.join(map(str, DATASET_VERSIONS))}"
             )
+        check_roads(meta)
         with np.load(folder / DATASET_FILE, allow_pickle=False) as data:
             missing = [name for name in _ARRAY_FIELDS if name not in data]
             if missing:
@@ -148,6 +176,80 @@ class DemoDataset:
         return self.meta == other.meta and all(
             np.array_equal(getattr(self, name), getattr(other, name)) for name in _ARRAY_FIELDS
         )
+
+
+def dataset_roads(meta: dict[str, Any]) -> list[str]:
+    """The roads of a dataset: ``tracks`` for v2, the one ``track`` for v1."""
+    if meta.get("dataset_version") == DATASET_V2:
+        return list(meta["tracks"])
+    return [meta["track"]]
+
+
+def episode_roads(meta: dict[str, Any]) -> list[str]:
+    """The road of every episode, in episode order (v1: the one track for all of them)."""
+    if meta.get("dataset_version") == DATASET_V2:
+        return [e["track"] for e in meta["episodes"]]
+    return [meta["track"]] * len(meta["episodes"])
+
+
+def world_configs(meta: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """The world rules of every road, {road: rules} (v1: its one ``world_config``)."""
+    if meta.get("dataset_version") == DATASET_V2:
+        return dict(meta["world_configs"])
+    return {meta["track"]: meta["world_config"]}
+
+
+def check_roads(meta: dict[str, Any]) -> None:
+    """Refuse v2 metadata whose roads do not fit together: an empty or repeated ``tracks``, an
+    episode on a road the list does not name, or world rules not given for exactly those roads.
+    v1 metadata names one road and is not checked here."""
+    if meta.get("dataset_version") != DATASET_V2:
+        return
+    roads = meta.get("tracks")
+    if not isinstance(roads, list) or not roads or len(set(roads)) != len(roads):
+        raise ValueError("a dataset v2 needs a list 'tracks' of different roads")
+    if any(e.get("track") not in roads for e in meta["episodes"]):
+        raise ValueError("an episode of the dataset names a road that 'tracks' does not list")
+    if set(meta.get("world_configs", {})) != set(roads):
+        raise ValueError("a dataset v2 needs world rules ('world_configs') for every road")
+
+
+def training_roads(
+    track: Track | Sequence[Track], who: str = "demonstrations"
+) -> tuple[Track, ...]:
+    """``track`` as a tuple of roads. Refuses an empty list, a road given twice and any road whose
+    split is not ``train`` (validation roads, test roads, circuits and exam tracks:
+    EXPERIMENT_PROTOCOL rule 7)."""
+    roads = (track,) if isinstance(track, Track) else tuple(track)
+    if not roads:
+        raise ValueError("give at least one training road")
+    for road in roads:
+        if road.split != "train":
+            kind = "a validation road" if road.split == "validation" else "a held-out track"
+            raise ValueError(
+                f"{road.name!r} is {kind}; {who} may only use training tracks "
+                "(EXPERIMENT_PROTOCOL rule 7)"
+            )
+    names = [road.name for road in roads]
+    if len(set(names)) != len(names):
+        raise ValueError("a road is given twice")
+    return roads
+
+
+def road_file(name: str, tracks_dir: str | Path = TRACKS_DIR) -> Path:
+    """The file of the road a dataset names: ``<tracks_dir>/<name>.json``, else the one file of
+    that name in a folder under ``tracks_dir`` (``training/train_gentle_01.json`` for
+    ``train_gentle_01``; every track name under ``tracks/`` is unique). ``FileNotFoundError``
+    when there is none or more than one."""
+    if not _NAME.match(name):
+        raise ValueError(f"a road name must be letters, digits, '_' or '-', got {name!r}")
+    folder = Path(tracks_dir)
+    if (folder / f"{name}.json").is_file():
+        return folder / f"{name}.json"
+    found = sorted(folder.glob(f"*/{name}.json"))
+    if len(found) != 1:
+        raise FileNotFoundError(f"no single road {name!r} under {folder.name}/")
+    return found[0]
 
 
 def driven_steps(recording: EpisodeRecording) -> NDArray[np.int64]:
@@ -204,8 +306,76 @@ def exam_like_starts(
     return s0, lateral
 
 
+def _cut(
+    recording: EpisodeRecording, numbers: NDArray[np.int64], labels: Array | None = None
+) -> dict[str, np.ndarray]:
+    """The rows of one recording (:func:`frames_from_recording`), car c renumbered as episode
+    ``numbers[c]``."""
+    arrays = frames_from_recording(recording, labels=labels)
+    arrays["episode"] = numbers[arrays["episode"]]
+    return arrays
+
+
+def _in_episode_order(rows: list[dict[str, np.ndarray]]) -> dict[str, np.ndarray]:
+    """Join the rows of several recordings and order them by episode, each episode's rows kept
+    in step order (a stable sort; rows already in episode order stay exactly as they are)."""
+    arrays = {name: np.concatenate([r[name] for r in rows]) for name in _ARRAY_FIELDS}
+    order = np.argsort(arrays["episode"], kind="stable")
+    return {name: value[order] for name, value in arrays.items()}
+
+
+def _episode(
+    number: int, kind: str, recording: EpisodeRecording, car: int, n: int, road: str | None
+) -> dict[str, Any]:
+    """One episode's record: its start, outcome and frames (and its road, in a dataset v2)."""
+    return {
+        "index": int(number),
+        **({} if road is None else {"track": road}),
+        "start_kind": kind,
+        "start_s0_m": float(recording.start_s0[car]),
+        "start_lateral_m": float(recording.start_lateral[car]),
+        "start_heading_offset_rad": float(recording.start_heading_offset[car]),
+        "start_speed_mps": float(recording.start_speed[car]),
+        "status": Status(int(recording.status[car])).name.lower(),
+        "frames": int(n),
+    }
+
+
+def roads_meta(roads: tuple[Track, ...], configs: list[WorldConfig]) -> dict[str, Any]:
+    """The metadata that names the roads: v1's ``track``, ``track_split`` and ``world_config`` for
+    one road, v2's ``tracks``, ``track_split`` and ``world_configs`` for several."""
+    if len(roads) == 1:
+        return {
+            "dataset_version": DATASET_VERSION,
+            "track": roads[0].name,
+            "track_split": roads[0].split,
+            "world_config": asdict(configs[0]),
+        }
+    return {
+        "dataset_version": DATASET_V2,
+        "tracks": [road.name for road in roads],
+        "track_split": "train",
+        "world_configs": {
+            road.name: asdict(config) for road, config in zip(roads, configs, strict=True)
+        },
+    }
+
+
+def contracts_meta(world: World) -> dict[str, Any]:
+    """The contract versions and names, the time step and the car of a dataset's metadata."""
+    return {
+        "observation_version": OBSERVATION_VERSION,
+        "observation_names": list(OBSERVATION_NAMES),
+        "action_version": ACTION_VERSION,
+        "action_names": list(ACTION_NAMES),
+        "physics_version": PHYSICS_VERSION,
+        "dt": world.dt,
+        "car_params": asdict(world.params),
+    }
+
+
 def record_driver(
-    track: Track,
+    track: Track | Sequence[Track],
     make_policy: Callable[[World], Policy],
     teacher: dict[str, Any],
     *,
@@ -217,79 +387,82 @@ def record_driver(
     random_lateral_m: float = RANDOM_START_LATERAL,
     random_heading_rad: float = RANDOM_START_HEADING,
 ) -> DemoDataset:
-    """Let a teacher drive and keep what it saw and did.
+    """Let a teacher drive and keep what it saw and did, on one training road or several.
 
     ``make_policy(world)`` gives the teacher's driver for one world (the scripted expert needs
     the world it drives in, a network ignores it); ``teacher`` describes it in the metadata and
     must have a ``kind``.
 
-    1. Refuse a held-out track (protocol rule 7: they are never used for training).
-    2. Group "exam": one car per fraction x offset (at rest, along the road), one batch.
-    3. Group "random" (if ``random_starts`` > 0): that many cars at seeded random starts: arc
-       length uniform on the lap, sideways uniform on ±``random_lateral_m`` (default 1 m),
-       heading offset on ±``random_heading_rad`` (default 0.1 rad; wider ranges since the 6.6
-       follow-up, ADR-050), from the ``starts`` stream of ``make_rng(seed)``; one batch.
-    4. Each group is one world with the per-track rules for ``target_laps`` and its own driver,
-       driven by ``run_episode``; its frames are cut out by :func:`frames_from_recording`.
-       Episodes are numbered exam starts first.
+    1. Refuse a road that is not a training road, or a road given twice (rule 7,
+       :func:`training_roads`), and fewer starts than roads.
+    2. Number the starts: the exam-like ones 0 .. S_e - 1 (every fraction x offset, offsets in
+       the outer loop), then ``random_starts`` random ones S_e, S_e + 1, ...
+    3. For road r of K: group "exam", the exam-like starts k with k mod K = r, at their
+       fractions of road r's length (at rest, along the road), one world. Group "random", the
+       random starts j with j mod K = r: arc length uniform on the lap, sideways uniform on
+       ±``random_lateral_m`` (default 1 m), heading offset on ±``random_heading_rad`` (default
+       0.1 rad; ADR-050), drawn from the ``starts`` stream of ``make_rng(seed)``, which every road
+       draws from in turn; one world. Each world has road r's rules for ``target_laps``.
+    4. Drive every group with its own driver (``run_episode``) and cut its frames out
+       (:func:`frames_from_recording`). Episodes and rows are put in start order.
+    5. One road: dataset v1, exactly as before L5.1b. Several: dataset v2 (module docstring).
 
     The metadata has no ``created_at`` or provenance: :func:`save_dataset` adds them, so two
     recordings with the same arguments are identical.
     """
-    if track.split != "train":
-        raise ValueError(
-            f"{track.name!r} is a held-out track; demonstrations may only use training tracks "
-            "(EXPERIMENT_PROTOCOL rule 7)"
-        )
+    roads = training_roads(track)
     if random_starts < 0:
         raise ValueError(f"random_starts must be 0 or more, got {random_starts}")
     if not (random_lateral_m >= 0.0 and random_heading_rad >= 0.0):
         raise ValueError("the random starts' sideways and heading ranges must be 0 or more")
-    config = WorldConfig.for_track(track, target_laps)
-    groups: list[tuple[str, World]] = []
-    exam_world = World(track, config)
-    s0, lateral = exam_like_starts(track.length, start_fractions, lateral_offsets)
-    if len(s0):
-        exam_world.reset(s0=s0, lateral=lateral)
-        groups.append(("exam", exam_world))
-    if random_starts:
-        random_world = World(track, config)
-        random_world.reset(
-            n=random_starts,
-            rng=child_rng(make_rng(seed), "starts"),
-            random_s0=True,
-            lateral_jitter=random_lateral_m,
-            heading_jitter=random_heading_rad,
-        )
-        groups.append(("random", random_world))
-    if not groups:
+    k_roads = len(roads)
+    n_exam = len(start_fractions) * len(lateral_offsets)
+    if n_exam == 0 and random_starts == 0:
         raise ValueError("no starts: give start fractions and offsets, or random starts")
+    if max(n_exam, random_starts) < k_roads:
+        raise ValueError(
+            f"{k_roads} roads but only {n_exam} exam-like and {random_starts} random starts: "
+            "every road needs at least one start"
+        )
+    configs = [WorldConfig.for_track(road, target_laps) for road in roads]
+    starts = child_rng(make_rng(seed), "starts") if random_starts else None
+    groups: list[tuple[str, int, World, NDArray[np.int64]]] = []
+    for r, (road, config) in enumerate(zip(roads, configs, strict=True)):
+        mine = np.arange(r, n_exam, k_roads, dtype=np.int64)
+        if len(mine):
+            s0, lateral = exam_like_starts(road.length, start_fractions, lateral_offsets)
+            world = World(road, config)
+            world.reset(s0=s0[mine], lateral=lateral[mine])
+            groups.append(("exam", r, world, mine))
+        mine = np.arange(r, random_starts, k_roads, dtype=np.int64)
+        if len(mine):
+            world = World(road, config)
+            world.reset(
+                n=len(mine),
+                rng=starts,
+                random_s0=True,
+                lateral_jitter=random_lateral_m,
+                heading_jitter=random_heading_rad,
+            )
+            groups.append(("random", r, world, n_exam + mine))
 
+    several = k_roads > 1
     rows: list[dict[str, np.ndarray]] = []
     episodes: list[dict[str, Any]] = []
-    for kind, world in groups:
+    for kind, r, world, numbers in groups:
         recording = run_episode(world, make_policy(world), seed=seed if kind == "random" else None)
-        rows.append(frames_from_recording(recording, first_episode=len(episodes)))
+        rows.append(_cut(recording, numbers))
+        road = roads[r].name if several else None
         for car, n in enumerate(driven_steps(recording)):
-            episodes.append(
-                {
-                    "index": len(episodes),
-                    "start_kind": kind,
-                    "start_s0_m": float(recording.start_s0[car]),
-                    "start_lateral_m": float(recording.start_lateral[car]),
-                    "start_heading_offset_rad": float(recording.start_heading_offset[car]),
-                    "start_speed_mps": float(recording.start_speed[car]),
-                    "status": Status(int(recording.status[car])).name.lower(),
-                    "frames": int(n),
-                }
-            )
-    arrays = {name: np.concatenate([r[name] for r in rows]) for name in _ARRAY_FIELDS}
+            episodes.append(_episode(numbers[car], kind, recording, car, n, road))
+    episodes.sort(key=lambda e: e["index"])
+    arrays = _in_episode_order(rows)
     frames = int(arrays["observation"].shape[0])
+    named = roads_meta(roads, configs)
     meta = {
-        "dataset_version": DATASET_VERSION,
+        "dataset_version": named.pop("dataset_version"),
         "teacher": teacher,
-        "track": track.name,
-        "track_split": track.split,
+        **named,
         "starts": {
             "start_fractions": list(start_fractions),
             "lateral_offsets": list(lateral_offsets),
@@ -302,20 +475,13 @@ def record_driver(
         "demo_frames": frames,
         "env_steps": frames,  # car-steps driven while recording: one per frame
         "straight_share": straight_share(arrays["label"]),
-        "observation_version": OBSERVATION_VERSION,
-        "observation_names": list(OBSERVATION_NAMES),
-        "action_version": ACTION_VERSION,
-        "action_names": list(ACTION_NAMES),
-        "physics_version": PHYSICS_VERSION,
-        "dt": exam_world.dt,
-        "world_config": asdict(config),
-        "car_params": asdict(exam_world.params),
+        **contracts_meta(groups[0][2]),
     }
     return DemoDataset(meta=meta, **arrays)
 
 
 def record_expert(
-    track: Track,
+    track: Track | Sequence[Track],
     *,
     start_fractions: tuple[float, ...],
     lateral_offsets: tuple[float, ...],
@@ -326,11 +492,13 @@ def record_expert(
     random_lateral_m: float = RANDOM_START_LATERAL,
     random_heading_rad: float = RANDOM_START_HEADING,
 ) -> DemoDataset:
-    """Let the scripted expert drive and keep what it saw and did (:func:`record_driver`)."""
+    """Let a scripted expert drive and keep what it saw and did, on one training road or
+    several (:func:`record_driver`). ``params`` says which expert (``env/experts.py: EXPERTS``);
+    its name is the dataset's teacher kind."""
     return record_driver(
         track,
-        lambda world: ScriptedExpert(world, params),
-        {"kind": "expert", "params": asdict(params)},
+        lambda world: make_expert(world, params),
+        {"kind": expert_kind(params), "params": asdict(params)},
         start_fractions=start_fractions,
         lateral_offsets=lateral_offsets,
         random_starts=random_starts,
@@ -467,8 +635,69 @@ class DemoRecorder:
         return DemoDataset(meta=meta, **arrays)
 
 
+LIVE_TEACHER = "live"  # the teacher kind of every drive saved from the live view (ADR-115)
+
+
+def live_dataset(
+    world: World,
+    drives: Sequence[tuple[int, dict[str, np.ndarray]]],
+    driver: dict[str, Any],
+    *,
+    seed: int | None = None,
+) -> DemoDataset:
+    """The drives a live session remembers as dataset v1, teacher ``live`` (limitation L1.8).
+
+    ``drives`` lists (car, arrays) for the cars to keep, one episode each in this order. A car's
+    arrays hold its running steps 0 .. n_i - 1: ``observation`` (n_i, 7), ``label`` (n_i, 2) the
+    clipped actions it drove with, and ``x``, ``y``, ``psi``, ``v``. ``world`` is the world they
+    drove in: it gives each car's start and outcome (``stopped`` for a car still driving), and the
+    road, which must be a training road (rule 7). ``driver`` describes who drove
+    (``teacher.params``, with its name under ``driver``); ``seed`` is the scenario's.
+
+    Example: car 0 crashed after 3 steps, car 1 is still driving after 5: episodes of 3
+    (``crashed``) and 5 (``stopped``) frames, F = 8.
+    """
+    (road,) = training_roads(world.track)
+    episodes: list[dict[str, Any]] = []
+    parts: dict[str, list[np.ndarray]] = {name: [] for name in _ARRAY_FIELDS}
+    for index, (car, arrays) in enumerate(drives):
+        n = len(arrays["observation"])
+        for name in _FLOAT_FIELDS:
+            parts[name].append(arrays[name])
+        parts["episode"].append(np.full(n, index, dtype=np.int64))
+        parts["step"].append(np.arange(n, dtype=np.int64))
+        status = Status(int(world.status[car]))
+        episodes.append(
+            {
+                "index": index,
+                "start_kind": "live",
+                "start_s0_m": float(world.start["s0"][car]),
+                "start_lateral_m": float(world.start["lateral"][car]),
+                "start_heading_offset_rad": float(world.start["heading_offset"][car]),
+                "start_speed_mps": float(world.start["speed"][car]),
+                "status": "stopped" if status == Status.RUNNING else status.name.lower(),
+                "frames": n,
+            }
+        )
+    frames = sum(e["frames"] for e in episodes)
+    if frames == 0:
+        raise ValueError("nothing driven yet: there are no frames")
+    rows = {name: np.concatenate(chunks) for name, chunks in parts.items()}
+    meta = {
+        "teacher": {"kind": LIVE_TEACHER, "params": driver},
+        **roads_meta((road,), [world.config]),
+        "starts": {"kind": "live", "seed": seed},
+        "episodes": episodes,
+        "demo_frames": frames,
+        "env_steps": frames,
+        "straight_share": straight_share(rows["label"]),
+        **contracts_meta(world),
+    }
+    return DemoDataset(meta=meta, **rows)
+
+
 def record_expert_from_starts(
-    track: Track,
+    track: Track | Sequence[Track],
     source: DemoDataset,
     *,
     match_frames: bool,
@@ -477,65 +706,72 @@ def record_expert_from_starts(
 ) -> DemoDataset:
     """Let the scripted expert drive from the starts another dataset used (task 6.7, ADR-052).
 
-    Episode i of ``source`` has a start pose (arc length, sideways offset, heading offset, speed).
-    The expert drives from that same pose, all episodes as one batch, and its frames are cut out
-    by :func:`frames_from_recording`. With ``match_frames`` only its first n_i frames of episode
-    i are kept, n_i being the number of frames of ``source``'s episode i, so the two datasets
-    have the same starts and the same size. Example: source episodes of 3 and 5 frames give the
-    expert's first 3 and first 5 frames, F = 8 in both. They are the expert's own states, not the
-    source teacher's. An episode cut short that way has status ``truncated``; without
-    ``match_frames`` every drive runs to its own end. Held-out tracks are refused (rule 7).
+    Episode i of ``source`` has a start pose (arc length, sideways offset, heading offset, speed)
+    and a road. The expert drives from that same pose on that road, each road's episodes as one
+    batch, and its frames are cut out by :func:`frames_from_recording`. With ``match_frames``
+    only its first n_i frames of episode i are kept, n_i being the number of frames of
+    ``source``'s episode i, so the two datasets have the same starts and the same size. Example:
+    source episodes of 3 and 5 frames give the expert's first 3 and first 5 frames, F = 8 in
+    both. They are the expert's own states, not the source teacher's. An episode cut short that
+    way has status ``truncated``; without ``match_frames`` every drive runs to its own end.
+    ``track`` must be the source's roads, in its order (one for a v1 source); roads that are not
+    training roads are refused (rule 7). A source on several roads gives a dataset v2
+    (limitation L5.1b, ADR-108).
     """
-    if track.split != "train":
-        raise ValueError(
-            f"{track.name!r} is a held-out track; demonstrations may only use training tracks "
-            "(EXPERIMENT_PROTOCOL rule 7)"
-        )
-    if source.meta.get("track") != track.name:
-        raise ValueError(
-            f"the source dataset was recorded on {source.meta.get('track')!r}, not {track.name!r}"
-        )
+    roads = training_roads(track)
+    names = [road.name for road in roads]
+    theirs = dataset_roads(source.meta)
+    if names != theirs:
+        wanted = theirs[0] if len(theirs) == 1 else theirs
+        got = names[0] if len(names) == 1 else names
+        raise ValueError(f"the source dataset was recorded on {wanted!r}, not {got!r}")
     episodes = source.meta["episodes"]
     if not episodes:
         raise ValueError("the source dataset has no episodes")
-    config = WorldConfig.for_track(track, target_laps)
-    world = World(track, config)
-    world.reset(
-        s0=[e["start_s0_m"] for e in episodes],
-        lateral=[e["start_lateral_m"] for e in episodes],
-        heading_offset=[e["start_heading_offset_rad"] for e in episodes],
-        speed=[e["start_speed_mps"] for e in episodes],
-    )
-    recording = run_episode(world, ScriptedExpert(world, params), seed=None)
-    arrays = frames_from_recording(recording)
-    own = driven_steps(recording)
-    limit = np.array([e["frames"] for e in episodes], dtype=np.int64)
-    if match_frames:
-        keep = arrays["step"] < limit[arrays["episode"]]
-        arrays = {name: value[keep] for name, value in arrays.items()}
-    kept = np.bincount(arrays["episode"], minlength=len(episodes))
-    records = []
-    for i, e in enumerate(episodes):
-        cut = match_frames and kept[i] < own[i]
-        records.append(
-            {
-                "index": i,
-                "start_kind": "from_dataset",
-                "source_index": e["index"],
-                "start_s0_m": float(recording.start_s0[i]),
-                "start_lateral_m": float(recording.start_lateral[i]),
-                "start_heading_offset_rad": float(recording.start_heading_offset[i]),
-                "start_speed_mps": float(recording.start_speed[i]),
-                "status": "truncated" if cut else Status(int(recording.status[i])).name.lower(),
-                "frames": int(kept[i]),
-            }
+    road_of = [names.index(name) for name in episode_roads(source.meta)]
+    configs = [WorldConfig.for_track(road, target_laps) for road in roads]
+    several = len(roads) > 1
+    rows: list[dict[str, np.ndarray]] = []
+    records: list[dict[str, Any]] = []
+    first_world: World | None = None
+    for r, (road, config) in enumerate(zip(roads, configs, strict=True)):
+        mine = np.array([i for i, at in enumerate(road_of) if at == r], dtype=np.int64)
+        if not len(mine):
+            continue
+        world = World(road, config)
+        first_world = first_world or world
+        ours = [episodes[i] for i in mine]
+        world.reset(
+            s0=[e["start_s0_m"] for e in ours],
+            lateral=[e["start_lateral_m"] for e in ours],
+            heading_offset=[e["start_heading_offset_rad"] for e in ours],
+            speed=[e["start_speed_mps"] for e in ours],
         )
+        recording = run_episode(world, make_expert(world, params), seed=None)
+        arrays = _cut(recording, mine)
+        own = driven_steps(recording)
+        if match_frames:
+            limit = np.array([e["frames"] for e in episodes], dtype=np.int64)
+            arrays = {k: v[arrays["step"] < limit[arrays["episode"]]] for k, v in arrays.items()}
+        kept = np.bincount(arrays["episode"], minlength=len(episodes))
+        rows.append(arrays)
+        for car, i in enumerate(mine):
+            record = _episode(
+                i, "from_dataset", recording, car, kept[i], names[r] if several else None
+            )
+            record["source_index"] = episodes[i]["index"]
+            if match_frames and kept[i] < own[car]:
+                record["status"] = "truncated"
+            records.append(record)
+    assert first_world is not None
+    records.sort(key=lambda e: e["index"])
+    arrays = _in_episode_order(rows)
     frames = int(arrays["observation"].shape[0])
+    named = roads_meta(roads, configs)
     meta = {
-        "dataset_version": DATASET_VERSION,
-        "teacher": {"kind": "expert", "params": asdict(params)},
-        "track": track.name,
-        "track_split": track.split,
+        "dataset_version": named.pop("dataset_version"),
+        "teacher": {"kind": expert_kind(params), "params": asdict(params)},
+        **named,
         "starts": {
             "kind": "from_dataset",
             "source_dataset": source.meta.get("dataset_id"),
@@ -545,45 +781,41 @@ def record_expert_from_starts(
         "demo_frames": frames,
         "env_steps": frames,
         "straight_share": straight_share(arrays["label"]),
-        "observation_version": OBSERVATION_VERSION,
-        "observation_names": list(OBSERVATION_NAMES),
-        "action_version": ACTION_VERSION,
-        "action_names": list(ACTION_NAMES),
-        "physics_version": PHYSICS_VERSION,
-        "dt": world.dt,
-        "world_config": asdict(config),
-        "car_params": asdict(world.params),
+        **contracts_meta(first_world),
     }
     return DemoDataset(meta=meta, **arrays)
 
 
 _SAME_IN_ALL = (
-    "track",
     "observation_version",
     "action_version",
     "physics_version",
     "dt",
-    "world_config",
     "car_params",
 )
 
 
 def merge_datasets(datasets: list[DemoDataset]) -> DemoDataset:
-    """Join several datasets of one teacher into one (task 6.7, ADR-052).
+    """Join several datasets of one teacher into one (task 6.7, ADR-052; several roads since
+    limitation L5.1b, ADR-108).
 
-    1. Refuse fewer than one dataset, a mix of teachers, or datasets that differ in track,
-       contract versions, time step, world rules or car parameters.
+    1. Refuse fewer than one dataset, a mix of teachers, datasets that differ in contract
+       versions, time step or car parameters, or that give one road different world rules.
     2. Put their rows one after the other, renumbering episodes 0 .. k - 1 in order. Every episode
        keeps ``source_dataset`` (the source's id) and ``source_index`` (its number there).
     3. ``demo_frames`` and ``env_steps`` are the sums, ``straight_share`` is recomputed.
+    4. The roads are every source's roads, in order of first appearance. On one road the result
+       is a dataset v1, as before; on several a dataset v2 in which every episode keeps its road.
 
     Example: datasets of 3 + 5 frames (two episodes) and 4 frames (one episode) give 12 frames
-    and episodes 0, 1, 2 with 3, 5 and 4 frames.
+    and episodes 0, 1, 2 with 3, 5 and 4 frames; if the first is on road A and the second on B,
+    the result lists roads [A, B] and episodes 0 and 1 on A, 2 on B.
     """
     if not datasets:
         raise ValueError("nothing to merge: give at least one dataset")
     first = datasets[0].meta
-    for d in datasets[1:]:
+    rules: dict[str, dict[str, Any]] = {}
+    for d in datasets:
         if d.meta["teacher"] != first["teacher"]:
             raise ValueError(
                 f"cannot merge different teachers: {first['teacher']['kind']!r} and "
@@ -592,14 +824,21 @@ def merge_datasets(datasets: list[DemoDataset]) -> DemoDataset:
         for key in _SAME_IN_ALL:
             if d.meta.get(key) != first.get(key):
                 raise ValueError(f"cannot merge datasets that differ in {key!r}")
+        if d.meta.get("track_split") != first.get("track_split"):
+            raise ValueError("cannot merge datasets that differ in 'track_split'")
+        for road, config in world_configs(d.meta).items():
+            if rules.setdefault(road, config) != config:
+                raise ValueError(f"cannot merge datasets that differ in 'world_config' on {road!r}")
+    several = len(rules) > 1
     episodes: list[dict[str, Any]] = []
     parts: dict[str, list[np.ndarray]] = {name: [] for name in _ARRAY_FIELDS}
     for d in datasets:
         offset = len(episodes)
-        for e in d.meta["episodes"]:
+        for e, road in zip(d.meta["episodes"], episode_roads(d.meta), strict=True):
             episodes.append(
                 {
                     **e,
+                    **({"track": road} if several else {}),
                     "index": offset + e["index"],
                     "source_dataset": d.meta.get("dataset_id"),
                     "source_index": e["index"],
@@ -610,9 +849,22 @@ def merge_datasets(datasets: list[DemoDataset]) -> DemoDataset:
             parts[name].append(values + offset if name == "episode" else values)
     arrays = {name: np.concatenate(chunks) for name, chunks in parts.items()}
     frames = int(arrays["observation"].shape[0])
+    if several:
+        named = {
+            "dataset_version": DATASET_V2,
+            "tracks": list(rules),
+            "world_configs": rules,
+        }
+    else:
+        road = next(iter(rules))
+        named = {
+            "dataset_version": DATASET_VERSION,
+            "track": road,
+            "world_config": rules[road],
+        }
     meta = {
-        "dataset_version": DATASET_VERSION,
         "teacher": first["teacher"],
+        **named,
         **{key: first[key] for key in _SAME_IN_ALL},
         "track_split": first["track_split"],
         "starts": {"kind": "merged", "sources": [d.meta.get("dataset_id") for d in datasets]},

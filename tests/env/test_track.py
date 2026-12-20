@@ -173,7 +173,7 @@ def test_committed_track_files_match_the_generator_script():
 
 def test_bad_split_is_rejected():
     data = circle_data() | {"split": "validation"}
-    with pytest.raises(ValueError, match="split must be"):
+    with pytest.raises(ValueError, match="split of a track v1 must be one of train, heldout"):
         Track.from_dict(data)
 
 
@@ -198,7 +198,7 @@ def test_repeated_points_are_rejected():
 
 def test_unsupported_version_and_direction_are_rejected():
     with pytest.raises(ValueError, match="unsupported track version"):
-        Track.from_dict(circle_data() | {"version": 2})
+        Track.from_dict(circle_data() | {"version": 3})
     with pytest.raises(ValueError, match="direction"):
         Track.from_dict(circle_data() | {"start": {"s0": 0.0, "direction": -1}})
 

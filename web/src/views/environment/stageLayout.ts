@@ -43,6 +43,35 @@ export function stripPaths(
   return { pos: pos + end, neg: neg + end };
 }
 
+/**
+ * Which steps of a long drive the strip draws (limitation L5.6): the strip is about 1,000 pixels
+ * wide and a drive can have 26,000 steps. The steps are cut into at most `columns` equal columns,
+ * and of each column only the steps where one of the `series` is largest or smallest are kept, so a
+ * brake of a single step is never lost (every k-th step would lose it). The first and the last step
+ * stay too. Drives of up to 2·`columns` steps (60 s) are drawn whole. Returns indices, in order.
+ * Example: 0.3, 0.3, 0.3 | 0.3, −1, 0.3 | 0.3, 0.3, 0.3 in 3 columns keeps steps 0, 3, 4, 6 and 8.
+ */
+export function stripSteps(series: readonly (readonly number[])[], columns = 900): number[] {
+  const n = series[0]?.length ?? 0;
+  const all = Array.from({ length: n }, (_, i) => i);
+  if (n <= 2 * columns) return all;
+  const size = Math.ceil(n / columns);
+  const kept = new Set<number>([0, n - 1]);
+  for (let start = 0; start < n; start += size) {
+    const end = Math.min(n, start + size);
+    for (const values of series) {
+      let low = start;
+      let high = start;
+      for (let i = start + 1; i < end; i++) {
+        if (values[i] < values[low]) low = i;
+        if (values[i] > values[high]) high = i;
+      }
+      kept.add(low).add(high);
+    }
+  }
+  return all.filter((i) => kept.has(i));
+}
+
 /** The cars in race order: furthest along first; equal progress keeps the car order. */
 export function standingsOrder(progress: number[]): number[] {
   return progress.map((_, i) => i).sort((a, b) => progress[b] - progress[a] || a - b);

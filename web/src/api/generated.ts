@@ -423,15 +423,23 @@ export interface DagOutputReceipt {
 /**
  * Answer to ``GET /api/datasets/{id}``: the metadata as stored, the 2 label histograms
  * (steer, throttle), the 7 observation histograms (observation v1 order) and the map.
+ *
+ * Since api v1.36 (limitation L5.1b, ADR-108): ``tracks``, the dataset's roads; ``map_track``,
+ * the road the map shows (``?track=<road>``, the first road without it), whose frames alone
+ * are on the map; ``map_geometry``, that road to draw it on (null when its file is not under
+ * ``tracks/``).
  */
 export interface DatasetDetail {
   dataset_id: string;
   labels: DatasetHistogram[];
   map: DatasetMap;
+  map_geometry: TrackGeometry | null;
+  map_track: string;
   meta: {
     [k: string]: unknown;
   };
   observations: DatasetHistogram[];
+  tracks: string[];
 }
 /**
  * One quantity's histogram (``experiment/dataset_view.py``).
@@ -457,8 +465,9 @@ export interface DatasetHistogram {
   name: string;
 }
 /**
- * Every ``stride``-th frame of a dataset, for the track map: its position (metres, 2
- * decimals), its steer and throttle label (4 decimals) and its episode number.
+ * Every ``stride``-th frame of a dataset driven on the map's road, for the track map: its
+ * position (metres, 2 decimals), its steer and throttle label (4 decimals) and its episode
+ * number.
  */
 export interface DatasetMap {
   episode: number[];
@@ -467,6 +476,24 @@ export interface DatasetMap {
   throttle: number[];
   x: number[];
   y: number[];
+}
+/**
+ * Answer to ``GET /api/tracks/{name}``: what the browser needs to draw a track.
+ *
+ * ``centerline``, ``left`` and ``right`` are closed loops of [x, y] points in metres, rounded to
+ * 2 decimals, about 1 m apart (the first point is not repeated at the end). ``left`` and
+ * ``right`` are the road edges as seen when driving along the centreline. ``length`` is the loop
+ * length and ``start_s0`` the arc length of the start line.
+ */
+export interface TrackGeometry {
+  centerline: number[][];
+  left: number[][];
+  length: number;
+  name: string;
+  right: number[][];
+  split: "train" | "validation" | "heldout";
+  start_s0: number;
+  width: number;
 }
 
 /**
@@ -515,11 +542,13 @@ export interface DatasetSummary {
   tag: string;
   teacher: string;
   track: string;
+  tracks: string[];
 }
 
 /**
- * Every ``stride``-th frame of a dataset, for the track map: its position (metres, 2
- * decimals), its steer and throttle label (4 decimals) and its episode number.
+ * Every ``stride``-th frame of a dataset driven on the map's road, for the track map: its
+ * position (metres, 2 decimals), its steer and throttle label (4 decimals) and its episode
+ * number.
  */
 export interface DatasetMap {
   episode: number[];
@@ -531,7 +560,8 @@ export interface DatasetMap {
 }
 
 /**
- * A recording was written as dataset v1 (api v1.20); it is listed by ``GET datasets``.
+ * A recording (api v1.20) or a live drive (``save_drive``, api v1.41) was written as dataset
+ * v1; it is listed by ``GET datasets``.
  */
 export interface DatasetSavedMessage {
   dataset_id: string;
@@ -556,6 +586,7 @@ export interface DatasetSummary {
   tag: string;
   teacher: string;
   track: string;
+  tracks: string[];
 }
 
 /**
@@ -1002,6 +1033,8 @@ export interface TrailPoints {
  * F (N,); ``finish_share`` and ``start_mean`` (S,) each start's finished share and mean f;
  * ``start_fraction`` and ``start_lateral_m`` (S,) where start k is, as a share of the lap from
  * the start line and metres to the left of the centre line. Numbers keep 6 significant digits.
+ * ``start_roads`` (api v1.38, limitation L5.1d) is the road of each start for a run trained on
+ * several roads (start k on road k mod K), null for a run on one road.
  */
 export interface GenerationStarts {
   champion: number;
@@ -1018,6 +1051,7 @@ export interface GenerationStarts {
   start_fraction: number[];
   start_lateral_m: number[];
   start_mean: number[];
+  start_roads: string[] | null;
   status: string[][];
   unit: number;
 }
@@ -1085,18 +1119,22 @@ export interface KeyState {
  * Body of ``POST /api/runs``: a config from ``configs/`` and the overrides of ``nd train``.
  *
  * Each override left out (null) keeps the file's value. ``epochs`` is for toy configs and
- * ``units`` for random search, exactly as on the command line.
+ * ``units`` for random search, exactly as on the command line. ``seeds`` (api v1.42, limitation
+ * L5.8, ADR-118), such as ``0-4`` or ``0,2,7``, starts ``nd sweep`` instead: one run per seed,
+ * one after another, in one process; ``seed`` must then be left out.
  */
 export interface LaunchRequest {
   config: string;
   epochs: number | null;
   seed: number | null;
+  seeds: string | null;
   tag: string | null;
   units: number | null;
 }
 
 /**
- * Answer to ``POST /api/runs``: the id of the run folder the new training process made.
+ * Answer to ``POST /api/runs``: the id of the run folder the new training process made (for
+ * a sweep, its first run's).
  */
 export interface LaunchResponse {
   run_id: string;
@@ -1109,6 +1147,9 @@ export interface LaunchResponse {
  * throttle 0.3), ``"neuron"`` (one shared neuron steers; change it with ``set_param``),
  * ``"random_networks"`` (every car is driven by its own random [7, 16, 16, 2] network) or
  * ``"expert"`` (the scripted expert of ``env/experts.py``, which reads the track; api v1.12).
+ * ``"racing_expert"`` and ``"racing_expert_full"`` (api v1.39, limitation L5.3, ADR-112) are the
+ * experts that drive a racing line, at the first expert's grip and at full grip and braking;
+ * everything said below about ``"expert"`` holds for them too.
  * ``seed`` None starts every car at the track's start; an integer gives a seeded random start
  * (position, sideways offset and heading). For ``"random_networks"`` the same ``seed`` also picks
  * the networks (seed 0 when None), so a seed always gives the same 20 drivers.
@@ -1133,7 +1174,16 @@ export interface LaunchResponse {
 export interface LoadScenario {
   checkpoint: CheckpointRef | null;
   n_cars: number;
-  policy: "keyboard" | "constant" | "neuron" | "random_networks" | "expert" | "checkpoint" | "population";
+  policy:
+    | "keyboard"
+    | "constant"
+    | "neuron"
+    | "random_networks"
+    | "expert"
+    | "racing_expert"
+    | "racing_expert_full"
+    | "checkpoint"
+    | "population";
   population: PopulationRef | null;
   seed: number | null;
   start_shift: StartShift | null;
@@ -1172,13 +1222,15 @@ export interface StartShift {
 /**
  * Body of ``POST /api/compare``: the runs to compare, the exam number the curves show, the
  * budget currency on their x-axis and which checkpoint of each run goes in the table (``last``,
- * or the one chosen on the ``training`` track).
+ * the one chosen on the ``training`` track, or since api v1.37 the one chosen on the
+ * ``validation`` roads, which needs ``nd validate`` to have driven every checkpoint; a run that
+ * lacks them answers 400 naming the command).
  */
 export interface MethodCompareRequest {
   budget: "env_steps" | "demo_frames" | "teacher_queries" | "wall_clock" | "unit";
   metric: "training_completion" | "training_progress" | "heldout_completion" | "heldout_progress" | "heldout_crash";
   run_ids: string[];
-  selection: "last" | "training";
+  selection: "last" | "training" | "validation";
 }
 
 /**
@@ -1191,7 +1243,7 @@ export interface MethodCompareResponse {
   groups: MethodCompareGroup[];
   metric: "training_completion" | "training_progress" | "heldout_completion" | "heldout_progress" | "heldout_crash";
   panels: NativePanel[];
-  selection: "last" | "training";
+  selection: "last" | "training" | "validation";
   skipped: string[];
 }
 /**
@@ -1651,11 +1703,17 @@ export interface RunMetricsMessage {
  * ``status`` and ``stop_reason`` come from the run's ``meta.json``; ``units_done`` is the number
  * of metrics lines, ``budget_units`` the unit limit (null without one). ``stop_requested``: a
  * stop request is waiting for the current unit to end. ``launched``: this server started the
- * training process; ``exit_code`` is that process's exit code once it has ended (null while it
- * runs, and for runs this server did not start). A run whose status is still "running" but whose
- * process has ended was killed; ``nd resume`` can continue it (resumable methods).
+ * training process, or one of the last 20 launches a server before it made for the same runs
+ * folder (api v1.42, limitation L5.8, ADR-118); ``exit_code`` is that process's exit code once
+ * it has ended (null while it runs, and for runs this server did not start itself).
+ * ``alive`` (api v1.42): for a run whose status is "running", whether the process that trains it
+ * still exists, wherever it was started; null when unknown (runs from before v1.42, or from
+ * another system) and for runs that have ended. Status "running" with ``alive`` false means the
+ * process was killed; ``nd resume`` can continue the run. ``sweep``: the id of the sweep the run
+ * belongs to (null: none); stopping one of its runs ends the sweep.
  */
 export interface RunStatusMessage {
+  alive: boolean | null;
   budget_units: number | null;
   exit_code: number | null;
   launched: boolean;
@@ -1664,6 +1722,7 @@ export interface RunStatusMessage {
   status: "running" | "completed" | "diverged" | "failed";
   stop_reason: string | null;
   stop_requested: boolean;
+  sweep: string | null;
   tag: string;
   type: "run_status";
   units_done: number;
@@ -1690,12 +1749,29 @@ export interface RunSummary {
 }
 
 /**
+ * Save what has been driven so far as a dataset ``<time>-live-<tag>`` in the server's datasets
+ * folder (api v1.41, limitation L1.8, ADR-115); answered with ``dataset_saved``.
+ *
+ * For every driver except the keyboard (which has ``record_start``), on a training track, at
+ * any step after the first, playing or paused; the drive goes on untouched. Cars that share
+ * their driver are all saved, one episode each; for ``"random_networks"`` and
+ * ``"population"``, where every car has its own network, only the selected car. Refused with
+ * ``error`` otherwise, and then nothing is written. ``tag`` is letters, digits, ``_`` and ``-``.
+ */
+export interface SaveDrive {
+  tag: string;
+  type: "save_drive";
+}
+
+/**
  * Sent after ``load_scenario``: what was loaded and the constants needed to draw it.
  *
  * ``dt`` is the physics step in seconds, ``ray_angles`` the sensor directions in radians
  * relative to the heading (left positive), ``ray_range`` the sensor range in metres. Track
  * geometry is not included: fetch ``GET /api/tracks/{track}``. ``trail_seconds`` is how much
- * of the drive the session remembers for the decision trail (ADR-027). ``checkpoint`` is the
+ * of this drive the session can remember for looking back (ADR-027): since api v1.40 (limitation
+ * L5.6, ADR-114) the drive's whole time limit, or the last part of it that fits in 100 MB
+ * (before: always 60). ``checkpoint`` is the
  * replayed network for the ``"checkpoint"`` driver (api v1.14), else null. ``start_shift`` is
  * the shift of the exam starts the cars began from (api v1.18), else null. ``population`` is the
  * raced GA generation for the ``"population"`` driver (api v1.22), else null.
@@ -1704,15 +1780,28 @@ export interface RunSummary {
  * follow), ``"dag"`` for a NEAT checkpoint (a ``dag_network`` message follows instead, and frames
  * carry ``dag_trace`` and ``dag_explain``, api v1.31), null for drivers without a network.
  * ``feedback`` (api v1.33) is the step reward and the discount this drive is shown with.
+ * ``geometry`` (api v1.38, limitation L5.1d, ADR-110) is the track's outline when the server's
+ * track list does not offer it (a raced GA generation on one of its training roads), else
+ * null: then fetch ``GET /api/tracks/{track}`` as before.
  */
 export interface ScenarioMessage {
   car_half_width: number;
   checkpoint: CheckpointRef | null;
   dt: number;
   feedback: FeedbackInfo;
+  geometry: TrackGeometry | null;
   n_cars: number;
   network_kind: ("layered" | "dag") | null;
-  policy: "keyboard" | "constant" | "neuron" | "random_networks" | "expert" | "checkpoint" | "population";
+  policy:
+    | "keyboard"
+    | "constant"
+    | "neuron"
+    | "random_networks"
+    | "expert"
+    | "racing_expert"
+    | "racing_expert_full"
+    | "checkpoint"
+    | "population";
   population: PopulationInfo | null;
   ray_angles: number[];
   ray_range: number;
@@ -1750,6 +1839,24 @@ export interface FeedbackInfo {
   progress_scale: number;
 }
 /**
+ * Answer to ``GET /api/tracks/{name}``: what the browser needs to draw a track.
+ *
+ * ``centerline``, ``left`` and ``right`` are closed loops of [x, y] points in metres, rounded to
+ * 2 decimals, about 1 m apart (the first point is not repeated at the end). ``left`` and
+ * ``right`` are the road edges as seen when driving along the centreline. ``length`` is the loop
+ * length and ``start_s0`` the arc length of the start line.
+ */
+export interface TrackGeometry {
+  centerline: number[][];
+  left: number[][];
+  length: number;
+  name: string;
+  right: number[][];
+  split: "train" | "validation" | "heldout";
+  start_s0: number;
+  width: number;
+}
+/**
  * The raced GA generation (api v1.22, task 7.6, ADR-057), sent with the scenario.
  *
  * ``unit`` is the generation g and ``last_unit`` the latest saved one; ``start`` the evaluation
@@ -1761,6 +1868,10 @@ export interface FeedbackInfo {
  * lists the rows that are elites (copies of the previous generation's best), ``champion`` the
  * best row. ``ghost_unit`` is the ghost's generation, ``ghost_car`` its car index (``size``,
  * the last car) and ``ghost_fitness`` its F; all three null without a ghost.
+ *
+ * Since api v1.38 (limitation L5.1d, ADR-110): ``start_roads`` names the road of every start
+ * (start k on road k mod K of a run trained on K roads; the raced one is the scenario's track),
+ * null for a run on one road.
  */
 export interface PopulationInfo {
   champion: number;
@@ -1778,6 +1889,7 @@ export interface PopulationInfo {
   size: number;
   start: number;
   start_lateral_m: number;
+  start_roads: string[] | null;
   start_s0_m: number;
   unit: number;
 }
@@ -2060,17 +2172,18 @@ export interface TrackGeometry {
   length: number;
   name: string;
   right: number[][];
-  split: "train" | "heldout";
+  split: "train" | "validation" | "heldout";
   start_s0: number;
   width: number;
 }
 
 /**
- * One entry of ``GET /api/tracks``.
+ * One entry of ``GET /api/tracks``. Since api v1.35 (limitation L5.1a, ADR-105) a track v2
+ * may have the split ``validation``.
  */
 export interface TrackInfo {
   name: string;
-  split: "train" | "heldout";
+  split: "train" | "validation" | "heldout";
 }
 
 /**
@@ -2080,11 +2193,12 @@ export interface TrackListResponse {
   tracks: TrackInfo[];
 }
 /**
- * One entry of ``GET /api/tracks``.
+ * One entry of ``GET /api/tracks``. Since api v1.35 (limitation L5.1a, ADR-105) a track v2
+ * may have the split ``validation``.
  */
 export interface TrackInfo {
   name: string;
-  split: "train" | "heldout";
+  split: "train" | "validation" | "heldout";
 }
 
 /**

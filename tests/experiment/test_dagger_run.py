@@ -12,12 +12,14 @@ import yaml
 from typer.testing import CliRunner
 
 from neurodrive.cli import app
+from neurodrive.env.experts import DEFAULT_EXPERT, FULL_RACING_EXPERT, RACING_EXPERT
 from neurodrive.env.track import Track
 from neurodrive.experiment.config import (
     ConfigError,
     DaggerRunConfig,
     load_config,
     parse_config,
+    resolved,
     to_dagger_settings,
 )
 from neurodrive.experiment.runner import learner_from_config, sweep_seeds, train_dagger_run
@@ -62,6 +64,9 @@ def datasets(recorded, tmp_path) -> Path:
     copy = tmp_path / "demos"
     shutil.copytree(recorded, copy)
     return copy
+
+
+DAGGER = {"rounds": 3, "random_starts": 2}
 
 
 def metrics_of(store: RunStore) -> list[dict]:
@@ -248,3 +253,21 @@ def test_the_wide_config_and_its_ranges():
     ):
         with pytest.raises(ConfigError, match=rf"dagger\.{field}"):
             parse_config(config_data(dagger={"rounds": 2, **change}))
+
+
+# ── which expert labels (limitation L5.3, ADR-112) ──────────────────────────────────────────
+
+
+def test_the_labelling_expert_is_a_setting_and_the_old_config_is_unchanged():
+    plain = parse_config(config_data())
+    assert to_dagger_settings(plain).expert == DEFAULT_EXPERT
+    assert "expert" not in resolved(plain)["dagger"]  # stored exactly as before the key existed
+    named = parse_config(config_data(dagger={**DAGGER, "expert": "centre"}))
+    assert resolved(named) == resolved(plain)
+    for key, params in (("racing", RACING_EXPERT), ("racing_full", FULL_RACING_EXPERT)):
+        config = parse_config(config_data(dagger={**DAGGER, "expert": key}))
+        assert to_dagger_settings(config).expert == params
+        stored = resolved(config)
+        assert stored["dagger"]["expert"] == key and parse_config(stored) == config
+    with pytest.raises(ConfigError, match=r"dagger\.expert"):
+        parse_config(config_data(dagger={**DAGGER, "expert": "scripted"}))

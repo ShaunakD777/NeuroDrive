@@ -1,5 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
+import { roadDrawn, settled } from "./helpers";
+
 // Step R1 (ADR-066): these tests use the All layout, whose views are about 620 px wide in a 1920 px
 // window. In Playwright's default 1280 px window they would be about 412 px, where the Network view
 // shows its compact summary instead of the diagram and the Environment folds its scenario fields.
@@ -38,18 +40,15 @@ async function carPositions(canvas: Locator): Promise<[number, number][]> {
 
 /** The cars' positions once the whole-track camera has been drawn and has stopped moving. The view
  * publishes them on its next display frame, so a read right after "Fit" can still give the old,
- * zoomed-in camera's positions, some of them outside the window. */
+ * zoomed-in camera's positions, some of them outside the window; and without the road's outline
+ * there is no whole track to fit yet. */
 async function fittedCarPositions(canvas: Locator, cars: number): Promise<[number, number][]> {
-  let previous = "";
-  await expect
-    .poll(async () => {
-      const [mode, text] = await canvas.evaluate((c) => [c.dataset.cameraMode, c.dataset.cars ?? ""]);
-      const settled = mode === "fit" && text === previous;
-      previous = text;
-      return settled && text.split(",").length === cars;
-    })
-    .toBe(true);
-  return carPositions(canvas);
+  await expect(canvas).toHaveAttribute("data-camera-mode", "fit");
+  await roadDrawn(canvas);
+  await settled(canvas);
+  const positions = await carPositions(canvas);
+  expect(positions).toHaveLength(cars);
+  return positions;
 }
 
 test("clicking a car on the track switches the network diagram to that car", async ({ page }) => {

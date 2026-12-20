@@ -11,11 +11,19 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-from neurodrive.env.experts import ScriptedExpert
+from neurodrive.env.experts import EXPERTS, make_expert
 from neurodrive.env.track import Track
-from neurodrive.env.world import World, WorldConfig
+from neurodrive.env.world import Status, World, WorldConfig
+from neurodrive.server import live
 from neurodrive.server.app import TICK_SECONDS, create_app
-from neurodrive.server.live import LiveSession, TrackLibrary
+from neurodrive.server.live import (
+    DRIVE_MEMORY_BYTES,
+    MAX_POPULATION,
+    DriveMemory,
+    LiveSession,
+    TrackLibrary,
+    remembered_steps,
+)
 from neurodrive.server.schemas import (
     API_VERSION,
     EpisodeEndMessage,
@@ -359,7 +367,7 @@ def test_rest_track_endpoints():
 def test_websocket_session_end_to_end():
     client = TestClient(create_app())
     with client.websocket_connect("/ws/live") as ws:
-        assert json.loads(ws.receive_text())["api"] == API_VERSION == "v1.34"
+        assert json.loads(ws.receive_text())["api"] == API_VERSION == "v1.42"
         ws.send_text(json.dumps({"type": "load_scenario", "track": TRACK, "policy": "constant"}))
         assert json.loads(ws.receive_text())["type"] == "scenario"
         assert json.loads(ws.receive_text())["step"] == 0
@@ -1106,10 +1114,72 @@ def test_inspect_step_needs_a_pause_and_a_remembered_step():
     assert isinstance(error, ErrorMessage) and "nothing yet" in error.message
 
 
-def test_only_the_last_trail_seconds_are_remembered(monkeypatch):
-    import neurodrive.server.live as live
+def test_the_bytes_of_a_remembered_step_are_those_of_the_arrays():
+    for n_cars in (1, 10, 201):
+        for values in (False, True):
+            memory = DriveMemory(7, n_cars, values=values)
+            used = sum(a.nbytes for a in vars(memory).values() if isinstance(a, np.ndarray))
+            assert used == 7 * DriveMemory.step_bytes(n_cars, values)
+    assert DriveMemory.step_bytes(10) == 1218 and DriveMemory.step_bytes(1, True) == 137
 
-    monkeypatch.setattr(live, "TRAIL_SECONDS", 0.5)  # 15 steps
+
+@pytest.mark.parametrize(
+    ("limit_steps", "n_cars", "kept"),
+    [  # the L5.6 Brief's worked examples (ADR-114)
+        (10_890, 10, 10_890),  # Monza, 363 s: 13.3 MB
+        (2_760, 51, 2_760),  # a generation and its ghost on the loop: 17.1 MB
+        (26_160, 10, 26_160),  # Spa, 872 s: 31.9 MB
+        (10_890, 100, 8_259),  # 100 cars on Monza would need 131.9 MB: the last 275 s
+    ],
+)
+def test_the_whole_drive_is_kept_if_it_fits_in_the_cap(limit_steps, n_cars, kept):
+    assert remembered_steps(limit_steps, n_cars) == kept
+    assert kept * DriveMemory.step_bytes(n_cars) <= DRIVE_MEMORY_BYTES == 100_000_000
+
+
+def test_no_track_or_number_of_cars_needs_more_than_the_cap_or_keeps_less_than_a_minute():
+    roads = [*TRACKS.glob("*.json"), *(TRACKS / "circuits").glob("*.json")]
+    assert len(roads) > 23
+    for road in roads:
+        track = Track.from_json(road)
+        limit = World(track, WorldConfig.for_track(track)).limit_steps
+        for n_cars in (1, 10, 50, 100, MAX_POPULATION + 1):
+            for values in (False, True):
+                kept = remembered_steps(limit, n_cars, values=values)
+                assert kept * DriveMemory.step_bytes(n_cars, values) <= DRIVE_MEMORY_BYTES
+                assert kept >= min(limit, 1_800)
+
+
+def test_the_scenario_says_how_much_of_the_drive_can_be_remembered():
+    session = LiveSession(TrackLibrary(TRACKS))
+    (scenario, _) = send(session, type="load_scenario", track="monza_cw", n_cars=10)
+    assert scenario.trail_seconds == scenario.time_limit == 363.0
+    (scenario, _) = send(session, type="load_scenario", track="monza_cw", n_cars=100)
+    assert scenario.trail_seconds == 275.3  # 8,259 steps
+    assert round(scenario.trail_seconds / scenario.dt) == 8_259  # what the browser keeps
+
+
+@pytest.mark.slow
+def test_a_drive_into_the_time_limit_can_be_looked_at_from_its_first_step_to_its_last():
+    session = loaded("neuron", n_cars=2)
+    for name, value in (("w_left", -12.0), ("w_right", 12.0), ("throttle", 0.15)):
+        (start,) = send(session, type="set_param", name=name, value=value)  # slow and steady
+    session._advance(10**7)
+    (end,) = send(session, type="pause")
+    assert end.step == 2_760 and end.cars.status == [Status.TIMEOUT] * 2  # every allowed step
+    (_frame,) = send(session, type="select_car", index=1)
+    assert _frame.selected.trail.steps == list(range(2_760))
+    (first,) = send(session, type="inspect_step", step=0)
+    assert (first.x, first.y, first.psi, first.v) == (
+        start.cars.x[1], start.cars.y[1], start.cars.psi[1], start.cars.v[1]
+    )  # fmt: skip
+    assert first.observation == start.selected.observation  # both cars start alike
+    (last,) = send(session, type="inspect_step", step=2_759)
+    assert last.status == Status.RUNNING and last.time == pytest.approx(92 - 1 / 30, abs=1e-3)
+
+
+def test_a_drive_too_large_for_the_cap_keeps_its_last_steps(monkeypatch):
+    monkeypatch.setattr(live, "DRIVE_MEMORY_BYTES", 15 * DriveMemory.step_bytes(20) + 100)
     session, _ = trail_session(steps=40)
     (_net, frame) = send(session, type="select_car", index=4)
     assert frame.selected.trail.steps == list(range(25, 40))
@@ -1142,17 +1212,18 @@ def test_moments_work_for_drivers_without_a_network():
 
 
 @pytest.mark.slow
-def test_expert_scenario_drives_every_car_like_the_expert_itself():
+@pytest.mark.parametrize("name", EXPERTS)  # the racing experts since api v1.39 (ADR-112)
+def test_expert_scenario_drives_every_car_like_the_expert_itself(name):
     session = LiveSession(TrackLibrary(TRACKS))
     scenario, frame = send(
-        session, type="load_scenario", track="hairpins_01", policy="expert", n_cars=3, seed=4
+        session, type="load_scenario", track="hairpins_01", policy=name, n_cars=3, seed=4
     )
-    assert scenario.policy == "expert" and len(frame.cars.x) == 3
+    assert scenario.policy == name and len(frame.cars.x) == 3
     # The same three seeded starts driven by the expert directly, step for step.
     track = Track.from_json(TRACKS / "hairpins_01.json")
     world = World(track, WorldConfig.for_track(track))
     world.reset(**session._world.start)  # the session's seeded starts, exactly
-    expert = ScriptedExpert(world)
+    expert = make_expert(world, EXPERTS[name])
     for _ in range(300):  # 10 s: past the start, at speed
         action = expert.label()
         world.step(action[:, 0], action[:, 1])
@@ -1162,8 +1233,9 @@ def test_expert_scenario_drives_every_car_like_the_expert_itself():
     assert min(frame.cars.v) > 10.0  # really driving, not crawling
 
 
-def test_expert_survives_reset_and_refuses_what_if():
-    session = loaded("expert")
+@pytest.mark.parametrize("name", EXPERTS)
+def test_expert_survives_reset_and_refuses_what_if(name):
+    session = loaded(name)
     first = drive_steps(session, 60)
     send(session, type="reset")
     assert drive_steps(session, 60).cars.x == first.cars.x  # same expert, same drive

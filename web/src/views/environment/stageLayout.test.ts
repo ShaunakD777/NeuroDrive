@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { TrackGeometry } from "../../api/generated";
-import { minimapFrame, standingsOrder, statusCounts, stripPaths, stripPeak, stripX } from "./stageLayout";
+import { minimapFrame, standingsOrder, statusCounts, stripPaths, stripPeak, stripSteps, stripX } from "./stageLayout";
 
 describe("the look-back strip", () => {
   it("scales each row to its own largest value, at least 0.1", () => {
@@ -24,6 +24,37 @@ describe("the look-back strip", () => {
     expect(pos).toBe("M0.0 14L0.0 11.0L10.0 14.0L20.0 5.0L20.0 14Z");
     expect(neg).toBe("M0.0 14L0.0 14.0L10.0 26.0L20.0 14.0L20.0 14Z");
     expect(stripPaths([], [], 14, 12, 1)).toEqual({ pos: "", neg: "" });
+  });
+});
+
+describe("the steps the strip draws (limitation L5.6)", () => {
+  it("keeps each column's largest and smallest step, so a one-step brake survives", () => {
+    const throttle = [0.3, 0.3, 0.3, 0.3, -1, 0.3, 0.3, 0.3, 0.3]; // 3 columns of 3 steps
+    expect(stripSteps([throttle], 3)).toEqual([0, 3, 4, 6, 8]);
+    expect([0, 3, 6].map((i) => throttle[i])).toEqual([0.3, 0.3, 0.3]); // every third step loses it
+  });
+
+  it("draws a minute of driving whole, and a long drive with at most two steps per column and row", () => {
+    const minute = Array.from({ length: 1800 }, (_, i) => Math.sin(i));
+    expect(stripSteps([minute])).toHaveLength(1800);
+    const monza = Array.from({ length: 10890 }, (_, i) => Math.sin(i / 7));
+    monza[5000] = -3;
+    const kept = stripSteps([monza]);
+    expect(kept.length).toBeLessThanOrEqual(1802);
+    expect(kept[0]).toBe(0);
+    expect(kept[kept.length - 1]).toBe(10889);
+    expect(kept).toContain(5000);
+    expect(kept).toEqual([...kept].sort((a, b) => a - b));
+  });
+
+  it("keeps the extremes of every series it is given, and nothing for an empty drive", () => {
+    const a = [0, 0, 9, 0, 0, 0, 0, 0];
+    const b = [0, 0, 0, 0, 0, -9, 0, 0];
+    const kept = stripSteps([a, b], 2);
+    expect(kept).toContain(2);
+    expect(kept).toContain(5);
+    expect(stripSteps([])).toEqual([]);
+    expect(stripSteps([[]])).toEqual([]);
   });
 });
 

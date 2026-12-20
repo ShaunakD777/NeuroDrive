@@ -21,6 +21,7 @@ and the whole method's experience is E + D + F. Example: E = 72,890, D = 0, F = 
 122,694. Teacher queries are not added (each labels a step E already counts, Study S7).
 """
 
+from collections.abc import Sequence
 from typing import Any
 
 from neurodrive.core.nn.dag import DagNetwork
@@ -28,6 +29,7 @@ from neurodrive.core.nn.network import Network
 from neurodrive.env.policies import network_policy
 from neurodrive.env.track import Track
 from neurodrive.learn.supervised.demos import (
+    LIVE_TEACHER,
     RANDOM_START_HEADING,
     RANDOM_START_LATERAL,
     DemoDataset,
@@ -38,7 +40,7 @@ TEACHER_KIND = "network"
 
 
 def record_network(
-    track: Track,
+    track: Track | Sequence[Track],
     network: Network | DagNetwork,
     source: dict[str, Any],
     *,
@@ -54,7 +56,8 @@ def record_network(
 
     1. Refuse a network that does not drive (not 7 inputs and 2 outputs).
     2. Drive it from the same kind of starts as the expert (``demos.record_driver``: held-out
-       tracks refused, the exam-like starts, then seeded random starts), every car until it stops.
+       tracks refused, the exam-like starts, then seeded random starts), every car until it stops;
+       on several training roads start k drives road k mod K (limitation L5.1b, ADR-108).
     3. Keep one row per car per step while it drove, labelled with the network's own action.
 
     ``source`` says where the network came from (``experiment/teachers.py`` fills it from a run
@@ -79,10 +82,13 @@ def record_network(
 def total_experience(dataset: DemoDataset) -> int:
     """E + D + F: the car-steps and frames the teacher's training took plus the dataset's frames.
 
-    For a teacher nobody trained (the scripted expert, a person) it is F alone.
+    For a teacher nobody trained (the scripted expert, a person) it is F alone. A trained network
+    whose drive was saved from the live view (teacher ``live``, limitation L1.8) carries its cost
+    too, and is charged like teacher ``network``.
     """
     teacher = dataset.meta["teacher"]
-    if teacher["kind"] != TEACHER_KIND:
+    saved_live = teacher["kind"] == LIVE_TEACHER and "cost" in teacher["params"]
+    if teacher["kind"] != TEACHER_KIND and not saved_live:
         return dataset.n_frames
     cost = teacher["params"]["cost"]
     return int(cost["env_steps"] + cost["demo_frames"]) + dataset.n_frames

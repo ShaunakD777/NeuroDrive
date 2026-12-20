@@ -2,24 +2,24 @@ import { expect, test, type Page } from "@playwright/test";
 
 // The Training tab (task 5.8, ADR-041): a run launched from the app trains as a separate process
 // (`nd train`), and its chart grows while it trains, not only at the end. Each run of these tests
-// adds two small random-search run folders (tags "e2elaunch" and "e2estop") to runs/.
+// adds four small random-search run folders (tags "e2elaunch", "e2estop" and "e2esweep") to runs/.
 
 async function openTraining(page: Page) {
   await page.goto("/#/experiment");
   await page.getByTestId("experiment-tab-training").click();
   await expect(page.getByTestId("training")).toBeVisible();
-  // The config list and the /ws/runs hello arrive within a second, but the first page of a test
-  // worker can wait several seconds for the dev server to compile changed modules.
+  // The config list and the /ws/runs hello arrive within a second, or later while the server is busy.
   await expect(page.getByTestId("launch-start")).toBeEnabled({ timeout: 15_000 });
 }
 
-async function launch(page: Page, tag: string, units: number): Promise<string> {
+async function launch(page: Page, tag: string, units: number, seeds = ""): Promise<string> {
   await page.getByTestId("launch-config").selectOption("random_search.yaml");
+  await page.getByTestId("launch-seed").fill(seeds);
   await page.getByTestId("launch-tag").fill(tag);
   await page.getByTestId("launch-length").fill(String(units));
   await page.getByTestId("launch-start").click();
   const watched = page.getByTestId("watched-run").locator("strong");
-  await expect(watched).toHaveText(new RegExp(`-random_search-${tag}$`), { timeout: 30_000 });
+  await expect(watched).toHaveText(new RegExp(`-random_search-${tag}(-s\\d+)?$`), { timeout: 30_000 });
   return (await watched.textContent())!;
 }
 
@@ -80,4 +80,34 @@ test("Stop ends a launched run after its current unit, with its last unit examin
   const { units: saved } = await (await page.request.get(`/api/runs/${runId}/checkpoints`)).json();
   expect(saved[saved.length - 1]).toBe(units);
   await expect(page.getByTestId("exam-row").last()).toHaveAttribute("data-unit", String(units));
+});
+
+test("several seeds start one sweep: a run per seed, one after another", async ({ page }) => {
+  test.setTimeout(180_000);
+  await openTraining(page);
+  await page.getByTestId("launch-seed").fill("2-x"); // refused by the field itself, nothing starts
+  expect(await page.getByTestId("launch-seed").evaluate((el: HTMLInputElement) => el.validity.valid)).toBe(false);
+  const first = await launch(page, "e2esweep", 1, "0-1");
+  expect(first).toMatch(/-e2esweep-s0$/);
+  const detail = async (id: string) => await (await page.request.get(`/api/runs/${id}`)).json();
+  const sweep = (await detail(first)).meta.sweep as string;
+  // The second run's card appears by itself once the first has finished. Earlier sweeps may be
+  // listed too, so it is the one that started after the first (run ids begin with their start).
+  const card = page.locator('[data-testid="training-run"][data-run-id*="-e2esweep-s1"]').first(); // newest first
+  let second = "";
+  await expect
+    .poll(
+      async () => {
+        second = (await card.count()) > 0 ? (await card.getAttribute("data-run-id"))! : "";
+        return second > first && (await card.getAttribute("data-status")) === "completed";
+      },
+      { timeout: 120_000 },
+    )
+    .toBe(true);
+  const meta = (await detail(second)).meta;
+  expect([meta.sweep, meta.status]).toEqual([sweep, "completed"]);
+  await expect(page.locator(`[data-testid="training-run"][data-run-id="${first}"]`)).toHaveAttribute(
+    "data-status",
+    "completed",
+  );
 });

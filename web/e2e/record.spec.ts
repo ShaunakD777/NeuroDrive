@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 
+import { datasetsTagged, setCars } from "./helpers";
+
 // Keyboard demonstrations (task 6.1b, ADR-051): press Record, drive with the keys, Save; the
 // server writes dataset v1 with teacher "keyboard" into its datasets folder, and the Datasets tab
 // lists it. The dataset lands in data/demos/ (git-ignored), tagged "e2ekey".
@@ -58,21 +60,19 @@ test("Record, drive, Save: the dataset appears in the Datasets tab", async ({ pa
 test("Discard leaves no dataset, and a second car refuses the recording", async ({ page }) => {
   await page.goto("/#/environment");
   await expect(page.getByTestId("hud-step")).toHaveText("0");
-  const before = ((await (await page.request.get("/api/datasets")).json()) as { datasets: Summary[] }).datasets.length;
+  const before = await datasetsTagged(page, "e2ediscard");
 
   await page.getByTestId("btn-record").click();
   await expect(page.getByTestId("rec-badge")).toBeVisible();
   await page.getByTestId("btn-step").click();
   await expect(page.getByTestId("rec-badge")).toHaveAttribute("data-frames", "1");
+  await page.getByTestId("record-tag").fill("e2ediscard"); // a Discard that saved would use this tag
   await page.getByTestId("btn-record-discard").click();
   await expect(page.getByTestId("rec-badge")).toHaveCount(0);
-  const after = ((await (await page.request.get("/api/datasets")).json()) as { datasets: Summary[] }).datasets.length;
-  expect(after).toBe(before);
+  expect(await datasetsTagged(page, "e2ediscard")).toBe(before);
 
   // Two cars: the server says why it refuses.
-  await page.getByTestId("input-cars").fill("2");
-  await page.getByTestId("input-cars").press("Enter");
-  await expect(page.getByTestId("hud-step")).toHaveText("0");
+  await setCars(page, 2);
   await page.getByTestId("btn-record").click();
   await expect(page.getByText("exactly one car")).toBeVisible();
   await expect(page.getByTestId("rec-badge")).toHaveCount(0);

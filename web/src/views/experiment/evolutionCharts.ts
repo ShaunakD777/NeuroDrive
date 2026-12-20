@@ -140,11 +140,21 @@ export function outcomeOf(name: string): { key: string; label: string; colour: s
   return OUTCOMES.find((o) => o.key === name) ?? { key: name, label: name, colour: "var(--idle-fill)" };
 }
 
-/** Where start k is, in words: "start 3: 40 % of the lap, 1.5 m left" (k is 0-based, shown from 1). */
-export function startLabel(k: number, fraction: number | undefined, lateral: number | undefined): string {
-  if (fraction === undefined || lateral === undefined) return `start ${k + 1}`;
+/**
+ * Where start k is, in words: "start 3: 40 % of the lap, 1.5 m left" (k is 0-based, shown from 1).
+ * For a run on several roads (limitation L5.1d) the start's road follows the number:
+ * "start 3 on train_gentle_02: 40 % of the lap, 1.5 m left".
+ */
+export function startLabel(
+  k: number,
+  fraction: number | undefined,
+  lateral: number | undefined,
+  road: string | null = null,
+): string {
+  const name = road === null ? `start ${k + 1}` : `start ${k + 1} on ${road}`;
+  if (fraction === undefined || lateral === undefined) return name;
   const side = lateral === 0 ? "on the centre line" : `${Math.abs(lateral)} m ${lateral > 0 ? "left" : "right"}`;
-  return `start ${k + 1}: ${Math.round(fraction * 100)} % of the lap, ${side}`;
+  return `${name}: ${Math.round(fraction * 100)} % of the lap, ${side}`;
 }
 
 /** The fitness symbol the charts use: F (the mean over every start) or f on start k (shown from 1). */

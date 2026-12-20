@@ -29,6 +29,7 @@ const MEANING: Record<string, string> = {
 
 interface Episode {
   index: number;
+  track?: string; // its road, in a dataset on several roads (dataset v2, limitation L5.1b)
   start_kind?: string;
   start_s0_m?: number;
   start_lateral_m?: number;
@@ -426,7 +427,7 @@ function TrackMap({
     <Figure
       className="ds-map"
       testId="dataset-map"
-      data={{ "data-points": nA, "data-points-b": mapB ? mapB.x.length : 0, "data-colour": colourBy }}
+      data={{ "data-points": nA, "data-points-b": mapB ? mapB.x.length : 0, "data-colour": colourBy, "data-track": geometry?.name ?? "" }}
       title="Where the frames were recorded"
       note={
         <>
@@ -514,6 +515,11 @@ function teacherOf(detail: DatasetDetail): string {
   return String((detail.meta.teacher as { kind?: string } | undefined)?.kind ?? "?");
 }
 
+/** Where a dataset was recorded, in words: its road, or "K roads" (dataset v2, limitation L5.1b). */
+function roadsOf(detail: DatasetDetail): string {
+  return detail.tracks.length > 1 ? `${detail.tracks.length} roads` : (detail.tracks[0] ?? "?");
+}
+
 /** The header line of one dataset: teacher, track, frames, episodes, the share steering straight. */
 function SummaryLine({ detail, side, testId }: { detail: DatasetDetail; side: Side | null; testId: string }) {
   const frames = Number(detail.meta.demo_frames);
@@ -526,7 +532,7 @@ function SummaryLine({ detail, side, testId }: { detail: DatasetDetail; side: Si
           <Swatch side={side} /> <strong>{side.toUpperCase()}</strong> <code>{detail.dataset_id}</code>:{" "}
         </>
       )}
-      Teacher <strong>{teacherOf(detail)}</strong> on <strong>{String(detail.meta.track)}</strong>: {frames} frames from{" "}
+      Teacher <strong>{teacherOf(detail)}</strong> on <strong>{roadsOf(detail)}</strong>: {frames} frames from{" "}
       {episodes.length} episodes ({finished} finished). {formatShare(Number(detail.meta.straight_share))} of the frames steer
       nearly straight (|steer| &lt; 0.1).
     </p>
@@ -540,12 +546,14 @@ function endingWord(status: string): string {
 
 /** A dataset's episodes: where each drive started, how it ended (a chip) and how many frames it gave. */
 function EpisodesTable({ detail, caption, testId }: { detail: DatasetDetail; caption: string | null; testId: string }) {
+  const several = detail.tracks.length > 1;
   return (
     <table className="table ds-episodes" data-testid={testId}>
       {caption !== null && <caption>{caption}</caption>}
       <thead>
         <tr>
           <th scope="col">Episode</th>
+          {several && <th scope="col">Road</th>}
           <th scope="col">Start</th>
           <th scope="col">m along, m left</th>
           <th scope="col">Ends</th>
@@ -558,6 +566,7 @@ function EpisodesTable({ detail, caption, testId }: { detail: DatasetDetail; cap
         {episodesOf(detail).map((e) => (
           <tr key={e.index} data-testid={`${testId}-row`}>
             <td className="num">{e.index}</td>
+            {several && <td>{e.track ?? "?"}</td>}
             <td>{e.start_kind ?? "?"}</td>
             <td className="num">
               {e.start_s0_m === undefined ? "?" : formatNumber(e.start_s0_m)}, {e.start_lateral_m === undefined ? "?" : formatNumber(e.start_lateral_m)}
@@ -574,19 +583,20 @@ function EpisodesTable({ detail, caption, testId }: { detail: DatasetDetail; cap
 }
 
 /** Fetches one dataset's detail whenever `id` changes; null while loading or when `id` is null. */
-function useDataset(id: string | null, onError: (message: string) => void): DatasetDetail | null {
+function useDataset(id: string | null, road: string | null, onError: (message: string) => void): DatasetDetail | null {
   const [detail, setDetail] = useState<DatasetDetail | null>(null);
   useEffect(() => {
     if (id === null) return;
     let live = true;
-    fetchDataset(id)
+    fetchDataset(id, road)
       .then((d) => live && setDetail(d))
       .catch((e: Error) => live && onError(e.message));
     return () => {
       live = false;
     };
-  }, [id, onError]);
-  return detail !== null && detail.dataset_id === id ? detail : null;
+  }, [id, road, onError]);
+  // `road` null: the server's first road; otherwise only the answer for that road counts
+  return detail !== null && detail.dataset_id === id && (road === null || detail.map_track === road) ? detail : null;
 }
 
 const COLOUR_LABEL: Record<ColourBy, string> = { steer: "Steer", throttle: "Throttle", dataset: "Dataset" };
@@ -604,6 +614,7 @@ export function DatasetView({ headerExtra }: { headerExtra?: ReactNode }) {
   const [list, setList] = useState<DatasetSummary[] | null>(null);
   const [datasetId, setDatasetId] = useState<string | null>(null);
   const [compareId, setCompareId] = useState<string | null>(null);
+  const [road, setRoad] = useState<string | null>(null); // the map's road; null: the dataset's first
   const [geometry, setGeometry] = useState<TrackGeometry | null>(null);
   const [colourBy, setColourBy] = useState<ColourBy>("steer");
   const [error, setError] = useState<string | null>(null);
@@ -621,20 +632,29 @@ export function DatasetView({ headerExtra }: { headerExtra?: ReactNode }) {
   useEffect(loadList, []);
   useEffect(() => setError(null), [datasetId, compareId]);
 
-  const shown = useDataset(datasetId, setError);
-  const shownB = useDataset(compareId, setError);
-  const trackName = shown ? String(shown.meta.track) : null;
-  const sameTrack = shownB !== null && String(shownB.meta.track) === trackName;
+  useEffect(() => setRoad(null), [datasetId]);
+  const shown = useDataset(datasetId, road, setError);
+  const trackName = shown ? shown.map_track : null;
+  // B is drawn on A's map road when B was recorded there too (limitation L5.1b)
+  const roadsB = list?.find((d) => d.dataset_id === compareId)?.tracks ?? [];
+  const roadB = trackName !== null && roadsB.includes(trackName) ? trackName : null;
+  const shownB = useDataset(compareId, roadB, setError);
+  const sameTrack = shownB !== null && shownB.map_track === trackName;
+  const sentGeometry = shown?.map_geometry ?? null;
   useEffect(() => {
     if (trackName === null) return;
+    if (sentGeometry !== null) {
+      setGeometry(sentGeometry);
+      return;
+    }
     let live = true;
-    fetchTrack(trackName)
+    fetchTrack(trackName) // a road the server could not find under tracks/: try the live track list
       .then((g) => live && setGeometry(g))
       .catch((e: Error) => live && setError(e.message));
     return () => {
       live = false;
     };
-  }, [trackName]);
+  }, [trackName, sentGeometry]);
   // Comparing on one track colours the map by dataset; without a second dataset that is not offered.
   useEffect(() => setColourBy((c) => (sameTrack ? "dataset" : c === "dataset" ? "steer" : c)), [sameTrack]);
 
@@ -707,6 +727,18 @@ export function DatasetView({ headerExtra }: { headerExtra?: ReactNode }) {
                   ))}
               </select>
             </label>
+            {shown && shown.tracks.length > 1 && (
+              <label className="picker">
+                <span>Road </span>
+                <select data-testid="dataset-road" value={shown.map_track} onChange={(e) => setRoad(e.target.value)}>
+                  {shown.tracks.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             {shown && <Chip kind="plain">{teacherOf(shown)}</Chip>}
             <Button testId="dataset-refresh" icon="reset" variant="ghost" onClick={loadList}>
               Refresh list
@@ -735,7 +767,11 @@ export function DatasetView({ headerExtra }: { headerExtra?: ReactNode }) {
                 value={formatShare(Number(shown.meta.straight_share))}
                 note={andB(formatShare(Number(shownB?.meta.straight_share))) ?? "of the frames: |steer| < 0.1"}
               />
-              <Stat label="Track" value={String(shown.meta.track)} note={andB(String(shownB?.meta.track)) ?? `teacher ${teacherOf(shown)}`} />
+              <Stat
+                label={shown.tracks.length > 1 ? "Roads" : "Track"}
+                value={roadsOf(shown)}
+                note={andB(shownB ? roadsOf(shownB) : "") ?? `teacher ${teacherOf(shown)}`}
+              />
             </div>
           )}
         </section>
@@ -792,7 +828,7 @@ export function DatasetView({ headerExtra }: { headerExtra?: ReactNode }) {
             <div className="panel span-7">
               {shownB && !sameTrack && (
                 <p className="dash-hint" data-testid="dataset-map-other-track">
-                  B was recorded on {String(shownB.meta.track)}, so the map shows A only.
+                  B was not recorded on {trackName}, so the map shows A only.
                 </p>
               )}
               <TrackMap

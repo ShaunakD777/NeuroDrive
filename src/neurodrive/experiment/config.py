@@ -115,8 +115,9 @@ from neurodrive.core.nn.spec import NetworkSpec
 from neurodrive.core.optim import OPTIMIZERS
 from neurodrive.core.rng import make_rng
 from neurodrive.env.car import ACTION_SIZE
+from neurodrive.env.experts import EXPERTS
 from neurodrive.env.feedback import REWARD_V1, RewardParams
-from neurodrive.env.sensors import OBSERVATION_SIZE
+from neurodrive.env.sensors import OBSERVATION_NAMES, OBSERVATION_SIZE
 from neurodrive.env.track import Track
 from neurodrive.experiment.exam import DEFAULT_TRACKS_DIR, EXAM_V1, TRAINING_TRACK
 from neurodrive.learn.evolution.es import SHAPINGS, ESSettings
@@ -313,12 +314,19 @@ class ToyRunConfig(_Section):
 
 
 class DrivingNetworkSection(NetworkSection):
-    """A network that drives: 7 observation inputs first, 2 outputs (steer, throttle) last."""
+    """A network that drives: 7 observation inputs first, 2 outputs (steer, throttle) last.
+
+    ``blind_inputs`` (limitation L2.1, ADR-111): observation names, such as ``heading_error``,
+    the network must not see. Their weights into the first layer start at 0 and stay 0, so the
+    trained network is an ordinary network file whose output cannot depend on them. Empty (the
+    default) means every input is seen, and is not written into a run's stored config.
+    """
 
     layer_sizes: list[Annotated[StrictInt, Field(ge=1)]] = Field(
         default_factory=lambda: list(NetworkSpec().layer_sizes), min_length=2
     )
     output_activation: str = "tanh"
+    blind_inputs: list[str] = Field(default_factory=list)
 
     @field_validator("layer_sizes")
     @classmethod
@@ -330,6 +338,32 @@ class DrivingNetworkSection(NetworkSection):
             )
         return v
 
+    @field_validator("blind_inputs")
+    @classmethod
+    def _blind(cls, v: list[str]) -> list[str]:
+        for name in v:
+            _one_of(name, OBSERVATION_NAMES, "observation input")
+        if len(set(v)) != len(v):
+            raise ValueError(f"an input is named twice in {v}")
+        if len(v) >= OBSERVATION_SIZE:
+            raise ValueError("a network blind to every input could not see anything")
+        return v
+
+    @property
+    def blind_indices(self) -> tuple[int, ...]:
+        """The blind inputs as observation indices, counted from 0 (heading_error is 6)."""
+        return tuple(sorted(OBSERVATION_NAMES.index(n) for n in self.blind_inputs))
+
+
+def _no_blind_inputs(network: DrivingNetworkSection, method: str) -> None:
+    """Refuse ``network.blind_inputs`` for a method whose learner does not keep the weights at 0
+    (random search, ES: ADR-111)."""
+    if network.blind_inputs:
+        raise ValueError(
+            f"network.blind_inputs is not supported by {method}; imitation, DAgger, the GA, "
+            "REINFORCE, the actor-critic and PPO support it"
+        )
+
 
 class SearchSection(_Section):
     """Random search: how many fresh networks one unit draws and scores."""
@@ -339,18 +373,58 @@ class SearchSection(_Section):
 
 @cache
 def _track_split(name: str) -> str:
-    """The split (train / heldout) of the track file ``name``; ValueError if there is none."""
+    """The split (train / validation / heldout) of the track file ``name`` under ``tracks/``
+    (``train_loop_01``, ``training/train_gentle_01``); ValueError if there is none."""
     path = DEFAULT_TRACKS_DIR / f"{name}.json"
     if not path.is_file():
         raise ValueError(f"no track {name!r} in tracks/")
     return Track.from_json(path).split
 
 
+ROAD_NAME = r"^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$"  # a track file under tracks/, without .json
+
+
+def _training_road(name: str, who: str) -> str:
+    """``name`` if its split is ``train``; ValueError otherwise (EXPERIMENT_PROTOCOL rule 7)."""
+    split = _track_split(name)
+    if split != "train":
+        kind = "a validation road" if split == "validation" else "a held-out track"
+        raise ValueError(
+            f"{name!r} is {kind}; {who} may only use training tracks (EXPERIMENT_PROTOCOL rule 7)"
+        )
+    return name
+
+
+def _one_road_or_several(
+    section: "FitnessSection | EnvironmentSection | DaggerSection", most: int, what: str
+) -> None:
+    """``track`` (one road) or ``tracks`` (one or more, at most ``most``), never both (L5.1a,
+    ADR-106). With ``tracks`` given, ``track`` becomes None."""
+    if section.tracks is None:
+        if section.track is None:
+            raise ValueError("give a training track: track, or a list tracks")
+        return
+    if section.track is not None and "track" in section.model_fields_set:
+        raise ValueError("give either track (one road) or tracks (a list), not both")
+    section.track = None
+    if len(set(section.tracks)) != len(section.tracks):
+        raise ValueError("tracks names a road twice")
+    if len(section.tracks) > most:
+        raise ValueError(
+            f"{len(section.tracks)} roads but only {most} {what}: every road needs at least one"
+        )
+
+
 class FitnessSection(_Section):
     """Where fitness is measured: a training track and the starts (the exam's layout by default),
-    and its formula (task 7.9: time_bonus, the default, finish_bonus or progress)."""
+    and its formula (task 7.9: time_bonus, the default, finish_bonus or progress).
 
-    track: str = TRAINING_TRACK
+    ``tracks`` (limitation L5.1a, ADR-106) lists several training roads instead of the one
+    ``track``: start k is then driven on road k mod K, so a network still drives each start once.
+    """
+
+    track: str | None = TRAINING_TRACK
+    tracks: list[Annotated[str, Field(pattern=ROAD_NAME)]] | None = Field(None, min_length=1)
     start_fractions: list[Annotated[float, Field(ge=0.0, lt=1.0)]] = Field(
         default_factory=lambda: list(EXAM_V1.start_fractions), min_length=1
     )
@@ -367,13 +441,24 @@ class FitnessSection(_Section):
 
     @field_validator("track")
     @classmethod
-    def _training_track(cls, v: str) -> str:
-        if _track_split(v) != "train":
-            raise ValueError(
-                f"{v!r} is a held-out track; fitness may only use training tracks "
-                "(EXPERIMENT_PROTOCOL rule 7)"
-            )
-        return v
+    def _training_track(cls, v: str | None) -> str | None:
+        return None if v is None else _training_road(v, "fitness")
+
+    @field_validator("tracks")
+    @classmethod
+    def _training_tracks(cls, v: list[str] | None) -> list[str] | None:
+        return None if v is None else [_training_road(name, "fitness") for name in v]
+
+    @model_validator(mode="after")
+    def _roads(self) -> "FitnessSection":
+        starts = len(self.start_fractions) * len(self.lateral_offsets)
+        _one_road_or_several(self, starts, "evaluation starts")
+        return self
+
+    @property
+    def roads(self) -> list[str]:
+        """The training roads, in order: ``tracks``, or the one ``track``."""
+        return list(self.tracks) if self.tracks is not None else [str(self.track)]
 
 
 class BudgetSection(_Section):
@@ -401,6 +486,11 @@ class RandomSearchRunConfig(_Section):
     fitness: FitnessSection = Field(default_factory=FitnessSection)
     budget: BudgetSection
     exams: bool = True
+
+    @model_validator(mode="after")
+    def _sees_everything(self) -> "RandomSearchRunConfig":
+        _no_blind_inputs(self.network, "random search")
+        return self
 
 
 _BREEDING = BreedingSettings()  # the GA's defaults live in learn/evolution/ga.py
@@ -511,6 +601,11 @@ class ESRunConfig(_Section):
     fitness: FitnessSection = Field(default_factory=FitnessSection)
     budget: BudgetSection
     exams: bool = True
+
+    @model_validator(mode="after")
+    def _sees_everything(self) -> "ESRunConfig":
+        _no_blind_inputs(self.network, "ES")
+        return self
 
 
 _NEAT = NeatSettings()  # NEAT's defaults live in learn/evolution/neat/
@@ -660,24 +755,48 @@ class DaggerSection(_Section):
     """DAgger: how many rounds (the run's units), where the network drives when collecting
     (a training track, R fresh random starts per round, moved sideways by up to
     ±``start_lateral_m`` and turned by up to ±``start_heading_rad``) and each drive's goal in
-    laps. The start ranges came with the task 6.6 follow-up (ADR-050)."""
+    laps. The start ranges came with the task 6.6 follow-up (ADR-050).
+
+    ``tracks`` (limitation L5.1b, ADR-108) lists several training roads instead of the one
+    ``track``: collection car c then drives road c mod K, so at most R roads.
+
+    ``expert`` (limitation L5.3, ADR-112) says which scripted expert labels the collected
+    states: the first one on the ``centre`` line (the default), or a ``racing`` expert. It should
+    be the one that recorded ``data.dataset``, or the two would teach different lines."""
 
     rounds: Annotated[StrictInt, Field(ge=1)]
-    track: str = TRAINING_TRACK
+    track: str | None = TRAINING_TRACK
+    tracks: list[Annotated[str, Field(pattern=ROAD_NAME)]] | None = Field(None, min_length=1)
     random_starts: Annotated[StrictInt, Field(ge=1)] = 10
     target_laps: Annotated[StrictInt, Field(ge=1)] = 2
     start_lateral_m: float = Field(RANDOM_START_LATERAL, ge=0.0, le=4.5)
     start_heading_rad: float = Field(RANDOM_START_HEADING, ge=0.0, le=math.pi / 4)
+    expert: Literal["centre", "racing", "racing_full"] = "centre"
 
     @field_validator("track")
     @classmethod
-    def _training_track(cls, v: str) -> str:
-        if _track_split(v) != "train":
+    def _training_track(cls, v: str | None) -> str | None:
+        if v is not None and _track_split(v) != "train":
             raise ValueError(
                 f"{v!r} is a held-out track; DAgger may only drive training tracks "
                 "(EXPERIMENT_PROTOCOL rule 7)"
             )
         return v
+
+    @field_validator("tracks")
+    @classmethod
+    def _training_tracks(cls, v: list[str] | None) -> list[str] | None:
+        return None if v is None else [_training_road(name, "DAgger") for name in v]
+
+    @model_validator(mode="after")
+    def _roads(self) -> "DaggerSection":
+        _one_road_or_several(self, self.random_starts, "random starts")
+        return self
+
+    @property
+    def roads(self) -> list[str]:
+        """The collection roads, in order: ``tracks``, or the one ``track``."""
+        return list(self.tracks) if self.tracks is not None else [str(self.track)]
 
 
 class DaggerRunConfig(_Section):
@@ -706,9 +825,13 @@ RL_CARS = 20  # cars per rollout, as in the 10.5-10.7 checks (ADR-085, D4A)
 class EnvironmentSection(_Section):
     """Where an RL policy drives: N cars on a training track, each episode ``target_laps`` laps,
     from random starts moved sideways by up to ``start_lateral`` m and turned by up to
-    ``start_heading`` rad (DAgger's recipe, ADR-044), at rest."""
+    ``start_heading`` rad (DAgger's recipe, ADR-044), at rest.
 
-    track: str = TRAINING_TRACK
+    ``tracks`` (limitation L5.1a, ADR-106) lists several training roads instead of the one
+    ``track``: car i then drives road i mod K."""
+
+    track: str | None = TRAINING_TRACK
+    tracks: list[Annotated[str, Field(pattern=ROAD_NAME)]] | None = Field(None, min_length=1)
     cars: Annotated[StrictInt, Field(ge=1)] = RL_CARS
     target_laps: Annotated[StrictInt, Field(ge=1)] = 2
     start_lateral: Annotated[float, Field(ge=0.0, lt=2.5)] = TRACK_START_LATERAL
@@ -716,13 +839,23 @@ class EnvironmentSection(_Section):
 
     @field_validator("track")
     @classmethod
-    def _training_track(cls, v: str) -> str:
-        if _track_split(v) != "train":
-            raise ValueError(
-                f"{v!r} is a held-out track; reinforcement learning may only drive training "
-                "tracks (EXPERIMENT_PROTOCOL rule 7)"
-            )
-        return v
+    def _training_track(cls, v: str | None) -> str | None:
+        return None if v is None else _training_road(v, "reinforcement learning")
+
+    @field_validator("tracks")
+    @classmethod
+    def _training_tracks(cls, v: list[str] | None) -> list[str] | None:
+        return None if v is None else [_training_road(n, "reinforcement learning") for n in v]
+
+    @model_validator(mode="after")
+    def _roads(self) -> "EnvironmentSection":
+        _one_road_or_several(self, self.cars, "cars")
+        return self
+
+    @property
+    def roads(self) -> list[str]:
+        """The training roads, in order: ``tracks``, or the one ``track``."""
+        return list(self.tracks) if self.tracks is not None else [str(self.track)]
 
 
 class RewardSection(_Section):
@@ -1041,11 +1174,24 @@ def resolved(config: RunConfig) -> dict[str, Any]:
     """The config as plain data with every default written out (what a run folder stores).
 
     The exceptions: an optimizer section's ``lr_half_life`` and ``weight_decay`` are written
-    only when they are switched on (``DECAY_DEFAULTS``, ADR-103), and a toy config's
-    ``training.val_split`` only when it is ``balanced`` (ADR-104), so a run without them stores
-    the same config as before they existed.
+    only when they are switched on (``DECAY_DEFAULTS``, ADR-103), a toy config's
+    ``training.val_split`` only when it is ``balanced`` (ADR-104), and ``fitness.tracks``,
+    ``environment.tracks`` or ``dagger.tracks`` only when a list of roads is given (ADR-106,
+    ADR-108), ``network.blind_inputs`` only when it names an input (ADR-111), and
+    ``dagger.expert`` only when a racing expert labels (ADR-112), so a run without them stores the
+    same config as before they existed.
     """
     data = _drop_decay_defaults(config.model_dump(mode="json"))
+    network = data.get("network")
+    if isinstance(network, dict) and network.get("blind_inputs", 0) == []:
+        del network["blind_inputs"]
+    for name in ("fitness", "environment", "dagger"):  # one road: stored as before (ADR-106)
+        section = data.get(name)
+        if isinstance(section, dict) and section.get("tracks", 0) is None:
+            del section["tracks"]
+    dagger = data.get("dagger")
+    if isinstance(dagger, dict) and dagger.get("expert") == "centre":
+        del dagger["expert"]
     training = data.get("training") if data.get("method") == "toy" else None
     if isinstance(training, dict) and training.get("val_split") == "random":
         del training["val_split"]
@@ -1133,6 +1279,7 @@ def to_ga_settings(config: GARunConfig) -> GASettings:
         lateral_offsets=tuple(config.fitness.lateral_offsets),
         target_laps=config.fitness.target_laps,
         fitness_formula=config.fitness.formula,
+        blind_inputs=net.blind_indices,
         breeding=BreedingSettings(
             elite=config.population.elite,
             selection=sel.method,
@@ -1197,6 +1344,7 @@ def _actor_settings(config: RLRunConfig) -> dict[str, Any]:
         "optimizer": name,
         "learning_rate": rate,
         "optimizer_settings": settings,
+        "blind_inputs": net.blind_indices,
     }
 
 
@@ -1285,11 +1433,17 @@ def to_imitation_settings(config: ImitationRunConfig) -> ImitationSettings:
         learning_rate=opt.learning_rate,
         optimizer_settings=settings,
         val_fraction=config.data.val_fraction,
+        blind_inputs=net.blind_indices,
     )
 
 
+# dagger.expert -> the expert's name in env/experts.py: EXPERTS
+_LABELLERS = {"centre": "expert", "racing": "racing_expert", "racing_full": "racing_expert_full"}
+
+
 def to_dagger_settings(config: DaggerRunConfig) -> DaggerSettings:
-    """The learner's ``DaggerSettings`` for this config (the expert labels with its defaults)."""
+    """The learner's ``DaggerSettings`` for this config (the chosen expert labels with its own
+    settings)."""
     net, opt = config.network, config.optimizer
     settings = optimizer_settings(opt)
     return DaggerSettings(
@@ -1306,12 +1460,14 @@ def to_dagger_settings(config: DaggerRunConfig) -> DaggerSettings:
             learning_rate=opt.learning_rate,
             optimizer_settings=settings,
             val_fraction=config.data.val_fraction,
+            blind_inputs=net.blind_indices,
         ),
         epochs_per_round=config.training.epochs_per_round,
         random_starts=config.dagger.random_starts,
         target_laps=config.dagger.target_laps,
         start_lateral_m=config.dagger.start_lateral_m,
         start_heading_rad=config.dagger.start_heading_rad,
+        expert=EXPERTS[_LABELLERS[config.dagger.expert]],
     )
 
 

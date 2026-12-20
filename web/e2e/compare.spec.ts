@@ -33,8 +33,7 @@ async function openCompare(page: Page) {
   await page.goto("/#/experiment");
   await page.getByTestId("experiment-tab-compare").click();
   await expect(page.getByTestId("compare")).toBeVisible();
-  // The list arrives after one request (about 0.05 s), but the first page of each parallel test
-  // worker can wait several seconds for the dev server to compile changed modules.
+  // The list arrives after one request (about 0.05 s), or later while the server is busy.
   await expect(page.getByTestId("runlist-group").first()).toBeVisible({ timeout: 15_000 });
 }
 

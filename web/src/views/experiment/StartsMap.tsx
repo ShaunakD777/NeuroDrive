@@ -76,7 +76,7 @@ export function StartsMap({
           hs !== null && (
             <ChartHover x={x(units[hover.g])} y={box.top} width={box.width} testId="evolution-starts-hover">
               <div className="cmp-hover-title">
-                generation {units[hover.g]}, {startLabel(hover.s, names?.start_fraction[hover.s], names?.start_lateral_m[hover.s])}
+                generation {units[hover.g]}, {startLabel(hover.s, names?.start_fraction[hover.s], names?.start_lateral_m[hover.s], names?.start_roads?.[hover.s] ?? null)}
               </div>
               <div>
                 {Math.round(hs * view.population)} of {view.population} finish ({Math.round(hs * 100)} %)
