@@ -42,7 +42,7 @@ Three project commands carry this out (`.claude/commands/`):
 | 3 Backpropagation | 4 | 0 | ✅ 4 · tag `limitations-phase-3` |
 | 4 Optimisers | 7 | 1 | ✅ 7 · tag `limitations-phase-4` |
 | 5 Exam and training tools | 12 | 4 | ✅ 11 · ◑ 1 (L5.6) · also cleared here: Phase 2's L2.1, Phase 1's L1.8 · tag `limitations-phase-5` |
-| 6 Imitation | 10 | 4 | ✅ 2 · ☐ 8 |
+| 6 Imitation | 10 | 4 | ✅ 3 · ☐ 7 |
 | 7 Genetic algorithm | 8 | 2 | ☐ |
 | 8 Imitation vs evolution | 3 | 1 | ☐ |
 | 9 Advanced evolution | 7 | 1 | ☐ |
@@ -160,7 +160,7 @@ Proposed studies: S5e (what the teacher shows) and S5f (when to stop, and DAgger
 | L6.6 | Another person, or a smoother session, as the human teacher | One person, one sitting, one keyboard | 6.7, S5c, FINAL | Medium | M | ☐ | **Needs you or a friend to drive** |
 | L6.7 | Let the expert relabel your own drives | Only the same starting points were matched, not your own states | 6.7, S5c | Medium | S | ☐ | |
 | L6.8 | Keep the database right after a DAgger run | Its last update is written after the database copy, so the row goes stale | 7.9, 8.3, 8.4, 12.1 | Low | S | ✅ | 2026-12-20: cleared. `save_dagger_dataset` copies the run into the database once more after it has written the dataset's name into `meta.json`, as `nd exam` does; every path to a DAgger run goes through it (the three commands and the study scripts). Proof: the new checks failed on the old code for train, sweep and resume and pass now, and fail again when the copy is made before the name is written; from the command line, a trained run, a 3-seed sweep and a run killed after round 4 and resumed to round 12 each pass `nd db check` without a rebuild; about 0.04 s per 10-round run; suite 3,473 passed, 1 skipped. Commit `limitation L6.8: ...` |
-| L6.9 | Browser test for an imitation run; let the app use other dataset folders | No browser test covers one, so on CI the tour's stops 7 and 8 find no run; app launches always use `data/demos/` | 6.3, 12.4 | Low | S | ☐ | |
+| L6.9 | Browser test for an imitation run; let the app use other dataset folders | No browser test covers one, so on CI the tour's stops 7 and 8 find no run; app launches always use `data/demos/` | 6.3, 12.4 | Low | S | ✅ | 2026-12-20: cleared. Runs and sweeps started from the app get the server's datasets folder (`Launcher`, `nd train --datasets-dir`), and a DAgger run saves its collected frames there. The browser tests train a 3-epoch clone and a 2-round DAgger run once (tag `e2e`, about 1 min), tour stops 7 and 8 must find them, and a new test replays the clone's epochs and drives it as its exam card says. Proof: a clone, a sweep and a DAgger run launched on a dataset that exists only in the server's folder learn from it (the test fails on the old code and with two planted bugs); on a fresh clone of the project without runs the tour and Timeline tests pass 8 of 8, and the tour test fails at stop 7 when the two runs are taken away. The row's "on CI" meant any fresh copy: CI runs no browser tests, and stays so (D11 A). Suites: 3,475 passed, 1 skipped; Vitest 409; Playwright 122. Commit `limitation L6.9: ...` |
 
 ### Phase 7 — Genetic algorithm
 

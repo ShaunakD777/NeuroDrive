@@ -24,6 +24,11 @@ sweep ends with the run that was stopped.
 counts, are still there. Whether a run marked "running" really is running comes from the process
 its ``meta.json`` names (``experiment/process.py``): a run killed from outside is recognised
 wherever it was started.
+
+**The datasets folder** (limitation L6.9). The training process is a program of its own and knows
+only what its command says, so the launcher adds ``--datasets-dir`` with the folder this server
+shows: an imitation or DAgger run learns from the datasets the page lists, and DAgger saves the
+frames it collected among them.
 """
 
 import asyncio
@@ -139,9 +144,19 @@ def _read_launch_log(path: Path) -> list[_Launch]:
     return found
 
 
+def _path_from(folder: Path, start: Path) -> str:
+    """``folder`` as a path relative to ``start``, with forward slashes: ``data/demos`` seen from
+    the repository. The full path if there is no relative one (another drive on Windows)."""
+    try:
+        return Path(os.path.relpath(folder, start)).as_posix()
+    except ValueError:
+        return folder.as_posix()
+
+
 class Launcher:
     """Starts ``nd train`` and ``nd sweep`` processes for configs in ``configs_dir``, writing into
-    ``runs_dir``, and remembers the launches of earlier servers on the same folder.
+    ``runs_dir``, and remembers the launches of earlier servers on the same folder. The processes
+    look for demonstrations in ``datasets_dir`` (None: the default of ``nd train``).
 
     Thread-safe: launches arrive from the server's worker threads while the watcher asks for
     exit codes from the event loop.
@@ -153,9 +168,16 @@ class Launcher:
         configs_dir: Path,
         max_active: int = MAX_ACTIVE_RUNS,
         launch_timeout_s: float = LAUNCH_TIMEOUT_S,
+        datasets_dir: Path | None = None,
     ) -> None:
         # Absolute, because the training process runs in another working folder.
         self.runs_dir, self.configs_dir = Path(runs_dir).resolve(), Path(configs_dir).resolve()
+        # What the process is told: the way from its working folder, the runs folder's parent.
+        self.datasets_arg = (
+            None
+            if datasets_dir is None
+            else _path_from(Path(datasets_dir).resolve(), self.runs_dir.parent)
+        )
         self.max_active, self.launch_timeout_s = max_active, launch_timeout_s
         self._lock = threading.Lock()
         self._launches: list[_Launch] = []
@@ -245,8 +267,11 @@ class Launcher:
             if value is not None:
                 argv += [f"--{name}", str(value)]
         # Run in the runs folder's parent and name the folder alone, so the process prints
-        # "run folder: runs/<id>" and no absolute path (with a user name) reaches the log.
+        # "run folder: runs/<id>" and no absolute path (with a user name) reaches the log. The
+        # datasets folder is named from there too.
         argv += ["--runs-dir", self.runs_dir.name]
+        if self.datasets_arg is not None:
+            argv += ["--datasets-dir", self.datasets_arg]
         env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONUTF8": "1"}
         with self._lock:
             if self._active() >= self.max_active:

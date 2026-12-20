@@ -749,7 +749,9 @@ REST (`/api/...`):
   (`0-4`, `0,2,7`; `seed` then null) starts a sweep and `run_id` is its first run's; stopping one
   run of a sweep ends the sweep. *Since api v1.17 (task 6.3, ADR-047):*
   `method` may also be `imitation` (`length_field` `epochs`, `task` null); a launched imitation run
-  finds its dataset in the default `<repo>/data/demos`. *Since api v1.19 (task 6.6, ADR-049):*
+  finds its dataset in the default `<repo>/data/demos`; since limitation L6.9 in the datasets
+  folder the server itself uses (`nd serve --datasets-dir`), where a launched DAgger run also saves
+  its collected frames (no message changed). *Since api v1.19 (task 6.6, ADR-049):*
   `method` may also be `dagger` (`length_field` `units`: its rounds, `length` = `dagger.rounds`;
   the launch's `units` override sets the rounds). *Since api v1.21 (task 7.5, ADR-056):* `method`
   may also be `ga` (`length_field` `units`: its generations, `length` = `budget.units`).

@@ -4069,3 +4069,17 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   each time by a rebuild, because no test ever asked the database after a DAgger run.
 - Open question: a run killed in the moment between its end and the saving of its dataset counts as
   completed and cannot be resumed, so its collected frames are lost. Is that worth closing?
+
+### 2026-12-20 — Limitation L6.9 — Browser test for an imitation run; other dataset folders in the app
+- Concept: a process knows only what its command tells it. The server showed the datasets of one
+  folder and started runs that looked in another.
+- Key equation(s) in words: none. The folder is named as the way from the process's working folder:
+  runs in `work/runs`, datasets in `elsewhere/demos`, so the process is told `../elsewhere/demos`.
+- What we observed: before the fix, a launch on a dataset only the server's folder held ended with "no
+  dataset". Now the clone, the sweep and the DAgger run pin that very dataset by checksum. The tiny
+  test clone laps the training loop after one epoch, and its held-out finishes go 0, 50, 75 % over
+  its three epochs.
+- Surprise or difficulty: the tour test had always passed here, because this machine holds Study S7's
+  runs. Only a fresh copy of the project could show the gap, so the proof was run on one.
+- Open question: a run does not note which folder its dataset came from, so `nd resume` needs
+  `--datasets-dir` again. Should the run folder remember it?
