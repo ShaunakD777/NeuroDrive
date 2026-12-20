@@ -5,6 +5,7 @@ weight decay or a falling learning rate stop it? Run from the repository root:
     uv run python scripts/study_s5g.py --train --workers 11       # the 30 runs
     uv run python scripts/study_s5g.py --validate --workers 11    # their validation drives
     uv run python scripts/study_s5g.py --drive --workers 11       # test drives, then analyse
+    uv run python scripts/study_s5g.py --control --workers 11     # post hoc: swaps of good pairs
     uv run python scripts/study_s5g.py                            # only analyse
     uv run --with matplotlib python scripts/study_s5g.py --only-figures
 
@@ -22,6 +23,15 @@ drives had within 5 m of that place (``arrivals``).
 learning rate that halves every 2,500 steps. V_late is the mean validation score over the examined
 epochs 51-300; a gain is a remedy minus its twin of the same seed. Q is the 40 test roads' score
 of the network the validation rule picks. "Clear" is S11's ``contrast``.
+
+**Post hoc** (added after the results were seen). The control: does mixing two networks of a run
+that both finish every start give a driver that laps (``control_units``)? It showed that a late
+throttle fails with the early steering even when its network is healthy, so each output of L, and
+of those healthy networks, also drives with the scripted expert doing the other job
+(``beside_expert``): an output is broken if that driver does not lap, and the test counts only if
+POWER of the healthy networks from V_FROM on pass it. How fast E passes the places from which L's
+drives failed (``early_there``). And the remedies at equal
+loss: the twin read at the epochs whose validation loss is nearest the remedy's (``equal_loss``).
 
 Numbers go to docs/studies/S5g_results.json, pictures to docs/studies/figures/.
 """
@@ -84,6 +94,8 @@ BEFORE = 30  # steps: 1 s before a drive's end
 NEAR_M = 5.0  # the expert's frames within this many metres of a place count as "there"
 C2_AT_LEAST = 8  # seeds of 10, in each set
 BACK = (35, 25, 15, 5, 0)  # the failure: metres of road before L's end
+CONTROL_PAIRS = 5  # post hoc: healthy later epochs swapped with E, at most, per run
+POWER = 0.9  # post hoc: the share of healthy networks that must pass a test for it to count
 MIXES = ("early", "late", "late_steer", "late_throttle")
 
 
@@ -326,6 +338,152 @@ def load_swaps(runs_dir: Path) -> list[dict[str, Any]]:
     return out
 
 
+# ── post hoc: the swap of two good networks ─────────────────────────────────────────────────
+
+
+def control_units(training: dict[int, float], early: int) -> list[int]:
+    """Up to CONTROL_PAIRS epochs after ``early`` that also finish every start, evenly spaced from
+    the first to the last of them. Example: of 9 such epochs, the 1st, 3rd, 5th, 7th and 9th."""
+    healthy = [u for u in sorted(training) if u > early and training[u] >= 1.0]
+    if len(healthy) <= CONTROL_PAIRS:
+        return healthy
+    at = np.linspace(0, len(healthy) - 1, CONTROL_PAIRS).round().astype(int)
+    return [healthy[i] for i in at]
+
+
+class BesideExpert:
+    """One output from ``network`` (0 the steering, 1 the throttle), the other from the expert."""
+
+    def __init__(self, network: Network, output: int, expert: Any) -> None:
+        self.network, self.output, self.expert = MLPPolicy(network), output, expert
+
+    def act(self, observations: np.ndarray) -> np.ndarray:
+        action = np.array(self.expert.act(observations), dtype=float)
+        action[:, self.output] = self.network.act(observations)[:, self.output]
+        return action
+
+
+def beside_expert(network: Network) -> dict[str, int]:
+    """Starts finished on the loop with the expert doing the other job."""
+    out = {}
+    for output, name in enumerate(("steering", "throttle")):
+        part, _ = exam_track(
+            loop(), lambda w, o=output: BesideExpert(network, o, ScriptedExpert(w))
+        )
+        out[name] = sum(e["status"] == "finished" for e in part.episodes)
+    return out
+
+
+def early_there(network: Network, failed: list[dict[str, Any]]) -> list[float]:
+    """For each failed drive of L: the speed of E's drive from the same start, at its frame
+    nearest the same place along the loop, minus the expert's highest speed there (m/s)."""
+    _, rec = exam_track(loop(), lambda world: MLPPolicy(network))
+    steps, length, out = driven_steps(rec), loop().length, []
+    for f in failed:
+        car = f["start_index"]
+        n = int(steps[car])
+        at = loop().project(np.column_stack([rec.x[:n, car], rec.y[:n, car]]))
+        gap = np.abs(np.asarray(at.s) - f["s_m"]) % length
+        nearest = int(np.argmin(np.minimum(gap, length - gap)))
+        out.append(float(rec.v[nearest, car]) - f["expert_top_mps"])
+    return out
+
+
+def control_file(runs_dir: Path, run_id: str) -> Path:
+    return runs_dir / CACHE / "control" / f"{run_id}.json"
+
+
+def _control_job(job: tuple[str, str, int]) -> str:
+    """The swap test of one stored run's E with its healthy later epochs in L's place."""
+    folder, name, seed = job
+    store = RunStore.open(folder)
+    training, loss = history(store)
+    early, late = early_unit(training), late_unit(training, loss)
+    units = control_units(training, early)
+    networks = {u: store.load_checkpoint(u) for u in (early, *units)}
+    rows = [swap_row(store, early, u, networks) for u in units]
+    if not all(equal for _, equal in rows):
+        raise RuntimeError(f"{store.path.name}: an unmixed driver does not repeat its exam card")
+    made = {
+        "set": name,
+        "seed": seed,
+        "early_unit": early,
+        "pairs": [row | {"beside_expert": beside_expert(networks[row["unit"]])} for row, _ in rows],
+        "late_unit": late,
+        "late_finished": round(training[late] * 10),
+        "late_beside_expert": beside_expert(store.load_checkpoint(late)),
+        "early_excess_mps": early_there(networks[early], arrivals(store.load_checkpoint(late))),
+    }
+    path = control_file(store.path.parent, store.path.name)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(made, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    return store.path.name
+
+
+def control(runs_dir: Path, workers: int) -> None:
+    jobs = [
+        (str(path), name, seed)
+        for name, by in stored_runs(runs_dir).items()
+        for seed, path in by.items()
+    ]
+    s11b()._run(jobs, _control_job, workers, "stored runs, good pairs to swap")
+
+
+def control_summary(made: list[dict[str, Any]]) -> dict[str, Any]:
+    """How often each mix of two good networks laps: over all pairs, and apart for a second
+    network from before V_FROM and from there on."""
+
+    def count(pairs: list[dict[str, Any]]) -> dict[str, int]:
+        laps = {m: sum(p["finished"][m] > LAPS for p in pairs) for m in MIXES[2:]}
+        return {"pairs": len(pairs), **laps}
+
+    pairs = [p for m in made for p in m["pairs"]]
+    return {
+        "all": count(pairs),
+        "before_v_from": count([p for p in pairs if p["unit"] < V_FROM]),
+        "from_v_from": count([p for p in pairs if p["unit"] >= V_FROM]),
+        "per_run": [
+            {
+                **{k: m[k] for k in ("set", "seed", "early_unit")},
+                "pairs": [[p["unit"], *(p["finished"][x] for x in MIXES[2:])] for p in m["pairs"]],
+            }
+            for m in made
+        ],
+    }
+
+
+def expert_summary(made: list[dict[str, Any]]) -> dict[str, Any]:
+    """Which outputs of the healthy networks, and of every L that does not lap, lap beside the
+    expert; and whether each of the two tests has the power to count."""
+    names = ("steering", "throttle")
+    healthy = [p for m in made for p in m["pairs"]]
+    later = [p for p in healthy if p["unit"] >= V_FROM]
+
+    def count(drivers: list[dict[str, int]]) -> dict[str, int]:
+        return {"networks": len(drivers), **{n: sum(d[n] > LAPS for d in drivers) for n in names}}
+
+    good = count([p["beside_expert"] for p in later])
+    return {
+        "healthy": count([p["beside_expert"] for p in healthy]),
+        "healthy_from_v_from": good,
+        "counts": {n: good[n] >= POWER * good["networks"] for n in names},
+        "late": count([m["late_beside_expert"] for m in made if m["late_finished"] <= LAPS]),
+        "per_run": [
+            {k: m[k] for k in ("set", "seed", "late_unit", "late_finished", "late_beside_expert")}
+            for m in made
+        ],
+    }
+
+
+def load_controls(runs_dir: Path) -> list[dict[str, Any]]:
+    files = [
+        control_file(runs_dir, p.name) for by in stored_runs(runs_dir).values() for p in by.values()
+    ]
+    if not all(f.is_file() for f in files):
+        raise SystemExit("the swaps of good pairs are missing; run --control first")
+    return [json.loads(f.read_text(encoding="utf-8")) for f in files]
+
+
 def cause_row(made: dict[str, Any]) -> dict[str, Any]:
     """One seed's reading: the cause at L, the cause at every other late epoch that does not lap,
     and how its failed drives arrived (medians over them)."""
@@ -558,6 +716,7 @@ def read_run(
         "units": sorted(training),
         "V_of": list(v_of.values()),
         "T_of": [training[u] for u in sorted(training)],
+        "loss_of": [loss.get(u) for u in sorted(training)],
         "V_late": float(late_mean(v_of)),
         "V_best": max(v_of.values()),
         "V_last": v_of[last],
@@ -618,6 +777,38 @@ def gains_of(
             "Q_test_training_rule": gain(arm, "train"),
             "Q_circuits": script("study_s7").paired(*circuits, s11().BOOTSTRAP_SEED),
         }
+    return out
+
+
+def same_loss(remedy: dict[str, Any], twin: dict[str, Any]) -> dict[str, float]:
+    """Post hoc: V_late of a remedy beside its twin read, for each of those epochs, at the twin's
+    epoch with the nearest validation loss (ties: the earliest). Example: a remedy at loss 0.05 is
+    compared with the twin's epoch whose loss is 0.051, not with the twin's epoch 300 at 0.005."""
+    old = [(u, x, v) for u, x, v in zip(twin["units"], twin["loss_of"], twin["V_of"], strict=True)
+           if x is not None]  # fmt: skip
+    mine, theirs, epochs = [], [], []
+    for u, loss, v in zip(remedy["units"], remedy["loss_of"], remedy["V_of"], strict=True):
+        if u < V_FROM:
+            continue
+        epoch, _, v_twin = min(old, key=lambda o: (abs(o[1] - loss), o[0]))
+        mine.append(v)
+        theirs.append(v_twin)
+        epochs.append(epoch)
+    return {
+        "remedy": float(np.mean(mine)),
+        "twin": float(np.mean(theirs)),
+        "twin_epoch": float(np.median(epochs)),
+    }
+
+
+def equal_loss(rows: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
+    """Post hoc: every remedy minus its twin at equal loss, with a bootstrap interval over seeds."""
+    out = {}
+    for arm in ARMS:
+        seeds = [same_loss(r, t) for r, t in zip(rows[arm], rows["twin"], strict=True)]
+        values = [[s[k] for s in seeds] for k in ("remedy", "twin")]
+        gain = script("study_s7").paired(*values, s11().BOOTSTRAP_SEED)
+        out[arm] = {"gain": gain, "per_seed": seeds}
     return out
 
 
@@ -737,6 +928,7 @@ def analyse(runs_dir: Path) -> dict[str, Any]:
         "new_runs_ok": check_new(runs),
     }
     gains, band = gains_of(rows, tables), script("study_s7").band
+    controls = load_controls(runs_dir)
     single = ("V_late", "V_best", "V_last", "T_late", "val_loss_last", "weights_norm_last")
     picked = ("unit", "V", "Q_test", "Q_test_gentle", "Q_test_tight", "Q_circuits")
     names, seed = [c["cause"] for c in causes], pick_failure(rows["twin"])
@@ -775,6 +967,25 @@ def analyse(runs_dir: Path) -> dict[str, Any]:
         "failure": failure(
             runs_dir, next(m for m in swaps if (m["set"], m["seed"]) == ("S10", seed))
         ),
+        "post_hoc": {
+            "control": control_summary(controls),
+            "beside_expert": expert_summary(controls),
+            "early_at_the_same_places": {
+                "all": sum(len(m["early_excess_mps"]) for m in controls),
+                "too_fast": sum(x > 0 for m in controls for x in m["early_excess_mps"]),
+                "median_excess_mps": float(
+                    np.median([x for m in controls for x in m["early_excess_mps"]])
+                ),
+                "late_median_excess_mps": float(
+                    np.median([f["excess_mps"] for m in swaps for f in m["failed_drives"]])
+                ),
+                "per_run_share": [
+                    float(np.mean([x > 0 for x in m["early_excess_mps"]])) for m in controls
+                ],
+                "per_run_median": [float(np.median(m["early_excess_mps"])) for m in controls],
+            },
+            "equal_loss": equal_loss(rows),
+        },
         "per_run": [r for arm in rows for r in rows[arm]],
     }
 
@@ -810,6 +1021,17 @@ def print_results(made: dict[str, Any]) -> None:
             )
     for name, p in made["predictions"].items():
         print(f"  {name}: {'HOLDS' if p['holds'] else 'does not hold'}  {p}")
+    for when, c in made["post_hoc"]["control"].items():
+        if when != "per_run":
+            print(f"  post hoc, two good networks mixed, {when}: {c}")
+    beside = made["post_hoc"]["beside_expert"]
+    print(f"  post hoc, beside the expert: { {k: v for k, v in beside.items() if k != 'per_run'} }")
+    for m in beside["per_run"]:
+        print(f"    {m['set']} seed {m['seed']} L{m['late_unit']}: {m['late_beside_expert']}")
+    print(f"  post hoc, E at the same places: {made['post_hoc']['early_at_the_same_places']}")
+    for arm, e in made["post_hoc"]["equal_loss"].items():
+        epochs = [s["twin_epoch"] for s in e["per_seed"]]
+        print(f"  post hoc, {arm} at equal loss: {e['gain']}, twin epochs {epochs}")
     f = made["failure"]
     print(f"  failure: seed {f['seed']} start {f['start_index']} {f['drives']}")
 
@@ -903,6 +1125,7 @@ def main() -> None:
     parser.add_argument("--swap", action="store_true", help="make the swap test's drives")
     parser.add_argument("--train", action="store_true", help="make the missing runs")
     parser.add_argument("--validate", action="store_true", help="make the validation drives")
+    parser.add_argument("--control", action="store_true", help="post hoc: swap good networks")
     parser.add_argument("--drive", action="store_true", help="make the missing test drives")
     parser.add_argument("--drive-again", action="store_true", help="make every test drive again")
     parser.add_argument("--skip-analysis", action="store_true", help="stop after the steps asked")
@@ -919,6 +1142,8 @@ def main() -> None:
         return
     if args.swap:
         swap(runs_dir, args.workers)
+    if args.control:
+        control(runs_dir, args.workers)
     if args.train:
         train(runs_dir, args.workers)
     if args.validate:

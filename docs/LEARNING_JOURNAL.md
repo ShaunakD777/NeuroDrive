@@ -4098,3 +4098,19 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   because it came in further inside.
 - Open question: would waiting about 10 epochs be as good as validation roads? That number comes from
   these runs, so it needs its own fresh seeds.
+
+### 2026-12-20 — Limitation L6.4 — Why driving collapses while the loss falls
+- Concept: a swap test changes one part and keeps the rest, so it can find a cause. But a test must first
+  be tried on cases known to be good; otherwise nobody knows what failing it means.
+- Key equation(s) in words: late score of a run = the mean of its average progress on the validation roads
+  over epochs 51 to 300; gain of a remedy = its late score minus that of the same seed without it.
+- What we observed: of 19 collapsed networks, 11 lap again with the early throttle, 6 steer wrongly even
+  beside the expert's throttle, and 2 fail only as a pair. 81 % of the failed drives came faster than the
+  expert ever was there; the early network did so in 28 %. Weight decay 0.1 and a falling rate lift the
+  late score by 0.21 and 0.24; decay 1 stops the learning.
+- Surprise or difficulty: the planned swap blamed the late throttle in all 20 seeds, even in the one that
+  still laps. The control showed that 43 of 44 healthy late throttles fail the same swap. Beside the
+  expert's steering every late throttle laps. And the two remedies were no better than a run without
+  them read at the same loss: they mostly stop the training early.
+- Open question: would a clone that also sees the expert's corrections from beside the path keep driving
+  while its loss falls? Study S5e (L6.1b) can look at that.

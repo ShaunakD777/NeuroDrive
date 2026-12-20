@@ -171,3 +171,60 @@ def test_the_failure_is_the_largest_fall_of_v(study):
         {"seed": 22, "V_best": 1.0, "V_last": 0.5},
     ]
     assert study.pick_failure(rows) == 21
+
+
+# ── post hoc ────────────────────────────────────────────────────────────────────────────────
+
+
+def test_the_control_pairs_are_evenly_spaced_healthy_epochs(study):
+    healthy = {u: 1.0 for u in range(10, 19)}  # nine of them after E = 2
+    training = {0: 0.0, 1: 0.5, 2: 1.0, 5: 0.9, **healthy, 300: 0.0}
+    assert study.control_units(training, 2) == [10, 12, 14, 16, 18]
+    assert study.control_units({2: 1.0, 5: 1.0, 8: 0.9, 11: 1.0}, 2) == [5, 11]
+    assert study.control_units({2: 1.0, 5: 0.0}, 2) == []
+
+
+def test_the_control_counts_the_mixes_that_lap(study):
+    def pair(unit: int, steer: int, throttle: int) -> dict:
+        return {"unit": unit, "finished": {"late_steer": steer, "late_throttle": throttle}}
+
+    runs = [
+        {"set": "S10", "seed": 20, "early_unit": 2, "pairs": [pair(5, 10, 10), pair(60, 9, 0)]},
+        {"set": "S10", "seed": 21, "early_unit": 1, "pairs": [pair(90, 5, 6)]},
+    ]
+    made = study.control_summary(runs)
+    assert made["all"] == {"pairs": 3, "late_steer": 2, "late_throttle": 2}
+    assert made["from_v_from"] == {"pairs": 2, "late_steer": 1, "late_throttle": 1}
+    assert made["per_run"][0]["pairs"] == [[5, 10, 10], [60, 9, 0]]
+
+
+def test_one_output_beside_the_expert(study):
+    class Expert:
+        def act(self, seen):
+            return np.tile([0.5, -0.5], (len(seen), 1))
+
+    network, seen = always(0.1, 0.2), np.zeros((2, 7))
+    assert study.BesideExpert(network, 0, Expert()).act(seen)[1] == pytest.approx([0.1, -0.5])
+    assert study.BesideExpert(network, 1, Expert()).act(seen)[1] == pytest.approx([0.5, 0.2])
+
+
+def test_a_test_beside_the_expert_counts_only_if_healthy_networks_pass_it(study):
+    def pair(unit: int, steering: int, throttle: int) -> dict:
+        return {"unit": unit, "beside_expert": {"steering": steering, "throttle": throttle}}
+
+    late = {"late_unit": 300, "late_beside_expert": {"steering": 10, "throttle": 0}}
+    run = {"set": "S10", "seed": 20, "late_finished": 0, **late}
+    run["pairs"] = [pair(5, 0, 0)] + [pair(60 + i, 10, 10 if i < 8 else 0) for i in range(10)]
+    made = study.expert_summary([run, run | {"late_finished": 9}])
+    assert made["healthy_from_v_from"] == {"networks": 20, "steering": 20, "throttle": 16}
+    assert made["counts"] == {"steering": True, "throttle": False}  # 16 of 20 is below 0.9
+    assert made["late"] == {"networks": 1, "steering": 1, "throttle": 0}  # the one that laps is out
+
+
+def test_a_remedy_is_compared_with_its_twin_at_the_same_loss(study):
+    twin = {"units": [0, 20, 60, 300], "loss_of": [None, 0.06, 0.04, 0.005]}
+    twin["V_of"] = [0.0, 0.8, 0.5, 0.2]
+    remedy = {"units": [0, 20, 60, 300], "loss_of": [None, 0.07, 0.061, 0.052]}
+    remedy["V_of"] = [0.0, 0.9, 0.7, 0.6]
+    made = study.same_loss(remedy, twin)  # epochs 60 and 300, both nearest the twin's epoch 20
+    assert made == pytest.approx({"remedy": 0.65, "twin": 0.8, "twin_epoch": 20.0})
