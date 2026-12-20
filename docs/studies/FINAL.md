@@ -23,6 +23,10 @@ learned from:
 - a **reward after every step** ("a little for progress, a large penalty for crashing"): REINFORCE,
   the actor-critic and PPO.
 
+> **Note (2026-12-20):** points 2, 3 and 5 describe learners trained on one road and taught by one
+> expert. Later studies with ten training roads, faster experts and a better stopping rule change
+> parts of them: see the follow-up of 2026-12-20 below the table of studies.
+
 What the studies found:
 
 1. **The feedback decided which rule a network learned. The network's size and build hardly
@@ -121,6 +125,16 @@ configs and seeds and gave the same numbers, bit for bit ([REPRODUCIBILITY](REPR
 > **Follow-up (2026-12-18):** [Study S2d](S2d.md) refined the S2b answer above (limitations phase 3). Deep sigmoid networks are not stuck for good: with ten times the epochs every depth solves sine and XOR, but 20 to 120 times more slowly than tanh, and a larger learning rate cannot fix it, because the signal is lost in a ratio between layers. The design lesson, tanh for the driving networks, stays. S2b's table also held on 30 fresh seeds and at every width from 4 to 64; He starting weights did not make small ReLU networks better.
 
 > **Follow-up (2026-12-18):** [Study S3b](S3b.md) refined the S3 answer above (limitations phase 4). S3's ranking of the optimisers stands: RMSProp, given rates ten times smaller, still did not move up, and on a second, harder task (two spirals) plain gradient descent stayed last and Adam fastest. "Too large a rate spoils every run" is refined: a learning rate that halves at fixed intervals lets runs that only hovered around the minimum settle far lower, but steps so large that they pin hidden units at the start stay broken. Weight decay held S3's overfitting network's weights smaller and its validation loss lower, without finding a better fit than the best epoch of the plain run. After a classifier is right everywhere, a lower loss mostly means a more confident network, so loss rankings there compare confidence, not correctness.
+
+> **Follow-up (2026-12-20):** limitations phase 5 changed two answers above, because it removed the one training road and added other teachers.
+>
+> - **Several training roads change the order of the methods** ([S13](S13.md), the S11 and S12 answers above). Trained again on ten roads, eight of the nine methods drive unseen roads further, seven of them clearly, and most of all on tight roads. Plain imitation alone gets clearly worse: it falls behind PPO and NEAT, and DAgger has the highest median. "Imitation is best" holds for learners trained on one road. S12's robustness tests were not repeated with the new networks.
+> - **The teacher matters as much as the teaching** ([S5d](S5d.md)). Two faster experts that take a racing line teach imitation and DAgger clearly worse than the centreline expert does. The teacher results of this report are about that one expert.
+> - **The stopping rule picked too early** ([S11b](S11b.md)). Choosing on separate validation roads almost never ties, and its picks drive unseen roads further, for imitation most of all. The training rule's numbers in this report stay.
+> - **The heading input was not an unfair hint** ([S2e](S2e.md)). Without it, no tested method's score on unseen roads changes clearly, and imitation stays ahead of the GA and PPO on one training road.
+> - **Equal smoothness can hide a jittery driver** ([S11d](S11d.md)). A quarter of the pairs of networks that tie on smoothness differ at least twofold in how often they turn the wheel back.
+>
+> What stands is the main finding, that the feedback decides what is learned. It is sharper now: a label in the states the learner itself reaches is worth more than one in the teacher's own states.
 
 ## The scorecard: one set of networks, every test
 
@@ -417,7 +431,8 @@ the next stage never asks about.
 
 - **One training track.** Every learned network practised on `train_loop_01` alone. The generality
   results describe learners trained on one loop. Training on several roads could change the order of
-  the methods, and no study tested it.
+  the methods, and no study tested it. *(2026-12-20: [Study S13](S13.md) tested it, and the order
+  changed.)*
 - **Ten seeds at most**, and fewer networks for ES, REINFORCE and the actor-critic in S12. About 30
   comparisons carry S11's verdicts and about 20 carry S12's, so a narrow verdict could be luck.
 - **No tuning for generality.** Every method ran with one setting, chosen for the training loop or taken

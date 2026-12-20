@@ -4023,3 +4023,22 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   directly halved it.
 - Open question: the database is 2.5 times the size of the numbers it copies. Is the copy of every
   checkpoint's weights in it still worth its space?
+
+### 2026-12-20 — Limitations Phase 5 complete (tag `limitations-phase-5`)
+- What was cleared: ✅ 11 · ◑ 1 · ✗ 0 · ⏸ 0, and the deferred L2.1 and L1.8 ✅. Training, validation
+  and test roads and 23 real circuits; every method can train on several roads (ADR-105 to 108, 110);
+  a rule that chooses networks on validation roads (ADR-109); two faster experts (ADR-112); steering
+  reversals (ADR-113); whole drives kept and saved (ADR-114, 115); browser tests that do not fail by
+  chance (ADR-116); toy runs that resume, sweeps from the app, a clean-up command (ADR-117 to 119).
+  Five studies: S11b, S13, S2e, S5d, S11d.
+- What was learned: one training road was not a detail of the setup, it decided the result. On ten
+  roads scores and rewards teach a general way of driving, and imitation, first on one road, falls
+  behind PPO and NEAT. Labels in the states the student reaches (DAgger) are worth more than labels
+  in the teacher's own. A faster driver was a worse teacher. A selection score that everyone can
+  max out no longer selects.
+- Conclusions changed: "imitation drives new roads best" now holds for one training road and the
+  centreline expert only (dated notes in `FINAL.md`; the old text stays); S2a, S5c and S11 gained
+  dated follow-up lines. 9 of the 24 predictions failed and are reported.
+- Open questions: L5.6's 30 frames a second with all three views open (LV.4); why imitation gets
+  worse on ten roads; why a racing line is harder to copy; hybrids and robustness (S10, S12) on
+  several roads.
