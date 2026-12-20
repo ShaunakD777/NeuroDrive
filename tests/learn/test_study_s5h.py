@@ -96,3 +96,33 @@ def test_the_failure_is_the_mildest_start_of_the_largest_drop(study):
     assert study.pick_failure({3: 0.5, 5: 0.5}, rest, crashed, table)["seed"] == 3
     with pytest.raises(SystemExit, match="no start"):
         study.pick_failure({3: 0.5}, rest[:1], ~crashed[:1], table)
+
+
+def test_a_lessons_two_sides(study):
+    assert study.lesson_sides(np.array([0.2, -0.3, -0.2, 0.0])) == {"right": 0.25, "left": 0.5}
+
+
+def test_a_car_that_never_left_is_not_a_crash(study):
+    drive = {
+        "status": np.array(["finished", "crashed", "stalled", "timeout"]),
+        "progress_frac": np.array([2.0, 0.01, 0.01, 1.5]),
+    }
+    expert = {"status": np.array(["finished"] * 4), "progress_frac": np.full(4, 2.0)}
+    drives = {}
+    for road, speed in study.CONDITIONS:
+        drives["expert", road, speed] = expert
+        drives |= {(f"{kind}-s0", road, speed): drive for kind in study.KINDS}
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(study, "LESSONS", ())
+        made = study.post_hoc(drives, {kind: [0] for kind in study.KINDS})
+    assert made["endings"]["early"]["train_loop_01@0"] == {
+        "finished": 0.25,
+        "crashed": 0.25,
+        "never_left": 0.25,
+    }
+
+
+def test_the_lessons_throttle_to_each_side(study):
+    heading = np.array([0.02, 0.02, -0.02, 0.05, 0.0])
+    made = study.lesson_throttle(heading, np.array([1.0, 0.0, 0.8, -1.0, -1.0]))
+    assert made == {"turned_left": 0.5, "turned_right": 0.8}

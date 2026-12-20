@@ -4140,3 +4140,15 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Surprise or difficulty: on one road the clones clearly win. Their best networks appear in the first 20 epochs,
   inside DAgger's 30-epoch first round, where DAgger is never read.
 - Open question: would DAgger with short rounds also win on one road?
+
+### 2026-12-21 — Limitation L6.5 — Clones that start moving, and the +30° weakness
+- Concept: the mirror test. Change the road's side and keep the network; what stays on its side is the network's.
+- Key equation(s) in words: the network's part = half the sum of the gaps on the road and on its mirror image; the
+  road's part = half their difference.
+- What we observed: clones finish more starts when they are already moving (+0.131 at 15 m/s). Their usual failure is not
+  a crash but a car that stands and brakes for ever. Turned 30° left at rest, the one-road clone answers −0.56 on the
+  throttle and stays put in 89 % of the starts, on the mirror image too.
+- Surprise or difficulty: two. The prediction about speed was wrong in direction. And I had blamed the steering, which is
+  equally strong on both sides; the fault sits in the other output.
+- Open question: would a one-road lesson with its left-right throttle difference removed lose the weakness? That would
+  test the last link.

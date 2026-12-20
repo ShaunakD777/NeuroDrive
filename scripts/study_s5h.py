@@ -48,15 +48,20 @@ import numpy as np  # noqa: E402
 from neurodrive.env.episode import run_episode  # noqa: E402
 from neurodrive.env.experts import ScriptedExpert  # noqa: E402
 from neurodrive.env.policies import MLPPolicy  # noqa: E402
-from neurodrive.env.sensors import OBSERVATION_NAMES  # noqa: E402
+from neurodrive.env.sensors import OBSERVATION_NAMES, edge_grid, observe  # noqa: E402
 from neurodrive.env.track import Track  # noqa: E402
 from neurodrive.env.world import World, WorldConfig  # noqa: E402
 from neurodrive.experiment.exam import EXAM_V1, shifted_starts  # noqa: E402
 from neurodrive.experiment.metrics import episode_metrics  # noqa: E402
 from neurodrive.experiment.store import RunStore  # noqa: E402
+from neurodrive.learn.supervised.demos import DemoDataset  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 RESULTS_FILE = ROOT / "docs" / "studies" / "S5h_results.json"
+DATASETS_DIR = ROOT / "data" / "demos"
+LESSONS = ("20261104-084617-expert-default", "20261218-151336-expert-s13")  # one road; ten roads
+HEADING = OBSERVATION_NAMES.index("heading_error")
+NEVER_LEFT = 0.05  # of a lap: less than this without a crash is a car that hardly moved
 S5B_RESULTS = ROOT / "docs" / "studies" / "S5b_results.json"
 S5E_RESULTS = ROOT / "docs" / "studies" / "S5e_results.json"
 S13_RESULTS = ROOT / "docs" / "studies" / "S13_results.json"
@@ -417,6 +422,80 @@ def failure(
     }
 
 
+def lesson_sides(steer: np.ndarray) -> dict[str, float]:
+    """How much of a lesson steers to each side: the share of labels beyond +0.1 (right) and below
+    -0.1 (left). Example: labels 0.2, -0.3, -0.2, 0 give right 0.25 and left 0.50."""
+    return {"right": float(np.mean(steer > 0.1)), "left": float(np.mean(steer < -0.1))}
+
+
+def lesson_throttle(heading: np.ndarray, throttle: np.ndarray) -> dict[str, float]:
+    """The mean throttle label where the car points slightly off the road (|heading input| from
+    0.01 to 0.03, that is 1.8 to 5.4 degrees), to the left and to the right."""
+    return {
+        "turned_left": float(np.mean(throttle[(heading >= 0.01) & (heading < 0.03)])),
+        "turned_right": float(np.mean(throttle[(heading <= -0.01) & (heading > -0.03)])),
+    }
+
+
+def standing_starts(
+    drives: Drives, who: list[dict[str, Any]], table: dict[str, np.ndarray]
+) -> dict[str, Any]:
+    """From rest, by heading, the median over the seeds: the share of the recoverable starts that a
+    network never leaves, and its mean first throttle answer over all starts."""
+    theta, out = table["theta"], {}
+    for road in (LOOP, MIRROR):
+        track = Track.from_json(ROOT / "tracks" / f"{road}.json")
+        world, seen = World(track, WorldConfig.for_track(track, EXAM_V1.target_laps)), []
+        for delta, t in shifts():
+            s0, lateral, psi = shifted_starts(track.length, delta, np.radians(t))
+            world.reset(s0=s0, lateral=lateral, heading_offset=psi, speed=0.0)
+            seen.append(observe(world, edge_grid(track)))
+        ok = drives["expert", road, 0.0]["status"] == "finished"
+        for kind in KINDS:
+            still, throttle = [], []
+            for d in (d for d in who if d["kind"] == kind):
+                mine = drives[name_of(d), road, 0.0]
+                never = ~np.isin(mine["status"], ("finished", "crashed"))
+                never &= mine["progress_frac"] < NEVER_LEFT
+                still.append(by_heading(never, ok, theta))
+                first = policy_factory(d)(world).act(np.concatenate(seen))[:, 1]
+                throttle.append({t: float(np.mean(first[theta == float(t)])) for t in still[-1]})
+            out[f"{kind}@{road}"] = {
+                name: {t: float(np.median([r[t] for r in rows])) for t in rows[0]}
+                for name, rows in (("never_left", still), ("first_throttle", throttle))
+            }
+    return out
+
+
+def post_hoc(drives: Drives, seeds: dict[str, list[int]]) -> dict[str, Any]:
+    """Looked at after the results: how the recoverable starts that a network does not finish end
+    (``never_left``: not crashed and under NEVER_LEFT of a lap driven), the median over the seeds,
+    and to which side the two lessons steer."""
+    endings: dict[str, Any] = {}
+    for kind in KINDS:
+        endings[kind] = {}
+        for road, speed in CONDITIONS:
+            ok = drives["expert", road, speed]["status"] == "finished"
+            rows = []
+            for k in seeds[kind]:
+                d = {f: v[ok] for f, v in drives[f"{kind}-s{k}", road, speed].items() if f != "key"}
+                crashed, finished = d["status"] == "crashed", d["status"] == "finished"
+                still = ~crashed & ~finished & (d["progress_frac"] < NEVER_LEFT)
+                rows.append([np.mean(finished), np.mean(crashed), np.mean(still)])
+            mid = np.median(rows, axis=0).tolist()
+            endings[kind][f"{road}@{speed:g}"] = dict(
+                zip(("finished", "crashed", "never_left"), mid, strict=True)
+            )
+    lessons = {}
+    for name in LESSONS:
+        d = DemoDataset.load(DATASETS_DIR / name)
+        lessons[name] = lesson_sides(d.label[:, 0]) | {
+            "throttle": lesson_throttle(d.observation[:, HEADING], d.label[:, 1]),
+            "largest_heading_input": float(np.abs(d.observation[:, HEADING]).max()),
+        }
+    return {"endings": endings, "lessons": lessons}
+
+
 def analyse(runs_dir: Path) -> dict[str, Any]:
     """Every measure, the verdicts and the failure; writes the results file."""
     who, table = drivers(runs_dir), start_table()
@@ -476,6 +555,8 @@ def analyse(runs_dir: Path) -> dict[str, Any]:
         "gap_minus_early": against,
         "kinds": kinds,
         "failure": failure(runs_dir, drives, per, table),
+        "post_hoc": post_hoc(drives, seeds)
+        | {"standing_starts": standing_starts(drives, who, table)},
         "per_network": per,
     }
     text = json.dumps(result, indent=1, sort_keys=True, allow_nan=False)
@@ -504,6 +585,12 @@ def print_results(made: dict[str, Any]) -> None:
         print(f"            parts {k['gap_parts']}\n            first {k['first_answers']}")
     print(f"  gap minus early: {made['gap_minus_early']}")
     print(f"  failure: {made['failure']}")
+    for kind, by in made["post_hoc"]["endings"].items():
+        for at, e in by.items():
+            print(f"  endings {kind:9s} {at:23s} " + " ".join(f"{k} {v:.3f}" for k, v in e.items()))
+    print(f"  lessons: {made['post_hoc']['lessons']}")
+    for at, e in made["post_hoc"]["standing_starts"].items():
+        print(f"  standing {at}: {e}")
 
 
 # ── the figures ─────────────────────────────────────────────────────────────────────────────
