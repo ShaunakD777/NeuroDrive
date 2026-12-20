@@ -4129,3 +4129,14 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   is a car that stands in front of a bend and keeps braking for ever.
 - Open question: is it the rescue, or only the 380 different starting places? A lesson of short drives
   without any trouble would tell.
+
+### 2026-12-21 — Limitation L6.3 — Compare DAgger with cloning, round by round, at equal training
+- Concept: a fair control gives the rival everything except the one thing under test. Only then does the
+  difference belong to that thing.
+- Key equation(s) in words: gradient steps of a training = epochs × (training frames ÷ 256, rounded up), added up
+  over DAgger's rounds, because its data grows.
+- What we observed: on ten roads a clone with the same steps and no fewer labels still falls 0.19 short of DAgger, in
+  all ten seeds. The clones collapse after their first epochs; DAgger climbs to 1.00 and stays there.
+- Surprise or difficulty: on one road the clones clearly win. Their best networks appear in the first 20 epochs,
+  inside DAgger's 30-epoch first round, where DAgger is never read.
+- Open question: would DAgger with short rounds also win on one road?

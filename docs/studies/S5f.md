@@ -252,7 +252,21 @@ All under `runs/` (local, never committed), each with `"study": "S5f"` in `meta.
 
 ## Part 2 — Does DAgger beat cloning at equal training?
 
-*Status: predictions written 2026-12-20, before any run of this part.*
+*Status: done 2026-12-21. The predictions below are unchanged since their commit; the answer, the setup,
+the results, the failure analysis and the conclusion were added after the runs. Every number comes
+from [`S5f_results.json`](S5f_results.json), key `part2`, unless the text says otherwise.*
+
+### The answer in short
+
+- **On ten roads DAgger's lead is real.** A clone with as many gradient steps falls a median 0.300 short of it, a
+  clone with as many steps *and* at least as many labels 0.192. DAgger is ahead in all ten seeds both times (D1, D2
+  hold).
+- **So neither longer training nor more labels explains it.** What is left is whose states were labelled.
+- **On one road it is the other way round** (D3 does not hold): both clones are clearly ahead, by 0.181 and 0.246, in
+  all ten seeds. The clone with equal steps owes this to being read in its first 20 epochs. Read only where DAgger is
+  read, it is level with DAgger.
+- **More ordinary laps help a little.** The clone with six times the frames is a median 0.105 better than
+  the one without on ten roads (clear).
 
 ### Question and predictions
 
@@ -299,3 +313,123 @@ the clone's.
 **The failure to inspect** (rule fixed before the runs): on ten roads, the `labels` clone that lost the
 most Q against its DAgger run (ties: the lowest seed; if none lost, the clone with the lowest Q), replayed
 beside DAgger on the test road where it got least far, from its worst start there.
+
+### Setup
+
+- **Script:** `scripts/study_s5f_part2.py`, committed with the predictions (`cbe3248`) before the first run.
+- **Runs:** 40, all completed, 2026-12-20 to 2026-12-21 with 11 processes: about 15 minutes of training, 18 of
+  validation (1,003 checkpoints) and 21 of test drives (80 chosen networks), 56 minutes in all. The clones took no
+  Driving Exams.
+- **The larger datasets:** `20261220-182327-expert-s5f-labels-one` (259,734 frames) and
+  `20261220-182345-expert-s5f-labels-ten` (274,793). Every clone learned from at least 1.02 times as many frames as
+  its own DAgger run ended with.
+- **Checks before any new number was read:** all 20 DAgger runs gave their published pick, V and Q again. All 40
+  clones start from their DAgger run's network. The equal-steps clone at epoch 30 equals DAgger's round 1 byte for
+  byte in all 20 pairs: up to there they are the same training.
+- **How well the steps match:** the last epochs differ from DAgger's total by less than one epoch. Single rounds are off
+  by at most 11 % (round 1 of the large one-road clones, which have 5 epochs there).
+
+### Results
+
+Medians over the ten seeds:
+
+| Trained on | Driver | Picked at | Gradient steps in all | Training frames | **Q, 40 test roads** | Q gentle | Q tight | Q, 23 circuits |
+|---|---|---|---|---|---|---|---|---|
+| ten roads | **DAgger** | round 5 | 122,355 | 199,114 | **1.000** | 1.000 | 1.000 | 0.755 |
+| ten roads | clone, equal steps and labels | epoch 2 | 122,120 | 219,748 | **0.793** | 1.000 | 0.586 | 0.370 |
+| ten roads | clone, equal steps | epoch 2 | 122,323 | 36,750 | **0.682** | 1.000 | 0.365 | 0.317 |
+| one road | **DAgger** | round 1 | 124,845 | 190,656 | **0.630** | 0.990 | 0.268 | 0.292 |
+| one road | clone, equal steps and labels | epoch 3 | 125,102 | 208,560 | **0.879** | 1.000 | 0.758 | 0.525 |
+| one road | clone, equal steps | epoch 9 | 124,845 | 31,472 | **0.812** | 1.000 | 0.624 | 0.435 |
+
+**DAgger minus the clone** (median over seeds of the difference in Q on all 40 roads):
+
+| Trained on | Against | Difference | Interval over seeds | DAgger better in | Verdict |
+|---|---|---|---|---|---|
+| ten roads | equal steps | **+0.300** | +0.223 to +0.340 | 10 of 10 | clear, **D1 holds** |
+| ten roads | equal steps and labels | **+0.192** | +0.113 to +0.254 | 10 of 10 | clear, **D2 holds** |
+| one road | equal steps | **−0.181** | −0.200 to −0.128 | 0 of 10 | clear, **D3 does not hold** |
+| one road | equal steps and labels | **−0.246** | −0.266 to −0.171 | 0 of 10 | clear, **D3 does not hold** |
+
+Nearly all of it is on the tight roads; on gentle roads no difference is clear.
+
+**Round by round** (median V on the validation roads, at equal steps):
+
+| After round | 1 | 2 | 3 | 4 | 5 | 6 | 8 | 10 |
+|---|---|---|---|---|---|---|---|---|
+| ten roads: DAgger | 0.35 | 0.30 | 0.77 | 0.86 | 0.95 | 1.00 | 1.00 | 1.00 |
+| ten roads: equal steps and labels | 0.72 | 0.31 | 0.14 | 0.19 | 0.19 | 0.36 | 0.20 | 0.20 |
+| ten roads: equal steps | 0.35 | 0.18 | 0.17 | 0.18 | 0.32 | 0.17 | 0.15 | 0.21 |
+| one road: DAgger | 0.69 | 0.28 | 0.46 | 0.46 | 0.60 | 0.50 | 0.52 | 0.51 |
+| one road: equal steps and labels | 0.80 | 0.27 | 0.35 | 0.31 | 0.37 | 0.34 | 0.44 | 0.37 |
+| one road: equal steps | 0.69 | 0.35 | 0.45 | 0.29 | 0.39 | 0.28 | 0.33 | 0.47 |
+
+**D4 holds:** on ten roads DAgger is above both clones after every round from 3 to 10. Both clones collapse, as in
+[S5g](S5g.md); DAgger climbs and stays up.
+
+![DAgger and two clones at equal steps](figures/S5f_dagger.png)
+
+**The same comparison with equal chances to be picked** *(planned, without a prediction)*. Clones were also read in
+their first 20 epochs, so they had 22 to 29 chances against DAgger's 11. Read only at the ten matched points:
+
+| Trained on | DAgger minus equal steps | DAgger minus equal steps and labels |
+|---|---|---|
+| ten roads | +0.528, clear | +0.307, clear |
+| one road | 0.000, not clear | −0.110, clear |
+
+So on one road the equal-steps clone's whole lead comes from its early epochs. DAgger's first round is 30 epochs long, and
+its best moment lies inside that round, where nobody looks. In 6 of the 10 seeds the pick is round 1 itself, which is plain
+cloning.
+
+**What the labels show** *(descriptive)*: the share of frames where the expert's answer is hard steering (beyond 0.29 of
+full lock) or hard braking (beyond 0.7).
+
+| Ten roads | Hard steering | Hard braking |
+|---|---|---|
+| the starting dataset | 0.01 % | 0.5 % |
+| the whole laps added for the clone | 0.4 % | 0.4 % |
+| the frames DAgger collected (median run) | 1.5 % | 6.7 % |
+
+The laps added to the clone started in the same kind of places as DAgger's. After a second or two the expert is back on
+its line, and the rest of the lap is ordinary driving. The network stays in trouble longer, so its frames hold fifteen
+times as much hard braking.
+
+### Failure analysis
+
+**Chosen by the rule fixed before the runs:** seed 25, where the equal-labels clone (epoch 1) lost the most against its DAgger run,
+0.299. Its worst road is `test_tight_06_mirror`, whose sharpest bend has a radius of 12 m: average progress 0.09 against
+1.00. The start is the exam's fifth (index 4).
+
+| | Clone | DAgger (round 5) |
+|---|---|---|
+| Result | crash after 139 steps (4.6 s), 2 % of the two laps | both laps finished in 98.1 s |
+
+In its last second the clone drives at 15.5 m/s into a right-hander of 13.1 m radius. It holds the accelerator at
++0.85, where the expert would brake almost fully (−0.97) during the whole second, and steers +0.26 where the expert would
+steer +0.46. It slides from 0.4 m to 4.8 m left of the centreline, off the outside. This is S5g's pattern: too fast, and the
+brake missing. It reads one drive; it is not a test.
+
+### Conclusion
+
+- **Where the labels are given matters, beyond their number.** With the same first network, the same steps and no fewer
+  labels, cloning stays clearly behind DAgger on ten roads.
+- **But only when there is something to learn from the mistakes.** On one road DAgger's corrections all come from that road. They
+  keep its V higher than the clones' in the later rounds, but below the clones' own early peak.
+- **Earlier one-road verdicts on DAgger judged it unfairly.** S7, S11 and S12 read it at the ends of 30-epoch rounds only. Shorter
+  rounds, or exams inside round 1, would give it the clones' early networks as well. That was not tested.
+- **Beside part of S5e:** rescues shown in advance (45,698 frames) lifted a clone to about DAgger's level. Here six times as
+  many *ordinary* frames did not. Which states are shown counts more than how many.
+- **Where it applies:** one expert, one network size, one learning rate, ten seeds, test roads the project has used
+  before. DAgger's collection starts were wide (±3 m, ±0.35 rad) in both settings.
+
+### What this teaches about AI
+
+More data of the same kind and more training on it are the two usual answers to a model that is not good enough. Here both
+together closed only about a third of the gap. The rest came from asking the teacher about the learner's own mistakes. And
+the one-road half shows how easily a method is misjudged: the same networks look better or worse depending on how often,
+and when, somebody looks.
+
+### Run IDs
+
+All under `runs/` (local, never committed), each with `"study": "S5f"` in `meta.json` and the tag
+`s5f2-<one or ten>-<steps or labels>-s<seed>`. Every ID is in the results file under `part2`, `per_run`.
