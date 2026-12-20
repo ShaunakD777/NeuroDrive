@@ -3,7 +3,7 @@
 A study in parts, one per limitation of limitations Phase 6, as S1c was (ADR-100).
 
 - **Part 1 (limitation L6.2):** is "two epochs after the first lap" a good place to stop?
-- **Part 2 (limitation L6.3):** DAgger against cloning at equal training. Not started.
+- **Part 2 (limitation L6.3):** does DAgger beat cloning at equal training?
 
 ## Part 1 — Is "two epochs after the first lap" a good place to stop?
 
@@ -249,3 +249,53 @@ All under `runs/` (local, never committed), each with `"study": "S5f"` in `meta.
 | 47 | `20261220-082037-imitation-s5f-imitation-s47` |
 | 48 | `20261220-082044-imitation-s5f-imitation-s48` |
 | 49 | `20261220-082114-imitation-s5f-imitation-s49` |
+
+## Part 2 — Does DAgger beat cloning at equal training?
+
+*Status: predictions written 2026-12-20, before any run of this part.*
+
+### Question and predictions
+
+**Question.** DAgger lets the network drive, asks the expert what to do in every state the network
+reached, adds those answers to the lesson and trains on. In Study [S13](S13.md), on ten training roads,
+it reached Q 1.00 on the 40 test roads where cloning reached 0.68. But DAgger also trained almost three times as
+long and had over four times as many labels. Which of the three made the difference: the longer training, the
+number of labels, or *whose* states were labelled?
+
+**The DAgger runs** are stored ones, seeds 20–29: [S11](S11.md)'s on one road, S13's on ten.
+
+**The clones**, two for each DAgger run, all starting from that run's first network (40 new runs):
+
+| Clone | Frames | Gradient steps |
+|---|---|---|
+| equal steps (`steps`) | the dataset DAgger started from | as many as DAgger |
+| equal steps and labels (`labels`) | that dataset plus whole expert laps from starts like DAgger's, up to 3 m sideways and 0.35 rad turned (112 on one road, 100 on ten): at least as many training frames as the DAgger run with the most | as many as DAgger |
+
+**Counting steps.** A *gradient step* is one change of the weights from one batch of 256 frames. A set of n
+frames costs b = n ÷ 256 steps an epoch, rounded up. DAgger trains 30 epochs a round on a growing set, so
+after round r it has made G_r = 30 (b₁ + … + b_r) steps. A clone trains G₁₀ ÷ b epochs and is read beside
+round r at the saved epoch nearest to G_r steps.
+
+*Worked example.* Rounds of 100, 150 and 200 steps an epoch make 30 × 450 = 13,500 steps. A clone with 100
+steps an epoch needs 135 epochs, not 90.
+
+**Choosing a network.** The validation rule (ADR-109). The clones are read at their ten matched epochs and
+at their saved epochs up to 20, where clones are known to peak ([S5g](S5g.md)): more chances than DAgger's
+11, in the clones' favour. The picks among the matched epochs alone are reported beside it.
+
+**The test.** Q on the 40 test roads and "clear" as in part 1. For seed k the difference is DAgger's Q minus
+the clone's.
+
+**Predictions** (proposed in the limitations Phase 6 Brief, 2026-12-20):
+
+- **D1:** on ten roads DAgger is **clearly above** the clone with equal steps.
+- **D2:** on ten roads it is also **clearly above** the clone with equal steps and labels.
+- **D3:** on one road **neither difference is clear**.
+- **D4:** on ten roads DAgger's median V is above both clones' after every round from 3 to 10.
+
+**Known before the predictions were committed:** the DAgger runs' scores and those of S11's and S13's
+300-epoch clones. The test roads are not new to the project.
+
+**The failure to inspect** (rule fixed before the runs): on ten roads, the `labels` clone that lost the
+most Q against its DAgger run (ties: the lowest seed; if none lost, the clone with the lowest Q), replayed
+beside DAgger on the test road where it got least far, from its worst start there.
