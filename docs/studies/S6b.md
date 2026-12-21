@@ -2,8 +2,8 @@
 
 Limitation L7.1 (limitations Phase 7). *Status: done 2026-12-21. Predictions written before any S6b
 run (commit 6aa5d67).* The numbers will come from `scripts/study_s6b.py` and go to
-[`S6b_results.json`](S6b_results.json). Part 2 (limitation L7.2, the corrected score) follows in
-its own task.
+[`S6b_results.json`](S6b_results.json). Part 2 (limitation L7.2, the corrected score) is
+[further down](#part-2--does-hugging-the-inside-matter-for-the-score).
 
 ## Question and predictions
 
@@ -130,3 +130,61 @@ saves it. Phase 8's GA recipe: ten training roads, fixed starts, 40 M steps, the
 **Limits.** One GA setting (S6's default); one set of ten roads; Q is measured from the exam's
 starts at rest; the fresh-start draw (anywhere, ±1.5 m, ±0.1 rad) is one choice among several
 (D4).
+
+---
+
+# Part 2 — Does hugging the inside matter for the score?
+
+Limitation L7.2 (limitations Phase 7, ADR-124). *Status: designed 2026-12-21; the predictions below
+were written before any of its runs.* The numbers will come from `scripts/study_s6b_part2.py` and go
+to [`S6b_part2_results.json`](S6b_part2_results.json).
+
+## Question and predictions
+
+**Question.** The GA's score pays for progress along the centreline. On the anticlockwise training
+loop the inside line is shorter, so a car there finishes sooner without driving faster. Study
+[S6](S6.md) named this the GA's exploit. If the score takes the shortcut away, does the GA drive
+another line, really drive faster, or drive unseen roads better?
+
+**The corrected score** (`fitness.formula: true_speed`). For one start, with p the share of the two
+laps covered, c = 1 for a finish and 0 otherwise, t the finishing time, T the time limit, 2L two
+laps along the centreline and ℓ the metres really driven, counted as at most 2L:
+t' = t · 2L / ℓ and f = p + c · max(0, 1 − t' / T). t' is the time the car would have needed for all
+of 2L at the average speed it really drove. Today's score has t in place of t'. On the loop
+(2L = 1,462 m, T = 92 s) a car at 20.8 m/s on the inside (1,433 m) scores 1.251 today and 1.236
+corrected; one at 21.0 m/s in the middle scores 1.243 under both.
+
+**Measures.**
+- **Distance share** δ = ℓ / 2L and **true speed** u = ℓ / t: medians over the finished drives of
+  the last generation's champion from the loop's 10 training starts. With fixed starts and an elite
+  that champion is the best network the run ever had, by its own score.
+- **Q** of the validation pick on the 40 test roads, exactly as in Part 1.
+
+**Predictions.** New score minus today's, paired by seed: the median of the 10 differences and its
+bootstrap 95 % interval, as in Part 1.
+
+| | Prediction | Rule |
+|---|---|---|
+| E6 | The corrected score changes neither true speed nor Q clearly | both intervals hold 0 |
+| E7 | The distance share rises clearly | interval above 0 |
+
+Why these: S6's networks, driven again for the phase Brief, showed inside drivers saving about 2 %
+of distance but also really driving about 11 % faster, so removing the shortcut should hardly change
+which networks win (E6). It does remove a reason to stay inside (E7).
+
+## Design
+
+- **Arms** (one road, the exam's 10 starts, seeds 20–29, 40 M environment steps, `configs/ga.yaml`'s
+  GA): `time_bonus`, today's score, is S8a's GA, reused as in Part 1; `true_speed` is the same config
+  with only `fitness.formula` changed. 10 new runs, tags `s6b-one_speed-s<seed>`, `"study": "S6b"`.
+- **Checks before any number is judged:** each config differs from its twin only in the tag and the
+  score. Until some drive finishes the two scores are equal, so each run must equal its twin in every
+  line and saved array of the generations before the first finish, and have the same networks in the
+  first generation with one. Every stored score must follow from its stored distance. The last
+  generation of all 20 runs, driven again, must give its stored outcomes, and the distance must equal
+  the length of the recorded path.
+- **Also reported (exploratory, decides nothing):** lap time, side of the road, V at the pick and at
+  the end, late loss; all 20 champions grouped by side of the road (median offset beyond 1 m); and
+  whether the other score would have named the same champion of each run's last generation.
+- **Failure to inspect:** the new run whose pick has the lowest Q (ties: the lowest seed), on the test
+  road and from the start where it got least far.

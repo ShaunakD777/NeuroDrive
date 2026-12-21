@@ -283,7 +283,7 @@ def test_other_refusals(runs):
     assert "no run folders" in error.message
 
 
-@pytest.mark.parametrize("formula", ["finish_bonus", "progress", "time_bonus"])
+@pytest.mark.parametrize("formula", ["finish_bonus", "progress", "time_bonus", "true_speed"])
 def test_the_race_scores_each_car_with_the_runs_own_formula(tmp_path, formula):
     # task 7.9 (ADR-062): a generation of hand-wired neurons (they finish the loop) in a run
     # trained with another formula shows the f that formula gives, as the GA computed it

@@ -1242,10 +1242,19 @@ class LiveSession:
         world, race = self._world, self._race
         if race is None or world is None:
             return None
-        progress = np.clip(world.progress / (race.target_laps * world.track.length), 0.0, 1.0)
+        target = race.target_laps * world.track.length  # metres along the centreline
+        progress = np.clip(world.progress / target, 0.0, 1.0)
         finished = world.status == Status.FINISHED
         finish_time = np.where(finished, self._end_step * world.dt, np.nan)
-        f = start_fitness(progress, finished, finish_time, world.config.time_limit, race.formula)
+        f = start_fitness(
+            progress,
+            finished,
+            finish_time,
+            world.config.time_limit,
+            race.formula,
+            world.distance,  # the race's own metres, for true_speed (limitation L7.2)
+            target,
+        )
         return [round(float(v), 6) for v in f]
 
 

@@ -188,11 +188,11 @@ class GASettings:
 
     ``population`` is N, the number of networks per generation; ``start_fractions`` and
     ``lateral_offsets`` give the evaluation starts exactly as for random search (every offset with
-    every fraction of the track length, offsets in the outer loop: the exam's layout);
-    ``breeding`` makes the next generation (task 7.5); ``fitness_formula`` picks f (time_bonus,
-    finish_bonus or progress, task 7.9); ``blind_inputs`` the inputs (counted from 0) the networks
-    must not see: their first-layer genes start at 0 and are never mutated (limitation L2.1,
-    ADR-111; empty: every input seen, as before); ``starts`` "fixed" (the same starts every
+    every fraction of the track length, offsets in the outer loop: the exam's layout); ``breeding``
+    makes the next generation (task 7.5); ``fitness_formula`` picks f (time_bonus, finish_bonus or
+    progress, task 7.9; true_speed, limitation L7.2); ``blind_inputs`` the inputs (counted from 0)
+    the networks must not see: their first-layer genes start at 0 and are never mutated (limitation
+    L2.1, ADR-111; empty: every input seen, as before); ``starts`` "fixed" (the same starts every
     generation, as before) or "fresh" (new starts every generation, limitation L7.1, ADR-123).
     """
 
@@ -609,6 +609,8 @@ class GALearner:
             "progress": ev.progress_frac.copy(),
             "finish_time": ev.finish_time.copy(),
         }
+        if self.settings.fitness_formula == "true_speed":  # what that score is made from (L7.2)
+            generation["distance"] = ev.distance.copy()
         if poses is not None:  # the starts this generation drove (L7.1), so it can race again
             generation["start_fraction"] = poses.fraction.copy()
             generation["start_lateral"] = poses.lateral.copy()

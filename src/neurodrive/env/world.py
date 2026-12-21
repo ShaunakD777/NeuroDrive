@@ -9,6 +9,9 @@ updates:
   crossing the start line does not look like a jump of L metres. Cumulative progress ``P`` is the
   running total of ``ds``: driving forward adds to it, driving backwards subtracts from it.
   Completed laps are floor(P / L), never below 0.
+* **Distance driven.** The metres the car really covered, whatever line it took: its speed after
+  each step times the step's length, added up while it was running. On the inside of a bend a car
+  drives fewer metres than it makes progress (limitation L7.2, ADR-124).
 * **Crash.** A car crashes when its lateral offset ``e`` (sideways distance from the centreline)
   satisfies |e| > width/2 - car half-width, i.e. the car's side has reached a road edge.
 * **Termination.** A car stops running (it freezes) for the first of these reasons:
@@ -105,12 +108,12 @@ class World:
     """N cars on a track. Call :meth:`reset`, then :meth:`step` repeatedly.
 
     After ``reset``/``step`` these hold one value per car: ``cars`` (the :class:`CarState`),
-    ``progress`` (P, metres), ``laps`` (completed laps), ``status`` (a :class:`Status` value per
-    car), ``s`` (arc length), ``lateral_offset`` (e), ``road_heading`` (tangent angle at the car's
-    nearest centreline point), and ``last_ds`` (progress made in the latest step). ``start``
-    holds the arguments of the latest ``reset`` after any randomness was applied, so
-    ``reset(**world.start)`` recreates that start exactly. ``step_count`` and ``time`` count
-    steps and seconds since reset.
+    ``progress`` (P, metres), ``distance`` (metres really driven), ``laps`` (completed laps),
+    ``status`` (a :class:`Status` value per car), ``s`` (arc length), ``lateral_offset`` (e),
+    ``road_heading`` (tangent angle at the car's nearest centreline point), and ``last_ds``
+    (progress made in the latest step). ``start`` holds the arguments of the latest ``reset`` after
+    any randomness was applied, so ``reset(**world.start)`` recreates that start exactly.
+    ``step_count`` and ``time`` count steps and seconds since reset.
     """
 
     def __init__(
@@ -235,6 +238,7 @@ class World:
         self._s_prev = proj.s
         self.s, self.lateral_offset, self.road_heading = proj.s, proj.e, proj.heading
         self.progress = np.zeros(count)
+        self.distance = np.zeros(count)
         self.last_ds = np.zeros(count)
         self.status = np.full(count, Status.RUNNING, dtype=np.int8)
         self.step_count = 0
@@ -284,6 +288,7 @@ class World:
         ds = np.zeros(self.n)
         ds[moving] = _wrap_ds(proj.s - self._s_prev[moving], self.track.length)
         self.progress = self.progress + ds
+        self.distance = self.distance + np.where(was_running, self.cars.v, 0.0) * self.dt
         self.last_ds = ds
         self._index = _updated(self._index, moving, proj.index)
         self._s_prev = _updated(self._s_prev, moving, proj.s)
@@ -399,6 +404,8 @@ class WorldGroup:
         ds = np.zeros(len(road))
         ds[moving] = _wrap_ds(proj.s - s_prev[moving], length[moving])
         progress = join(lambda w: w.progress) + ds
+        driven = np.where(was_running, cars.v, 0.0) * first.dt
+        distance = join(lambda w: w.distance) + driven
         index = _updated(index, moving, proj.index)
         s_prev = _updated(s_prev, moving, proj.s)
         lateral = _updated(lateral, moving, proj.e)
@@ -428,6 +435,7 @@ class WorldGroup:
             w.cars = CarState(cars.x[part], cars.y[part], cars.psi[part], cars.v[part], alive[part])
             w.step_count = count
             w.progress = progress[part]
+            w.distance = distance[part]
             w.last_ds = ds[part]
             w._index = index[part]
             w._s_prev = w.s = s_prev[part]

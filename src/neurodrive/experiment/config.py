@@ -427,7 +427,8 @@ def _one_road_or_several(
 
 class FitnessSection(_Section):
     """Where fitness is measured: a training track and the starts (the exam's layout by default),
-    and its formula (task 7.9: time_bonus, the default, finish_bonus or progress).
+    and its formula (task 7.9: time_bonus, the default, finish_bonus or progress; limitation L7.2,
+    ADR-124: true_speed, which pays for the speed really driven).
 
     ``tracks`` (limitation L5.1a, ADR-106) lists several training roads instead of the one
     ``track``: start k is then driven on road k mod K, so a network still drives each start once.
@@ -446,7 +447,8 @@ class FitnessSection(_Section):
         default_factory=lambda: list(EXAM_V1.lateral_offsets), min_length=1
     )
     target_laps: Annotated[StrictInt, Field(ge=1)] = 2
-    formula: str = "time_bonus"  # time_bonus | finish_bonus | progress (task 7.9, ADR-062)
+    # time_bonus | finish_bonus | progress (task 7.9, ADR-062) | true_speed (L7.2, ADR-124)
+    formula: str = "time_bonus"
     starts: str = "fixed"  # fixed | fresh (limitation L7.1, ADR-123; the GA only)
 
     @field_validator("formula")

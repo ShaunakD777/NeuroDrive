@@ -5,6 +5,7 @@ stand-in evaluation (a fitness computed from the genome's weights), which is det
 driving and lets many generations run in a second."""
 
 import json
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -94,6 +95,7 @@ def fake_evaluation(networks: list[DagNetwork], track, settings) -> Evaluation:
         status=np.full((n, s), int(Status.CRASHED), dtype=np.int8),
         finish_time=np.full((n, s), np.nan),
         env_steps=10 * n * s,
+        distance=np.zeros((n, s)),
     )
 
 
@@ -124,7 +126,7 @@ def test_worked_example_1_champion_checkpoint_and_drift(monkeypatch):
             if len(scores) < 3 and key not in scores:
                 scores[key] = (0.4, 1.0, 0.5)[len(scores)]
             f[i] = scores.get(key, 0.1)
-        return Evaluation(f, out.per_start, out.progress_frac, out.status, out.finish_time, 30)
+        return replace(out, fitness=f, env_steps=30)
 
     monkeypatch.setattr(neat_learner, "evaluate_dag_networks", evaluation)
     learner = NeatLearner(small(3), TRAIN, make_rng(0))

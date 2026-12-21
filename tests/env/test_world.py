@@ -428,6 +428,7 @@ STATE = (
     "last_ds",
     "_index",
     "_s_prev",
+    "distance",
     "s",
     "lateral_offset",
     "road_heading",

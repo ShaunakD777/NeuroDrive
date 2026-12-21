@@ -22,6 +22,18 @@ above (fitness v2, the default). Two simpler ones take a part away: ``finish_bon
 finished at 69 s of 92 s scores 1.25, 2.0 and 1.0 under the three; a crash at 30 % scores 0.30
 under all of them.
 
+**A score for real speed** (limitation L7.2, ADR-124). Progress is measured along the centreline, so
+a car that keeps to the inside of a loop finishes sooner without driving faster. ``true_speed``
+takes that away. With l the metres the car really drove, counted as at most 2L (two laps along the
+centreline, the target distance), the corrected time is
+
+    t' = t * 2L / l,    f = p + c * max(0, 1 - t' / T):
+
+the time the car would have needed for all of 2L at the average speed it really drove. Example with
+2L = 1,462 m and T = 92 s: 1,433 m on the inside at 20.8 m/s take t = 68.89 s, so f = 1.251 under
+``time_bonus``; t' = 1,462 / 20.8 = 70.29 s gives 1.236. A car on the centreline at 21.0 m/s scores
+1.243 under both. Metres beyond 2L (weaving) earn nothing, and a finish never scores below 1.
+
 **One unit**: draw N networks; drive every network from every start in one batched world
 (N · S cars, car j belongs to network j // S); score them; if the best of the batch beats the
 best fitness so far (strictly), keep it. The evaluation is fixed and deterministic, so the best
@@ -66,7 +78,8 @@ from neurodrive.learn.base import LearnerState, UnitResult, generator_state, set
 
 Array = NDArray[np.float64]
 
-FITNESS_FORMULAS = ("time_bonus", "finish_bonus", "progress")  # task 7.9, ADR-062
+# task 7.9, ADR-062; true_speed: limitation L7.2, ADR-124
+FITNESS_FORMULAS = ("time_bonus", "finish_bonus", "progress", "true_speed")
 
 Roads = Track | Sequence[Track]  # one training road, or several (limitation L5.1a)
 
@@ -145,10 +158,15 @@ def start_fitness(
     finish_time: ArrayLike,
     time_limit: float,
     formula: str = "time_bonus",
+    distance: ArrayLike | None = None,
+    target_distance: float | None = None,
 ) -> Array:
     """f per start (see the module docstring); t is ignored when c = 0.
 
-    ``time_bonus``: f = p + c · (1 − t / T); ``finish_bonus``: f = p + c; ``progress``: f = p.
+    ``time_bonus``: f = p + c · (1 − t / T); ``finish_bonus``: f = p + c; ``progress``: f = p;
+    ``true_speed``: f = p + c · max(0, 1 − t' / T) with t' = t · 2L / min(l, 2L), which needs l,
+    the metres driven (``distance``), and 2L, the target laps along the centreline
+    (``target_distance``); the other formulas ignore both.
     """
     p = np.clip(np.asarray(progress_frac, dtype=np.float64), 0.0, 1.0)
     c = np.asarray(completed, dtype=bool)
@@ -156,6 +174,14 @@ def start_fitness(
         return p
     if formula == "finish_bonus":
         return p + c * 1.0
+    if formula == "true_speed":
+        if distance is None or target_distance is None:
+            raise ValueError("true_speed needs the distance driven and the target distance")
+        # a car that did not finish gets t' = T, so no bonus (and no division by its distance)
+        driven = np.minimum(np.asarray(distance, dtype=np.float64), target_distance)
+        t = np.where(c, np.asarray(finish_time, dtype=np.float64), time_limit)
+        corrected = t * (target_distance / np.where(c, driven, target_distance))
+        return p + c * np.maximum(0.0, 1.0 - corrected / time_limit)
     if formula != "time_bonus":
         raise ValueError(
             f"unknown fitness formula {formula!r}; valid: {', '.join(FITNESS_FORMULAS)}"
@@ -205,6 +231,7 @@ class Evaluation:
     status: NDArray[np.int8]  # (N, S): Status values
     finish_time: Array  # (N, S): seconds, NaN where the car did not finish
     env_steps: int  # car-steps driven (cars running at the start of each step)
+    distance: Array  # (N, S): metres really driven (limitation L7.2)
 
 
 def evaluate(
@@ -320,14 +347,22 @@ def drive_population(
     progress_frac = np.zeros(total)
     status = np.zeros(total, dtype=np.int8)
     finish_time = np.full(total, np.nan)
+    distance = np.zeros(total)
     per_start = np.zeros(total)
     for road, world, cars in zip(roads, worlds, cars_of, strict=True):
         frac = np.clip(world.progress / (settings.target_laps * road.length), 0.0, 1.0)
         completed = world.status == Status.FINISHED
         time = np.where(completed, finish_step[cars] * world.dt, np.nan)
         progress_frac[cars], status[cars], finish_time[cars] = frac, world.status, time
+        distance[cars] = world.distance
         per_start[cars] = start_fitness(
-            frac, completed, time, world.config.time_limit, settings.fitness_formula
+            frac,
+            completed,
+            time,
+            world.config.time_limit,
+            settings.fitness_formula,
+            world.distance,
+            settings.target_laps * road.length,
         )
     shape = (n, s)
     return Evaluation(
@@ -337,6 +372,7 @@ def drive_population(
         status=status.reshape(shape),
         finish_time=finish_time.reshape(shape),
         env_steps=env_steps,
+        distance=distance.reshape(shape),
     )
 
 
