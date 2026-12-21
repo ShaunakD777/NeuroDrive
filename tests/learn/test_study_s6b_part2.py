@@ -131,3 +131,14 @@ def test_the_twin_check_accepts_a_true_pair_and_catches_a_change(study, tmp_path
     arrays["distance"] = arrays["distance"] - 20.0  # less than driven
     mine.save_unit_arrays("generations", 1, arrays)
     assert not study.twin_check(twin.path, mine.path)["scores_follow"]
+    # post hoc: the two runs start alike and part once a finish is scored differently, if ever
+    parted = study.parting(twin.path, mine.path)
+    assert parted["networks"] != 1 and parted["champions"] != 1
+    assert study.parting(twin.path, twin.path) == {"networks": None, "champions": None}
+
+
+def test_the_seconds_the_correction_adds(study):
+    assert study.corrected_seconds({"distance_share": 0.98, "lap_s": 34.4}) == pytest.approx(
+        1.404, abs=1e-3
+    )
+    assert study.corrected_seconds({"distance_share": 1.02, "lap_s": 34.4}) == 0.0

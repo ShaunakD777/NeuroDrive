@@ -302,6 +302,34 @@ def twin_check(twin: Path, mine: Path) -> dict[str, Any]:
     return {"first_finish": [g0, g0], "same": bool(same), "scores_follow": bool(scored)}
 
 
+def parting(twin: Path, mine: Path) -> dict[str, Any]:
+    """POST HOC (added after seeing that most Q differences are exactly 0): the first generation
+    in which the two runs hold different networks (None: never), and the first in which their
+    champions differ. A finish on ``l >= 2L`` scores the same under both, so a run may part late
+    or never."""
+    a, b = RunStore.open(twin), RunStore.open(mine)
+    last = min(part1().last_unit(a), part1().last_unit(b))
+    champion = [
+        {r["unit"]: int(r["champion"]) for r in s.read_extra_lines("population")} for s in (a, b)
+    ]
+    genomes = champions = None
+    for unit in range(1, last + 1):
+        x = a.load_unit_arrays("generations", unit)["genomes"]
+        y = b.load_unit_arrays("generations", unit)["genomes"]
+        if genomes is None and not np.array_equal(x, y):
+            genomes = unit
+        if champions is None and not np.array_equal(x[champion[0][unit]], y[champion[1][unit]]):
+            champions = unit
+        if genomes is not None and champions is not None:
+            break
+    return {"networks": genomes, "champions": champions}
+
+
+def _pair_job(pair: tuple[str, str]) -> dict[str, Any]:
+    twin, mine = Path(pair[0]), Path(pair[1])
+    return {"check": twin_check(twin, mine), "parting": parting(twin, mine)}
+
+
 # ── analysis ────────────────────────────────────────────────────────────────────────────────
 
 
@@ -392,6 +420,39 @@ def failure(runs_dir: Path, found: dict[int, Path], records: dict[int, dict]) ->
     }
 
 
+def post_hoc(
+    found: dict[str, dict[int, Path]],
+    records: dict[str, dict[int, dict[str, Any]]],
+    pairs: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """POST HOC: when each pair of runs parted, and whether both validation picks are the very
+    same network (then their Q must be equal)."""
+    rows = {}
+    for seed, pair in zip(SEEDS, pairs, strict=True):
+        picks = [
+            part1()
+            .champion_network(RunStore.open(found[arm][seed]), records[arm][seed]["pick"])
+            .flatten()
+            for arm in ARMS
+        ]
+        rows[seed] = {
+            **pair["parting"],
+            "same_pick": bool(np.array_equal(*picks)),
+            "seconds_corrected": corrected_seconds(records["true_speed"][seed]),
+        }
+    return {
+        "per_seed": rows,
+        "same_pick": sum(r["same_pick"] for r in rows.values()),
+        "never_parted": sum(r["networks"] is None for r in rows.values()),
+    }
+
+
+def corrected_seconds(record: dict[str, Any]) -> float:
+    """What the correction adds to the last champion's two laps, from its median distance share
+    and lap time: 2 lap (1 / min(share, 1) - 1). Example: 0.98 and 34.4 s give 1.4 s."""
+    return 2.0 * record["lap_s"] * (1.0 / min(record["distance_share"], 1.0) - 1.0)
+
+
 def arm_summary(records: dict[int, dict[str, Any]]) -> dict[str, Any]:
     keys = (
         "distance_share",
@@ -422,10 +483,12 @@ def analyse(runs_dir: Path, workers: int) -> dict[str, Any]:
             RunStore.open(found["time_bonus"][seed]).read_config(),
             RunStore.open(found["true_speed"][seed]).read_config(),
         )
-    twins = {s: twin_check(found["time_bonus"][s], found["true_speed"][s]) for s in SEEDS}
     jobs = [(arm, seed) for arm in ARMS for seed in SEEDS]
     with ProcessPoolExecutor(workers) as pool:
-        loops = list(pool.map(_loop_job, [str(found[a][s]) for a, s in jobs]))
+        loops = pool.map(_loop_job, [str(found[a][s]) for a, s in jobs])
+        pairs = pool.map(_pair_job, [tuple(str(found[a][s]) for a in ARMS) for s in SEEDS])
+        loops, pairs = list(loops), list(pairs)
+    twins = {s: p["check"] for s, p in zip(SEEDS, pairs, strict=True)}
     records: dict[str, dict[int, dict[str, Any]]] = {arm: {} for arm in ARMS}
     for (arm, seed), loop in zip(jobs, loops, strict=True):
         records[arm][seed] = {"arm": arm, **p1.read_run(runs_dir, found[arm][seed]), **loop}
@@ -448,6 +511,7 @@ def analyse(runs_dir: Path, workers: int) -> dict[str, Any]:
         "arms": {arm: arm_summary(by) for arm, by in records.items()},
         "predictions": predictions(records),
         "exploratory": exploratory(records),
+        "posthoc_parting": post_hoc(found, records, pairs),
         "failure": failure(runs_dir, found["true_speed"], records["true_speed"]),
         "runs": records,
     }

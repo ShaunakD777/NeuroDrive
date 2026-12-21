@@ -135,9 +135,8 @@ starts at rest; the fresh-start draw (anywhere, ±1.5 m, ±0.1 rad) is one choic
 
 # Part 2 — Does hugging the inside matter for the score?
 
-Limitation L7.2 (limitations Phase 7, ADR-124). *Status: designed 2026-12-21; the predictions below
-were written before any of its runs.* The numbers will come from `scripts/study_s6b_part2.py` and go
-to [`S6b_part2_results.json`](S6b_part2_results.json).
+Limitation L7.2 (limitations Phase 7, ADR-124). *Status: done 2026-12-21. Predictions written before
+any of its runs (commit c1e0639).* The numbers come from `scripts/study_s6b_part2.py` and are in [`S6b_part2_results.json`](S6b_part2_results.json).
 
 ## Question and predictions
 
@@ -188,3 +187,80 @@ which networks win (E6). It does remove a reason to stay inside (E7).
   whether the other score would have named the same champion of each run's last generation.
 - **Failure to inspect:** the new run whose pick has the lowest Q (ties: the lowest seed), on the test
   road and from the start where it got least far.
+
+## Results of Part 2
+
+10 new runs (`20261221-034639-ga-s6b-one_speed-s20` to `-s29`, 42 to 53 generations, about 13 min
+each, side by side), 242 champions validated, 10 picks driven on the test roads. The analysis gives
+the same bytes twice.
+
+**Checks, all passed.** Every config differs from its twin only in the tag and the score. Every run
+equals its twin exactly until the first generation with a finish (generation 3 to 15). Every stored
+score follows from its stored distance. The last generation of all 20 runs, driven again, gives its
+stored outcomes, and each distance equals the length of the recorded path.
+
+**Per arm** (median over seeds 20-29, quartiles in brackets; every champion finishes all 10 starts):
+
+| | Today's score | Corrected score |
+|---|---|---|
+| Distance share δ | 0.998 [0.992, 1.018] | 1.001 [0.992, 1.008] |
+| True speed u, m/s | 21.22 [20.53, 21.60] | 21.25 [20.36, 21.70] |
+| Lap time, s | 34.9 [33.6, 35.4] | 34.7 [33.6, 36.0] |
+| Q, 40 test roads | 0.555 [0.491, 0.581] | 0.555 [0.458, 0.589] |
+
+![Distance share, true speed and Q](figures/S6b_part2.png)
+
+**Predictions** (corrected minus today's, paired by seed):
+
+| | Measure | Difference and 95 % interval | Verdict |
+|---|---|---|---|
+| E6 | true speed | −0.08 m/s [−0.38, +0.28] | not clear, as predicted |
+| E6 | Q | 0.000 [0.000, 0.000] | not clear, as predicted: **E6 holds** |
+| E7 | distance share | +0.0004 [−0.0018, +0.0081] | predicted a clear rise: **E7 does not hold** |
+
+**Why the interval of Q is [0, 0]** (post hoc). In 8 of 10 seeds the validation rule picks the very
+same network from both runs. The runs share every generation until some finish is scored differently,
+and V peaks early on one road: all eight shared picks (generations 2 to 20) come from before their
+two runs parted (generations 13 to 25). One pair, seed 22, never parted at all. Beyond two centreline
+laps of distance both scores are equal, so runs whose best cars drive a long way round part late or
+never. So Q was hardly tested here: the score only starts to matter after the network worth keeping
+has been found.
+
+**Exploratory.**
+- **The shortcut is small.** Four of the ten new champions drove clearly less than two laps; the
+  correction adds 0.25 to 0.66 s to their two laps of 66 to 72 s, which costs them 0.003 to 0.007 of
+  score. Over a whole last generation, the two scores rank the networks almost alike (median rank correlation 0.997 and 0.999) and name the same
+  champion in 9 of 10 runs of each arm.
+- **By side of the road**, all 20 champions:
+
+  | Side (median offset) | Champions | δ | True speed | Lap |
+  |---|---|---|---|---|
+  | inside, beyond +1 m | 9 | 0.991 | 21.4 m/s | 33.8 s |
+  | middle | 6 | 1.001 | 21.4 m/s | 34.2 s |
+  | outside, beyond −1 m | 5 | 1.027 | 20.2 m/s | 36.9 s |
+
+  The inside saves about 1 % of distance against the middle, at the same speed. The outside costs
+  the time: 2.7 % more metres than two laps, driven more slowly.
+- V at the pick, late loss, lap time and side of the road do not differ clearly either; V at the end
+  is −0.014 [−0.035, 0.000].
+
+**Failure inspected** (rule written before the runs): seed 25, generation 20, Q 0.338, on
+`test_tight_06_mirror` from start 6. The car stalls after 2 s: it starts from rest at or just
+before a 24.5 m left bend, steers left (−0.41, the expert −0.28) but gives throttle 0.05 where the
+expert gives 1.0, and creeps at 0.7 m/s. Its twin's pick is the same network and fails the same way.
+Neither score can see this fault: both only judge drives on the training loop.
+
+**What it means.** The loophole S6 described is real but tiny: about 1 % of the distance. Closing it
+changes neither the line, nor the true speed, nor the driving on unseen roads, so the GA did not live
+on it. Today's score can stay. S6's sentence that the inside "pays without driving any faster in
+metres per second" agrees with this table, but the inside pays only about 0.3 s a lap. In these 20
+runs the larger lap-time difference comes from the long, slower outside line.
+
+**Limits.** One road, where the inside pays most, and one GA setting; S6's strong-mutation networks
+sat further inside (3 m) and were not trained here. Q was almost untested because of the shared
+picks. The correction removes the advantage of a shorter way round; it does not reward a racing line,
+which would be a different score.
+
+**What this teaches about AI.** A measure that can be gamed is not always gamed in a way that matters.
+Before replacing a score because of a loophole, measure how much the loophole pays: here a second of
+arithmetic (1 % of distance) would have predicted what ten training runs confirmed.

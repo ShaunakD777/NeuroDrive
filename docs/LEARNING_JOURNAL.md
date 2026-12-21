@@ -4226,3 +4226,21 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   networks drive most of every road well without finishing the tight ones.
 - Open question: is it the score that keeps the ten-road GA from finishing the tight roads (L7.2),
   or the search itself, its selection pressure and mutation size (L7.5, L7.4)?
+
+### 2026-12-21 — Limitation L7.2 — A score that pays for real speed, not for hugging the inside
+- Concept: a score is a *proxy* for what we want, and an optimiser may find a loophole where the two
+  come apart. Here the time for two centreline laps stands in for fast driving, and the inside of
+  the loop is a shorter way round. *Normalising* divides the shortcut out; then we see whether
+  behaviour depended on it.
+- Key equation(s) in words: the corrected time is the time the car would have needed for two full
+  centreline laps at the average speed it really drove, t' = t × 2L / ℓ; f = p + c × max(0, 1 − t'/T).
+  With 2L = 1,462 m and T = 92 s, 1,433 m at 20.8 m/s score 1.251 today and 1.236 corrected; 21.0 m/s
+  on the centreline scores 1.243 under both, so the order of the two cars turns round.
+- What we observed: nothing changes clearly. True speed −0.08 m/s [−0.38, +0.28], distance share
+  +0.0004 [−0.0018, +0.0081], Q exactly 0. The inside saves about 1 % of the distance, 0.3 s a lap,
+  and in 9 of 10 runs of each arm both scores name the same champion of the last generation.
+- Surprise or difficulty: I predicted that the cars would leave the inside (E7); they did not. And
+  Q's interval was [0, 0]: in 8 of 10 seeds both runs' validation pick is the very same network,
+  found before the two runs parted, so that comparison had almost nothing to compare.
+- Open question: if the score is not what limits the GA, is it how strictly it selects parents
+  (L7.5) or how boldly it mutates them (L7.4)?
