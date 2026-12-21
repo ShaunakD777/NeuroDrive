@@ -177,6 +177,7 @@ class Race:
     target_laps: int
     info: PopulationInfo
     formula: str = "time_bonus"  # the run's fitness formula (task 7.9, ADR-062)
+    heading: float = 0.0  # the start's turn: non-zero only for a fresh start (L7.1, ADR-123)
 
 
 def remembered_steps(limit_steps: int, n_cars: int, *, values: bool = False) -> int:
@@ -608,7 +609,15 @@ class LiveSession:
         if self._race is not None:
             # Every network from the same evaluation start, as the GA placed it (at rest).
             n = scenario.n_cars
-            self._world.reset(s0=np.full(n, self._race.s0), lateral=np.full(n, self._race.lateral))
+            race = self._race
+            if race.heading == 0.0:
+                self._world.reset(s0=np.full(n, race.s0), lateral=np.full(n, race.lateral))
+            else:  # a fresh start's turn too (limitation L7.1)
+                self._world.reset(
+                    s0=np.full(n, race.s0),
+                    lateral=np.full(n, race.lateral),
+                    heading_offset=np.full(n, race.heading),
+                )
         elif scenario.policy == "checkpoint" or scenario.start_shift is not None:
             # The exam's starts in the exam's order (car k = exam start k), shifted if asked.
             shift = scenario.start_shift
@@ -667,7 +676,7 @@ class LiveSession:
                 f"start {ref.start} does not exist: the run has starts 0 to {n_starts - 1}"
             )
         track = self.runs.road(gen.start_track(ref.start))  # ValueError if it cannot be read
-        s0, lateral = settings.evaluation().starts(track.length)
+        s0, lateral, heading = gen.start_pose(ref.start, track.length)  # saved if fresh (L7.1)
         genomes = gen.genomes
         ghost_fitness = None
         if ref.ghost_unit is not None:
@@ -688,8 +697,8 @@ class LiveSession:
             last_unit=gen.last_unit,
             start=ref.start,
             n_starts=n_starts,
-            start_s0_m=round(float(s0[ref.start]), 3),
-            start_lateral_m=round(float(lateral[ref.start]), 3),
+            start_s0_m=round(s0, 3),
+            start_lateral_m=round(lateral, 3),
             size=n,
             fitness=[float(f"{v:.6g}") for v in fitness],
             ranks=places.astype(int).tolist(),
@@ -703,11 +712,12 @@ class LiveSession:
             start_roads=gen.start_roads(),
         )
         race = Race(
-            s0=float(s0[ref.start]),
-            lateral=float(lateral[ref.start]),
+            s0=s0,
+            lateral=lateral,
             target_laps=settings.target_laps,
             info=info,
             formula=settings.fitness_formula,
+            heading=heading,
         )
         return race, Population.from_genomes(settings.spec, genomes), track
 

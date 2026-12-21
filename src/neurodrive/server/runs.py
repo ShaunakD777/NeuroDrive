@@ -37,7 +37,7 @@ from neurodrive.experiment.store import RunStore
 from neurodrive.experiment.toy_view import toy_checkpoint_view
 from neurodrive.explain.dag import dag_change
 from neurodrive.learn.evolution.ga import GASettings, ranking
-from neurodrive.learn.evolution.random_search import road_of_start
+from neurodrive.learn.evolution.random_search import StartPoses, road_of_start
 from neurodrive.learn.supervised.demos import TRACKS_DIR
 from neurodrive.server.schemas import (
     Ancestry,
@@ -145,7 +145,10 @@ class GAGeneration:
 
     ``tracks`` are the run's K training roads as its config names them, relative to the tracks
     folder (``[fitness.track]`` for a run on one road); start k was driven on road k mod K
-    (ADR-106, limitation L5.1d)."""
+    (ADR-106, limitation L5.1d).
+
+    ``poses`` are the generation's own starts when the run drew fresh ones (limitation L7.1,
+    ADR-123), else None: the settings' fixed starts."""
 
     run: str
     unit: int
@@ -154,6 +157,16 @@ class GAGeneration:
     genomes: np.ndarray
     line: dict[str, Any]
     last_unit: int
+    poses: StartPoses | None = None
+
+    def start_pose(self, start: int, length: float) -> tuple[float, float, float]:
+        """Arc length, sideways offset and turn of start ``start`` on a road ``length`` long:
+        the generation's saved fresh start, or the settings' fixed one (turn 0)."""
+        if self.poses is not None:
+            s0, lateral, heading = self.poses.on(length)
+            return float(s0[start]), float(lateral[start]), float(heading[start])
+        s0, lateral = self.settings.evaluation().starts(length)
+        return float(s0[start]), float(lateral[start]), 0.0
 
     @property
     def several_roads(self) -> bool:
@@ -269,7 +282,13 @@ class RunLibrary:
             raise ValueError(
                 f"run {run_id!r} has no saved generation {unit}; saved: {units[0]} to {units[-1]}"
             )
-        genomes = store.load_unit_arrays("generations", unit)["genomes"]
+        arrays = store.load_unit_arrays("generations", unit)
+        genomes = arrays["genomes"]
+        poses = None
+        if "start_fraction" in arrays:  # fresh starts, saved with the generation (L7.1)
+            poses = StartPoses(
+                arrays["start_fraction"], arrays["start_lateral"], arrays["start_heading"]
+            )
         return GAGeneration(
             run=run_id,
             unit=unit,
@@ -278,6 +297,7 @@ class RunLibrary:
             genomes=np.asarray(genomes, dtype=np.float64),
             line=lines[unit],
             last_unit=units[-1],
+            poses=poses,
         )
 
     def list(self) -> RunListResponse:
@@ -400,7 +420,11 @@ class RunLibrary:
         gen = self.ga_generation(run_id, unit)
         store = self.store(run_id)
         grid = generation_starts(gen.line, store.load_unit_arrays("generations", unit))
-        fractions, lateral = gen.settings.evaluation().starts(1.0)  # a lap of length 1: shares
+        # a lap of length 1: shares (a fresh-start generation's own starts, limitation L7.1)
+        if gen.poses is not None:
+            fractions, lateral = gen.poses.fraction, gen.poses.lateral
+        else:
+            fractions, lateral = gen.settings.evaluation().starts(1.0)
         return GenerationStarts(
             run_id=run_id,
             unit=unit,

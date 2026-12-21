@@ -21,6 +21,18 @@ Evaluation starts (ADR-055 D2A, as random search's): the Driving Exam's 10 start
 track (5 places x lateral offsets 0 and +1.5 m), the same every generation, so a network's
 fitness never changes between generations and elitism can keep the best for sure.
 
+**Fresh starts** (limitation L7.1, ADR-123; ``starts="fresh"``, off by default). Before each
+generation is scored, S new starts are drawn from the run's own generator "starts" (a named child
+of the seed): for start k a share u_k of the road's length, uniform in [0, 1), a sideways offset
+y_k uniform in [-1.5, 1.5] m and a turn theta_k uniform in [-0.1, 0.1] rad, in that order (S of
+each). Every network of the generation drives those same S starts (start k on road k mod K), so
+the ranking within a generation stays fair, but a network's fitness now changes between
+generations: the elites are scored again on the new starts and their elite drift is no longer 0.
+The starts are saved with the generation (``start_fraction``, ``start_lateral``,
+``start_heading``) so it can be raced again. Example: u = (0.25, 0.70), y = (0.4, -1.0) m and
+theta = (0.05, -0.02) rad on ``train_loop_01`` (731 m) start the cars at 182.75 m, 0.4 m to the
+left, turned 0.05 rad, and at 511.70 m, 1.0 m to the right, turned -0.02 rad.
+
 All N x S cars drive in one world (``random_search.evaluate``: the same code, so the GA and
 random search measure exactly the same thing): car j belongs to network j // S, and every step
 computes the sensors of the running cars, one population forward pass and one physics step.
@@ -96,6 +108,7 @@ from neurodrive.learn.evolution.random_search import (
     Evaluation,
     RandomSearchSettings,
     Roads,
+    StartPoses,
     evaluate,
     road_of_start,
     training_roads,
@@ -111,6 +124,19 @@ from neurodrive.learn.evolution.variation import (
 Array = NDArray[np.float64]
 
 SELECTIONS = ("tournament", "rank")
+STARTS = ("fixed", "fresh")  # how a generation's starts are chosen (limitation L7.1, ADR-123)
+FRESH_LATERAL_M = 1.5  # a fresh start's sideways offset is uniform in [-1.5, 1.5] m (D4)
+FRESH_HEADING_RAD = 0.1  # and its turn uniform in [-0.1, 0.1] rad
+
+
+def draw_fresh_starts(rng: Rng, starts: int) -> StartPoses:
+    """S fresh starts from ``rng``: S shares u in [0, 1), then S offsets y in [-1.5, 1.5] m, then
+    S turns theta in [-0.1, 0.1] rad (always in this order, so the same generator state gives the
+    same starts)."""
+    fraction = rng.random(starts)
+    lateral = rng.uniform(-FRESH_LATERAL_M, FRESH_LATERAL_M, starts)
+    heading = rng.uniform(-FRESH_HEADING_RAD, FRESH_HEADING_RAD, starts)
+    return StartPoses(fraction, lateral, heading)
 
 
 def _whole(value: Any, name: str, low: int) -> None:
@@ -166,7 +192,8 @@ class GASettings:
     ``breeding`` makes the next generation (task 7.5); ``fitness_formula`` picks f (time_bonus,
     finish_bonus or progress, task 7.9); ``blind_inputs`` the inputs (counted from 0) the networks
     must not see: their first-layer genes start at 0 and are never mutated (limitation L2.1,
-    ADR-111; empty: every input seen, as before).
+    ADR-111; empty: every input seen, as before); ``starts`` "fixed" (the same starts every
+    generation, as before) or "fresh" (new starts every generation, limitation L7.1, ADR-123).
     """
 
     spec: NetworkSpec = field(default_factory=NetworkSpec)
@@ -178,9 +205,12 @@ class GASettings:
     breeding: BreedingSettings = field(default_factory=BreedingSettings)
     fitness_formula: str = "time_bonus"  # random search's FITNESS_FORMULAS (task 7.9, ADR-062)
     blind_inputs: tuple[int, ...] = ()
+    starts: str = "fixed"  # STARTS (limitation L7.1, ADR-123)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "blind_inputs", check_blind(self.spec, self.blind_inputs))
+        if self.starts not in STARTS:
+            raise ValueError(f"unknown starts {self.starts!r}; valid: {', '.join(STARTS)}")
         if isinstance(self.population, bool) or not isinstance(self.population, int):
             raise ValueError(f"population must be a whole number, got {self.population!r}")
         if self.population < 2:
@@ -257,10 +287,11 @@ def ranking(fitness: ArrayLike) -> tuple[NDArray[np.intp], NDArray[np.intp]]:
 
 
 def evaluate_genomes(
-    genomes: ArrayLike, track: Roads, settings: GASettings
+    genomes: ArrayLike, track: Roads, settings: GASettings, poses: StartPoses | None = None
 ) -> GenerationEvaluation:
     """Score and rank one generation (genome matrix (N, P)) on a training track, or on several
-    training roads (start k on road k mod K, limitation L5.1a).
+    training roads (start k on road k mod K, limitation L5.1a). ``poses``: the generation's fresh
+    starts, the same for every network (limitation L7.1); None for the settings' fixed starts.
 
     1. Check the matrix: one row per network of the settings' population, P columns.
     2. Turn the rows into networks (``networks_of``).
@@ -275,7 +306,7 @@ def evaluate_genomes(
     if g.shape != want:
         raise ValueError(f"genomes must have shape {want}, got {g.shape}")
     roads = training_roads(track)
-    result = evaluate(networks_of(settings.spec, g), roads, settings.evaluation())
+    result = evaluate(networks_of(settings.spec, g), roads, settings.evaluation(), poses)
     order, places = ranking(result.fitness)
     return GenerationEvaluation(result, order, places)
 
@@ -487,6 +518,8 @@ class GALearner:
             )
         self.settings, self.track = settings, self.tracks[0]
         self.generators = GAGenerators.from_master(rng)
+        # fresh starts only (L7.1): its own named child, so no other generator's numbers change
+        self.start_rng = child_rng(rng, "starts") if settings.starts == "fresh" else None
         if founders is None:
             founders = Founders(
                 random_genomes(
@@ -517,7 +550,10 @@ class GALearner:
     def train_unit(self) -> UnitResult:
         """Score this generation, record its best and statistics, breed the next one."""
         self.units += 1
-        scored = evaluate_genomes(self.genomes, self.tracks, self.settings)
+        poses = None  # the settings' fixed starts
+        if self.start_rng is not None:  # this generation's fresh starts (limitation L7.1)
+            poses = draw_fresh_starts(self.start_rng, self.settings.starts_per_network)
+        scored = evaluate_genomes(self.genomes, self.tracks, self.settings, poses)
         f, ev = scored.fitness, scored.evaluation
         e = self.settings.breeding.elite
         drift = None
@@ -562,20 +598,23 @@ class GALearner:
         lineage = {"rows": self.lineage}  # how generation g was made (task 7.8)
         self.genomes, self.elite_fitness = bred.genomes, f[bred.elite].copy()
         self.lineage = lineage_record(bred)  # how generation g + 1 was made, written next unit
+        generation = {
+            "genomes": scored_genomes.copy(),
+            "start_fitness": ev.per_start.copy(),  # (N, S), task 7.7 follow-up, ADR-059
+            "status": ev.status.astype(np.int8),
+            "progress": ev.progress_frac.copy(),
+            "finish_time": ev.finish_time.copy(),
+        }
+        if poses is not None:  # the starts this generation drove (L7.1), so it can race again
+            generation["start_fraction"] = poses.fraction.copy()
+            generation["start_lateral"] = poses.lateral.copy()
+            generation["start_heading"] = poses.heading.copy()
         return UnitResult(
             metrics=metrics,
             env_steps=scored.env_steps,
             new_best=improved,
             extra={"population": line, "lineage": lineage},
-            arrays={
-                "generations": {
-                    "genomes": scored_genomes.copy(),
-                    "start_fitness": ev.per_start.copy(),  # (N, S), task 7.7 follow-up, ADR-059
-                    "status": ev.status.astype(np.int8),
-                    "progress": ev.progress_frac.copy(),
-                    "finish_time": ev.finish_time.copy(),
-                }
-            },
+            arrays={"generations": generation},
         )
 
     def current_networks(self) -> list[Network]:
@@ -586,21 +625,24 @@ class GALearner:
         """The next generation, the champion, the elites' fitness, counters, generators and how the
         next generation was made (its lineage records, task 7.8)."""
         known = self.elite_fitness is not None
+        info: dict[str, Any] = {
+            "units": self.units,
+            "champion_fitness": self.champion_fitness,
+            "best_fitness": self.best_fitness,
+            "best_unit": self.best_unit,
+            "elite_fitness_known": known,
+            "generators": self.generators.state(),
+            "lineage": self.lineage,
+        }
+        if self.start_rng is not None:  # fresh starts only (L7.1): a fixed run's state as before
+            info["start_generator"] = generator_state(self.start_rng)
         return LearnerState(
             arrays={
                 "genomes": self.genomes,
                 "champion": self.champion,
                 "elite_fitness": self.elite_fitness if known else np.zeros(0),
             },
-            info={
-                "units": self.units,
-                "champion_fitness": self.champion_fitness,
-                "best_fitness": self.best_fitness,
-                "best_unit": self.best_unit,
-                "elite_fitness_known": known,
-                "generators": self.generators.state(),
-                "lineage": self.lineage,
-            },
+            info=info,
         )
 
     def restore(self, state: LearnerState) -> None:
@@ -613,5 +655,7 @@ class GALearner:
         self.units, self.champion_fitness = info["units"], info["champion_fitness"]
         self.best_fitness, self.best_unit = info["best_fitness"], info["best_unit"]
         self.generators.set_state(info["generators"])
+        if self.start_rng is not None:  # the next generation draws the starts it would have drawn
+            set_generator_state(self.start_rng, info["start_generator"])
         # a state saved before task 7.8 has no record: the next lineage line says "unknown"
         self.lineage = info.get("lineage")

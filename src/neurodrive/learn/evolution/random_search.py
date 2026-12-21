@@ -38,6 +38,12 @@ for all cars. With K = 1 this is the one-road evaluation exactly. Example, S = 4
 A 1,000 m, T = 125 s; road B 800 m, T = 100 s): starts 0 and 2 drive A, 1 and 3 drive B; a finish
 at 100 s on A gives f = 1.2, a crash at 30 % on B 0.3, a crash at 50 % on A 0.5 and a finish at
 80 s on B 1.2, so F = 3.2 / 4 = 0.8.
+
+**Given starts** (limitation L7.1, ADR-123). By default the starts are the settings' fixed ones.
+``drive_population`` can instead be handed :class:`StartPoses`: for each start k a share u_k of
+its road's length, a sideways offset y_k (metres, left positive) and a turn theta_k (radians)
+added to the road's heading. Start k then begins at arc length u_k · L of its own road k mod K.
+The GA's fresh starts use this; every network still drives the same S starts.
 """
 
 from collections.abc import Sequence
@@ -159,6 +165,37 @@ def start_fitness(
 
 
 @dataclass(frozen=True)
+class StartPoses:
+    """S evaluation starts given explicitly (limitation L7.1, ADR-123), one entry per start:
+    ``fraction`` u_k in [0, 1) of the road's length, ``lateral`` y_k metres left of the centreline
+    and ``heading`` theta_k radians added to the road's direction. Start speed is 0.
+
+    Example: u = (0.25, 0.70) on a road of 731 m start at 182.75 m and 511.70 m."""
+
+    fraction: Array
+    lateral: Array
+    heading: Array
+
+    def __post_init__(self) -> None:
+        arrays = [
+            np.asarray(a, dtype=np.float64) for a in (self.fraction, self.lateral, self.heading)
+        ]
+        if any(a.ndim != 1 for a in arrays) or len({len(a) for a in arrays}) != 1:
+            raise ValueError("fraction, lateral and heading need one number per start each")
+        if np.any((arrays[0] < 0.0) | (arrays[0] >= 1.0)):
+            raise ValueError("start fractions must lie in [0, 1)")
+        for name, a in zip(("fraction", "lateral", "heading"), arrays, strict=True):
+            object.__setattr__(self, name, a)
+
+    def __len__(self) -> int:
+        return len(self.fraction)
+
+    def on(self, length: float) -> tuple[Array, Array, Array]:
+        """Arc lengths, sideways offsets and turns of the starts on a road ``length`` long."""
+        return self.fraction * length, self.lateral, self.heading
+
+
+@dataclass(frozen=True)
 class Evaluation:
     """How a batch of networks drove: per network F, per start f, outcomes, and car-steps."""
 
@@ -170,9 +207,15 @@ class Evaluation:
     env_steps: int  # car-steps driven (cars running at the start of each step)
 
 
-def evaluate(networks: list[Network], track: Roads, settings: RandomSearchSettings) -> Evaluation:
+def evaluate(
+    networks: list[Network],
+    track: Roads,
+    settings: RandomSearchSettings,
+    poses: StartPoses | None = None,
+) -> Evaluation:
     """Drive every network from every start of ``settings`` on ``track`` (one road, or several:
-    start k on road k mod K) and score.
+    start k on road k mod K) and score. ``poses``, if given, replaces the settings' fixed starts
+    (limitation L7.1).
 
     Builds one layered population with every network repeated S times (car j is network j // S)
     and hands it to :func:`drive_population`.
@@ -180,11 +223,15 @@ def evaluate(networks: list[Network], track: Roads, settings: RandomSearchSettin
     s = settings.starts_per_network
     genomes = np.stack([net.flatten() for net in networks])
     policy = PopulationPolicy(Population.from_genomes(settings.spec, np.repeat(genomes, s, 0)))
-    return drive_population(policy, len(networks), track, settings)
+    return drive_population(policy, len(networks), track, settings, poses)
 
 
 def drive_population(
-    policy: Policy, n: int, track: Roads, settings: RandomSearchSettings
+    policy: Policy,
+    n: int,
+    track: Roads,
+    settings: RandomSearchSettings,
+    poses: StartPoses | None = None,
 ) -> Evaluation:
     """Drive n networks from every start of ``settings`` and score them.
 
@@ -200,18 +247,30 @@ def drive_population(
     sensors of all running cars are computed in one call (:class:`neurodrive.env.sensors.RoadGrids`)
     and the worlds are stepped as one :class:`neurodrive.env.world.WorldGroup` (limitation L7.6),
     which gives exactly the numbers of doing it road by road, in about 60 % of the time.
+    ``poses`` (limitation L7.1, ADR-123): S given starts instead of the settings' fixed ones, the
+    same for every network; without them the code path is exactly the one before.
     """
     roads = as_roads(track)
     s = settings.starts_per_network
+    if poses is not None and len(poses) != s:
+        raise ValueError(f"{len(poses)} given starts, but the settings have {s} starts per network")
     deal = road_of_start(s, len(roads))
     total = n * s
     worlds: list[World] = []
     cars_of: list[NDArray[np.intp]] = []  # the global car indices of each world's cars
     for r, road in enumerate(roads):
         starts = np.flatnonzero(deal == r)
-        s0_all, lateral_all = settings.starts(road.length)
         world = World(road, WorldConfig.for_track(road, settings.target_laps))
-        world.reset(s0=np.tile(s0_all[starts], n), lateral=np.tile(lateral_all[starts], n))
+        if poses is None:
+            s0_all, lateral_all = settings.starts(road.length)
+            world.reset(s0=np.tile(s0_all[starts], n), lateral=np.tile(lateral_all[starts], n))
+        else:  # the same given starts for every network (limitation L7.1)
+            s0_all, lateral_all, heading_all = poses.on(road.length)
+            world.reset(
+                s0=np.tile(s0_all[starts], n),
+                lateral=np.tile(lateral_all[starts], n),
+                heading_offset=np.tile(heading_all[starts], n),
+            )
         worlds.append(world)
         cars_of.append((np.arange(n)[:, None] * s + starts[None, :]).ravel())
     # One road: its own grid and world. Several: their grids joined and their worlds stepped as
