@@ -3,7 +3,7 @@
 A study in parts, one per limitation of limitations Phase 6, as S1c was (ADR-100).
 
 - **Part 1 (limitation L6.7):** the expert relabels the person's own drives.
-- **Part 2 (limitation L6.6):** another person, or a smoother session. Not started: it needs a person to drive.
+- **Part 2 (limitation L6.6):** another person, with smoother steering. Predictions written 2026-12-21, before any recording and any run; it waits for the friend's recordings.
 
 ## Part 1 — The expert relabels the person's own drives
 
@@ -131,3 +131,53 @@ The expert answers each moment by itself; what would have happened after its ans
 - **The labels decide what a copy learns; the states decide where it knows it.** Here the labels were the fault.
 - **A clumsy driver can be a useful explorer.** The person's wandering states, answered by a good teacher, gave a lesson that
   does not collapse with long training.
+
+## Part 2 — Another person, with smoother steering
+
+*Status: predictions and script written 2026-12-21 (limitation L6.6, ADR-125); no recording and no run yet. Script: `scripts/study_s5i_part2.py`.*
+
+### Question
+
+Every result about people as teachers (S5c, part 1, FINAL) rests on one person, in one sitting, on a keyboard with three steering values. Part 1 showed that this person's *answers* were the trouble, not their line. Two things can be asked now:
+
+1. Does the same hold for **another person**?
+2. Does **smoother steering**, which gives a person more than three answers, teach a clone better without any help from the expert?
+
+A new driver and a new steering feel arrive together, so one more group separates them: the same friend also drives with the plain keys (the **control**).
+
+### The recordings
+
+A friend drives S5c's 22 drives on the same 8 starting places (the fixed start with 3 drives, then seeds 1 to 7 with 3, 4, 2, 3, 2, 3 and 2 drives), once with smooth steering (the wheel moves 0.1 a step toward the held key and back to centre when it is released) and once with the plain keys. The starts are the same, so the starting poses are checked against S5c's. Each recording should have S5c's size, 33,812 frames, within 20 % (27,050 to 40,574); if it does not, one more session is recorded.
+
+### The six lessons, ten seeds each (0 to 9), S5c's settings
+
+| Arm | States and answers | Runs |
+|---|---|---|
+| `human` | S5c's person, plain keys, as recorded | S5c's stored runs |
+| `relabelled` | S5c's person's states, the expert's answers | part 1's stored runs |
+| `smooth` | the friend, smooth steering, as recorded | 10 new |
+| `smooth_rel` | the friend's smooth states, the expert's answers | 10 new |
+| `plain` | the friend, plain keys (control), as recorded | 10 new |
+| `plain_rel` | the friend's plain states, the expert's answers | 10 new |
+
+Each new run is S5c's human clone of its seed with only the dataset changed: same first network and same settings (checked).
+
+### Predictions (written before any recording or run)
+
+Q is the average share of two laps covered on the 40 test roads, at the checkpoint chosen on the 8 validation roads. A difference is **clear** when both bootstrap 95 % intervals (over seeds, and over seeds and roads) lie on the same side of 0 (S11's meaning).
+
+- **N1:** `smooth` has a clearly higher Q than `human` (paired by seed).
+- **N2:** at least 3 of 10 `smooth` clones lap the training loop (`human`: 0 of 10).
+- **N3:** `smooth_rel` has a clearly higher Q than `smooth`: the expert's answers help a second person's drives too.
+- **N4 (control):** `plain` is not clearly different from `human`. If it holds, the person is not the cause of any N1 gain.
+- **N5 (control):** `smooth` has a clearly higher Q than `plain`: the steering, with the person and the starts unchanged.
+
+**The failure to inspect:** the `smooth` clone with the lowest Q on the 40 test roads (ties: the lowest seed), on the test road where it got least far, from its worst start there, beside its `smooth_rel` twin of the same seed, with the expert's answer to every moment.
+
+**Reported but not predicted:** both recordings' frames, drives and endings, the share of frames at full lock (S5c's person: about three quarters), steering reversals per second, mean speed, brake share; the gains of `smooth_rel` and `plain_rel` against part 1's `relabelled`; V over the epochs.
+
+**Limits written down in advance:** one friend is one more person, not a sample of people; a friend's skill can change over an hour (the plain recording is made after the smooth one, so practice favours the control, not the claim); the timers of the browser and the server tick unevenly on Windows, so a recording cannot be repeated, and the saved data is what is analysed.
+
+### Results
+
+Not yet.
