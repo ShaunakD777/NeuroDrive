@@ -4185,3 +4185,23 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   pinned to one core, old code and new one after the other.
 - Open question: the grids of ten roads now take 62 MB per process instead of 36 MB. Would a single
   search that walks the cells along each ray (stopping at the first hit) be both smaller and faster?
+
+### 2026-12-21 — Limitation L7.3 — Give S6's comparison arms 10 seeds
+- Concept: a paired comparison's bootstrap interval can only resample the pairs it has. With 5
+  pairs one odd seed decides where the interval ends; with 10 it no longer does, so intervals
+  often halve. A larger sample can make an effect clear or make it vanish; both are answers.
+- Key equation(s) in words: d_k = (arm − default) for seed k; the estimate is the median of the
+  d_k, the interval the middle 95 % of the medians of 10,000 resamples. Example: d = (+0.02,
+  +0.06, +0.03, −0.01, +0.10) has median 0.03 and an interval reaching below 0; five more pairs
+  (+0.04, +0.05, +0.02, +0.07, +0.03) give median 0.035 and an interval above 0.
+- What we observed: S6's 60 runs gave every stored number again, and one of them trained again for
+  10 generations matched file by file. With seeds 5–9 added, all four predictions held: σ = 0.2
+  (+0.067) and now p = 0.1 (+0.038) are clearly above the default in best fitness, N = 20 and
+  N = 100 stay unclear, and the time bonus buys 6.3 s a lap. Of 38 comparisons 4 became clear and
+  none became unclear. Choosing on the validation roads raised Q on the test roads in every arm
+  (default 0.34 → 0.54), far more than any setting did.
+- Surprise or difficulty: one N = 20 seed never lapped the loop in 304 generations. Its diversity
+  fell from 7.7 to 0.3 in five generations and its best fitness crept from 0.22 to 0.28. A small
+  population does not just do a little worse; sometimes it gets stuck for good.
+- Open question: is that collapse the tournament of 3 being too strict for 20 networks? L7.5
+  compares selection pressures and records when diversity halves.
