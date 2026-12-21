@@ -33,6 +33,11 @@ world moves, so the frames are the session's own steps. A drive ends with the ep
 or ``record_stop``; ``record_stop`` with ``save`` writes dataset v1 (teacher ``keyboard``) into
 the session's datasets folder.
 
+Smooth steering (limitation L6.6, ADR-125, api v1.43). ``load_scenario.steering = "smooth"`` makes
+the keyboard driver move the wheel toward the held key by 0.1 a step instead of jumping to full
+lock; the browser still sends only -1, 0 or +1. Reset straightens the wheel. A recording made that
+way says so in its teacher params, so it is never merged with a plain one.
+
 Racing a GA generation (task 7.6, ADR-057, api v1.22). The ``"population"`` driver loads one
 saved generation of a GA run (``extra/generations/unit_<g>.npz``): car i is row i, every car
 starts at one of the run's evaluation starts on its fitness track, and an earlier generation's
@@ -83,6 +88,7 @@ from neurodrive.env.car import CarState, step_cars
 from neurodrive.env.experts import EXPERTS, make_expert
 from neurodrive.env.feedback import step_with_feedback
 from neurodrive.env.policies import (
+    SMOOTH_STEER_RATE,
     ConstantPolicy,
     DagPolicy,
     KeyboardPolicy,
@@ -532,7 +538,8 @@ class LiveSession:
         # Per-track time limit (ADR-022); a replay uses the exam's lap count.
         self._world = World(track, WorldConfig.for_track(track, laps))
         self._segments = edge_grid(track)
-        self._keys = KeyboardPolicy() if command.policy == "keyboard" else None
+        keyboard = command.policy == "keyboard"
+        self._keys = KeyboardPolicy(steering=command.steering) if keyboard else None
         if command.policy == "neuron":
             if self._saved_neuron is None:
                 self._saved_neuron = NeuronPolicy()  # the first neuron of the session: all zeros
@@ -570,6 +577,7 @@ class LiveSession:
             policy=command.policy,
             n_cars=command.n_cars,
             seed=command.seed,
+            steering=command.steering if keyboard else "plain",
             checkpoint=command.checkpoint if replayed is not None else None,
             start_shift=command.start_shift,
             population=None if self._race is None else self._race.info,
@@ -632,6 +640,8 @@ class LiveSession:
         self._action = np.zeros((scenario.n_cars, 2))
         self._end_step = np.full(scenario.n_cars, -1, dtype=np.int64)
         self._obs_step = -1
+        if self._keys is not None:
+            self._keys.reset()  # a new drive starts with the wheel straight (smooth steering)
         if self._recorder is not None:  # a reset ends the drive in progress and opens the next
             self._recorder.end_episode("stopped")
             self._recorder.begin_episode(self._world.start)
@@ -1176,8 +1186,14 @@ class LiveSession:
             ]
         if world.step_count != 0:
             return [ErrorMessage(message="recording starts at step 0: press Reset first")]
+        smooth = scenario.steering == "smooth"  # named in the dataset (ADR-125)
         self._recorder = DemoRecorder(
-            world.track, world.config, world.dt, world.params, seed=scenario.seed
+            world.track,
+            world.config,
+            world.dt,
+            world.params,
+            seed=scenario.seed,
+            teacher_params={"steering": "smooth", "rate": SMOOTH_STEER_RATE} if smooth else None,
         )
         self._recorder.begin_episode(world.start)
         return self._recording_messages()

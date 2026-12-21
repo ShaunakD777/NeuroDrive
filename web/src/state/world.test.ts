@@ -19,6 +19,7 @@ import { buildWorld, getWorld, hasNetwork, posesOf, type WorldInputs } from "./w
 
 const scenario: ScenarioMessage = {
   type: "scenario",
+  steering: "plain",
   track: "train_loop_01",
   policy: "random_networks",
   n_cars: 2,

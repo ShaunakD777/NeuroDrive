@@ -167,6 +167,25 @@ export function ScenarioBar() {
         </select>
       </label>
 
+      {(scenario?.policy ?? "keyboard") === "keyboard" && (
+        <label
+          className="control control-check"
+          title="Smooth steering: a held key turns the wheel by 0.1 a step (3 a second) instead of to full lock at once, and the wheel returns to centre when you let go"
+        >
+          <input
+            type="checkbox"
+            data-testid="check-smooth-steering"
+            checked={scenario?.steering === "smooth"}
+            disabled={!ready || isRecording}
+            onChange={(e) => {
+              loadScenario({ steering: e.target.checked ? "smooth" : "plain" });
+              e.target.blur(); // so the arrow keys drive the car instead of toggling this box
+            }}
+          />
+          <span className="control-label">Smooth steering</span>
+        </label>
+      )}
+
       <IntField
         label="Cars"
         testId="input-cars"

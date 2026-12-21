@@ -148,6 +148,12 @@ export interface ScenarioRequest {
    */
   seed: number | null;
   /**
+   * The keyboard driver's steering (limitation L6.6, ADR-125, api v1.43): "smooth" moves the wheel
+   * toward the held key by 0.1 a step; "plain" gives the key direction as it is. Other drivers
+   * ignore it, and the store always sends "plain" for them.
+   */
+  steering: "plain" | "smooth";
+  /**
    * The "checkpoint" driver only (task 5.9, ADR-042): the saved network to replay. The server then
    * places 10 cars at the Driving Exam's starts and ignores `n_cars` and `seed`.
    */
@@ -337,6 +343,7 @@ export const useLive = create<LiveState & LiveActions>()((set, get) => ({
             policy: scenario.policy,
             n_cars: scenario.n_cars,
             seed: scenario.seed,
+            steering: scenario.steering,
             checkpoint: scenario.checkpoint,
             start_shift: scenario.start_shift,
             population: scenario.population
@@ -358,6 +365,8 @@ export const useLive = create<LiveState & LiveActions>()((set, get) => ({
       policy,
       n_cars: changes.n_cars ?? base.n_cars ?? 1,
       seed: changes.seed !== undefined ? changes.seed : (base.seed ?? null),
+      // Only the keyboard has a steering mode.
+      steering: policy === "keyboard" ? (changes.steering ?? base.steering ?? "plain") : "plain",
       // Only a replay names a checkpoint; another track keeps replaying the same one.
       checkpoint: policy === "checkpoint" ? (checkpoint ?? null) : null,
       // A shift applies only to drivers that start from the exam's starts; it carries over

@@ -52,6 +52,7 @@ describe("scenarioFor (what a stop loads)", () => {
       policy: "neuron",
       n_cars: 1,
       seed: null,
+      steering: "plain",
       checkpoint: null,
       start_shift: null,
       population: null,
