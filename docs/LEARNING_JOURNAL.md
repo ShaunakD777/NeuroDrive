@@ -4205,3 +4205,24 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   population does not just do a little worse; sometimes it gets stuck for good.
 - Open question: is that collapse the tournament of 3 being too strict for 20 networks? L7.5
   compares selection pressures and records when diversity halves.
+
+### 2026-12-21 — Limitation L7.1 — Score each generation on fresh random starts, and on several roads
+- Concept: evolution is only as good as its exam. Scoring every generation on the same ten starts
+  lets the GA learn those starts; *fresh starts* draw ten new ones per generation (the same for
+  every network, so the ranking stays fair), and *ten roads* deal the starts across ten different
+  roads. The *late loss* (best V minus last V) shows how much a run gives back by its end.
+- Key equation(s) in words: a fresh start k is a share u_k of the road (uniform in [0, 1)), an
+  offset y_k (uniform in ±1.5 m) and a turn θ_k (uniform in ±0.1 rad); on a 731 m loop u = 0.25,
+  y = 0.4 m, θ = 0.05 rad starts the car at 182.75 m, 0.4 m to the left, turned 0.05 rad. Late loss
+  = max V_g − V_G: V = 0.40, 0.62, 0.70, 0.58 gives 0.12.
+- What we observed: on one road V peaks within a few million steps and falls for the rest of a
+  40 M run (median 0.48 → 0.26), fresh starts or not. On ten roads V rises to about 30 M and holds
+  (0.85); Q on the test roads is 0.802 against 0.555 (+0.249, clear) and the late loss 0.03 against
+  0.22. Fresh starts change nothing on ten roads (+0.020); on one road they lift the validation
+  pick (+0.146, seven seeds up, three identical) but the run still collapses, so only the
+  validation rule makes use of them. The ten-road runs repeated S13's first generations exactly.
+- Surprise or difficulty: I predicted that half of the ten-road runs would at some point have a
+  network finishing all ten training starts; only 2 of 10 did, after 36 M and 39 M steps. The
+  networks drive most of every road well without finishing the tight ones.
+- Open question: is it the score that keeps the ten-road GA from finishing the tight roads (L7.2),
+  or the search itself, its selection pressure and mutation size (L7.5, L7.4)?

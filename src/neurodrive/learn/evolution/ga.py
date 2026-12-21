@@ -306,7 +306,11 @@ def evaluate_genomes(
     if g.shape != want:
         raise ValueError(f"genomes must have shape {want}, got {g.shape}")
     roads = training_roads(track)
-    result = evaluate(networks_of(settings.spec, g), roads, settings.evaluation(), poses)
+    networks, scoring = networks_of(settings.spec, g), settings.evaluation()
+    if poses is None:  # the fixed starts: exactly the call made before limitation L7.1
+        result = evaluate(networks, roads, scoring)
+    else:
+        result = evaluate(networks, roads, scoring, poses)
     order, places = ranking(result.fitness)
     return GenerationEvaluation(result, order, places)
 

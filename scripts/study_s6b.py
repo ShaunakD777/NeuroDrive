@@ -52,12 +52,14 @@ from typing import Any  # noqa: E402
 import numpy as np  # noqa: E402
 
 from neurodrive.core.nn.network import Network  # noqa: E402
+from neurodrive.core.rng import make_rng  # noqa: E402
 from neurodrive.env.policies import network_policy  # noqa: E402
 from neurodrive.experiment import validate as val  # noqa: E402
 from neurodrive.experiment.config import parse_config, to_ga_settings  # noqa: E402
 from neurodrive.experiment.db import run_folders  # noqa: E402
 from neurodrive.experiment.exam import exam_track  # noqa: E402
 from neurodrive.experiment.runner import learner_from_config, resume, train_ga_run  # noqa: E402
+from neurodrive.experiment.stats import bootstrap_median_ci  # noqa: E402
 from neurodrive.experiment.store import RunStore  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -524,6 +526,9 @@ def arm_summary(records: dict[int, dict[str, Any]]) -> dict[str, Any]:
     band = s6().band
     keys = ("Q", "V_pick", "V_last", "late_loss", "generations", "pick_steps")
     out: dict[str, Any] = {k: band([r[k] for r in records.values()]) for k in keys}
+    for k in ("Q", "late_loss"):  # the interval of each arm's median over the seeds
+        ci = bootstrap_median_ci([r[k] for r in records.values()], make_rng(s6().BOOTSTRAP_SEED))
+        out[k]["ci"] = [ci.low, ci.high]
     out["finished_all"] = sum(r["finished_all"] for r in records.values())
     out["pick_is_last"] = sum(r["pick"] == r["generations"] for r in records.values())
     steps = [
@@ -584,7 +589,8 @@ def analyse(runs_dir: Path) -> dict[str, Any]:
 def print_results(made: dict[str, Any]) -> None:
     for arm, a in made["arms"].items():
         print(
-            f"{arm:10s} Q {a['Q']['median']:.3f} [{a['Q']['q1']:.3f}, {a['Q']['q3']:.3f}]  "
+            f"{arm:10s} Q {a['Q']['median']:.3f} (95 % {a['Q']['ci'][0]:.3f}"
+            f"-{a['Q']['ci'][1]:.3f})  "
             f"late loss {a['late_loss']['median']:.3f}  V_pick {a['V_pick']['median']:.3f}  "
             f"finished all {a['finished_all']} of 10"
         )

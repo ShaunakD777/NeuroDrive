@@ -1,7 +1,7 @@
 # Study S6b part 1 — What should evolution be scored on?
 
-Limitation L7.1 (limitations Phase 7). *Status: predictions written 2026-12-21, before any S6b
-run.* The numbers will come from `scripts/study_s6b.py` and go to
+Limitation L7.1 (limitations Phase 7). *Status: done 2026-12-21. Predictions written before any S6b
+run (commit 6aa5d67).* The numbers will come from `scripts/study_s6b.py` and go to
 [`S6b_results.json`](S6b_results.json). Part 2 (limitation L7.2, the corrected score) follows in
 its own task.
 
@@ -73,4 +73,60 @@ ones should add little (E4).
 
 ## Results
 
-*To be written after the runs.*
+30 new runs (about 1 h of training with 11 workers, 11 to 17 min each), 849 champions validated
+(20 min), 40 picks driven on the test roads (2 min). The analysis gives the same bytes twice.
+
+**Checks, all passed.** Every new config differs from its twin only where its arm allows. Every
+ten, fixed run repeats S13's run of the same seed exactly for S13's 12 to 18 generations (metrics,
+population and lineage lines, saved generations). The four arms of a seed share their first
+generation. V computed here for 57 of S8a's checkpoints equals S8a's own validation to the last
+digit.
+
+**Per arm** (median over seeds 20–29, its bootstrap 95 % interval in brackets):
+
+| Arm | Q, 40 test roads | Late loss | V at the pick | V at the end | Generations | Runs that ever finish every training start |
+|---|---|---|---|---|---|---|
+| one, fixed | 0.555 [0.440, 0.594] | 0.220 [0.153, 0.333] | 0.547 | 0.249 | 47 | 10 |
+| one, fresh | 0.669 [0.599, 0.766] | 0.447 [0.321, 0.624] | 0.694 | 0.224 | 47 | 10 |
+| ten, fixed | 0.802 [0.761, 0.832] | 0.032 [0.001, 0.075] | 0.897 | 0.830 | 35.5 | 2 |
+| ten, fresh | 0.802 [0.783, 0.831] | 0.048 [0.010, 0.078] | 0.887 | 0.841 | 36 | 1 |
+
+![V curves](figures/S6b_curves.png)
+![Q and late loss](figures/S6b_q.png)
+
+**Predictions** (paired by seed, median difference and its bootstrap 95 % interval):
+
+| | Comparison | Result | Verdict |
+|---|---|---|---|
+| E1 | Q(one, fresh) − Q(one, fixed) | +0.146 [0.000, +0.239] | holds, only just: the interval touches 0 |
+| E2 | Q(ten, fixed) − Q(one, fixed) | +0.249 [+0.171, +0.422] | holds |
+| E3 | late loss(ten, fixed) − late loss(one, fixed) | −0.199 [−0.280, −0.105] | holds |
+| E4 | Q(ten, fresh) − Q(ten, fixed) | +0.020 [−0.032, +0.030] | holds |
+| E5 | ten, fixed runs that ever finish all ten training starts | 2 of 10 | does not hold (predicted at least 5) |
+
+**What it means.**
+- **Ten roads are what matters.** On one road V peaks within the first few million steps and then
+  falls for the rest of the run (median V 0.48 at 2 M, 0.26 at 40 M): the GA specialises on its
+  loop and drives other roads worse and worse. On ten roads V keeps rising to about 30 M and then
+  holds (0.72 at 4 M, 0.85 at 30 M), so a longer run on ten roads is worth its steps and the late
+  loss nearly disappears (E2, E3). Ten roads raise Q by a quarter of two laps on unseen roads.
+- **Fresh starts add nothing on ten roads** (E4): the same Q, the same late loss, the same curve.
+  Ten roads already give every generation varied questions.
+- **On one road, fresh starts probably help the pick, not the run.** Seven of ten seeds have a
+  higher Q, none lower; in the other three both runs picked the very same early network (the same
+  genome), so the difference is exactly 0, which is why the interval touches 0. Fresh starts give a
+  better peak (V at the pick 0.694 against 0.547) but the run still collapses to the same end (V
+  0.224 against 0.249), so its late loss is larger (+0.208 [+0.012, +0.344], exploratory). Without
+  the validation rule to pick the peak, fresh starts on one road would not help.
+- **E5 failed.** Only 2 of 10 ten-road runs (seed 28 after 36 M steps, seed 25 after 39 M) ever had
+  a network finish every one of its ten training starts; with fresh starts 1 of 10 (after 14 M).
+  Every one-road run did, after a median of about 4 M steps. The tight training roads stay hard for 40 M steps of this GA: the
+  networks drive most of every road well (V 0.85) without finishing all of them.
+
+**Answer.** Score evolution on many roads; then fresh starts are not needed. On one road, more
+training makes driving elsewhere worse whatever the starts, and only choosing on validation roads
+saves it. Phase 8's GA recipe: ten training roads, fixed starts, 40 M steps, the validation pick.
+
+**Limits.** One GA setting (S6's default); one set of ten roads; Q is measured from the exam's
+starts at rest; the fresh-start draw (anywhere, ±1.5 m, ±0.1 rad) is one choice among several
+(D4).
