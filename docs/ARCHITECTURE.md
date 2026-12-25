@@ -698,7 +698,7 @@ data/demos/<dataset_id>/
   `world_configs`); `--starts-from` drives each source episode on its own road.
 - Shown by the dataset inspector (task 6.2, ADR-045; dense coverage and the comparator, ADR-046): `GET datasets` and `GET datasets/{id}` (§7).
 
-## 7. Server API (api v1.43, ADR-125, ADR-118, ADR-115, ADR-114, ADR-112, ADR-110, ADR-109, ADR-108, ADR-105, ADR-089, ADR-086, ADR-085, ADR-081, ADR-080, ADR-074, ADR-070, ADR-069, ADR-068, ADR-060, ADR-059, ADR-058, ADR-057, ADR-056, ADR-051, ADR-016, ADR-018, ADR-019, ADR-023, ADR-024, ADR-025, ADR-026, ADR-027, ADR-028, ADR-031, ADR-033, ADR-035, ADR-041, ADR-042, ADR-045, ADR-046, ADR-047, ADR-048, ADR-049)
+## 7. Server API (api v1.44, ADR-127, ADR-125, ADR-118, ADR-115, ADR-114, ADR-112, ADR-110, ADR-109, ADR-108, ADR-105, ADR-089, ADR-086, ADR-085, ADR-081, ADR-080, ADR-074, ADR-070, ADR-069, ADR-068, ADR-060, ADR-059, ADR-058, ADR-057, ADR-056, ADR-051, ADR-016, ADR-018, ADR-019, ADR-023, ADR-024, ADR-025, ADR-026, ADR-027, ADR-028, ADR-031, ADR-033, ADR-035, ADR-041, ADR-042, ADR-045, ADR-046, ADR-047, ADR-048, ADR-049)
 
 REST (`/api/...`):
 - `GET health` → `{status: "ok", version}` (`version` is the NeuroDrive package version)
@@ -958,6 +958,15 @@ WebSocket `/ws/live` (one independent session per connection):
     training read them from (the repository's `tracks/`), never from the live track list; a name
     with anything but letters, digits, `_`, `-` and `/` between parts, a missing file or a road
     whose split is not `train` is refused with `error`.
+    *Since api v1.44 (limitation L7.7, ADR-127):* `population.track` (optional, null by default)
+    races the generation on another road: a name from the server's track list, of any split
+    (held-out roads too, for watching only; an unknown name is refused with `error`, the scenario
+    stays). Every car starts at the start's share of that road's length (s₀ = φ · L, or the saved
+    fraction of a fresh start), with its sideways offset and turn, against that road's time limit,
+    and `episode_end.fitness` is the run's formula on that road. Car i drives exactly as network i
+    alone there (tested against `evaluate_genomes` on a training road the run never drove, against
+    each network alone on a held-out road, and with fresh starts). The colours stay the training
+    ranks; `save_drive` still refuses any road that is not a training road.
   - `record_start`, `record_stop {save, tag}` (since api v1.20, task 6.1b, ADR-051): keyboard
     demonstrations. `record_start` is accepted only with the keyboard driver, exactly one car, a
     training track and the session at step 0 (and a server with a datasets folder); otherwise it is
@@ -1022,7 +1031,9 @@ WebSocket `/ws/live` (one independent session per connection):
     Since api v1.38 (limitation L5.1d, ADR-110) also `geometry`: the track's outline (as
     `GET tracks/{name}` gives it) when the server's track list does not offer the scenario's track
     (a raced generation on one of its training roads), else null; and `population.start_roads`,
-    the road of every start of a run on several roads (null for one road).
+    the road of every start of a run on several roads (null for one road). Since api v1.44
+    (limitation L7.7, ADR-127) also `population.trained_road`, the road the raced start was trained
+    on (its file name); the scenario's `track` differs from it when the race was moved.
   - `frame {step, time, playing, speed, cars, selected}`: `cars` holds one array per quantity, one
     entry per car: `x`, `y`, `psi`, `v`, `alive`, `progress`, `status` (0 running, 1 crashed,
     2 finished, 3 stalled, 4 timeout), `action` (a [steer, throttle] pair per car; the last action

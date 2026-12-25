@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 
 import type { PopulationInfo } from "../../api/generated";
-import { type ScenarioRequest, useLive } from "../../state/live";
+import { movedRoad, type ScenarioRequest, useLive } from "../../state/live";
 import { useSelection } from "../../state/selection";
 import { defaultGhost } from "./population";
 
 // The scenario, in the view header (task E3, recommendation E12): track, driver, number of cars,
-// random start and seed, which car is selected, and a raced GA generation's generation, start and
-// ghost. Moved from the pre-redesign Controls.tsx with every rule and test id unchanged. Changing a
+// random start and seed, which car is selected, and a raced GA generation's generation, start,
+// ghost and road (limitation L7.7: any road the server lists, the trained one marked). Moved from the pre-redesign Controls.tsx with every rule and test id unchanged. Changing a
 // setting asks the server to load a new scenario, which starts paused.
 
 const MAX_CARS = 100; // the server's limit for one scenario
@@ -103,8 +103,10 @@ export function ScenarioBar() {
   const seed = scenario?.seed ?? null;
   // A replayed checkpoint (task 5.9) always drives the exam's 10 starts: cars and start are fixed.
   const replay = scenario?.checkpoint ?? null;
-  // A raced GA generation (task 7.6): one car per network, on the run's own track and start.
+  // A raced GA generation (task 7.6): one car per network, on the run's own road or, since
+  // limitation L7.7, on any road the server lists (`away`: that road, null on its own road).
   const race = scenario?.population ?? null;
+  const away = race !== null && scenario !== null ? movedRoad(scenario.track, race) : null;
   const fixedCars = replay !== null || race !== null;
   const startShift = scenario?.start_shift ?? null;
 
@@ -115,21 +117,40 @@ export function ScenarioBar() {
         <select
           data-testid="select-track"
           value={scenario?.track ?? ""}
-          disabled={!connected || tracks.length === 0 || isRecording || race !== null}
-          title={race !== null ? "A GA generation races on the track its fitness was measured on" : undefined}
+          disabled={!connected || tracks.length === 0 || isRecording || (race !== null && !ready)}
+          title={
+            race !== null
+              ? `The road this generation races on; it was trained on ${race.trained_road}, and keeps its training colours everywhere`
+              : undefined
+          }
           onChange={(e) => {
-            loadScenario({ track: e.target.value });
+            const road = e.target.value;
+            if (race !== null) {
+              // Move the race (same generation, start and ghost); its own road sends no road.
+              const track = road === race.trained_road ? null : road;
+              loadScenario({ population: { run: race.run, unit: race.unit, start: race.start, ghost_unit: race.ghost_unit, track } });
+            } else {
+              loadScenario({ track: road });
+            }
             e.target.blur(); // so the arrow keys drive the car instead of changing this menu
           }}
         >
           {scenario === null && <option value="">…</option>}
           {/* A raced generation's training road, which the server's list does not offer (L5.1d). */}
           {scenario !== null && !tracks.some((t) => t.name === scenario.track) && (
-            <option value={scenario.track}>{scenario.track}</option>
+            <option value={scenario.track}>
+              {scenario.track}
+              {race !== null && scenario.track === race.trained_road ? " (trained here)" : ""}
+            </option>
+          )}
+          {/* Raced elsewhere, a run's own road the list does not offer stays one choice away. */}
+          {race !== null && away !== null && !tracks.some((t) => t.name === race.trained_road) && (
+            <option value={race.trained_road}>{race.trained_road} (trained here)</option>
           )}
           {tracks.map((t) => (
             <option key={t.name} value={t.name}>
               {t.name}
+              {race !== null && t.name === race.trained_road ? " (trained here)" : ""}
             </option>
           ))}
         </select>
@@ -257,7 +278,7 @@ export function ScenarioBar() {
             max={race.last_unit}
             disabled={!ready}
             onCommit={(n) =>
-              loadScenario({ population: { run: race.run, unit: n, start: race.start, ghost_unit: ghostAfterMove(race, n) } })
+              loadScenario({ population: { run: race.run, unit: n, start: race.start, ghost_unit: ghostAfterMove(race, n), track: away } })
             }
           />
           <span className="camera-note">of {race.last_unit}</span>
@@ -269,12 +290,15 @@ export function ScenarioBar() {
             max={race.n_starts}
             disabled={!ready}
             onCommit={(n) =>
-              loadScenario({ population: { run: race.run, unit: race.unit, start: n - 1, ghost_unit: race.ghost_unit } })
+              loadScenario({ population: { run: race.run, unit: race.unit, start: n - 1, ghost_unit: race.ghost_unit, track: away } })
             }
           />
           <span className="camera-note" data-testid="race-start-place">
-            {/* A run on several roads races start k on road k mod K (limitation L5.1d). */}
-            {race.start_roads !== null && `on ${race.start_roads[race.start]}, `}
+            {/* A run on several roads races start k on road k mod K (limitation L5.1d); a race
+                moved to another road (L7.7) starts at the same share of that road. */}
+            {away !== null
+              ? `on ${away} (trained on ${race.trained_road}), `
+              : race.start_roads !== null && `on ${race.start_roads[race.start]}, `}
             {race.start_s0_m.toFixed(0)} m along, {race.start_lateral_m.toFixed(1)} m left
           </span>
           <IntField
@@ -286,7 +310,7 @@ export function ScenarioBar() {
             disabled={!ready || race.unit === 1}
             title="An earlier generation's champion, see-through, racing alongside"
             onCommit={(n) =>
-              loadScenario({ population: { run: race.run, unit: race.unit, start: race.start, ghost_unit: n === 0 ? null : n } })
+              loadScenario({ population: { run: race.run, unit: race.unit, start: race.start, ghost_unit: n === 0 ? null : n, track: away } })
             }
           />
         </span>

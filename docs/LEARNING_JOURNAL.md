@@ -4327,3 +4327,28 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Open question: σ = 0.4 is the edge of the grid and the validation roads no longer separate the
   top settings; how strong can the nudge get, and would harder validation roads rank them? Do the
   earlier GA verdicts (against ES, NEAT, PPO, imitation) change with the tuned GA?
+
+### 2026-12-25 — Limitation L7.7 — Race a generation on any road
+- Concept: *generalisation, watched one network at a time.* The studies measure with one number
+  (Q, average progress on 40 test roads) how well evolution's networks drive roads they never saw;
+  racing a whole generation on such a road shows it car by car, with every car still coloured by
+  its rank on the road it was trained on.
+- Key equation(s) in words: a start is a share φ of the road plus a sideways offset d (and a turn θ
+  for a fresh start), so on a road of length L it stands at s₀ = φ · L: start 3 of `configs/ga.yaml`
+  (φ = 0.4, d = 0) is 292.3 m along the 730.7 m loop and 1,160.1 m along the 2,900.3 m Monza. The
+  score there is the run's formula with that road's numbers, f = p + c (1 − t / T), T = 363 s on
+  Monza: a car that finishes in 300 s gets 1 + (1 − 300/363) = 1.174.
+- What we observed (`population.track`, api v1.44, ADR-127): car i drives exactly as network i
+  alone on the new road, to the last digit, in tests on Monza (against `evaluate_genomes`), on the
+  held-out `hairpins_01` (against each network alone) and with fresh starts; a planted bug that
+  kept the loop's metres failed 4 tests. Three stored generations of seed 20 raced from start 1 on
+  Monza: S8a's one-road GA, generation 50, finished 0 of 50 (every car crashed after about 530 m,
+  all nearly alike); S13's ten-road GA, generation 16, finished 6 of 50 and its training order
+  hardly carried over (rank correlation 0.10); S6e's tuned GA (p 0.05, σ 0.4), generation 62,
+  finished 30 of 50 and kept its order (0.88).
+- Surprise or difficulty: the one-road generation is not only bad on Monza but uniform: the five
+  best at home end within 0.001 of each other there, because diversity collapsed long before
+  generation 50 (S6d). The tuned generation is the first whose ranking at home predicts its
+  ranking away.
+- Open question: which corners of Monza end the drives of the S13 and S8a generations, and do the
+  tuned GA's 20 non-finishers fail at the same one?

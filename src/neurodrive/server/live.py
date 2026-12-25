@@ -49,6 +49,11 @@ bit. The session notes the step at which each car stops (t = that step times dt)
 A run trained on K roads (limitation L5.1d, ADR-110, api v1.38) races start k on road k mod K, as
 the GA dealt it, loaded by ``RunLibrary.road`` from where training found it. When the server's
 track list does not offer that road, the scenario message carries its outline (``geometry``).
+Since api v1.44 (limitation L7.7, ADR-127) ``population.track`` moves the race to any road of the
+track list, held-out ones too, for watching only: every car starts at the start's share of that
+road's length, with its offset and turn, against that road's time limit, and is scored with the
+run's formula on that road. The colours stay the training ranks, and ``trained_road`` names the
+road the start was trained on. Car i still drives exactly as network i would alone there.
 
 Rewards, values and returns (task 10.8, ADR-086, api v1.33). Every step of every driver is scored
 with the step reward of ``env/feedback.py``, and the trail points carry it. A replayed
@@ -665,8 +670,9 @@ class LiveSession:
 
     def _population(self, command: LoadScenario) -> tuple[Race, Population, Track]:
         """The generation ``command.population`` names, as a race, its networks (the ghost last)
-        and the road to race on (start k's road, k mod K, for a run on K roads); ``ValueError``
-        (in plain words) if it cannot race."""
+        and the road to race on: ``population.track`` from the track list if given (L7.7), else
+        start k's own road (k mod K for a run on K roads); ``ValueError`` (in plain words) if it
+        cannot race."""
         ref = command.population
         if ref is None:
             raise ValueError("the population driver needs population {run, unit, start}")
@@ -685,8 +691,16 @@ class LiveSession:
             raise ValueError(
                 f"start {ref.start} does not exist: the run has starts 0 to {n_starts - 1}"
             )
-        track = self.runs.road(gen.start_track(ref.start))  # ValueError if it cannot be read
-        s0, lateral, heading = gen.start_pose(ref.start, track.length)  # saved if fresh (L7.1)
+        trained_road = gen.start_track(ref.start)
+        if ref.track is None:
+            track = self.runs.road(trained_road)  # ValueError if it cannot be read
+        else:  # another road (L7.7): any the track list offers, for watching only
+            try:
+                track = self.tracks.get(ref.track)
+            except KeyError:
+                raise ValueError(f"unknown track {ref.track!r}") from None
+        # The same share of the road, offset and turn on any road: saved if fresh (L7.1).
+        s0, lateral, heading = gen.start_pose(ref.start, track.length)
         genomes = gen.genomes
         ghost_fitness = None
         if ref.ghost_unit is not None:
@@ -720,6 +734,7 @@ class LiveSession:
             ghost_car=None if ref.ghost_unit is None else n,
             ghost_fitness=None if ghost_fitness is None else float(f"{ghost_fitness:.6g}"),
             start_roads=gen.start_roads(),
+            trained_road=Path(trained_road).name,
         )
         race = Race(
             s0=s0,

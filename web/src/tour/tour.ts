@@ -112,7 +112,7 @@ export function scenarioFor(stop: TourStop, run: RunSummary | null): ScenarioReq
       return {
         ...base,
         policy: "population",
-        population: { run: run.run_id, unit: run.last_unit, start: 0, ghost_unit: defaultGhost(run.last_unit) },
+        population: { run: run.run_id, unit: run.last_unit, start: 0, ghost_unit: defaultGhost(run.last_unit), track: null },
       };
   }
 }

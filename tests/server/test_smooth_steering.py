@@ -48,7 +48,7 @@ KEYS = [(0.0, 1.0)] * 5 + [(1.0, 1.0)] * 12 + [(0.0, 1.0)] * 12
 
 
 def test_the_api_version_and_the_scenario_say_which_steering_drives():
-    assert API_VERSION == "v1.43"
+    assert API_VERSION == "v1.44"
     _, messages = session_in(Path("."), steering="smooth")
     scenario = next(m for m in messages if isinstance(m, ScenarioMessage))
     assert scenario.steering == "smooth"

@@ -24,6 +24,7 @@ function example(ghost: boolean): PopulationInfo {
     ghost_car: ghost ? 4 : null,
     ghost_fitness: ghost ? 1.5 : null,
     start_roads: null,
+    trained_road: "train_loop_01",
   };
 }
 
