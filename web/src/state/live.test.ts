@@ -37,6 +37,7 @@ function frame(step: number, playing = false): FrameMessage {
 
 const scenario: ScenarioMessage = {
   type: "scenario",
+  steering: "plain",
   track: "train_loop_01",
   policy: "keyboard",
   n_cars: 1,
@@ -179,6 +180,7 @@ describe("live store: commands", () => {
       policy: "keyboard",
       n_cars: 1,
       seed: null,
+      steering: "plain",
       checkpoint: null,
       start_shift: null,
       population: null,
@@ -190,11 +192,26 @@ describe("live store: commands", () => {
         policy: "keyboard",
         n_cars: 1,
         seed: null,
+        steering: "plain",
         checkpoint: null,
         start_shift: null,
         population: null,
       },
     ]);
+  });
+
+  it("smooth steering is asked for by the keyboard driver only, and survives other changes", () => {
+    useLive.getState().loadScenario({ track: "train_loop_01", steering: "smooth" });
+    expect(useLive.getState().wanted?.steering).toBe("smooth");
+    useLive.getState().loadScenario({ seed: 3 }); // another setting keeps it
+    expect(useLive.getState().wanted?.steering).toBe("smooth");
+    useLive.getState().loadScenario({ policy: "expert" }); // another driver: plain
+    expect(useLive.getState().wanted?.steering).toBe("plain");
+    useLive.getState().loadScenario({ steering: "smooth" });
+    expect(useLive.getState().wanted?.steering).toBe("plain"); // not for the expert
+    useLive.getState().loadScenario({ policy: "keyboard", steering: "plain" });
+    expect(useLive.getState().wanted?.steering).toBe("plain");
+    expect(sent.at(-1)).toMatchObject({ type: "load_scenario", policy: "keyboard", steering: "plain" });
   });
 
   it("changing one setting keeps the others", () => {
@@ -209,6 +226,7 @@ describe("live store: commands", () => {
       policy: "constant",
       n_cars: 5,
       seed: 7,
+      steering: "plain",
       checkpoint: null,
       start_shift: null,
       population: null,

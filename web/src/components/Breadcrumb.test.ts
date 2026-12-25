@@ -5,6 +5,7 @@ import { type CrumbInput, crumbsFor, shortRun } from "./Breadcrumb";
 
 const SCENARIO: ScenarioMessage = {
   type: "scenario",
+  steering: "plain",
   track: "train_loop_01",
   policy: "random_networks",
   n_cars: 20,

@@ -698,7 +698,7 @@ data/demos/<dataset_id>/
   `world_configs`); `--starts-from` drives each source episode on its own road.
 - Shown by the dataset inspector (task 6.2, ADR-045; dense coverage and the comparator, ADR-046): `GET datasets` and `GET datasets/{id}` (§7).
 
-## 7. Server API (api v1.42, ADR-118, ADR-115, ADR-114, ADR-112, ADR-110, ADR-109, ADR-108, ADR-105, ADR-089, ADR-086, ADR-085, ADR-081, ADR-080, ADR-074, ADR-070, ADR-069, ADR-068, ADR-060, ADR-059, ADR-058, ADR-057, ADR-056, ADR-051, ADR-016, ADR-018, ADR-019, ADR-023, ADR-024, ADR-025, ADR-026, ADR-027, ADR-028, ADR-031, ADR-033, ADR-035, ADR-041, ADR-042, ADR-045, ADR-046, ADR-047, ADR-048, ADR-049)
+## 7. Server API (api v1.43, ADR-125, ADR-118, ADR-115, ADR-114, ADR-112, ADR-110, ADR-109, ADR-108, ADR-105, ADR-089, ADR-086, ADR-085, ADR-081, ADR-080, ADR-074, ADR-070, ADR-069, ADR-068, ADR-060, ADR-059, ADR-058, ADR-057, ADR-056, ADR-051, ADR-016, ADR-018, ADR-019, ADR-023, ADR-024, ADR-025, ADR-026, ADR-027, ADR-028, ADR-031, ADR-033, ADR-035, ADR-041, ADR-042, ADR-045, ADR-046, ADR-047, ADR-048, ADR-049)
 
 REST (`/api/...`):
 - `GET health` → `{status: "ok", version}` (`version` is the NeuroDrive package version)
@@ -909,7 +909,12 @@ WebSocket `/ws/live` (one independent session per connection):
     ADR-112), `"racing_expert"` or `"racing_expert_full"` (the two racing experts, otherwise as
     `"expert"`, also with `start_shift`); `n_cars`
     1 to 100 (default 1); `seed` is an integer for a seeded random start or null for the track's
-    fixed start. Loads paused at step 0.
+    fixed start. Loads paused at step 0. *Since api v1.43 (limitation L6.6, ADR-125):* `steering`,
+    `"plain"` (default) or `"smooth"`, for the keyboard driver: smooth moves the wheel toward the
+    held key by 0.1 a step (3 a second) and back to centre on release, the browser still sending
+    only −1, 0 or +1; the `scenario` message says which is loaded (`"plain"` for every other
+    driver), and a keyboard recording made smooth names it in its teacher params
+    (`{"steering": "smooth", "rate": 0.1}`, plain ones keep `{}`), so the two are never merged.
     Since api v1.14 (task 5.9, ADR-042) also `"checkpoint"` with `checkpoint {run, unit}` (null for
     every other driver): the saved network replays its Driving Exam drive on `track`. The cars are
     placed at the exam's starts in the exam's order (car k = exam start k, 10 cars; `n_cars` and

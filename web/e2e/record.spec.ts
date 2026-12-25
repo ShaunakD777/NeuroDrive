@@ -77,3 +77,48 @@ test("Discard leaves no dataset, and a second car refuses the recording", async 
   await expect(page.getByText("exactly one car")).toBeVisible();
   await expect(page.getByTestId("rec-badge")).toHaveCount(0);
 });
+
+// Smooth steering (limitation L6.6, ADR-125): a switch for the keyboard driver. Held right, the
+// wheel climbs 0.1 a step (plain keys give 1.00 at once); the switch is for the keyboard only and
+// cannot change under a recording.
+test("Smooth steering: a held key moves the wheel 0.1 a step, only for the keyboard, not while recording", async ({
+  page,
+}) => {
+  await page.goto("/#/environment");
+  await expect(page.getByTestId("hud-step")).toHaveText("0");
+  const smooth = page.getByTestId("check-smooth-steering");
+  await expect(smooth).not.toBeChecked();
+
+  // Plain keys: one step with the right key held gives full lock.
+  await page.keyboard.down("ArrowRight");
+  await page.getByTestId("btn-step").click();
+  await expect(page.getByTestId("hud-steer")).toHaveText("1.00");
+  await page.keyboard.up("ArrowRight");
+
+  // Smooth: three steps give 0.1, 0.2, 0.3 (a new load starts the wheel straight).
+  await smooth.click(); // the box follows the server's answer, so wait for it instead of check()
+  await expect(smooth).toBeChecked();
+  await expect(page.getByTestId("hud-step")).toHaveText("0");
+  await page.keyboard.down("ArrowRight");
+  for (const wheel of ["0.10", "0.20", "0.30"]) {
+    await page.getByTestId("btn-step").click();
+    await expect(page.getByTestId("hud-steer")).toHaveText(wheel);
+  }
+  await page.keyboard.up("ArrowRight");
+  await page.getByTestId("btn-step").click(); // let go: back toward centre
+  await expect(page.getByTestId("hud-steer")).toHaveText("0.20");
+
+  // Not while recording.
+  await page.getByTestId("btn-reset").click();
+  await page.getByTestId("btn-record").click();
+  await expect(page.getByTestId("rec-badge")).toBeVisible();
+  await expect(smooth).toBeDisabled();
+  await page.getByTestId("btn-record-discard").click();
+  await expect(smooth).toBeEnabled();
+
+  // Only the keyboard has it, and another driver starts plain.
+  await page.getByTestId("select-policy").selectOption("expert");
+  await expect(page.getByTestId("check-smooth-steering")).toHaveCount(0);
+  await page.getByTestId("select-policy").selectOption("keyboard");
+  await expect(page.getByTestId("check-smooth-steering")).not.toBeChecked();
+});

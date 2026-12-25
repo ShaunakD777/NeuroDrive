@@ -85,7 +85,15 @@ function saveIndex(index: number): void {
  * it does not have. Every field is given, so nothing carries over from the loaded scenario.
  */
 export function scenarioFor(stop: TourStop, run: RunSummary | null): ScenarioRequest | null {
-  const base = { track: TOUR_TRACK, n_cars: 1, seed: null, checkpoint: null, start_shift: null, population: null };
+  const base = {
+    track: TOUR_TRACK,
+    n_cars: 1,
+    seed: null,
+    steering: "plain" as const,
+    checkpoint: null,
+    start_shift: null,
+    population: null,
+  };
   const drive = stop.setup.drive;
   switch (drive.kind) {
     case "keep":

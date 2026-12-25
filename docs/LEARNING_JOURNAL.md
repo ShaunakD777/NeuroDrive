@@ -4244,3 +4244,38 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   found before the two runs parted, so that comparison had almost nothing to compare.
 - Open question: if the score is not what limits the GA, is it how strictly it selects parents
   (L7.5) or how boldly it mutates them (L7.4)?
+
+### 2026-12-25 — Limitation L6.6 — A second person, and smoother steering, as the human teacher
+- Concept: a control arm. A new driver and a new steering feel arrived together; the same friend driving the same
+  starts with the plain keys separates "the person" from "the steering".
+- Key equation(s) in words: smooth steering moves the wheel w toward the key direction d by at most 0.1 a step,
+  w ← w + clip(d − w, −0.1, +0.1). Three steps with the right key held give 0.1, 0.2, 0.3; released, 0.2, 0.1, 0.0.
+- What we observed: the friend's clones never lapped the loop, with either steering, and scored below the first
+  person's (Q 0.07 smooth, 0.05 plain, 0.16 first person). Smooth steering cut full lock from three quarters of the
+  frames to half and helped the clone by only 0.022. With the expert's answers in the friend's own states, every seed
+  lapped and Q rose to 0.76 and 0.68, as it did for the first person (0.69).
+- Surprise or difficulty: I predicted the friend would teach better; the friend taught worse, so N1 and N4 failed. A
+  smoother wheel changed the labels less than expected: people still hold a key to its end. In the browser test the
+  checkbox follows the server's answer, so Playwright's check() raced it; clicking and then waiting fixed it.
+- Open question: would a gamepad's analogue stick, which gives every steering value directly, finally let a person
+  teach without the expert?
+
+### 2026-12-25 — Limitations Phase 6 complete (tag `limitations-phase-6`)
+- What was cleared: ✅ 9 · ◑ 1 (L6.4) · ✗ 0 · ⏸ 0. Recovery drives for the recorder (ADR-120); the
+  expert relabelling someone else's drives (ADR-121); smooth steering for the keyboard (ADR-125, API
+  v1.43); the database after a DAgger run; app launches on the server's datasets folder and browser
+  tests for a clone and a DAgger run. Studies S5e, S5f (two parts), S5g, S5h and S5i (two parts).
+- What was learned: what the copy lacked was in the lesson, not in copying. Rescues in the data
+  lift a plain clone on unseen tight roads to DAgger's level (S5e); its collapse while the loss falls
+  is mostly the throttle arriving too fast, softened by a small weight decay or a falling rate (S5g);
+  a person's clone fails because of the keyboard's labels, not the person's line, and the expert's
+  answers in the person's own states make it lap every time (S5i). DAgger beats cloning at equal
+  steps and labels on ten roads, not on one (S5f part 2). "Two epochs after the first lap" holds on
+  fresh seeds, but validation roads choose better (S5f part 1).
+- Conclusions changed: "it knows only the teacher's states", "DAgger's extra labels bought nothing",
+  "the loss misled" and "a poor teacher teaches poorly" are each narrowed or explained (a dated note
+  in `FINAL.md`; the old text stays); S5a, S5b, S5c, S5d, S7 and S13 gained dated link lines only.
+  8 of the 27 predictions failed and are reported.
+- Open questions: L6.4's 2 seeds where only the pair of outputs is to blame; a control of short
+  drives without trouble; a longer wait after the first lap on fresh seeds; DAgger with shorter
+  rounds; an analogue teacher and more than two people.

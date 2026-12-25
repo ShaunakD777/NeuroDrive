@@ -601,6 +601,7 @@ class DemoRecorder:
         car_params: Any,
         *,
         seed: int | None = None,
+        teacher_params: dict[str, Any] | None = None,
     ) -> None:
         if track.split != "train":
             raise ValueError(
@@ -609,6 +610,8 @@ class DemoRecorder:
             )
         self.track, self.config, self.dt = track, config, dt
         self.car_params, self.seed = car_params, seed
+        # How the person drove, beyond "keyboard": empty for the plain keys, as always (ADR-125).
+        self.teacher_params: dict[str, Any] = dict(teacher_params or {})
         self._chunks: dict[str, list[np.ndarray]] = {name: [] for name in _ARRAY_FIELDS}
         self._episodes: list[dict[str, Any]] = []
         self._open: dict[str, Any] | None = None
@@ -684,7 +687,7 @@ class DemoRecorder:
         frames = int(arrays["observation"].shape[0])
         meta = {
             "dataset_version": DATASET_VERSION,
-            "teacher": {"kind": "keyboard", "params": {}},
+            "teacher": {"kind": "keyboard", "params": dict(self.teacher_params)},
             "track": self.track.name,
             "track_split": self.track.split,
             "starts": {"kind": "live", "seed": self.seed},

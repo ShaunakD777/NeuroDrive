@@ -136,6 +136,17 @@ configs and seeds and gave the same numbers, bit for bit ([REPRODUCIBILITY](REPR
 >
 > What stands is the main finding, that the feedback decides what is learned. It is sharper now: a label in the states the learner itself reaches is worth more than one in the teacher's own states.
 
+> **Follow-up (2026-12-25):** limitations phase 6 explained or narrowed four of the imitation findings below. What a copy lacked was in its lesson, not in copying itself.
+>
+> - **"It knows only the teacher's states" is a fault of the lesson** ([S5e](S5e.md)). With short rescue drives and too-fast starts in the data, a plain clone on ten roads drives unseen tight roads about as well as DAgger. More laps on tight roads, or a larger network, did not help clearly.
+> - **"DAgger's extra labels bought nothing" holds on one road only** ([S5f](S5f.md), part 2). On ten roads, at equal gradient steps and at least as many labels, DAgger beats cloning in every seed.
+> - **"The loss misled" has a cause** ([S5g](S5g.md)). In most collapsing clones the throttle is to blame: they arrive faster than the expert ever drove there. A small weight decay or a falling learning rate delays the collapse.
+> - **"A poor teacher teaches poorly" was about the labels** ([S5i](S5i.md)). With the expert's answers in the person's own states, the clone laps in every seed. A second person, with or without smooth steering, taught no better than the first.
+> - **Stopping two epochs after the first lap holds on fresh seeds** ([S5f](S5f.md), part 1), against the first lap and against training on. Choosing on validation roads is better still.
+> - **A clone turned left at rest brakes and never leaves** ([S5h](S5h.md)). The weakness belongs to the network, not the road, and clones of ten roads do not have it.
+>
+> What stands: the feedback decides what is learned. For a copy, the feedback is the lesson itself: which states it contains, and whose answers.
+
 ## The scorecard: one set of networks, every test
 
 S11 picked one network from every run of nine methods: seeds 20–29, at most 10 M experience, chosen on
@@ -439,6 +450,9 @@ the next stage never asks about.
   from a small pilot. A tuned GA or PPO might do better off the loop.
 - **One expert, one person.** The teacher results are about this scripted expert and one person's
   keyboard driving.
+  *2026-12-25 (limitations Phase 6, the second human teacher):* [S5i](S5i.md) part 2 adds a second person, with smooth steering and
+  with plain keys. Neither recording taught a clone to lap the loop, and both taught worse than the
+  first person; the expert's answers in the friend's own states rescued every seed again.
 - **No changes in training.** No learner ever practised with noise or another car, so S12 measures
   what transfers by accident.
 - **The generated roads are no longer unseen.** Their results are now known, so a study that designs
