@@ -54,7 +54,9 @@ A GA config (task 7.5, ADR-056, ``configs/ga.yaml``) has random search's ``netwo
 ``fitness``, ``budget`` (``--units`` overrides ``budget.units``: one unit is one generation) and
 ``exams``, plus ``population`` (``size`` N >= 2, ``elite`` E < N), ``selection`` (``method``
 tournament or rank, ``tournament_size`` k, ``rank_pressure`` s in [1, 2]) and ``variation``
-(``crossover_rate`` c and ``mutation_rate`` p in [0, 1], ``mutation_strength`` sigma >= 0).
+(``crossover_rate`` c and ``mutation_rate`` p in [0, 1], ``mutation_strength`` sigma >= 0, and
+since limitation L7.4 ``mutation_relative`` r >= 0, default 0: each nudged gene's standard
+deviation is sqrt(sigma^2 + (r g)^2), ADR-126).
 
 A GA or PPO config may have a ``pretrained`` section (task 11.2, ADR-089): start from a network
 another run trained instead of random weights. ``run`` is a run id or ``<method>-<tag>`` (the
@@ -549,11 +551,13 @@ class SelectionSection(_Section):
 
 
 class VariationSection(_Section):
-    """How the GA makes children: crossover rate c, mutation rate p and strength sigma."""
+    """How the GA makes children: crossover rate c, mutation rate p, strength sigma and the
+    relative strength r (limitation L7.4, ADR-126; 0, the default, is the old rule)."""
 
     crossover_rate: Annotated[float, Field(ge=0.0, le=1.0)] = _BREEDING.crossover_rate
     mutation_rate: Annotated[float, Field(ge=0.0, le=1.0)] = _BREEDING.mutation_rate
     mutation_strength: Annotated[float, Field(ge=0.0)] = _BREEDING.mutation_strength
+    mutation_relative: Annotated[float, Field(ge=0.0)] = _BREEDING.mutation_relative
 
 
 class PretrainedSection(_Section):
@@ -1207,8 +1211,9 @@ def resolved(config: RunConfig) -> dict[str, Any]:
     ``training.val_split`` only when it is ``balanced`` (ADR-104), and ``fitness.tracks``,
     ``environment.tracks`` or ``dagger.tracks`` only when a list of roads is given (ADR-106,
     ADR-108), ``network.blind_inputs`` only when it names an input (ADR-111),
-    ``dagger.expert`` only when a racing expert labels (ADR-112), and ``fitness.starts`` only when
-    fresh (ADR-123), so a run without them stores the same config as before they existed.
+    ``dagger.expert`` only when a racing expert labels (ADR-112), ``fitness.starts`` only when
+    fresh (ADR-123), and ``variation.mutation_relative`` only when above 0 (ADR-126), so a run
+    without them stores the same config as before they existed.
     """
     data = _drop_decay_defaults(config.model_dump(mode="json"))
     network = data.get("network")
@@ -1221,6 +1226,9 @@ def resolved(config: RunConfig) -> dict[str, Any]:
     fitness = data.get("fitness")
     if isinstance(fitness, dict) and fitness.get("starts") == "fixed":  # as before L7.1
         del fitness["starts"]
+    variation = data.get("variation")
+    if isinstance(variation, dict) and variation.get("mutation_relative") == 0.0:  # before L7.4
+        del variation["mutation_relative"]
     dagger = data.get("dagger")
     if isinstance(dagger, dict) and dagger.get("expert") == "centre":
         del dagger["expert"]
@@ -1321,6 +1329,7 @@ def to_ga_settings(config: GARunConfig) -> GASettings:
             crossover_rate=var.crossover_rate,
             mutation_rate=var.mutation_rate,
             mutation_strength=var.mutation_strength,
+            mutation_relative=var.mutation_relative,
         ),
     )
 

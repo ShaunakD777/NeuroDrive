@@ -156,8 +156,10 @@ def _between(value: Any, name: str, low: float, high: float) -> None:
 @dataclass(frozen=True)
 class BreedingSettings:
     """How one generation makes the next: the elite E, the selection operator and its setting
-    (tournament size k or rank pressure s), the crossover rate c, the mutation rate p and the
-    mutation strength sigma. The defaults are the shipped ``configs/ga.yaml`` (ADR-056, D3B)."""
+    (tournament size k or rank pressure s), the crossover rate c, the mutation rate p, the
+    mutation strength sigma and the relative mutation strength r (limitation L7.4, ADR-126: each
+    nudged gene's standard deviation is sqrt(sigma^2 + (r g)^2); 0, the default, gives every gene
+    sigma, as before). The defaults are the shipped ``configs/ga.yaml`` (ADR-056, D3B)."""
 
     elite: int = 2
     selection: str = "tournament"
@@ -166,6 +168,7 @@ class BreedingSettings:
     crossover_rate: float = 0.5
     mutation_rate: float = 0.02
     mutation_strength: float = 0.05
+    mutation_relative: float = 0.0
 
     def __post_init__(self) -> None:
         _whole(self.elite, "the elite", 0)
@@ -180,6 +183,11 @@ class BreedingSettings:
         sigma = self.mutation_strength
         if isinstance(sigma, bool) or not np.isfinite(float(sigma)) or float(sigma) < 0:
             raise ValueError(f"the mutation strength must be a finite number >= 0, got {sigma!r}")
+        r = self.mutation_relative
+        if isinstance(r, bool) or not np.isfinite(float(r)) or float(r) < 0:
+            raise ValueError(
+                f"the relative mutation strength must be a finite number >= 0, got {r!r}"
+            )
 
 
 @dataclass(frozen=True)
@@ -415,6 +423,7 @@ def next_generation(
         generators.mutation,
         rate=breeding.mutation_rate,
         strength=breeding.mutation_strength,
+        relative=breeding.mutation_relative,
     )
     if frozen is not None and np.any(frozen):
         mutated = MutationResult(

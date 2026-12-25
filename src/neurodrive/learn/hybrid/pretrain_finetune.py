@@ -52,6 +52,7 @@ def pretrained_founders(network: Network, settings: GASettings, rng: Rng) -> Fou
         child_rng(rng, "pretrained"),
         rate=breeding.mutation_rate,
         strength=breeding.mutation_strength,
+        relative=breeding.mutation_relative,
     )
     rows: list[dict[str, Any]] = [{"origin": "pretrained", "mutated": []}]
     for mask in copies.mutated:

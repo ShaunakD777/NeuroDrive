@@ -303,3 +303,84 @@ def test_bad_inputs_are_refused():
     for rate in (-0.1, 1.5):
         with pytest.raises(ValueError, match="crossover rate"):
             uniform_crossover(g, g, rng, rate=rate)
+
+
+# ── relative mutation (limitation L7.4, ADR-126) ───────────────────────────────────────────
+
+
+def test_relative_strengths_of_the_l74_worked_example():
+    """sigma_i = sqrt(0.05^2 + (0.5 g)^2): 0.05 for 0, 0.112 for 0.2, 0.304 for -0.6."""
+    from neurodrive.learn.evolution.variation import relative_strengths
+
+    s = relative_strengths([[0.0, 0.2, -0.6]], 0.05, 0.5)
+    np.testing.assert_allclose(s, [[0.05, math.sqrt(0.0125), math.sqrt(0.0925)]], rtol=1e-12)
+    assert s.round(3).tolist() == [[0.05, 0.112, 0.304]]
+
+
+def test_relative_mutation_of_the_l74_worked_example():
+    """Every gene nudged with z = 1.2: 0 -> 0.06, 0.2 -> 0.334, -0.6 -> -0.235."""
+    rng = ScriptedRng(("random", [[0.0, 0.0, 0.0]]), ("normal", [[1.2, 1.2, 1.2]]))
+    out = gaussian_mutation([[0.0, 0.2, -0.6]], rng, rate=0.5, strength=0.05, relative=0.5)
+    assert out.mutated.all()
+    np.testing.assert_allclose(
+        out.genomes,
+        [[0.06, 0.2 + 1.2 * math.sqrt(0.0125), -0.6 + 1.2 * math.sqrt(0.0925)]],
+        rtol=1e-12,
+    )
+    assert out.genomes.round(3).tolist() == [[0.06, 0.334, -0.235]]
+
+
+def test_relative_0_is_the_old_rule_bit_for_bit(parents):
+    """r = 0 (the default) gives exactly the arrays of task 7.4's rule for the same generator."""
+    old = gaussian_mutation(parents, make_rng(3), rate=0.3, strength=0.2)
+    new = gaussian_mutation(parents, make_rng(3), rate=0.3, strength=0.2, relative=0.0)
+    assert np.array_equal(old.genomes, new.genomes)
+    assert np.array_equal(old.mutated, new.mutated)
+    v = make_rng(3).random(parents.shape)
+    z = make_rng(3)
+    z.random(parents.shape)
+    expected = np.where(v < 0.3, parents + 0.2 * z.standard_normal(parents.shape), parents)
+    assert np.array_equal(new.genomes, expected)
+
+
+def test_every_relative_strength_mutates_the_same_genes_with_the_same_z(parents):
+    """Only the size of each nudge changes with r: the mask is equal, and the nudge divided by
+    its sigma_i (the z) is equal."""
+    outs = {
+        r: gaussian_mutation(parents, make_rng(9), rate=0.2, strength=0.05, relative=r)
+        for r in (0.0, 0.5, 1.0)
+    }
+    from neurodrive.learn.evolution.variation import relative_strengths
+
+    zs = {}
+    for r, out in outs.items():
+        assert np.array_equal(out.mutated, outs[0.0].mutated)
+        zs[r] = (out.genomes - parents)[out.mutated] / relative_strengths(parents, 0.05, r)[
+            out.mutated
+        ]
+    np.testing.assert_allclose(zs[0.5], zs[0.0], rtol=1e-9, atol=1e-12)
+    np.testing.assert_allclose(zs[1.0], zs[0.0], rtol=1e-9, atol=1e-12)
+
+
+def test_a_zero_gene_still_moves_under_relative_mutation():
+    """The smallest nudge sigma keeps a bias at 0 movable (planted bug: sigma_i = r |g| alone
+    would leave every zero gene at 0 forever)."""
+    zeros = np.zeros((200, 30))
+    out = gaussian_mutation(zeros, make_rng(4), rate=1.0, strength=0.05, relative=1.0)
+    assert np.all(out.genomes != 0.0)
+    assert abs(float(out.genomes.std()) - 0.05) < 5 * 0.05 / math.sqrt(2 * zeros.size)
+
+
+def test_large_genes_move_by_about_r_of_their_size():
+    """For |g| >> sigma / r the nudge's standard deviation is about r |g|."""
+    g = np.full((1, 40_000), 2.0)
+    out = gaussian_mutation(g, make_rng(5), rate=1.0, strength=0.01, relative=0.25)
+    sd = float((out.genomes - g).std())
+    assert abs(sd - math.sqrt(0.01**2 + 0.5**2)) < 0.01
+
+
+def test_bad_relative_strengths_are_refused():
+    g = np.zeros((3, 4))
+    for r in (-0.1, np.inf, np.nan, True):
+        with pytest.raises(ValueError, match="relative mutation strength"):
+            gaussian_mutation(g, make_rng(0), relative=r)
