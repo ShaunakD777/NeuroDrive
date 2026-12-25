@@ -4303,3 +4303,27 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   half-lives move closer together, because early generations are cheap.
 - Open question: the floor is set by mutation; does stronger mutation (L7.4) make selection
   strength matter, or does it just raise the floor?
+
+### 2026-12-25 — Limitation L7.4 — Nudge each weight in proportion to its size, and re-tune the defaults
+- Concept: *hyperparameter tuning* done honestly: choose on one set of seeds and on the validation
+  roads, confirm on other seeds, judge on the test roads, which the choice never saw. The *winner's
+  curse* is the lead a setting gets from luck among many tried; the confirmation measures it.
+  *Relative mutation* lets each gene's nudge grow with the gene's own size.
+- Key equation(s) in words: a mutated gene g gets the standard deviation σ_i = √(σ₀² + (r·g)²),
+  σ₀ the smallest nudge and r the share of the gene's size; with σ₀ = 0.05 and r = 0.5, genes of 0,
+  0.2 and −0.6 move with 0.05, 0.112 and 0.304. To compare it fairly with a fixed σ\*, r is set so
+  that the median nudge is σ\*: r = √(σ\*² − σ₀²) / m, m the median gene size (0.211), so for
+  σ\* = 0.4 and σ₀ = 0.05, r = 1.878.
+- What we observed (Study S6e, 90 new runs on the ten training roads): tuning at 10 M steps put the
+  default last of 14 (median V\* 0.752) and p = 0.05, σ = 0.4 first (1.000, tied with four others at
+  the ceiling). Confirmed at 40 M steps on fresh seeds, it lifts Q on the 40 test roads from 0.802 to
+  0.987 (+0.186 [+0.137, +0.229]), on every seed; every tuned run learns to finish all ten training
+  starts, against 2 of 10 default runs. The relative rule drives as well (0.996), not clearly better
+  (+0.007 [−0.014, +0.022]), and keeps the weights smaller.
+- Surprise or difficulty: the size of the gain. Apart from S6b's ten training roads (+0.25), the
+  GA's changes since S6 (fresh starts, the score, selection) moved Q by a few hundredths at most;
+  the mutation size, never tuned since task 7.4, moved it by almost a fifth. The default nudge, 0.05 on weights of typical size
+  0.2, was too small to explore.
+- Open question: σ = 0.4 is the edge of the grid and the validation roads no longer separate the
+  top settings; how strong can the nudge get, and would harder validation roads rank them? Do the
+  earlier GA verdicts (against ES, NEAT, PPO, imitation) change with the tuned GA?
