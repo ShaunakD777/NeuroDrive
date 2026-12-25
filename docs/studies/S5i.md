@@ -3,7 +3,7 @@
 A study in parts, one per limitation of limitations Phase 6, as S1c was (ADR-100).
 
 - **Part 1 (limitation L6.7):** the expert relabels the person's own drives.
-- **Part 2 (limitation L6.6):** another person, with smoother steering. Predictions written 2026-12-21, before any recording and any run; it waits for the friend's recordings.
+- **Part 2 (limitation L6.6):** another person, with smoother steering. Done 2026-12-25.
 
 ## Part 1 — The expert relabels the person's own drives
 
@@ -134,7 +134,11 @@ The expert answers each moment by itself; what would have happened after its ans
 
 ## Part 2 — Another person, with smoother steering
 
-*Status: predictions and script written 2026-12-21 (limitation L6.6, ADR-125); no recording and no run yet. Script: `scripts/study_s5i_part2.py`.*
+*Status: done 2026-12-25 (limitation L6.6, ADR-125). Predictions and script written 2026-12-21, before any recording or run (commit `3062e8d`). Script: `scripts/study_s5i_part2.py`; numbers: `S5i_results.json`, key `part2`; figure: `figures/S5i_friend.png`.*
+
+### The answer
+
+**A second person did not teach better, and smoother steering barely helped; the expert's answers rescued both again.** The friend's clones never lapped the training loop (0 of 10 seeds, with smooth steering and with plain keys), and scored *below* S5c's person: Q 0.07 (smooth) and 0.05 (plain) against 0.16 on the 40 test roads. Put the expert's answers into the friend's own states and every seed laps (10 of 10) and Q rises to 0.76 (smooth) and 0.68 (plain), as it did for the first person (0.69). So "the person's labels are the problem" holds for two people; "the person's line is the problem" holds for neither.
 
 ### Question
 
@@ -180,4 +184,65 @@ Q is the average share of two laps covered on the 40 test roads, at the checkpoi
 
 ### Results
 
-Not yet.
+**The recordings.** Both are inside the 20 % rule (S5c: 33,812 frames, 22 drives), but the friend drove 25 drives in each, so the held-back drives of every new run differ from its twin's (40 of 40 runs; reported, not a fault).
+
+| | S5c's person | friend, smooth | friend, plain (control) |
+|---|---|---|---|
+| frames, drives | 33,812, 22 | 38,764, 25 | 39,110, 25 |
+| finished 2 laps / crashed | 16 / 6 | 16 / 9 | 20 / 5 |
+| share of frames at full lock | 0.76 | 0.53 | 0.78 |
+| steering reversals per second | 1.75 | 1.58 | 1.39 |
+| mean speed (m/s) | 24.8 | 25.3 | 25.4 |
+| share of frames braking | 0.08 | 0.06 | 0.06 |
+
+Smooth steering did what it was built for: full lock fell from about three quarters of the frames to about half, and the friend crashed more often with it (9 of 25 drives against 5). Both drove fast and hardly braked, like the first person; the expert brakes in 51 % of the same states and its throttle is the opposite of theirs in 30 %.
+
+**Q on the 40 test roads** (median of 10 seeds; the pick is the validation rule's):
+
+| Lesson | Q | seeds that lap the training loop |
+|---|---|---|
+| S5c's person, as recorded (`human`) | 0.156 | 0 |
+| friend, plain keys (`plain`) | 0.052 | 0 |
+| friend, smooth (`smooth`) | 0.074 | 0 |
+| S5c's person, expert's answers (`relabelled`, part 1) | 0.694 | 10 |
+| friend, plain, expert's answers (`plain_rel`) | 0.680 | 10 |
+| friend, smooth, expert's answers (`smooth_rel`) | 0.765 | 10 |
+
+**Differences** (Q on the 40 test roads; 95 % interval over seeds; clear = both intervals on one side of 0):
+
+| Comparison | Difference | Clear? |
+|---|---|---|
+| smooth − human | −0.091 [−0.113, −0.027] | yes, below |
+| plain − human | −0.097 [−0.132, −0.063] | yes, below |
+| smooth − plain | +0.022 [+0.003, +0.045] | yes, above (small) |
+| smooth_rel − smooth | +0.698 [+0.652, +0.741] | yes |
+| plain_rel − plain | +0.595 [+0.556, +0.685] | yes |
+| smooth_rel − relabelled (part 1) | +0.050 [−0.043, +0.144] | no |
+| plain_rel − relabelled (part 1) | −0.070 [−0.178, +0.047] | no |
+| smooth_rel − plain_rel | +0.112 [+0.078, +0.155] | yes; on tight roads +0.197 |
+
+### Predictions
+
+| | Prediction | Result |
+|---|---|---|
+| **N1** | `smooth` clearly above `human` | **does not hold**: clearly *below* (−0.091) |
+| **N2** | at least 3 of 10 smooth clones lap the loop | **does not hold**: 0 of 10 |
+| **N3** | `smooth_rel` clearly above `smooth` | **holds**: +0.698 |
+| **N4** | `plain` not clearly different from `human` | **does not hold**: clearly below (−0.097) |
+| **N5** | `smooth` clearly above `plain` | **holds**, but small: +0.022, the interval's lower end is +0.003 |
+
+### The failure, replayed
+
+The smooth clone with the lowest Q is seed 4 (Q 0.07). On `test_tight_07_mirror` (sharpest bend 14.2 m) it never leaves the start: speed 0, steering held at +1.0 and throttle −0.21, a brake pressed on a car that is standing still, where the expert would give +1.0 on the throttle. The run ends as stalled after 2 s with 0.8 % of the road covered. This is the standstill deadlock of S5h: a car at rest sees the same inputs at every step, so it gives the same answer for ever. I did not count how many standing-still frames the friend's recordings hold, so why this network learned "brake" there is not tested here. Its relabelled twin (`smooth_rel`) does leave the start, and drives 15.7 % of this road before it crashes on a right bend at 16 m/s with a heading error of 51° and 4.97 m off the line, braking too late.
+
+### Conclusion
+
+1. **Another person did not rescue the lesson.** The friend, with either steering, taught clones that never lapped the loop, and teaching was *worse* than S5c's person (N1, N4). So the person matters, in the direction of "worse"; the result "a person is a poor teacher" is not one person's quirk.
+2. **Smoother steering helped a little and not where it counts.** Smooth beats plain by 0.022 (N5), and the friend's smooth drives are at full lock in about half the frames instead of three quarters, but the clones still never lap. The wheel moved gradually; the friend still held the key to its end most of the time.
+3. **The expert's answers are the repair, for two people.** In both of the friend's recordings, relabelling raises Q by +0.6 to +0.7 and every seed laps (N3). The relabelled friend (0.68 and 0.76) is not clearly different from the relabelled first person (0.69). With smooth steering the relabelled clones are clearly better than with plain keys (+0.112, +0.197 on the tight roads). Why is not tested; the smooth session's states may simply be better ones for the expert to answer in.
+
+**Limits.** One friend is one more person, not a sample of people. The friend's skill may have grown over the session, and the plain recording was made after the smooth one (so practice favours plain, which still lost to S5c's person). The held-back drives differ from the twins' because the friend drove 25 drives. Recordings cannot be repeated exactly: the timers tick unevenly on Windows.
+
+### What this teaches about neural networks
+
+A network copies what it is shown, answer by answer. A person's key presses are a coarse answer to a fine question, and smoothing the wheel does not change what the key is held for: the clone sees large corrections and learns large corrections. The labels carry the lesson; the line a person drives matters far less. That is why handing the person's *states* to a better teacher works for two different drivers, and why it is the same one extra step as DAgger's: let the learner reach the states, let an expert say what to do there.

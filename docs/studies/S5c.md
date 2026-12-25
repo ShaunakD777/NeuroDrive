@@ -172,3 +172,5 @@ How a teacher *labels* matters as much as how much they show: a person's coarse,
 All 72 runs (60 study runs, six arms × ten seeds, and the 12 baseline runs, all tagged `"study": "S5c"`) are listed in `S5c_results.json` under `run_ids` (study runs) and in the database (`SELECT run_id FROM runs WHERE study = 'S5c'`); each run's `meta.json` names its sweep.
 
 *2026-12-21 (limitation L6.7):* [S5i](S5i.md) part 1 lets the expert answer in the person's own 33,812 states. Those clones lap the loop in 10 of 10 seeds (the person's own clones in 0) and reach Q 0.69 on the 40 test roads against 0.16 (+0.551, clear); against the expert's own drives from the same starts (0.82) the difference is not clear. The labels, not the person's line, made the human lesson bad.
+
+*2026-12-25 (limitation L6.6):* [S5i](S5i.md) part 2 repeats the human lesson with a second person, once with smooth steering and once with the plain keys, from the same 8 starting places. The friend's clones also never lap the loop and score below this person's (Q 0.07 and 0.05 against 0.16 on the 40 test roads); relabelled by the expert they lap in 10 of 10 seeds (Q 0.76 and 0.68).

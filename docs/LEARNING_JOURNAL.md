@@ -4165,3 +4165,18 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   clumsy driver acted like the rescues of S5e. Relabelling needs exactly the recorded readings back; the check of 1e-9
   makes sure the expert answers the same moments the network learns from.
 - Open question: would a second person's drives, relabelled, do as well? That belongs to L6.6.
+
+### 2026-12-25 — Limitation L6.6 — A second person, and smoother steering, as the human teacher
+- Concept: a control arm. A new driver and a new steering feel arrived together; the same friend driving the same
+  starts with the plain keys separates "the person" from "the steering".
+- Key equation(s) in words: smooth steering moves the wheel w toward the key direction d by at most 0.1 a step,
+  w ← w + clip(d − w, −0.1, +0.1). Three steps with the right key held give 0.1, 0.2, 0.3; released, 0.2, 0.1, 0.0.
+- What we observed: the friend's clones never lapped the loop, with either steering, and scored below the first
+  person's (Q 0.07 smooth, 0.05 plain, 0.16 first person). Smooth steering cut full lock from three quarters of the
+  frames to half and helped the clone by only 0.022. With the expert's answers in the friend's own states, every seed
+  lapped and Q rose to 0.76 and 0.68, as it did for the first person (0.69).
+- Surprise or difficulty: I predicted the friend would teach better; the friend taught worse, so N1 and N4 failed. A
+  smoother wheel changed the labels less than expected: people still hold a key to its end. In the browser test the
+  checkbox follows the server's answer, so Playwright's check() raced it; clicking and then waiting fixed it.
+- Open question: would a gamepad's analogue stick, which gives every steering value directly, finally let a person
+  teach without the expert?

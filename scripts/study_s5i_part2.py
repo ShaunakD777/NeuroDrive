@@ -344,6 +344,15 @@ def find_runs(runs_dir: Path) -> dict[str, dict[int, Path]]:
 # ── validation and test drives ──────────────────────────────────────────────────────────────
 
 
+def _validate_job(job: tuple[str, int]) -> str:
+    """Module-level, so worker processes can pickle it (part 1's own function cannot be)."""
+    return part1()._validate_job(job)
+
+
+def _drive_job(job: tuple[str, str, str, int]) -> str:
+    return part1()._drive_job(job)
+
+
 def validate(runs_dir: Path, workers: int) -> None:
     """Every examined checkpoint of the 40 new runs on the 8 validation roads (what is done is
     skipped); the references were validated in part 1."""
@@ -354,7 +363,7 @@ def validate(runs_dir: Path, workers: int) -> None:
             for unit in store.exam_units():
                 if not val.is_current(store.load_selection("validation", unit), roads):
                     jobs.append((str(path), unit))
-    s11b()._run(jobs, part1()._validate_job, workers, "checkpoints on 8 validation roads")
+    s11b()._run(jobs, _validate_job, workers, "checkpoints on 8 validation roads")
 
 
 def drive(runs_dir: Path, workers: int, again: bool) -> None:
@@ -367,7 +376,7 @@ def drive(runs_dir: Path, workers: int, again: bool) -> None:
         for r in picks
         if again or s5f().load_drives(runs_dir, kind, r["run_id"], r["unit"]) is None
     ]
-    s11b()._run(jobs, part1()._drive_job, workers, "networks to drive (circuits, test roads)")
+    s11b()._run(jobs, _drive_job, workers, "networks to drive (circuits, test roads)")
 
 
 # ── the analysis ────────────────────────────────────────────────────────────────────────────

@@ -96,7 +96,7 @@ test("Smooth steering: a held key moves the wheel 0.1 a step, only for the keybo
   await page.keyboard.up("ArrowRight");
 
   // Smooth: three steps give 0.1, 0.2, 0.3 (a new load starts the wheel straight).
-  await smooth.check();
+  await smooth.click(); // the box follows the server's answer, so wait for it instead of check()
   await expect(smooth).toBeChecked();
   await expect(page.getByTestId("hud-step")).toHaveText("0");
   await page.keyboard.down("ArrowRight");

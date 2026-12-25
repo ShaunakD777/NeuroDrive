@@ -439,6 +439,9 @@ the next stage never asks about.
   from a small pilot. A tuned GA or PPO might do better off the loop.
 - **One expert, one person.** The teacher results are about this scripted expert and one person's
   keyboard driving.
+  *2026-12-25 (limitations Phase 6, the second human teacher):* [S5i](S5i.md) part 2 adds a second person, with smooth steering and
+  with plain keys. Neither recording taught a clone to lap the loop, and both taught worse than the
+  first person; the expert's answers in the friend's own states rescued every seed again.
 - **No changes in training.** No learner ever practised with noise or another car, so S12 measures
   what transfers by accident.
 - **The generated roads are no longer unseen.** Their results are now known, so a study that designs
