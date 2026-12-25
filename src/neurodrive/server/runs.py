@@ -17,6 +17,7 @@ import os
 import re
 import threading
 from collections.abc import Sequence
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -277,8 +278,9 @@ class RunLibrary:
                 f"run {run_id!r} has no saved generations (trained before task 7.6): train it "
                 "again to race its generations"
             )
-        lines = {r["unit"]: r for r in store.read_extra_lines("population")}
-        if unit not in units or unit not in lines:
+        # only this generation's line, read from the end of the file (limitation L7.8)
+        line = store.read_extra_line("population", unit) if unit in units else None
+        if line is None:
             raise ValueError(
                 f"run {run_id!r} has no saved generation {unit}; saved: {units[0]} to {units[-1]}"
             )
@@ -295,7 +297,7 @@ class RunLibrary:
             settings=to_ga_settings(config),
             tracks=tuple(config.fitness.roads),  # one road or several (L5.1d)
             genomes=np.asarray(genomes, dtype=np.float64),
-            line=lines[unit],
+            line=line,
             last_unit=units[-1],
             poses=poses,
         )
@@ -450,7 +452,7 @@ class RunLibrary:
         an unknown run, ``ValueError`` in plain words otherwise."""
         self.store(run_id)  # KeyError for an unknown run (404), before any other refusal
         gen = self.ga_generation(run_id, unit)
-        if not self.store(run_id).read_extra_lines("lineage"):
+        if not self.store(run_id).has_extra_lines("lineage"):
             raise ValueError(
                 f"run {run_id!r} records no lineage (trained before task 7.8): train it again to "
                 "see where its networks came from"
@@ -459,19 +461,25 @@ class RunLibrary:
 
     def ancestry(self, run_id: str, unit: int, row: int | None = None) -> Ancestry:
         """The line of descent of row ``row`` (default: the champion) of generation ``unit`` of GA
-        run ``run_id`` (task 7.8, ADR-060), back to generation 1 through the main parents."""
+        run ``run_id`` (task 7.8, ADR-060), back to generation 1 through the main parents.
+
+        Since limitation L7.8 (ADR-128) both line files are read from their ends, one line at a
+        time, and the walk holds two generations' genomes at most: the memory does not grow
+        with the run's length."""
         gen = self._lineage(run_id, unit)
         store = self.store(run_id)
         p = gen.settings.spec.n_parameters
-        lineage = store.read_extra_lines("lineage")
-        population = store.read_extra_lines("population")
-        saved = set(store.unit_array_units("generations"))
-        genomes = {
-            u: store.load_unit_arrays("generations", u)["genomes"]
-            for u in range(1, unit + 1)
-            if u in saved
-        }
-        steps = ancestry(lineage, population, unit, row, p, genomes)
+
+        def genomes(u: int) -> np.ndarray | None:
+            if u == unit:
+                return gen.genomes  # loaded already
+            return store.load_unit_array("generations", u, "genomes")
+
+        with (
+            closing(store.extra_lines_backward("lineage")) as lineage,
+            closing(store.extra_lines_backward("population")) as population,
+        ):
+            steps = ancestry(lineage, population, unit, row, p, genomes, newest_first=True)
         return Ancestry(
             run_id=run_id,
             unit=unit,
@@ -507,8 +515,7 @@ class RunLibrary:
             raise ValueError(f"generation {unit} has {n} networks; there is no row {row}")
         if unit == 1:
             raise ValueError("a network of generation 1 has no parent in this run to compare with")
-        lines = {r["unit"]: r for r in store.read_extra_lines("lineage")}
-        rows = (lines.get(unit) or {}).get("rows")
+        rows = (store.read_extra_line("lineage", unit) or {}).get("rows")
         if rows is None:
             raise ValueError(f"the origins of generation {unit} are unknown (no lineage line)")
         before = self.ga_generation(run_id, unit - 1)

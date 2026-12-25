@@ -4352,3 +4352,23 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   ranking away.
 - Open question: which corners of Monza end the drives of the S13 and S8a generations, and do the
   tuned GA's 20 non-finishers fail at the same one?
+
+### 2026-12-25 — Limitation L7.8 — Ancestry: load only what is needed; draw mutated biases
+- Concept: *constant memory by streaming.* Tracing a line of descent back needs only two
+  photographs at a time, the network and its parent; the old walk opened the whole album first.
+- Key equation(s) in words: one generation's genomes take N × P × 8 bytes (50 × 434 × 8 = 0.17 MB);
+  holding two of them is 0.35 MB whatever the generation, where holding all 62 of S6e's tuned run
+  took 10.8 MB. A bias's ring is drawn like a weight's line with the same change c = nudge / largest
+  nudge: width 0.6 + 3.7·|c| px, strength 0.15 + 0.85·|c|, so a bias nudged −0.1 when the largest
+  nudge is 0.2 gets an orange ring 2.45 px wide at 0.575.
+- What we observed: the line files, not the genomes, were most of the memory: on the 304-generation
+  run about 16 MB of one request was the parsed lineage file, even for generation 1. Read from the
+  end, one request needs 0.67 MB for generation 76 and 0.76 MB for 304 (21.7 and 37.9 MB before);
+  what still grows is the answer, about 1.5 kB a step. Old and new walks agree on all 81,200 steps
+  of 317 runs. The test that the walk holds two matrices failed at first: the loop's own variables
+  kept the previous generation alive while the next one loaded, three at once for a moment.
+- Surprise or difficulty: the bias nudges had been sent to the browser since task 7.8 and never
+  drawn, so the phase Brief's expected API change was not needed. In the screenshot a child of
+  generation 2 shows one orange ring: its only mutated bias, nudged −0.0641 from 0.
+- Open question: none for the walk; the rings make it possible to ask whether mutations of biases
+  or of weights more often make a child better than its parents.

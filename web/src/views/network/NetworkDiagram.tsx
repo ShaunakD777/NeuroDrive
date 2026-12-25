@@ -3,7 +3,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEven
 import type { CheckpointDiff, Explanation, MutationView, NetworkMessage, NetworkTrace } from "../../api/generated";
 import { useSelection } from "../../state/selection";
 import { describeSteer } from "./curve";
-import { changeStroke, mutatedCounts, mutationStroke } from "./diff";
+import { changeRing, changeStroke, mutatedCounts, mutationRing, mutationStroke, type BiasRing } from "./diff";
 import {
   columnTitle,
   DIAGRAM_FRAME as FRAME,
@@ -271,6 +271,42 @@ function Swatch({ tone, width = 2.5 }: { tone: Stroke["tone"]; width?: number })
   );
 }
 
+/** A legend swatch for a bias ring (limitation L7.8): a small circle inside a coloured ring. */
+function RingSwatch({ tone, width = 1.8 }: { tone: Stroke["tone"]; width?: number }) {
+  return (
+    <svg width="16" height="16" aria-hidden="true">
+      <circle cx="8" cy="8" r="3.5" className="net-node-base" />
+      <circle cx="8" cy="8" r={5.5 + width / 2} className={`net-bias-ring net-edge-${tone}`} strokeWidth={width} />
+    </svg>
+  );
+}
+
+/**
+ * The ring of the bias of neuron `index` in `layer` (> 0) for the chosen mode (limitation L7.8,
+ * ADR-128), drawn like a weight's line with the same change; null when there is none to draw.
+ */
+function biasRingFor(
+  mode: LineMode,
+  layer: number,
+  index: number,
+  r: number,
+  change: CheckpointDiff | null,
+  mutation: MutationView | null,
+): { ring: BiasRing | null; c: number | null } {
+  if (layer === 0) return { ring: null, c: null };
+  if (mode === "mutation" && mutation !== null) {
+    const c = mutation.bias_change[layer - 1]?.[index] ?? 0;
+    const mutated = mutation.bias_mutated[layer - 1]?.[index] ?? false;
+    const fromOther = mutation.bias_from_other[layer - 1]?.[index] ?? false;
+    return { ring: mutationRing(c, mutated, fromOther, r), c };
+  }
+  if (mode === "change" && change !== null) {
+    const c = change.bias_change[layer - 1]?.[index] ?? 0;
+    return { ring: changeRing(c, r), c };
+  }
+  return { ring: null, c: null };
+}
+
 function Item({ swatch, children }: { swatch: ReactNode; children: ReactNode }) {
   return (
     <span className="net-legend-item">
@@ -325,7 +361,9 @@ const Legend = memo(function Legend({
         {mutation.other_parent !== null && mutation.n_from_other > 0 && (
           <Item swatch={<Swatch tone="other" width={1.2} />}>from the second parent, row {mutation.other_parent}</Item>
         )}
-        {counts.biases > 0 && <Item swatch={<span className="net-legend-mutated" aria-hidden="true" />}>mutated bias</Item>}
+        {(counts.biases > 0 || mutation.bias_from_other.flat().some(Boolean)) && (
+          <Item swatch={<RingSwatch tone="pos" />}>ring = the neuron&apos;s bias, coloured like the lines</Item>
+        )}
         <span className="net-legend-item">
           {counts.weights} weight{counts.weights === 1 ? "" : "s"}
           {counts.biases > 0 ? ` and ${counts.biases} bias${counts.biases === 1 ? "" : "es"}` : ""} mutated; thicker =
@@ -341,6 +379,9 @@ const Legend = memo(function Legend({
       <div className="net-legend" data-testid="network-change-legend">
         <Item swatch={<Swatch tone="pos" />}>weight increased since unit {change.from_unit}</Item>
         <Item swatch={<Swatch tone="neg" />}>decreased</Item>
+        {change.bias_change.flat().some((c) => c !== 0) && (
+          <Item swatch={<RingSwatch tone="pos" />}>ring = the neuron&apos;s bias, coloured like the lines</Item>
+        )}
         <span className="net-legend-item">
           thicker = bigger change (largest: {change.max_abs_delta}); unchanged weights are drawn faint
         </span>
@@ -510,7 +551,12 @@ export function NetworkDiagram({
         ["z = Σ w·a + b", num(trace.weighted_sums[f.layer - 1]?.[f.index] ?? 0, 4)],
         [`${fn}(z)`, num(a, 4)],
       ];
-      if (mode === "mutation" && mutation?.bias_mutated[f.layer - 1]?.[f.index]) rows.push(["bias", "mutated"]);
+      if (mode === "mutation" && mutation !== null) {
+        if (mutation.bias_mutated[f.layer - 1]?.[f.index]) rows.push(["bias nudged by", num(mutation.bias_delta[f.layer - 1]?.[f.index] ?? 0, 4)]);
+        else if (mutation.bias_from_other[f.layer - 1]?.[f.index]) rows.push(["bias", `from row ${mutation.other_parent}`]);
+      }
+      if (mode === "change" && change !== null)
+        rows.push([`bias change since unit ${change.from_unit}`, num(change.bias_delta[f.layer - 1]?.[f.index] ?? 0, 4)]);
       return { title, rows };
     }
     const rows: Rows = [
@@ -618,13 +664,15 @@ export function NetworkDiagram({
             const isSelected =
               selected !== null && selected.kind === "node" && selected.layer === layer && selected.index === index;
             const isFocus = focus !== null && focus.kind === "node" && focus.layer === layer && focus.index === index;
-            const biasMutated = mode === "mutation" && layer > 0 && (mutation?.bias_mutated[layer - 1]?.[index] ?? false);
+            const bias = biasRingFor(mode, layer, index, r, change, mutation);
             return (
               <g
                 key={`${layer}-${index}`}
                 className={`net-node${isSelected ? " net-node-selected" : ""}${isFocus ? " net-node-focus" : ""}`}
                 data-testid={`net-node-${layer}-${index}`}
                 data-activation={a}
+                data-bias-ring={bias.ring?.kind}
+                data-bias-change={bias.c ?? undefined}
                 data-selected={isSelected}
                 role="button"
                 aria-pressed={isSelected}
@@ -644,7 +692,17 @@ export function NetworkDiagram({
                   fillOpacity={fill.opacity}
                 />
                 <circle cx={p.x} cy={p.y} r={r} className="net-node-ring" />
-                {biasMutated && <circle cx={p.x} cy={p.y} r={r + 3.5} className="net-node-mutated" />}
+                {bias.ring !== null && (
+                  <circle
+                    cx={p.x}
+                    cy={p.y}
+                    r={bias.ring.radius}
+                    className={`net-bias-ring net-edge-${bias.ring.kind}`}
+                    strokeWidth={bias.ring.width}
+                    strokeOpacity={bias.ring.opacity}
+                    data-testid={`net-bias-ring-${layer}-${index}`}
+                  />
+                )}
               </g>
             );
           }),

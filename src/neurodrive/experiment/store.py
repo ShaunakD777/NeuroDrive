@@ -40,6 +40,8 @@ import os
 import platform
 import subprocess
 import time
+from collections.abc import Generator
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -409,6 +411,54 @@ class RunStore:
         lines = path.read_text(encoding="utf-8").splitlines()
         return [json.loads(line) for line in lines if line.strip()]
 
+    def extra_lines_backward(
+        self, name: str, block: int = 65536
+    ) -> Generator[dict[str, Any], None, None]:
+        """The lines of extra/<name>.jsonl from last to first (nothing if there is no such file),
+        read in blocks of ``block`` bytes from the end and parsed one at a time (limitation L7.8,
+        ADR-128): the memory it needs is one block and one line, however long the file.
+
+        The lines of a line file are in increasing unit order (``cut_back`` removes later lines
+        before a resumed run appends), so this gives the units newest first. Use it in a ``with
+        contextlib.closing(...)`` or read it to the end, so that the file is closed."""
+        _check_name("extra name", name)
+        if block < 1:
+            raise ValueError("the block size must be at least 1 byte")
+        path = self.path / "extra" / f"{name}.jsonl"
+        if not path.is_file():
+            return
+        with open(path, "rb") as f:
+            position = f.seek(0, os.SEEK_END)
+            rest = b""  # the start of a line whose beginning lies in an earlier block
+            while position > 0:
+                size = min(block, position)
+                position -= size
+                f.seek(position)
+                parts = (f.read(size) + rest).split(b"\n")
+                rest = parts[0]
+                for part in reversed(parts[1:]):
+                    if part.strip():
+                        yield json.loads(part.decode("utf-8"))
+            if rest.strip():
+                yield json.loads(rest.decode("utf-8"))
+
+    def read_extra_line(self, name: str, unit: int) -> dict[str, Any] | None:
+        """Unit ``unit``'s line of extra/<name>.jsonl (the last one, if a unit had two), or None;
+        read from the end, so only the lines of later units are passed over (L7.8)."""
+        with closing(self.extra_lines_backward(name)) as lines:
+            for line in lines:
+                u = line.get("unit")
+                if u == unit:
+                    return line
+                if isinstance(u, int) and u < unit:
+                    return None
+        return None
+
+    def has_extra_lines(self, name: str) -> bool:
+        """Whether extra/<name>.jsonl exists and holds at least one line (reads only its end)."""
+        with closing(self.extra_lines_backward(name)) as lines:
+            return next(lines, None) is not None
+
     def unit_array_names(self) -> list[str]:
         """Names of the per-unit array folders in extra/ (``extra/<name>/``), sorted."""
         folder = self.path / "extra"
@@ -434,6 +484,16 @@ class RunStore:
             raise KeyError(f"no {name} arrays for unit {unit}")
         with np.load(path, allow_pickle=False) as data:
             return {key: data[key] for key in data.files}
+
+    def load_unit_array(self, name: str, unit: int, key: str) -> np.ndarray | None:
+        """One array ``key`` of extra/<name>/unit_<unit>.npz, None if that unit has no file
+        (limitation L7.8: the ancestry walk needs a generation's genomes, not its results)."""
+        _check_name("extra name", name)
+        path = self._unit_array_path(name, unit)
+        if not path.is_file():
+            return None
+        with np.load(path, allow_pickle=False) as data:
+            return data[key]
 
     def _unit_array_path(self, name: str, unit: int) -> Path:
         return self.path / "extra" / name / f"unit_{unit}.npz"

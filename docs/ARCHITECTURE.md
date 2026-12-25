@@ -818,7 +818,10 @@ REST (`/api/...`):
   weight_mutated, bias_mutated, weight_from_other, bias_from_other}` (`mutation_change`): the
   nudge of each mutated gene against the parent that gene came from (not the main parent), D the
   largest |nudge|, change = nudge / D, in the checkpoint diff's shapes. 6 significant digits
-  (changes 4 decimals). *Since api v1.34 (task 11.2, ADR-089)* a step's `origin` may be `pretrained`
+  (changes 4 decimals). *Since limitation L7.8 (ADR-128), same answers:* both requests read the
+  line files from their ends, one line at a time, and the walk holds two generations' genomes at
+  most, so a request's memory does not grow with the run's length; the Network view draws
+  `bias_change` (and `CheckpointDiff.bias_change` in the Change view) as a ring around each neuron. *Since api v1.34 (task 11.2, ADR-089)* a step's `origin` may be `pretrained`
   (generation 1 of a fine-tuned run), its `mutated` the genes nudged away from the pretrained network;
   the Network view's lineage banner says which row is that network and which are copies of it.
   Unknown run → 404; not a GA run, no lineage (trained before 7.8), no such

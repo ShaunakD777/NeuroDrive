@@ -58,6 +58,40 @@ export function mutationStroke(c: number, mutated: boolean, fromOther: boolean):
   return fromOther ? OTHER_PARENT_STROKE : { kind: null, width: 0, opacity: 0 };
 }
 
+/** The ring around a neuron that shows how its bias changed (limitation L7.8, ADR-128). */
+export interface BiasRing {
+  /** "pos": raised (blue), "neg": lowered (orange), "other": from the second parent (grey, dashed). */
+  kind: Sign | "other";
+  width: number;
+  opacity: number;
+  /** The ring's radius: its inside edge stays 2 px outside the neuron's circle of radius r. */
+  radius: number;
+}
+
+const RING_GAP = 2;
+
+function ring(kind: Sign | "other", width: number, opacity: number, r: number): BiasRing {
+  return { kind, width, opacity, radius: r + RING_GAP + width / 2 };
+}
+
+/**
+ * The ring of a neuron's bias in the mutation diff, drawn exactly like a weight's line with the
+ * same gene: `c` = nudge / largest nudge of the whole genome. Mutated: blue up, orange down, width
+ * 0.6 + 3.7·|c| and strength 0.15 + 0.85·|c|; from the second parent: the grey dashed ring; else none.
+ * Example (the L7.8 Brief): c = 0.25 gives a blue ring 1.525 px wide at 0.3625, c = -0.5 an
+ * orange one 2.45 px at 0.575.
+ */
+export function mutationRing(c: number, mutated: boolean, fromOther: boolean, r: number): BiasRing | null {
+  const m = mutationStroke(c, mutated, fromOther);
+  return m.kind === null ? null : ring(m.kind, m.width, m.opacity, r);
+}
+
+/** The ring of a neuron's bias between two checkpoints: `c` = change / largest change, as `changeStroke`; none when unchanged. */
+export function changeRing(c: number, r: number): BiasRing | null {
+  const s = changeStroke(c);
+  return s.sign === null ? null : ring(s.sign, s.width, s.opacity, r);
+}
+
 /** How many weights and biases a mutation diff marks as mutated (only weights are lines). */
 export function mutatedCounts(m: {
   weight_mutated: boolean[][][];
