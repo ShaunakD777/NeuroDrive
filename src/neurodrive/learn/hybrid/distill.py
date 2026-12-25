@@ -32,6 +32,7 @@ from neurodrive.learn.supervised.demos import (
     LIVE_TEACHER,
     RANDOM_START_HEADING,
     RANDOM_START_LATERAL,
+    RELABELLED_TEACHER,
     DemoDataset,
     record_driver,
 )
@@ -51,6 +52,8 @@ def record_network(
     target_laps: int = 2,
     random_lateral_m: float = RANDOM_START_LATERAL,
     random_heading_rad: float = RANDOM_START_HEADING,
+    random_overspeed_mps: float | None = None,
+    random_cut_s: float | None = None,
 ) -> DemoDataset:
     """Let ``network`` drive and keep what it saw and did, as a dataset with teacher ``network``.
 
@@ -58,6 +61,7 @@ def record_network(
     2. Drive it from the same kind of starts as the expert (``demos.record_driver``: held-out
        tracks refused, the exam-like starts, then seeded random starts), every car until it stops;
        on several training roads start k drives road k mod K (limitation L5.1b, ADR-108).
+       The random starts may begin too fast and be cut short, as the expert's (L6.1a, ADR-120).
     3. Keep one row per car per step while it drove, labelled with the network's own action.
 
     ``source`` says where the network came from (``experiment/teachers.py`` fills it from a run
@@ -76,6 +80,8 @@ def record_network(
         target_laps=target_laps,
         random_lateral_m=random_lateral_m,
         random_heading_rad=random_heading_rad,
+        random_overspeed_mps=random_overspeed_mps,
+        random_cut_s=random_cut_s,
     )
 
 
@@ -84,9 +90,12 @@ def total_experience(dataset: DemoDataset) -> int:
 
     For a teacher nobody trained (the scripted expert, a person) it is F alone. A trained network
     whose drive was saved from the live view (teacher ``live``, limitation L1.8) carries its cost
-    too, and is charged like teacher ``network``.
+    too, and is charged like teacher ``network``. In a relabelled dataset (limitation L6.7) the
+    driver counts: its states are what the student learns from.
     """
     teacher = dataset.meta["teacher"]
+    if teacher["kind"] == RELABELLED_TEACHER:
+        teacher = teacher["driver"]
     saved_live = teacher["kind"] == LIVE_TEACHER and "cost" in teacher["params"]
     if teacher["kind"] != TEACHER_KIND and not saved_live:
         return dataset.n_frames

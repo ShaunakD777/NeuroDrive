@@ -47,6 +47,7 @@ function frame(selectedIndex: number, step = 1): FrameMessage {
 
 const scenario: ScenarioMessage = {
   type: "scenario",
+  steering: "plain",
   track: "train_loop_01",
   policy: "random_networks",
   n_cars: 3,

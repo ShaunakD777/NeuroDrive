@@ -30,6 +30,9 @@ through the same :func:`record_driver` as the expert; its dataset has teacher ki
 The racing experts (limitation L5.3, ADR-112) record like the expert; their datasets have teacher
 kind ``racing_expert`` or ``racing_expert_full``.
 
+Relabelled datasets (limitation L6.7, ADR-121): :func:`relabel_dataset` keeps a dataset's states
+and replaces every label by a scripted expert's answer; the teacher kind is ``relabelled``.
+
 A dataset is a folder ``<out_dir>/<YYYYMMDD-HHMMSS>-<teacher>-<tag>/`` with
 
 * ``dataset.npz``: ``observation`` (F, 7), ``label`` (F, 2), ``episode`` and ``step`` (F,)
@@ -52,6 +55,16 @@ frame's road is its episode's. A recording on one road is still written as v1, b
 A and B, 4 exam-like starts and 2 random ones: starts 0, 2 and 4 drive A, starts 1, 3 and 5 drive
 B; with 2 laps, A of 966 m gets ceil(2 * 966 / 16) = 121 s and B of 870 m 109 s.
 
+Recovery drives (limitation L6.1a, ADR-120): the random starts can begin faster than the expert
+plans to be there (``random_overspeed_mps`` X) and their drives can be cut after T seconds
+(``random_cut_s``), so that one dataset holds whole laps and many short rescues. A car's start
+speed is v_0 = min(v_max, v_plan(s) + u X), with u uniform on [0, 1) and v_plan the first expert's
+speed profile at the car's place, whoever the teacher is: the same seed gives every teacher the
+same starts. A cut drive keeps its first round(T / dt) steps and gets status ``truncated``.
+Example: v_plan 13.6 m/s, X = 8 and u = 0.75 give 13.6 + 6 = 19.6 m/s; v_plan 27 gives 33, capped
+at 30. T = 2 s keeps 60 frames. Without the two options nothing is drawn or written for them, so
+earlier commands give the same files as before.
+
 Finding a dataset by name (task 6.3, ADR-047): :func:`find_dataset` accepts a dataset id (the
 folder name) or a selector ``<teacher>-<tag>``, meaning the newest dataset of that teacher and
 tag; :func:`dataset_sha256` fingerprints ``dataset.npz`` so a run can tell whether the frames it
@@ -71,12 +84,24 @@ import numpy as np
 from numpy.typing import NDArray
 
 import neurodrive
-from neurodrive.core.rng import child_rng, make_rng
-from neurodrive.env.car import ACTION_NAMES, ACTION_SIZE, ACTION_VERSION
+from neurodrive.core.rng import Rng, child_rng, make_rng
+from neurodrive.env.car import ACTION_NAMES, ACTION_SIZE, ACTION_VERSION, DT
 from neurodrive.env.episode import PHYSICS_VERSION, EpisodeRecording, run_episode
-from neurodrive.env.experts import DEFAULT_EXPERT, ExpertParams, expert_kind, make_expert
+from neurodrive.env.experts import (
+    DEFAULT_EXPERT,
+    ExpertParams,
+    expert_kind,
+    make_expert,
+    speed_profile,
+)
 from neurodrive.env.policies import Policy
-from neurodrive.env.sensors import OBSERVATION_NAMES, OBSERVATION_SIZE, OBSERVATION_VERSION
+from neurodrive.env.sensors import (
+    OBSERVATION_NAMES,
+    OBSERVATION_SIZE,
+    OBSERVATION_VERSION,
+    edge_grid,
+    observe,
+)
 from neurodrive.env.track import Track
 from neurodrive.env.world import Status, World, WorldConfig
 
@@ -306,6 +331,22 @@ def exam_like_starts(
     return s0, lateral
 
 
+def planned_speeds(world: World) -> Array:
+    """v_plan for every car of ``world``: the speed the first expert (``DEFAULT_EXPERT``) aims for
+    at the car's place on the road, read from its speed profile as the expert itself reads it."""
+    s = world.track.s
+    sample = np.clip(np.searchsorted(s, world.s, side="right") - 1, 0, len(s) - 1)
+    return speed_profile(world.track, world.params, DEFAULT_EXPERT)[sample]
+
+
+def _start_too_fast(world: World, rng: Rng, overspeed: float) -> None:
+    """Give every car of a world just reset the speed min(v_max, v_plan + u X), X = ``overspeed``
+    and u X drawn from ``rng`` (N numbers); place, sideways offset and heading stay."""
+    extra = rng.uniform(0.0, overspeed, size=world.n)
+    speed = np.minimum(world.params.v_max, planned_speeds(world) + extra)
+    world.reset(**{**world.start, "speed": speed})
+
+
 def _cut(
     recording: EpisodeRecording, numbers: NDArray[np.int64], labels: Array | None = None
 ) -> dict[str, np.ndarray]:
@@ -327,7 +368,9 @@ def _in_episode_order(rows: list[dict[str, np.ndarray]]) -> dict[str, np.ndarray
 def _episode(
     number: int, kind: str, recording: EpisodeRecording, car: int, n: int, road: str | None
 ) -> dict[str, Any]:
-    """One episode's record: its start, outcome and frames (and its road, in a dataset v2)."""
+    """One episode's record: its start, outcome and frames (and its road, in a dataset v2). A car
+    still driving when the recording was cut (limitation L6.1a) has status ``truncated``."""
+    status = Status(int(recording.status[car]))
     return {
         "index": int(number),
         **({} if road is None else {"track": road}),
@@ -336,7 +379,7 @@ def _episode(
         "start_lateral_m": float(recording.start_lateral[car]),
         "start_heading_offset_rad": float(recording.start_heading_offset[car]),
         "start_speed_mps": float(recording.start_speed[car]),
-        "status": Status(int(recording.status[car])).name.lower(),
+        "status": "truncated" if status == Status.RUNNING else status.name.lower(),
         "frames": int(n),
     }
 
@@ -386,6 +429,8 @@ def record_driver(
     target_laps: int = 2,
     random_lateral_m: float = RANDOM_START_LATERAL,
     random_heading_rad: float = RANDOM_START_HEADING,
+    random_overspeed_mps: float | None = None,
+    random_cut_s: float | None = None,
 ) -> DemoDataset:
     """Let a teacher drive and keep what it saw and did, on one training road or several.
 
@@ -403,8 +448,12 @@ def record_driver(
        ±``random_lateral_m`` (default 1 m), heading offset on ±``random_heading_rad`` (default
        0.1 rad; ADR-050), drawn from the ``starts`` stream of ``make_rng(seed)``, which every road
        draws from in turn; one world. Each world has road r's rules for ``target_laps``.
+       With ``random_overspeed_mps`` X the random cars do not start at rest but up to X m/s
+       above the expert's plan (module docstring, "Recovery drives"): one more draw per car,
+       after the road's other draws.
     4. Drive every group with its own driver (``run_episode``) and cut its frames out
-       (:func:`frames_from_recording`). Episodes and rows are put in start order.
+       (:func:`frames_from_recording`). With ``random_cut_s`` T the random cars drive at most
+       round(T / dt) steps. Episodes and rows are put in start order.
     5. One road: dataset v1, exactly as before L5.1b. Several: dataset v2 (module docstring).
 
     The metadata has no ``created_at`` or provenance: :func:`save_dataset` adds them, so two
@@ -415,6 +464,12 @@ def record_driver(
         raise ValueError(f"random_starts must be 0 or more, got {random_starts}")
     if not (random_lateral_m >= 0.0 and random_heading_rad >= 0.0):
         raise ValueError("the random starts' sideways and heading ranges must be 0 or more")
+    if random_overspeed_mps is not None and not 0.0 <= random_overspeed_mps < np.inf:
+        raise ValueError(f"the extra start speed must be 0 or more, got {random_overspeed_mps}")
+    if random_cut_s is not None and not DT <= random_cut_s < np.inf:
+        raise ValueError(f"the cut must keep at least one step ({DT:.3f} s), got {random_cut_s}")
+    if random_starts == 0 and (random_overspeed_mps is not None or random_cut_s is not None):
+        raise ValueError("the extra start speed and the cut need random starts")
     k_roads = len(roads)
     n_exam = len(start_fractions) * len(lateral_offsets)
     if n_exam == 0 and random_starts == 0:
@@ -444,13 +499,21 @@ def record_driver(
                 lateral_jitter=random_lateral_m,
                 heading_jitter=random_heading_rad,
             )
+            if random_overspeed_mps is not None:
+                _start_too_fast(world, starts, random_overspeed_mps)
             groups.append(("random", r, world, n_exam + mine))
 
     several = k_roads > 1
     rows: list[dict[str, np.ndarray]] = []
     episodes: list[dict[str, Any]] = []
     for kind, r, world, numbers in groups:
-        recording = run_episode(world, make_policy(world), seed=seed if kind == "random" else None)
+        random = kind == "random"
+        recording = run_episode(
+            world,
+            make_policy(world),
+            seed=seed if random else None,
+            max_steps=round(random_cut_s / world.dt) if random and random_cut_s else None,
+        )
         rows.append(_cut(recording, numbers))
         road = roads[r].name if several else None
         for car, n in enumerate(driven_steps(recording)):
@@ -459,6 +522,7 @@ def record_driver(
     arrays = _in_episode_order(rows)
     frames = int(arrays["observation"].shape[0])
     named = roads_meta(roads, configs)
+    recovery = {"random_overspeed_mps": random_overspeed_mps, "random_cut_s": random_cut_s}
     meta = {
         "dataset_version": named.pop("dataset_version"),
         "teacher": teacher,
@@ -470,6 +534,7 @@ def record_driver(
             "seed": seed,
             "random_lateral_m": random_lateral_m,
             "random_heading_rad": random_heading_rad,
+            **{key: value for key, value in recovery.items() if value is not None},
         },
         "episodes": episodes,
         "demo_frames": frames,
@@ -491,6 +556,8 @@ def record_expert(
     params: ExpertParams = DEFAULT_EXPERT,
     random_lateral_m: float = RANDOM_START_LATERAL,
     random_heading_rad: float = RANDOM_START_HEADING,
+    random_overspeed_mps: float | None = None,
+    random_cut_s: float | None = None,
 ) -> DemoDataset:
     """Let a scripted expert drive and keep what it saw and did, on one training road or
     several (:func:`record_driver`). ``params`` says which expert (``env/experts.py: EXPERTS``);
@@ -506,6 +573,8 @@ def record_expert(
         target_laps=target_laps,
         random_lateral_m=random_lateral_m,
         random_heading_rad=random_heading_rad,
+        random_overspeed_mps=random_overspeed_mps,
+        random_cut_s=random_cut_s,
     )
 
 
@@ -532,6 +601,7 @@ class DemoRecorder:
         car_params: Any,
         *,
         seed: int | None = None,
+        teacher_params: dict[str, Any] | None = None,
     ) -> None:
         if track.split != "train":
             raise ValueError(
@@ -540,6 +610,8 @@ class DemoRecorder:
             )
         self.track, self.config, self.dt = track, config, dt
         self.car_params, self.seed = car_params, seed
+        # How the person drove, beyond "keyboard": empty for the plain keys, as always (ADR-125).
+        self.teacher_params: dict[str, Any] = dict(teacher_params or {})
         self._chunks: dict[str, list[np.ndarray]] = {name: [] for name in _ARRAY_FIELDS}
         self._episodes: list[dict[str, Any]] = []
         self._open: dict[str, Any] | None = None
@@ -615,7 +687,7 @@ class DemoRecorder:
         frames = int(arrays["observation"].shape[0])
         meta = {
             "dataset_version": DATASET_VERSION,
-            "teacher": {"kind": "keyboard", "params": {}},
+            "teacher": {"kind": "keyboard", "params": dict(self.teacher_params)},
             "track": self.track.name,
             "track_split": self.track.split,
             "starts": {"kind": "live", "seed": self.seed},
@@ -785,6 +857,84 @@ def record_expert_from_starts(
     }
     return DemoDataset(meta=meta, **arrays)
 
+
+RELABELLED_TEACHER = "relabelled"  # someone else's states, a scripted expert's answers (ADR-121)
+SAME_OBSERVATION = 1e-9  # how far a recomputed reading may be from the stored one: rounding only
+_RELABEL_BATCH = 1000  # frames asked about at once, to keep the arrays small
+
+
+def relabel_dataset(
+    track: Track | Sequence[Track],
+    source: DemoDataset,
+    params: ExpertParams = DEFAULT_EXPERT,
+) -> DemoDataset:
+    """Ask a scripted expert what it would do in every state of a recorded dataset
+    (limitation L6.7, ADR-121). It is one round of DAgger with ``source``'s driver at the wheel.
+
+    1. ``track`` must be the source's roads, in its order; all must be training roads (rule 7).
+    2. For every road, put one car at the pose of every frame recorded there (:meth:`World.place`).
+    3. Compute what each car sees. If any reading differs from the stored one by more than
+       ``SAME_OBSERVATION``, refuse: the dataset was recorded with another road, car or sensor, and
+       the expert would be answering about other moments than the network learns from.
+    4. The expert's (steer, throttle) there, limited to [-1, 1], becomes the frame's label. States,
+       episodes and steps stay as they are.
+
+    Example: a person takes a bend at 18.7 m/s with the accelerator down, label (-1, +1). The
+    expert plans 12.7 m/s there, so its throttle is 0.5 x (12.7 - 18.7) = -3, limited to -1. The
+    frame keeps its state and gets the expert's answer, full braking.
+
+    The teacher is ``{kind: "relabelled", labeller, params, driver}``: which expert answered, and
+    the source's teacher, who drove (of a relabelled source: its driver). ``teacher_queries``
+    equals the number of frames.
+    """
+    roads = training_roads(track, "relabelling")
+    names, theirs = [road.name for road in roads], dataset_roads(source.meta)
+    if names != theirs:
+        raise ValueError(f"the source dataset was recorded on {theirs!r}, not {names!r}")
+    road_of = np.array([names.index(name) for name in episode_roads(source.meta)], dtype=np.int64)
+    label = np.empty_like(source.label)
+    for r, road in enumerate(roads):
+        world = World(road, WorldConfig.for_track(road))
+        expert, segments = make_expert(world, params), edge_grid(road)
+        mine = np.flatnonzero(road_of[source.episode] == r)
+        for rows in np.array_split(mine, max(1, -(-len(mine) // _RELABEL_BATCH))):
+            if not len(rows):
+                continue
+            world.place(source.x[rows], source.y[rows], source.psi[rows], source.v[rows])
+            off = np.abs(observe(world, segments) - source.observation[rows]).max()
+            if not off <= SAME_OBSERVATION:
+                raise ValueError(
+                    f"the sensor readings recomputed on {road.name!r} differ from the stored ones "
+                    f"by up to {off:.3g}: the dataset was recorded with another road, car or sensor"
+                )
+            label[rows] = np.clip(expert.label(), -1.0, 1.0)
+    drove = source.meta["teacher"]
+    meta = {
+        **{k: v for k, v in source.meta.items() if k not in _OF_ONE_FOLDER},
+        "teacher": {
+            "kind": RELABELLED_TEACHER,
+            "labeller": expert_kind(params),
+            "params": asdict(params),
+            "driver": drove["driver"] if drove["kind"] == RELABELLED_TEACHER else drove,
+        },
+        "relabelled_from": source.meta.get("dataset_id"),
+        "teacher_queries": source.n_frames,
+        "straight_share": straight_share(label),
+    }
+    arrays = {name: getattr(source, name) for name in _ARRAY_FIELDS if name != "label"}
+    return DemoDataset(meta=meta, label=label, **arrays)
+
+
+# What ``save_dataset`` and the commands write about one folder: a copy must not inherit it.
+_OF_ONE_FOLDER = (
+    "dataset_id",
+    "tag",
+    "created_at",
+    "neurodrive_version",
+    "git_commit",
+    "git_dirty",
+    "merged_from",
+)
 
 _SAME_IN_ALL = (
     "observation_version",

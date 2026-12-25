@@ -9,7 +9,8 @@ test.use({ viewport: { width: 1920, height: 1080 } });
 
 // The run timeline (task 5.9, ADR-042): scrubbing a driving run's checkpoints changes all three
 // views together, and the replayed drive is the exam drive. global-setup.ts trains a small
-// random-search run (3 units, tag "e2e"); the newest completed one is used.
+// random-search run (3 units, tag "e2e"), and since limitation L6.9 a clone of 3 epochs; the
+// newest completed one is used.
 
 interface RunSummary {
   run_id: string;
@@ -23,10 +24,10 @@ const LABEL: Record<string, string> = {
   timeout: "Time limit",
 };
 
-async function searchRun(page: Page): Promise<{ runId: string; units: number[] }> {
+async function searchRun(page: Page, method = "random_search"): Promise<{ runId: string; units: number[] }> {
   const { runs } = (await (await page.request.get("/api/runs")).json()) as { runs: RunSummary[] };
-  const run = runs.find((r) => r.run_id.endsWith("-random_search-e2e") && r.status === "completed");
-  expect(run, "an e2e random-search run").toBeTruthy();
+  const run = runs.find((r) => r.run_id.endsWith(`-${method}-e2e`) && r.status === "completed");
+  expect(run, `an e2e run of ${method}`).toBeTruthy();
   const { units } = await (await page.request.get(`/api/runs/${run!.run_id}/checkpoints`)).json();
   expect(units.length).toBeGreaterThanOrEqual(4);
   return { runId: run!.run_id, units };
@@ -107,6 +108,28 @@ test("a replayed checkpoint drives exactly as its exam card says", async ({ page
   const unit = units[units.length - 1];
   await page.getByTestId("timeline-replay").click();
   await expect(page.getByTestId("replay-banner")).toHaveAttribute("data-unit", String(unit));
+  await drivesAsItsCard(page);
+});
+
+test("an imitation run's epochs replay in all three views, and its clone drives as its exam card says", async ({ page }) => {
+  // Limitation L6.9: until then no browser test opened a run that learned from a teacher.
+  test.setTimeout(120_000);
+  const { runId, units } = await searchRun(page, "imitation");
+  expect(units).toEqual([0, 1, 2, 3]); // the untrained network, then one checkpoint per epoch
+  await openTimeline(page, runId);
+  await expect(page.getByTestId("live-chart")).toHaveAttribute("data-metric", "loss");
+  await expect(page.getByTestId("live-point")).toHaveCount(3);
+
+  await page.getByTestId("timeline-slider").fill("0");
+  await expectAllViewsAt(page, runId, 0);
+  await page.getByTestId("timeline-slider").fill("3");
+  await expectAllViewsAt(page, runId, 3);
+  await expect(page.getByTestId("network-change-legend")).toContainText("since unit 2");
+  await drivesAsItsCard(page);
+});
+
+/** Play the loaded replay to its end: each of the 10 cars must end as its row on the card says. */
+async function drivesAsItsCard(page: Page) {
   const rows = page.getByTestId("timeline-card-row");
   await expect(rows).toHaveCount(10);
 
@@ -121,7 +144,7 @@ test("a replayed checkpoint drives exactly as its exam card says", async ({ page
     await expect(page.getByTestId("select-car").first()).toHaveValue(String(car));
     await expect(page.getByTestId("hud-status").first()).toHaveText(LABEL[status]);
   }
-});
+}
 
 test("a start shift moves and turns every replayed car, and the expert can drive the same starts", async ({ page }) => {
   // Task 6.5, ADR-048: the shift is sent with the replay; the network then sees the turned start.

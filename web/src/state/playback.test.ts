@@ -66,6 +66,7 @@ function moment(step: number, car = 0): MomentMessage {
 
 const scenario: ScenarioMessage = {
   type: "scenario",
+  steering: "plain",
   track: "train_loop_01",
   policy: "random_networks",
   n_cars: 2,

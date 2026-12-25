@@ -1159,6 +1159,11 @@ export interface LaunchResponse {
  * track in the exam's order (car k = exam start k, 10 cars), all driven by that one network as
  * one batch, exactly as the exam drove them. ``n_cars`` and ``seed`` are then ignored.
  *
+ * ``steering`` (api v1.43, limitation L6.6, ADR-125) is for the keyboard driver: ``"plain"`` (the
+ * default) gives the car the key direction -1, 0 or +1 as it is; ``"smooth"`` moves the wheel
+ * toward it by 0.1 a step (3 a second), so a short tap is a small correction and a released
+ * key lets the wheel return to centre at the same speed. Other drivers ignore it.
+ *
  * ``start_shift`` (api v1.18, task 6.5, ADR-048) moves every one of those 10 starts sideways
  * and turns it (see :class:`StartShift`); the starts are those of
  * ``experiment/exam.py: shifted_starts``, the function Study S5b drives. It is allowed for the
@@ -1187,6 +1192,7 @@ export interface LoadScenario {
   population: PopulationRef | null;
   seed: number | null;
   start_shift: StartShift | null;
+  steering: "plain" | "smooth";
   track: string;
   type: "load_scenario";
 }
@@ -1779,7 +1785,8 @@ export interface SaveDrive {
  * the random networks, a layered checkpoint and a raced generation (their ``network`` messages
  * follow), ``"dag"`` for a NEAT checkpoint (a ``dag_network`` message follows instead, and frames
  * carry ``dag_trace`` and ``dag_explain``, api v1.31), null for drivers without a network.
- * ``feedback`` (api v1.33) is the step reward and the discount this drive is shown with.
+ * ``steering`` (api v1.43) is the keyboard driver's steering mode, ``"plain"`` for every other
+ * driver. ``feedback`` (api v1.33) is the step reward and the discount this drive is shown with.
  * ``geometry`` (api v1.38, limitation L5.1d, ADR-110) is the track's outline when the server's
  * track list does not offer it (a raced GA generation on one of its training roads), else
  * null: then fetch ``GET /api/tracks/{track}`` as before.
@@ -1807,6 +1814,7 @@ export interface ScenarioMessage {
   ray_range: number;
   seed: number | null;
   start_shift: StartShift | null;
+  steering: "plain" | "smooth";
   target_laps: number;
   time_limit: number;
   track: string;

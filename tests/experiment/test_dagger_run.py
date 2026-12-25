@@ -1,6 +1,6 @@
 """Tests for DAgger runs (task 6.6, ADR-049): the config, a short run with an exam card per round
-and the budget in every currency, an exact resume, the dataset of collected frames, and the
-command line."""
+and the budget in every currency, an exact resume, the dataset of collected frames, the command
+line, and the database, which must hold the saved dataset's name too (limitation L6.8)."""
 
 import shutil
 from datetime import UTC, datetime
@@ -22,6 +22,7 @@ from neurodrive.experiment.config import (
     resolved,
     to_dagger_settings,
 )
+from neurodrive.experiment.db import check
 from neurodrive.experiment.runner import learner_from_config, sweep_seeds, train_dagger_run
 from neurodrive.experiment.store import RunStore
 from neurodrive.learn.supervised.dagger import DaggerLearner
@@ -189,6 +190,7 @@ def test_a_failed_run_resumes_exactly(datasets, tmp_path, monkeypatch):
         for k in ("observation", "label", "episode", "step")
     )
     assert store.read_meta()["dagger_dataset"] == dagger_folders(datasets)[1].name
+    assert check(tmp_path / "b") == []  # the name was written after the loop's last copy (L6.8)
 
 
 def test_a_run_folders_config_rebuilds_the_learner(datasets, tmp_path):
@@ -201,6 +203,7 @@ def test_a_run_folders_config_rebuilds_the_learner(datasets, tmp_path):
     assert isinstance(learner, DaggerLearner) and learner.track.name == "train_loop_01"
     assert dagger_folders(datasets) == []  # one round collects nothing, so nothing is saved
     assert "dagger_dataset" not in store.read_meta()
+    assert check(tmp_path) == []
 
 
 # ── the command line ────────────────────────────────────────────────────────────────────────
@@ -218,6 +221,7 @@ def test_nd_train_and_sweep(datasets, tmp_path):
     assert "dataset: 20261110-120000-expert-t" in answer.output
     assert "status: completed after 2 rounds" in answer.output
     assert "teacher queries:" in answer.output and "on-policy error" in answer.output
+    assert check(tmp_path / "r") == []
     refused = runner.invoke(app, ["train", *common, "--epochs", "2"])
     assert refused.exit_code == 2 and "--epochs is for toy and imitation" in refused.output
     sweep = runner.invoke(
@@ -226,6 +230,7 @@ def test_nd_train_and_sweep(datasets, tmp_path):
     assert sweep.exit_code == 0, sweep.output
     assert "final validation loss: median" in sweep.output
     assert "final on-policy error: median" in sweep.output
+    assert check(tmp_path / "s") == []
 
 
 def test_a_sweep_pins_the_dataset_once(datasets, tmp_path):
@@ -238,6 +243,8 @@ def test_a_sweep_pins_the_dataset_once(datasets, tmp_path):
         "small-s0",
         "small-s1",
     ]
+    assert all(r.store.read_meta()["dagger_dataset"] for r in results)
+    assert check(tmp_path) == []  # both rows name their dataset, without a rebuild (L6.8)
 
 
 def test_the_wide_config_and_its_ranges():

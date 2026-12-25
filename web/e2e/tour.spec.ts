@@ -3,8 +3,8 @@ import { expect, test, type Page } from "@playwright/test";
 // The guided tour (task 12.4, ADR-095). It walks every stop with Next and checks that each one
 // really set the app up: the address, the layout, the driver the server loaded, the Experiment
 // tool, the run, and the ring around the control the stop talks about. On the development machine
-// the stops find the studies' runs; elsewhere (CI) only the browser tests' small runs exist, so a
-// stop may fall back to one of those, or to "no run" with the command that trains one.
+// the stops find the studies' runs; on a fresh copy of the project only the browser tests' small
+// runs exist (global-setup.ts), and every method's stop falls back to one of those.
 test.use({ viewport: { width: 1600, height: 1000 } });
 
 async function openTour(page: Page) {
@@ -108,12 +108,11 @@ test("the tour walks from one neuron to PPO and sets every stop up", async ({ pa
     await layoutIs(page, "split");
     await expect(page.getByTestId("experiment-tab-timeline")).toHaveAttribute("aria-pressed", "true");
     const id = await tourRun(page, method);
-    if (id !== null) {
-      await expect(page.getByTestId("timeline-run")).toHaveValue(id);
-      await expect(page.getByTestId("timeline-replay")).toHaveText(/Replaying/);
-      await expect(page.getByTestId("select-policy")).toHaveValue("checkpoint");
-      await ringAround(page, spot);
-    }
+    expect(id, `global-setup trains a run of ${method}`).not.toBeNull();
+    await expect(page.getByTestId("timeline-run")).toHaveValue(id!);
+    await expect(page.getByTestId("timeline-replay")).toHaveText(/Replaying/);
+    await expect(page.getByTestId("select-policy")).toHaveValue("checkpoint");
+    await ringAround(page, spot);
   }
 
   // 9: a GA generation races

@@ -63,25 +63,51 @@ class ConstantPolicy:
         return np.tile([self.steer, self.throttle], (len(obs), 1))
 
 
+STEERING_MODES = ("plain", "smooth")
+SMOOTH_STEER_RATE = 0.1  # per step: 3 a second at 30 steps a second (limitation L6.6, ADR-125)
+
+
 class KeyboardPolicy:
     """A human driver: holds the current key-driven steer and throttle and gives it to every car.
 
-    A caller (later the live session, when keyboard commands arrive from the browser) sets the
-    values with :meth:`set_input`; the policy just reports whatever was set last. It starts with
-    no keys pressed: steer 0 and throttle 0.
+    A caller (the live session, when keyboard commands arrive from the browser) sets the values
+    with :meth:`set_input`. It starts with no keys pressed: steer 0 and throttle 0.
+
+    Two steering modes (limitation L6.6, ADR-125). ``"plain"``: the steering the car gets is the
+    key direction itself, -1, 0 or +1, as before. ``"smooth"``: the key direction d is only where
+    the wheel is heading; at every step the wheel w moves toward d by at most ``rate`` and never
+    past it, w <- w + clip(d - w, -rate, +rate), and the car gets w. Worked example with
+    rate 0.1, w = 0: three steps of d = +1 give w = 0.1, 0.2, 0.3; then d = 0 gives 0.2, 0.1, 0.0
+    and it stays at 0. A swing from +1 to -1 takes 20 steps. The throttle is never smoothed.
     """
 
-    def __init__(self) -> None:
-        self.steer = 0.0
+    def __init__(self, steering: str = "plain", rate: float = SMOOTH_STEER_RATE) -> None:
+        if steering not in STEERING_MODES:
+            raise ValueError(f"steering must be one of {STEERING_MODES}, got {steering!r}")
+        if not 0.0 < rate <= 1.0:
+            raise ValueError(f"rate must be in (0, 1], got {rate}")
+        self.steering, self.rate = steering, float(rate)
+        self.steer = 0.0  # the key direction last set
         self.throttle = 0.0
+        self.wheel = 0.0  # the smooth wheel's angle; unused in plain mode
 
     def set_input(self, steer: float, throttle: float) -> None:
         """Set the current steer and throttle, each clipped to [-1, 1]."""
         self.steer, self.throttle = _clip_action(steer, throttle)
 
+    def reset(self) -> None:
+        """A new drive: the wheel is straight again (the keys held stay as they are)."""
+        self.wheel = 0.0
+
     def act(self, observations: Array) -> Array:
         obs = _check_observations(observations)
-        return np.tile([self.steer, self.throttle], (len(obs), 1))
+        if self.steering == "smooth":
+            step = float(np.clip(self.steer - self.wheel, -self.rate, self.rate))
+            self.wheel = float(np.clip(self.wheel + step, -1.0, 1.0))
+            steer = self.wheel
+        else:
+            steer = self.steer
+        return np.tile([steer, self.throttle], (len(obs), 1))
 
 
 PARAM_LIMIT = 30.0  # weights and bias are limited to +-30 (a sanity bound, far above useful values)
