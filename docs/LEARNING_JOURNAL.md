@@ -4381,5 +4381,6 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   (p 0.05, σ 0.4, `configs/ga_tuned.yaml`) raises it to 0.987. Fresh starts, a score without the
   inside-line shortcut and the strictness of parent choice changed little. Scoring is 1.6 times
   faster, a generation races on any road, and the ancestry's memory no longer grows with the run.
-- Open: the earlier comparisons of the GA with other methods used its default nudge; only 2 of 10
-  ten-road runs ever finish all ten training starts; σ 0.4 is at the edge of the tuning grid.
+- Open: the earlier comparisons of the GA with other methods used its default nudge; σ 0.4 is at
+  the edge of the tuning grid. (Only 2 of 10 default ten-road runs ever finish all ten training
+  starts, but every tuned run does, within 2–14 M steps: S6e.) Kept in `docs/OPEN_QUESTIONS.md`.
