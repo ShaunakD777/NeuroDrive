@@ -183,7 +183,7 @@ Proposed study: S7b.
 
 | ID | Task | Limitation it clears | From | Effect | Size | Status | Verified on / notes |
 |---|---|---|---|---|---|---|---|
-| L8.1 | Repeat the main comparison with several roads, the new rule and 20 seeds | "Does a teacher make driving more general?" was left unanswered; ten seeds split into two groups | 8.3, 8.4, S7 | High | L | ☐ | Needs L5.1, L5.2, L6.1, L7.1 |
+| L8.1 | Repeat the main comparison with several roads, the new rule and 20 seeds | "Does a teacher make driving more general?" was left unanswered; ten seeds split into two groups | 8.3, 8.4, S7 | High | L | ◐ | Needs L5.1, L5.2, L6.1, L7.1 |
 | L8.2 | The same exam schedule for every method | Imitation got about 109 chances to be picked, DAgger 11 | 8.2, 8.3, 9A.3 | Medium | S | ✅ | 2026-12-26, commit `limitation L8.2: ...` on `limitations-phase-8` (ADR-129, api v1.45). An equal schedule: every run is read at 10 of its examined checkpoints, log-spaced over its own run (`compare.equal_schedule`), as an option of every rule (Compare methods' "Chances", `nd validate --schedule equal`, the study scripts); default unchanged. On S7's 40 stored runs every run now has exactly 10 chances (before: median 109, 11, 29.5, 19); the training rule's pick is unchanged in 28 of 40. 9 new Python tests (incl. a planted score-ranking schedule), Vitest 415, the Compare spec 5 of 5; full suite 3,687 passed, 1 skipped, plus 5 api-version asserts updated and re-run |
 | L8.3 | Compare methods: group by study and show uncertainty ranges | Runs are ticked one sweep at a time; differences show no interval | 5.10, 8.1, X3 | Low | M | ☐ | Adds `study` to the API (ADR) |
 
