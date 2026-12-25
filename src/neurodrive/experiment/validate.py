@@ -46,6 +46,7 @@ from neurodrive.env.policies import network_policy
 from neurodrive.env.track import Track
 from neurodrive.env.world import World, WorldConfig
 from neurodrive.experiment.baselines import ALL_BASELINES, baseline_policy
+from neurodrive.experiment.compare import SCHEDULES, equal_schedule
 from neurodrive.experiment.exam import (
     DEFAULT_TRACKS_DIR,
     EXAM_V1,
@@ -281,14 +282,22 @@ def validate_run(
     workers: int = 1,
     tracks_dir: str | Path = DEFAULT_TRACKS_DIR,
     again: bool = False,
+    schedule: str = "all",
 ) -> Validated:
     """Drive the examined checkpoints of ``run`` (or only ``units``) on the validation roads,
     and for a run on several roads also on its training roads, saving each record in the run
-    folder. A unit whose record is current is skipped unless ``again``. ``workers`` > 1 drives
-    several checkpoints at once in separate processes; the files are the same either way."""
+    folder. Under ``schedule="equal"`` (limitation L8.2, ADR-129) only the equal schedule's
+    candidates are driven (``compare.equal_schedule``), the only ones a rule then reads. A unit
+    whose record is current is skipped unless ``again``. ``workers`` > 1 drives several
+    checkpoints at once in separate processes; the files are the same either way."""
+    if schedule not in SCHEDULES:
+        raise ValueError(f"unknown schedule {schedule!r}; valid: {', '.join(SCHEDULES)}")
     store = RunStore.open(run)
     examined = store.exam_units()
     wanted = examined if units is None else [u for u in examined if u in set(units)]
+    if schedule == "equal":
+        keep = set(equal_schedule(examined))
+        wanted = [u for u in wanted if u in keep]
     if units is not None and len(wanted) != len(set(units)):
         missing = sorted(set(units) - set(examined))
         raise ValueError(f"run {store.path.name} has no exam card for units {missing}")

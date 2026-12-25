@@ -1238,12 +1238,16 @@ export interface StartShift {
  * budget currency on their x-axis and which checkpoint of each run goes in the table (``last``,
  * the one chosen on the ``training`` track, or since api v1.37 the one chosen on the
  * ``validation`` roads, which needs ``nd validate`` to have driven every checkpoint; a run that
- * lacks them answers 400 naming the command).
+ * lacks them answers 400 naming the command). Since api v1.45 (limitation L8.2, ADR-129)
+ * ``schedule`` says which checkpoints the rule picks from: ``all`` examined ones, or the
+ * ``equal`` schedule's 10 per run (``experiment/compare.py``), the same number for every
+ * method.
  */
 export interface MethodCompareRequest {
   budget: "env_steps" | "demo_frames" | "teacher_queries" | "wall_clock" | "unit";
   metric: "training_completion" | "training_progress" | "heldout_completion" | "heldout_progress" | "heldout_crash";
   run_ids: string[];
+  schedule: "all" | "equal";
   selection: "last" | "training" | "validation";
 }
 
@@ -1257,6 +1261,7 @@ export interface MethodCompareResponse {
   groups: MethodCompareGroup[];
   metric: "training_completion" | "training_progress" | "heldout_completion" | "heldout_progress" | "heldout_crash";
   panels: NativePanel[];
+  schedule: "all" | "equal";
   selection: "last" | "training" | "validation";
   skipped: string[];
 }
@@ -1273,6 +1278,7 @@ export interface MethodCompareResponse {
 export interface MethodCompareGroup {
   baseline: boolean;
   budget: BudgetTable;
+  chances: number[];
   curve_median: number[];
   curve_q1: number[];
   curve_q3: number[];

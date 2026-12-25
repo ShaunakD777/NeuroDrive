@@ -242,3 +242,21 @@ def test_the_command(validated):
     bad = runner.invoke(app, ["validate", "--run", str(validated), "--units", "7"])
     assert bad.exit_code == 2
     assert "no exam card for units [7]" in bad.output
+
+
+def test_the_equal_schedule_drives_only_its_candidates(tmp_path):
+    """Limitation L8.2 (ADR-129): units 0 and 2 examined; the equal schedule reads unit 2 only."""
+    run = _make_run(tmp_path / "runs", {"fitness": {"track": "train_loop_01"}})
+    done = v.validate_run(run, schedule="equal")
+    assert done.driven == {"validation": [2]}
+    series = run_series(RunStore.open(run))
+    assert series is not None
+    with pytest.raises(ValueError, match="nd validate"):
+        select_checkpoint(series, "validation")  # every checkpoint needs unit 0's drives too
+    assert select_checkpoint(series, "validation", "equal").unit == 2
+    with pytest.raises(ValueError, match="unknown schedule"):
+        v.validate_run(run, schedule="half")
+    result = runner.invoke(app, ["validate", "--run", str(run), "--schedule", "equal"])
+    assert result.exit_code == 0, result.output
+    assert "equal schedule: units 2" in result.output
+    assert "validation rule picks unit 2" in result.output

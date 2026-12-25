@@ -10,8 +10,10 @@ import {
   BUDGETS,
   BUDGET_COLUMNS,
   EXAM_METRICS,
+  SCHEDULES,
   SELECTIONS,
   budgetCell,
+  chancesNote,
   curveNote,
   defaultBaselines,
   formatBudget,
@@ -26,6 +28,7 @@ import {
   type Budget,
   type BudgetCell,
   type ExamMetric,
+  type Schedule,
   type Selection,
 } from "./compareMethods";
 import { ExamStrip } from "./ExamStrip";
@@ -58,6 +61,7 @@ export function Compare({ headerExtra }: { headerExtra?: ReactNode }) {
   const [metric, setMetric] = useState<ExamMetric>("heldout_progress");
   const [budget, setBudget] = useState<Budget>("env_steps");
   const [selection, setSelection] = useState<Selection>("last");
+  const [schedule, setSchedule] = useState<Schedule>("all");
   const [query, setQuery] = useState("");
   const [data, setData] = useState<MethodCompareResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -131,7 +135,7 @@ export function Compare({ headerExtra }: { headerExtra?: ReactNode }) {
     }
     let live = true;
     setLoading(true);
-    fetchMethodCompare({ run_ids: ids, metric, budget, selection })
+    fetchMethodCompare({ run_ids: ids, metric, budget, selection, schedule })
       .then((answer) => {
         if (!live) return;
         setData(answer);
@@ -146,7 +150,7 @@ export function Compare({ headerExtra }: { headerExtra?: ReactNode }) {
     return () => {
       live = false;
     };
-  }, [selected, metric, budget, selection]);
+  }, [selected, metric, budget, selection, schedule]);
 
   // Label what is drawn: the choices of the last answer, not of the controls (Study S3's lesson).
   const shownMetric = EXAM_METRICS.find((m) => m.id === (data?.metric ?? metric))!;
@@ -244,6 +248,14 @@ export function Compare({ headerExtra }: { headerExtra?: ReactNode }) {
                 options={SELECTIONS.map((s) => ({ id: s.id, label: s.label, hint: s.hint, testId: `method-selection-${s.id}` }))}
               />
             </Field>
+            <Field label="Table: chances of each run">
+              <Segmented
+                label="Chances of each run"
+                value={schedule}
+                onChange={setSchedule}
+                options={SCHEDULES.map((s) => ({ id: s.id, label: s.label, hint: s.hint, testId: `method-schedule-${s.id}` }))}
+              />
+            </Field>
             <Field label="Chart: exam number">
               <Select
                 label="Exam number"
@@ -302,6 +314,7 @@ export function Compare({ headerExtra }: { headerExtra?: ReactNode }) {
                   <caption>
                     Driving Exam v{data.exam_version} at{" "}
                     {selectionPhrase(data.selection)}
+                    {data.schedule === "equal" && data.selection !== "last" ? ", the same 10 chances for every method" : ""}
                     : median [Q1 to Q3] across the seeds (shares of 1)
                   </caption>
                   <thead>
@@ -340,8 +353,13 @@ export function Compare({ headerExtra }: { headerExtra?: ReactNode }) {
                           </span>
                         </td>
                         <td className="r num">{g.run_ids.length}</td>
-                        <td className="r num" data-testid="method-units" title={`units ${g.units.join(", ")}`}>
-                          {unitRange(g.units)}
+                        <td className="r num" title={`units ${g.units.join(", ")}`}>
+                          <span data-testid="method-units">{unitRange(g.units)}</span>
+                          {!g.baseline && data.selection !== "last" && (
+                            <span className="mc-iqr" data-testid="method-chances">
+                              {chancesNote(g.chances)}
+                            </span>
+                          )}
                         </td>
                         {EXAM_METRICS.map((m) => {
                           const s = g.table[m.id];

@@ -11,6 +11,7 @@ import { isRlMethod, methodLabel } from "./runSummary";
 export type ExamMetric = MethodCompareRequest["metric"];
 export type Budget = MethodCompareRequest["budget"];
 export type Selection = MethodCompareRequest["selection"];
+export type Schedule = MethodCompareRequest["schedule"];
 
 /** The exam numbers, in table order. Every one is a share from 0 to 1. */
 export const EXAM_METRICS: { id: ExamMetric; label: string; head: string; lowerIsBetter?: boolean }[] = [
@@ -46,6 +47,25 @@ export const SELECTIONS: { id: Selection; label: string; hint: string }[] = [
 ];
 
 /** The checkpoint a rule puts in the table, in words for captions. */
+/** Which checkpoints a rule picks from (limitation L8.2, ADR-129, api v1.45). */
+export const SCHEDULES: { id: Schedule; label: string; hint: string }[] = [
+  { id: "all", label: "Every examined checkpoint", hint: "A method examined more often has more chances to be picked" },
+  {
+    id: "equal",
+    label: "The same 10 for every method",
+    hint: "Each run is read at 10 of its examined checkpoints, spread evenly on a log scale over its own run (unit 0 never counts)",
+  },
+];
+
+/** "10 chances", or "3 to 10 chances" when a group's runs differ; null for a group of baselines. */
+export function chancesNote(chances: number[]): string {
+  if (chances.length === 0) return "";
+  const lo = Math.min(...chances);
+  const hi = Math.max(...chances);
+  const n = lo === hi ? `${lo}` : `${lo} to ${hi}`;
+  return `${n} chance${hi === 1 ? "" : "s"}`;
+}
+
 export function selectionPhrase(selection: Selection): string {
   if (selection === "training") return "the checkpoint chosen on the training track";
   if (selection === "validation") return "the checkpoint chosen on the validation roads";

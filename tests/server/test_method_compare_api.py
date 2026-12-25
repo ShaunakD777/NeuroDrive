@@ -264,3 +264,17 @@ def test_the_validation_selection(runs, tmp_path):
     assert group.units == wanted
     assert group.budget.selection_steps.median == pytest.approx(summarise(steps).median, rel=1e-5)
     assert baseline.units == [0] and baseline.budget.selection_steps is None
+
+
+def test_the_equal_schedule(runs):
+    """Limitation L8.2 (ADR-129, api v1.45): the default answers as before ("all", every examined
+    checkpoint a chance); "equal" leaves unit 0 out and echoes the schedule."""
+    every = post(runs, ids(runs["ga"]), selection="training")
+    assert every.schedule == "all"
+    units = [sorted(cards(s)) for s in runs["ga"]]
+    assert every.groups[0].chances == [len(u) for u in units]
+    equal = post(runs, ids(runs["ga"]), selection="training", schedule="equal")
+    assert equal.schedule == "equal"
+    assert equal.groups[0].chances == [len([x for x in u if x >= 1]) for u in units]
+    bad = runs["client"].post("/api/compare", json={"run_ids": ids(runs["ga"]), "schedule": "x"})
+    assert bad.status_code == 422

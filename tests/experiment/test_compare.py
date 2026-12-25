@@ -17,8 +17,10 @@ from neurodrive.experiment.compare import (
     Checkpoint,
     RunSeries,
     budget_table,
+    candidates,
     card_numbers,
     compare_series,
+    equal_schedule,
     native_bands,
     run_series,
     select_checkpoint,
@@ -588,3 +590,110 @@ def test_every_group_of_a_comparison_has_its_budget_table(folders):
     assert ga.budget is not None and ga.budget.checkpoint["env_steps"] == summarise([100, 200, 300])
     assert ga.budget.selection_steps == summarise([7, 8, 9])  # 1 + (2 + s) + 4, all checkpoints
     assert trained.groups[1].budget is not None and trained.groups[1].budget.selection_steps is None
+
+
+# ── the equal schedule (limitation L8.2, ADR-129) ───────────────────────────────────────────
+
+
+def scored_run(units: list[int], score=lambda u: float(u), method: str = "imitation") -> RunSeries:
+    """A run examined at ``units`` whose validation score V at unit u is ``score(u)`` and whose
+    validation drives took 10 car-steps each; budgets equal to the unit."""
+    checkpoints = tuple(
+        Checkpoint(
+            u,
+            dict.fromkeys(BUDGETS, float(u)),
+            exam(training_completion=1.0, training_progress=1.0),
+            validation=score(u),
+            validation_steps=10,
+        )
+        for u in units
+    )
+    return RunSeries(f"run-{method}", method, method, 0, 1, checkpoints, None)
+
+
+def test_the_equal_schedules_worked_examples():
+    # Imitation examined every epoch to 300.
+    assert equal_schedule(range(301)) == [1, 2, 4, 7, 13, 24, 45, 84, 159, 300]
+    # A GA with ten examined units from 1 on keeps all of them; unit 0 never counts.
+    ga = [0, 1, 2, 3, 5, 7, 10, 12, 20, 26, 35]
+    assert equal_schedule(ga) == ga[1:]
+    # Random search with 13 examined units from 1 on keeps ten.
+    rs = [0, 1, 2, 4, 5, 10, 20, 50, 100, 200, 433, 500, 1000, 1700]
+    assert equal_schedule(rs) == [1, 2, 5, 10, 20, 50, 200, 433, 1000, 1700]
+    # DAgger's rounds 0..10: rounds 1 to 10.
+    assert equal_schedule(range(11)) == list(range(1, 11))
+
+
+def test_the_equal_schedule_has_exactly_k_distinct_units_and_ends_at_the_last():
+    for n in (11, 12, 30, 109, 1000):
+        units = sorted({int(1.07**i) for i in range(n * 3)})[:n]
+        picked = equal_schedule([0, *units])
+        assert len(picked) == min(10, len([u for u in units if u >= 1]))
+        assert len(set(picked)) == len(picked) and picked == sorted(picked)
+        assert picked[0] == min(u for u in units if u >= 1) and picked[-1] == max(units)
+    assert equal_schedule([0]) == [0]  # a baseline: its one checkpoint
+    assert equal_schedule([0, 4, 9]) == [4, 9]
+    assert equal_schedule(range(50), k=3) == [1, 7, 49]
+    with pytest.raises(ValueError, match="at least one chance"):
+        equal_schedule([1, 2], k=0)
+
+
+def test_every_rule_picks_only_among_the_candidates():
+    run = scored_run(list(range(301)), score=lambda u: 1.0 if u == 3 else 0.5)
+    assert select_checkpoint(run, "validation").unit == 3  # every checkpoint
+    # Epoch 3 is not a candidate: the first of the tied candidates wins.
+    assert select_checkpoint(run, "validation", "equal").unit == 1
+    assert select_checkpoint(run, "last", "equal").unit == 300
+    assert select_checkpoint(run, "training", "equal").unit == 1
+    assert [c.unit for c in candidates(run, "equal")] == [1, 2, 4, 7, 13, 24, 45, 84, 159, 300]
+    assert candidates(run, "all") == run.checkpoints
+    with pytest.raises(ValueError, match="unknown schedule"):
+        candidates(run, "some")
+
+
+def test_the_selection_steps_count_only_the_candidates():
+    run = scored_run(list(range(301)))
+    assert selection_steps(run, "validation") == 3010
+    assert selection_steps(run, "validation", "equal") == 100
+    assert selection_steps(run, "last", "equal") == 0
+
+
+def test_the_candidates_never_depend_on_a_score():
+    units = list(range(0, 301, 3)) + [1, 2, 5, 10, 20, 50, 100, 200]
+    units = sorted(set(units))
+    rng = make_rng(8)
+    first = [c.unit for c in candidates(scored_run(units), "equal")]
+    for _ in range(20):
+        noise = {u: float(rng.random()) for u in units}
+        again = [c.unit for c in candidates(scored_run(units, score=noise.get), "equal")]
+        assert again == first
+
+
+def test_a_planted_score_ranking_schedule_would_fail_the_independence_check():
+    def planted(series: RunSeries) -> list[int]:  # the ten best by V: depends on the scores
+        best = sorted(series.checkpoints, key=lambda c: -(c.validation or 0.0))[:10]
+        return sorted(c.unit for c in best)
+
+    units = list(range(301))
+    a = planted(scored_run(units, score=lambda u: float(u)))
+    b = planted(scored_run(units, score=lambda u: -float(u)))
+    assert a != b  # what the real schedule never does (the test above)
+
+
+def test_a_mixed_comparison_gives_every_method_the_same_chances():
+    runs = [
+        scored_run(list(range(301)), method="imitation"),
+        scored_run(list(range(11)), method="dagger"),
+        scored_run([0, 1, 2, 5, 10, 13, 20, 26, 31, 35, 40, 50, 66], method="ga"),
+        scored_run([0, 1, 2, 5], method="random_search"),
+    ]
+    equal = compare_series(runs, "heldout_progress", "unit", "validation", "equal")
+    assert equal.schedule == "equal"
+    assert [g.chances for g in equal.groups] == [[10], [10], [10], [3]]
+    every = compare_series(runs, "heldout_progress", "unit", "validation")
+    assert every.schedule == "all"
+    assert [g.chances for g in every.groups] == [[301], [11], [13], [4]]
+    # Scores rise with the unit, so both pick each run's last candidate.
+    assert [g.units for g in equal.groups] == [[300], [10], [66], [5]]
+    with pytest.raises(ValueError, match="unknown schedule"):
+        compare_series(runs, "heldout_progress", "unit", "validation", "most")

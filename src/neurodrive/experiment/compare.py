@@ -36,9 +36,20 @@ then, and summarises the seeds of each group (a sweep, or a single run):
   training-road drives for a run on several roads, the validation drives for ``validation``);
   the ``last`` rule compares nothing and has none. Three seeds' whole-run steps 100, 200, 400 read
   200 [150, 300]; checkpoints whose training drives took 300, 250, 400 steps give S = 950.
+* **The schedule of chances** (limitation L8.2, ADR-129). Under ``schedule="all"`` (the default)
+  a rule compares every examined checkpoint, so a method examined more often has more chances to
+  be picked (S7: imitation 109, DAgger 11). Under ``"equal"`` every run is read at the same
+  number K = ``EQUAL_CHANCES`` = 10 of its checkpoints (``equal_schedule``): with u_1 < ... < u_n
+  its examined units from 1 on (unit 0, the untrained network, is never a candidate) and U = u_n,
+  the targets are t_j = U^(j / (K - 1)), j = 0 .. K - 1, evenly spaced on a log scale from 1 to
+  U, and each target in turn takes the free unit nearest to it on that scale (the smaller one on
+  a tie). A run with n <= K keeps all n. Imitation examined every epoch to 300 keeps epochs 1, 2,
+  4, 7, 13, 24, 45, 84, 159 and 300. The candidates depend only on the units, never on a score;
+  every rule, and the selection steps, read only them.
 """
 
 import json
+import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -62,6 +73,8 @@ EXAM_METRICS = {
     "heldout_crash": ("heldout", "crash_rate"),
 }
 SELECTIONS = ("last", "training", "validation")
+SCHEDULES = ("all", "equal")  # limitation L8.2, ADR-129
+EQUAL_CHANCES = 10
 # Made only when named: two_neurons, the braking driver of study S1c (ADR-100), and the racing
 # experts (ADR-112).
 BASELINE_METHODS = frozenset(
@@ -304,6 +317,40 @@ def step_hold_curve(members: Sequence[RunSeries], budget: str, metric: str) -> G
     return GroupCurve(xs, median, q1, q3, flat=len(xs) == 1)
 
 
+def equal_schedule(units: Sequence[int], k: int = EQUAL_CHANCES) -> list[int]:
+    """The units the equal schedule reads (see the module docstring): k of the examined
+    ``units`` from 1 on, nearest on a log scale to k targets evenly spaced on a log scale from 1
+    to the last unit, each target taking a different unit; every unit from 1 on when there are
+    at most k; ``[0]`` when 0 is the only unit. Examples: 0 .. 300 give 1, 2, 4, 7, 13, 24, 45,
+    84, 159, 300; 0, 1, 2, 3, 5, 7, 10, 12, 20, 26, 35 give the ten units from 1 on."""
+    if k < 1:
+        raise ValueError(f"the equal schedule needs at least one chance, got {k}")
+    trained = sorted({int(u) for u in units if u >= 1})
+    if not trained:
+        return [0] if 0 in units else []
+    if len(trained) <= k:
+        return trained
+    top = math.log(trained[-1])
+    logs = {u: math.log(u) for u in trained}
+    taken: set[int] = set()
+    for j in range(k):
+        target = top * j / (k - 1)
+        free = (u for u in trained if u not in taken)
+        taken.add(min(free, key=lambda u: (abs(logs[u] - target), u)))
+    return sorted(taken)
+
+
+def candidates(series: RunSeries, schedule: str = "all") -> tuple[Checkpoint, ...]:
+    """The checkpoints a rule may pick from: every examined one (``"all"``), or those of
+    ``equal_schedule`` (``"equal"``, limitation L8.2)."""
+    if schedule == "all":
+        return series.checkpoints
+    if schedule != "equal":
+        raise ValueError(f"unknown schedule {schedule!r}; valid: {', '.join(SCHEDULES)}")
+    keep = set(equal_schedule([c.unit for c in series.checkpoints]))
+    return tuple(c for c in series.checkpoints if c.unit in keep)
+
+
 def training_key(checkpoint: Checkpoint) -> tuple[float, float]:
     """What the ``training`` selection ranks a checkpoint by: (completion rate, median progress)
     on the training track. No held-out number (protocol §2.8)."""
@@ -318,41 +365,44 @@ def _missing(series: RunSeries, what: str, units: list[int]) -> ValueError:
     )
 
 
-def selection_key(series: RunSeries, rule: str) -> Callable[[Checkpoint], Any]:
-    """What ``rule`` ranks a checkpoint by (higher is better; ``ValueError`` when a checkpoint
-    lacks the drives the rule reads):
+def selection_key(
+    series: RunSeries, rule: str, schedule: str = "all"
+) -> Callable[[Checkpoint], Any]:
+    """What ``rule`` ranks a checkpoint by (higher is better; ``ValueError`` when a candidate of
+    ``schedule`` lacks the drives the rule reads):
 
     * ``training``: (completion rate, median progress) on the training track, or for a run on
       several roads on its own training roads (``Checkpoint.roads_training``);
     * ``validation``: V, the average progress on the validation roads."""
+    pool = candidates(series, schedule)
     if rule == "training":
         if not series.several_roads:
             return training_key
-        lacking = [c.unit for c in series.checkpoints if c.roads_training is None]
+        lacking = [c.unit for c in pool if c.roads_training is None]
         if lacking:
             raise _missing(series, "training (on its own training roads)", lacking)
         return lambda c: c.roads_training
     if rule == "validation":
-        lacking = [c.unit for c in series.checkpoints if c.validation is None]
+        lacking = [c.unit for c in pool if c.validation is None]
         if lacking:
             raise _missing(series, "validation", lacking)
         return lambda c: c.validation
     raise ValueError(f"unknown selection {rule!r}; valid: {', '.join(SELECTIONS)}")
 
 
-def select_checkpoint(series: RunSeries, rule: str) -> Checkpoint:
+def select_checkpoint(series: RunSeries, rule: str, schedule: str = "all") -> Checkpoint:
     """The checkpoint of ``series`` that goes in the table: the ``last`` one, the one chosen on
     the ``training`` track (highest completion rate, then median progress, then the earliest) or
-    the one chosen on the ``validation`` roads (highest V, then the earliest). A run with one
-    checkpoint has nothing to choose from: every rule returns it."""
-    if rule == "last":
-        return series.checkpoints[-1]
+    the one chosen on the ``validation`` roads (highest V, then the earliest), among the
+    candidates of ``schedule`` (every examined checkpoint, or the equal schedule's, limitation
+    L8.2). A run with one candidate has nothing to choose from: every rule returns it."""
     if rule not in SELECTIONS:
         raise ValueError(f"unknown selection {rule!r}; valid: {', '.join(SELECTIONS)}")
-    if len(series.checkpoints) == 1:
-        return series.checkpoints[0]
+    pool = candidates(series, schedule)
+    if rule == "last" or len(pool) == 1:
+        return pool[-1]
     # max() keeps the first of equal keys, and the checkpoints are in unit order: the earliest.
-    return max(series.checkpoints, key=selection_key(series, rule))
+    return max(pool, key=selection_key(series, rule, schedule))
 
 
 @dataclass(frozen=True)
@@ -412,30 +462,35 @@ class BudgetTable:
     unspent: list[str]  # currencies no seed spent at all in its whole run (shown as "none")
 
 
-def selection_steps(series: RunSeries, rule: str) -> int:
-    """S: the car-steps of the drives ``rule`` read to pick the checkpoint, over every examined
-    checkpoint (it compares them all): the training-track exam drives for ``training`` (the
+def selection_steps(series: RunSeries, rule: str, schedule: str = "all") -> int:
+    """S: the car-steps of the drives ``rule`` read to pick the checkpoint, over every candidate
+    of ``schedule`` (it compares them all): the training-track exam drives for ``training`` (the
     training-road drives for a run on several roads), the validation drives for ``validation``,
     0 for ``last``."""
     if rule == "last":
         return 0
+    pool = candidates(series, schedule)
     if rule == "training":
         if series.several_roads:
-            return sum(c.roads_training_steps for c in series.checkpoints)
-        return sum(c.training_steps for c in series.checkpoints)
+            return sum(c.roads_training_steps for c in pool)
+        return sum(c.training_steps for c in pool)
     if rule == "validation":
-        return sum(c.validation_steps for c in series.checkpoints)
+        return sum(c.validation_steps for c in pool)
     raise ValueError(f"unknown selection {rule!r}; valid: {', '.join(SELECTIONS)}")
 
 
 def budget_table(
-    members: Sequence[RunSeries], chosen: Sequence[Checkpoint], rule: str, baseline: bool = False
+    members: Sequence[RunSeries],
+    chosen: Sequence[Checkpoint],
+    rule: str,
+    baseline: bool = False,
+    schedule: str = "all",
 ) -> BudgetTable:
     """The budget table of one group: ``chosen[i]`` is the checkpoint ``members[i]`` reports."""
     totals = [m.run_total() for m in members]
     sel = None
     if rule != "last" and not baseline:
-        sel = summarise([selection_steps(m, rule) for m in members])
+        sel = summarise([selection_steps(m, rule, schedule) for m in members])
     return BudgetTable(
         run={b: summarise([t[b] for t in totals]) for b in BUDGETS},
         checkpoint={b: summarise([c.budget[b] for c in chosen]) for b in BUDGETS},
@@ -459,6 +514,7 @@ class GroupComparison:
     final_budget: list[float]  # each run's budget at its last examined checkpoint
     curve: GroupCurve | None  # None for a baseline
     budget: BudgetTable | None = None  # task 8.2
+    chances: list[int] | None = None  # each run's number of candidates (limitation L8.2)
 
 
 @dataclass(frozen=True)
@@ -480,19 +536,27 @@ class Comparison:
     exam_version: int
     groups: list[GroupComparison]
     panels: list[NativePanel]
+    schedule: str = "all"  # limitation L8.2
 
 
 def compare_series(
-    series: Sequence[RunSeries], metric: str, budget: str, selection: str
+    series: Sequence[RunSeries],
+    metric: str,
+    budget: str,
+    selection: str,
+    schedule: str = "all",
 ) -> Comparison:
-    """Group ``series`` by ``group_id`` (in order of first appearance) and build the table, the
-    exam curves on ``budget`` for ``metric`` and the native panels."""
+    """Group ``series`` by ``group_id`` (in order of first appearance) and build the table at
+    each run's ``selection`` checkpoint among the candidates of ``schedule``, the exam curves on
+    ``budget`` for ``metric`` (every examined checkpoint) and the native panels."""
     if metric not in EXAM_METRICS:
         raise ValueError(f"unknown exam metric {metric!r}; valid: {', '.join(EXAM_METRICS)}")
     if budget not in BUDGETS:
         raise ValueError(f"unknown budget {budget!r}; valid: {', '.join(BUDGETS)}")
     if selection not in SELECTIONS:
         raise ValueError(f"unknown selection {selection!r}; valid: {', '.join(SELECTIONS)}")
+    if schedule not in SCHEDULES:
+        raise ValueError(f"unknown schedule {schedule!r}; valid: {', '.join(SCHEDULES)}")
     if not series:
         raise ValueError("no run with an exam card to compare")
     versions = {s.exam_version for s in series}
@@ -510,7 +574,7 @@ def compare_series(
             raise ValueError(f"group {group_id} mixes methods {sorted(methods)}")
         method = methods.pop()
         baseline = method in BASELINE_METHODS
-        chosen = [select_checkpoint(m, selection) for m in members]
+        chosen = [select_checkpoint(m, selection, schedule) for m in members]
         groups.append(
             GroupComparison(
                 group_id=group_id,
@@ -523,7 +587,8 @@ def compare_series(
                 table={k: summarise([c.exam[k] for c in chosen]) for k in EXAM_METRICS},
                 final_budget=[m.final_budget(budget) for m in members],
                 curve=None if baseline else step_hold_curve(members, budget, metric),
-                budget=budget_table(members, chosen, selection, baseline),
+                budget=budget_table(members, chosen, selection, baseline, schedule),
+                chances=[len(candidates(m, schedule)) for m in members],
             )
         )
         natives = [m.native for m in members]
@@ -537,4 +602,6 @@ def compare_series(
                 key, NativePanel(method, n0.metric, n0.objective, n0.formula, [])
             )
             panel.groups.append(native_bands(group_id, members))
-    return Comparison(metric, budget, selection, versions.pop(), groups, list(panels.values()))
+    return Comparison(
+        metric, budget, selection, versions.pop(), groups, list(panels.values()), schedule
+    )

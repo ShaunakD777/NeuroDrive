@@ -149,7 +149,11 @@ def create_app(
             )
         try:
             return runs.compare_methods(
-                request.run_ids, request.metric, request.budget, request.selection
+                request.run_ids,
+                request.metric,
+                request.budget,
+                request.selection,
+                request.schedule,
             )
         except KeyError as error:
             raise missing(f"run {error.args[0]!r}") from None

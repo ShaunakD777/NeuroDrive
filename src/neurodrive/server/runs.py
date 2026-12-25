@@ -718,7 +718,12 @@ class RunLibrary:
         return CompareResponse(metric=metric, groups=groups, runs=curves, skipped=skipped)
 
     def compare_methods(
-        self, run_ids: Sequence[str], metric: str, budget: str, selection: str
+        self,
+        run_ids: Sequence[str],
+        metric: str,
+        budget: str,
+        selection: str,
+        schedule: str = "all",
     ) -> MethodCompareResponse:
         """Runs of any method side by side on the Driving Exam (task 8.1, ADR-069): the table at
         each run's ``selection`` checkpoint, the step-hold curves of ``metric`` on ``budget`` and
@@ -736,7 +741,7 @@ class RunLibrary:
                 series.append(s)
         if not series:
             raise ValueError("none of these runs has an exam card (toy runs take no exam)")
-        result = compare_series(series, metric, budget, selection)
+        result = compare_series(series, metric, budget, selection, schedule)
 
         groups = []
         for g in result.groups:
@@ -758,6 +763,7 @@ class RunLibrary:
                     curve_q3=[] if curve is None else [_sig(v) for v in curve.q3],  # type: ignore[misc]
                     flat=False if curve is None else curve.flat,
                     budget=_budget_table(g.budget),
+                    chances=list(g.chances or []),
                 )
             )
         panels = [
@@ -787,6 +793,7 @@ class RunLibrary:
             metric=result.metric,  # type: ignore[arg-type]
             budget=result.budget,  # type: ignore[arg-type]
             selection=result.selection,  # type: ignore[arg-type]
+            schedule=result.schedule,  # type: ignore[arg-type]
             exam_version=result.exam_version,
             groups=groups,
             panels=panels,

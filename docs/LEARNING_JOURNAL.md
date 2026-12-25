@@ -4384,3 +4384,21 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Open: the earlier comparisons of the GA with other methods used its default nudge; σ 0.4 is at
   the edge of the tuning grid. (Only 2 of 10 default ten-road runs ever finish all ten training
   starts, but every tuned run does, within 2–14 M steps: S6e.) Kept in `docs/OPEN_QUESTIONS.md`.
+
+### 2026-12-26 — Limitation L8.2 — The same exam schedule for every method
+- Concept: *the number of chances is part of a selection rule.* An archer who may keep the best of
+  109 arrows usually beats one who keeps the best of 11, even at equal skill; a fair contest gives
+  both ten arrows at the same moments of their practice.
+- Key equation(s) in words: with U a run's last examined unit and K = 10, the targets are
+  t_j = U^(j/9), evenly spaced on a log scale from 1 to U, and each takes the free examined unit
+  nearest to it on that scale. Imitation examined every epoch to 300 keeps epochs 1, 2, 4, 7, 13,
+  24, 45, 84, 159 and 300; a run with ten or fewer examined units from 1 on keeps them all.
+- What we observed: on S7's 40 stored runs every run now has exactly 10 chances (before: a median
+  of 109 for imitation, 11 for DAgger, 29.5 for the GA, 19 for random search). The training rule
+  still picks the same checkpoint in 28 of 40 runs; where it moves, it moves a little later,
+  because the first lapping checkpoint is not always among the ten.
+- Surprise or difficulty: the full suite caught five old tests that pinned the api version; and
+  the browser test showed that a note added to a table cell breaks any test that reads the cell's
+  whole text, so the note went into its own element.
+- Open question: whether giving every method the same chances changes any verdict is L8.1's
+  question (Study S7b uses it as its primary rule).

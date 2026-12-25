@@ -7,6 +7,7 @@ import {
   budgetCell,
   budgetPosition,
   budgetTicks,
+  chancesNote,
   curveNote,
   defaultBaselines,
   formatBudget,
@@ -15,6 +16,7 @@ import {
   heldIndex,
   isBaseline,
   nativeTitle,
+  SCHEDULES,
   SELECTIONS,
   selectionCell,
   selectionPhrase,
@@ -68,6 +70,7 @@ function group(extra: Partial<MethodCompareGroup>): MethodCompareGroup {
     curve_q1: [0, 0],
     curve_q3: [0, 0],
     flat: false,
+    chances: [1],
     ...extra,
   };
 }
@@ -231,5 +234,15 @@ describe("checkpoint rules (limitation L5.2)", () => {
     expect(selectionPhrase("validation")).toBe("the checkpoint chosen on the validation roads");
     expect(selectionStepsNote("last")).toBe("");
     expect(selectionStepsNote("validation")).toContain("validation-road drives");
+  });
+});
+
+describe("the equal schedule (limitation L8.2)", () => {
+  it("offers every checkpoint or the same 10, and says how many chances a group had", () => {
+    expect(SCHEDULES.map((s) => s.id)).toEqual(["all", "equal"]);
+    expect(chancesNote([10, 10, 10])).toBe("10 chances");
+    expect(chancesNote([3, 10])).toBe("3 to 10 chances");
+    expect(chancesNote([1])).toBe("1 chance");
+    expect(chancesNote([])).toBe("");
   });
 });

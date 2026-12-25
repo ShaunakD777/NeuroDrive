@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-API_VERSION = "v1.44"
+API_VERSION = "v1.45"
 
 
 class WireModel(BaseModel):
@@ -1200,6 +1200,8 @@ ExamMetric = Literal[
 BudgetCurrency = Literal["env_steps", "demo_frames", "teacher_queries", "wall_clock", "unit"]
 # "validation": limitation L5.2, ADR-109, api v1.37
 CheckpointSelection = Literal["last", "training", "validation"]
+# limitation L8.2, ADR-129, api v1.45: which checkpoints a rule may pick from
+CheckpointSchedule = Literal["all", "equal"]
 
 
 class MethodCompareRequest(WireModel):
@@ -1207,7 +1209,10 @@ class MethodCompareRequest(WireModel):
     budget currency on their x-axis and which checkpoint of each run goes in the table (``last``,
     the one chosen on the ``training`` track, or since api v1.37 the one chosen on the
     ``validation`` roads, which needs ``nd validate`` to have driven every checkpoint; a run that
-    lacks them answers 400 naming the command)."""
+    lacks them answers 400 naming the command). Since api v1.45 (limitation L8.2, ADR-129)
+    ``schedule`` says which checkpoints the rule picks from: ``all`` examined ones, or the
+    ``equal`` schedule's 10 per run (``experiment/compare.py``), the same number for every
+    method."""
 
     model_config = ConfigDict(json_schema_serialization_defaults_required=True, extra="forbid")
 
@@ -1215,6 +1220,7 @@ class MethodCompareRequest(WireModel):
     metric: ExamMetric = "heldout_progress"
     budget: BudgetCurrency = "env_steps"
     selection: CheckpointSelection = "last"
+    schedule: CheckpointSchedule = "all"
 
 
 class ExamStat(WireModel):
@@ -1285,6 +1291,8 @@ class MethodCompareGroup(WireModel):
     curve_q3: list[float]
     flat: bool
     budget: BudgetTable
+    # api v1.45 (limitation L8.2): how many checkpoints each run's rule picked from
+    chances: list[int]
 
 
 class NativeGroup(WireModel):
@@ -1322,6 +1330,7 @@ class MethodCompareResponse(WireModel):
     metric: ExamMetric
     budget: BudgetCurrency
     selection: CheckpointSelection
+    schedule: CheckpointSchedule  # api v1.45
     exam_version: int
     groups: list[MethodCompareGroup]
     panels: list[NativePanel]

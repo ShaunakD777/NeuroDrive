@@ -176,3 +176,26 @@ test("compare methods: the checkpoint chosen on validation roads (limitation L5.
   await tick(page, rs);
   await expect(page.getByText(`nd validate --run ${rs}`)).toBeVisible({ timeout: 15_000 });
 });
+
+test("compare methods: the same chances for every method (limitation L8.2)", async ({ page }) => {
+  const ga = await newest(page, "-ga-e2e");
+  await openMethods(page);
+  await tick(page, ga);
+  const row = page.locator(`[data-testid="method-row"][data-group-id="${ga}"]`);
+  await expect(row).toBeVisible();
+  await page.getByTestId("method-selection-training").click();
+  const every = await (
+    await page.request.post("/api/compare", { data: { run_ids: [ga], selection: "training" } })
+  ).json();
+  await expect(row.getByTestId("method-chances")).toHaveText(`${every.groups[0].chances[0]} chances`);
+
+  // The equal schedule leaves unit 0 out: one chance fewer for this 2-generation run.
+  await page.getByTestId("method-schedule-equal").click();
+  await expect(page.getByTestId("method-table")).toContainText("the same 10 chances for every method");
+  const equal = await (
+    await page.request.post("/api/compare", { data: { run_ids: [ga], selection: "training", schedule: "equal" } })
+  ).json();
+  expect(equal.groups[0].chances[0]).toBe(every.groups[0].chances[0] - 1);
+  await expect(row.getByTestId("method-chances")).toHaveText(`${equal.groups[0].chances[0]} chances`);
+  await expect(row.getByTestId("method-units")).toHaveText(String(equal.groups[0].units[0]));
+});

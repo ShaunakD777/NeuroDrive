@@ -698,7 +698,7 @@ data/demos/<dataset_id>/
   `world_configs`); `--starts-from` drives each source episode on its own road.
 - Shown by the dataset inspector (task 6.2, ADR-045; dense coverage and the comparator, ADR-046): `GET datasets` and `GET datasets/{id}` (§7).
 
-## 7. Server API (api v1.44, ADR-127, ADR-125, ADR-118, ADR-115, ADR-114, ADR-112, ADR-110, ADR-109, ADR-108, ADR-105, ADR-089, ADR-086, ADR-085, ADR-081, ADR-080, ADR-074, ADR-070, ADR-069, ADR-068, ADR-060, ADR-059, ADR-058, ADR-057, ADR-056, ADR-051, ADR-016, ADR-018, ADR-019, ADR-023, ADR-024, ADR-025, ADR-026, ADR-027, ADR-028, ADR-031, ADR-033, ADR-035, ADR-041, ADR-042, ADR-045, ADR-046, ADR-047, ADR-048, ADR-049)
+## 7. Server API (api v1.45, ADR-129, ADR-127, ADR-125, ADR-118, ADR-115, ADR-114, ADR-112, ADR-110, ADR-109, ADR-108, ADR-105, ADR-089, ADR-086, ADR-085, ADR-081, ADR-080, ADR-074, ADR-070, ADR-069, ADR-068, ADR-060, ADR-059, ADR-058, ADR-057, ADR-056, ADR-051, ADR-016, ADR-018, ADR-019, ADR-023, ADR-024, ADR-025, ADR-026, ADR-027, ADR-028, ADR-031, ADR-033, ADR-035, ADR-041, ADR-042, ADR-045, ADR-046, ADR-047, ADR-048, ADR-049)
 
 REST (`/api/...`):
 - `GET health` → `{status: "ok", version}` (`version` is the NeuroDrive package version)
@@ -899,6 +899,14 @@ REST (`/api/...`):
   `training`, a run trained on several roads is ranked by (T, G) from its `training_roads/`
   records (selection steps: their car-steps). A run with one examined checkpoint (a baseline)
   needs neither. A run lacking the records → 400 naming `nd validate --run <id>`.
+  *Limitation L8.2 (ADR-129, api v1.45, additive):* the body may give `schedule`, `all` (default:
+  every examined checkpoint, as before) or `equal`: each rule picks only among the equal
+  schedule's candidates (`compare.equal_schedule`: the K = 10 examined units from 1 on nearest, on
+  a log scale, to 10 targets spaced evenly on a log scale from 1 to the run's last unit, each
+  taking a different unit; all of them when there are at most 10; unit 0 only for a run examined
+  only there), and `selection_steps` counts only their drives. The response echoes `schedule`, and
+  each group has `chances[i]`, the number of candidates of run i. `nd validate --schedule equal`
+  drives only those candidates.
 
 WebSocket `/ws/live` (one independent session per connection):
 - `hello` is sent first, on connect: `{type: "hello", version, api}` (`api` is the message-contract
