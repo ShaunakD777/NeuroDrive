@@ -49,6 +49,11 @@ bit. The session notes the step at which each car stops (t = that step times dt)
 A run trained on K roads (limitation L5.1d, ADR-110, api v1.38) races start k on road k mod K, as
 the GA dealt it, loaded by ``RunLibrary.road`` from where training found it. When the server's
 track list does not offer that road, the scenario message carries its outline (``geometry``).
+Since api v1.44 (limitation L7.7, ADR-127) ``population.track`` moves the race to any road of the
+track list, held-out ones too, for watching only: every car starts at the start's share of that
+road's length, with its offset and turn, against that road's time limit, and is scored with the
+run's formula on that road. The colours stay the training ranks, and ``trained_road`` names the
+road the start was trained on. Car i still drives exactly as network i would alone there.
 
 Rewards, values and returns (task 10.8, ADR-086, api v1.33). Every step of every driver is scored
 with the step reward of ``env/feedback.py``, and the trail points carry it. A replayed
@@ -183,6 +188,7 @@ class Race:
     target_laps: int
     info: PopulationInfo
     formula: str = "time_bonus"  # the run's fitness formula (task 7.9, ADR-062)
+    heading: float = 0.0  # the start's turn: non-zero only for a fresh start (L7.1, ADR-123)
 
 
 def remembered_steps(limit_steps: int, n_cars: int, *, values: bool = False) -> int:
@@ -616,7 +622,15 @@ class LiveSession:
         if self._race is not None:
             # Every network from the same evaluation start, as the GA placed it (at rest).
             n = scenario.n_cars
-            self._world.reset(s0=np.full(n, self._race.s0), lateral=np.full(n, self._race.lateral))
+            race = self._race
+            if race.heading == 0.0:
+                self._world.reset(s0=np.full(n, race.s0), lateral=np.full(n, race.lateral))
+            else:  # a fresh start's turn too (limitation L7.1)
+                self._world.reset(
+                    s0=np.full(n, race.s0),
+                    lateral=np.full(n, race.lateral),
+                    heading_offset=np.full(n, race.heading),
+                )
         elif scenario.policy == "checkpoint" or scenario.start_shift is not None:
             # The exam's starts in the exam's order (car k = exam start k), shifted if asked.
             shift = scenario.start_shift
@@ -656,8 +670,9 @@ class LiveSession:
 
     def _population(self, command: LoadScenario) -> tuple[Race, Population, Track]:
         """The generation ``command.population`` names, as a race, its networks (the ghost last)
-        and the road to race on (start k's road, k mod K, for a run on K roads); ``ValueError``
-        (in plain words) if it cannot race."""
+        and the road to race on: ``population.track`` from the track list if given (L7.7), else
+        start k's own road (k mod K for a run on K roads); ``ValueError`` (in plain words) if it
+        cannot race."""
         ref = command.population
         if ref is None:
             raise ValueError("the population driver needs population {run, unit, start}")
@@ -676,8 +691,16 @@ class LiveSession:
             raise ValueError(
                 f"start {ref.start} does not exist: the run has starts 0 to {n_starts - 1}"
             )
-        track = self.runs.road(gen.start_track(ref.start))  # ValueError if it cannot be read
-        s0, lateral = settings.evaluation().starts(track.length)
+        trained_road = gen.start_track(ref.start)
+        if ref.track is None:
+            track = self.runs.road(trained_road)  # ValueError if it cannot be read
+        else:  # another road (L7.7): any the track list offers, for watching only
+            try:
+                track = self.tracks.get(ref.track)
+            except KeyError:
+                raise ValueError(f"unknown track {ref.track!r}") from None
+        # The same share of the road, offset and turn on any road: saved if fresh (L7.1).
+        s0, lateral, heading = gen.start_pose(ref.start, track.length)
         genomes = gen.genomes
         ghost_fitness = None
         if ref.ghost_unit is not None:
@@ -698,8 +721,8 @@ class LiveSession:
             last_unit=gen.last_unit,
             start=ref.start,
             n_starts=n_starts,
-            start_s0_m=round(float(s0[ref.start]), 3),
-            start_lateral_m=round(float(lateral[ref.start]), 3),
+            start_s0_m=round(s0, 3),
+            start_lateral_m=round(lateral, 3),
             size=n,
             fitness=[float(f"{v:.6g}") for v in fitness],
             ranks=places.astype(int).tolist(),
@@ -711,13 +734,15 @@ class LiveSession:
             ghost_car=None if ref.ghost_unit is None else n,
             ghost_fitness=None if ghost_fitness is None else float(f"{ghost_fitness:.6g}"),
             start_roads=gen.start_roads(),
+            trained_road=Path(trained_road).name,
         )
         race = Race(
-            s0=float(s0[ref.start]),
-            lateral=float(lateral[ref.start]),
+            s0=s0,
+            lateral=lateral,
             target_laps=settings.target_laps,
             info=info,
             formula=settings.fitness_formula,
+            heading=heading,
         )
         return race, Population.from_genomes(settings.spec, genomes), track
 
@@ -1248,10 +1273,19 @@ class LiveSession:
         world, race = self._world, self._race
         if race is None or world is None:
             return None
-        progress = np.clip(world.progress / (race.target_laps * world.track.length), 0.0, 1.0)
+        target = race.target_laps * world.track.length  # metres along the centreline
+        progress = np.clip(world.progress / target, 0.0, 1.0)
         finished = world.status == Status.FINISHED
         finish_time = np.where(finished, self._end_step * world.dt, np.nan)
-        f = start_fitness(progress, finished, finish_time, world.config.time_limit, race.formula)
+        f = start_fitness(
+            progress,
+            finished,
+            finish_time,
+            world.config.time_limit,
+            race.formula,
+            world.distance,  # the race's own metres, for true_speed (limitation L7.2)
+            target,
+        )
         return [round(float(v), 6) for v in f]
 
 

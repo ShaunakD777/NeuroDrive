@@ -54,8 +54,9 @@ padding to the longest list), and t is worked out only where u says the wall is 
 """
 
 import hashlib
-from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -75,7 +76,14 @@ GRID_CELL = 10.0  # metres: side of a WallGrid cell (25 m before task 7.0b)
 GRID_BINS = 16  # ray-direction bins of a WallGrid, 22.5 degrees each (task 7.0b)
 _GRID_MARGIN = 1e-6  # metres: the smallest gap that lets a wall be left off a list
 _BIN_SLACK = 1e-9  # radians added to both edges of every bin, against rounding of the angle
-_RAY_BLOCK = 128  # rays tested together: small enough for the processor's fast cache (task 12.3)
+_RAY_BLOCK = 512  # rays tested together (task 12.3: 128; 512 since the bands of L7.6)
+# Distance bands of an edge grid (limitation L7.6): (inner, outer, cell side) in metres. A ray
+# searches the first band, and only if it hit nothing there the next one, and so on.
+EDGE_BANDS: tuple[tuple[float, float, float], ...] = (
+    (0.0, 20.0, 5.0),
+    (20.0, RAY_RANGE, 10.0),
+)
+_INNER_SLACK = 1e-3  # metres: a band's inner edge is drawn this much closer, against rounding
 _EDGE_GRID_CACHE_SIZE = 32  # tracks whose edge grids edge_grid() keeps per process
 
 
@@ -109,6 +117,8 @@ class WallGrid:
     walls: NDArray[np.intp]
     reach: float
     columns: Array  # (4, S + 1): a_x, a_y, e_x, e_y of every wall, each row contiguous in memory
+    inner: float = 0.0  # metres: only walls a ray can hit at least this far away are listed
+    bands: "tuple[WallGrid, ...]" = ()  # the same walls in distance bands (limitation L7.6)
 
     @property
     def n_walls(self) -> int:
@@ -157,37 +167,97 @@ class WallGrid:
         every reading equals the full search's bit for bit; only the order of the tests differs
         (task 12.3: computing t for every test and masking afterwards took 2-3 times as long).
         """
-        key = self.lists(x, y, heading).ravel()
-        begin = self.offsets[key]
-        count = self.offsets[key + 1] - begin
-        d_x, d_y = np.cos(heading).ravel(), np.sin(heading).ravel()
-        o_x, o_y = np.repeat(x, heading.shape[1]), np.repeat(y, heading.shape[1])
-        a_x, a_y, e_x, e_y = self.columns
-        nearest = np.full(len(key), np.inf)
-        for at in range(0, len(key), _RAY_BLOCK):
-            rays = slice(at, at + _RAY_BLOCK)
-            n = count[rays]  # walls on each ray's list
-            end = np.cumsum(n)  # one past each ray's last test
-            if end[-1] == 0:
-                continue
-            wall = np.repeat(begin[rays] - (end - n), n)
-            wall += np.arange(end[-1])
-            wall = self.walls.take(wall)
-            dx, dy = np.repeat(d_x[rays], n), np.repeat(d_y[rays], n)
-            wx, wy = a_x.take(wall), a_y.take(wall)
-            wx -= np.repeat(o_x[rays], n)  # w = a - o
-            wy -= np.repeat(o_y[rays], n)
-            ex, ey = e_x.take(wall), e_y.take(wall)
-            denom = dx * ey - dy * ex
-            with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
-                u = (wx * dy - wy * dx) / denom  # inf or nan for a parallel wall
-            hit = np.flatnonzero((u >= -U_SLACK) & (u <= 1.0 + U_SLACK))
-            hit = hit[np.abs(denom[hit]) >= PARALLEL_EPS]
-            t = (wx[hit] * ey[hit] - wy[hit] * ex[hit]) / denom[hit]
-            ahead = t >= 0.0
-            ray = at + np.searchsorted(end, hit[ahead], side="right")
-            np.minimum.at(nearest, ray, t[ahead])
-        return nearest.reshape(heading.shape)
+        return _by_bands(self, lambda grid: grid.lists(x, y, heading), x, y, heading)
+
+
+def _by_bands(
+    grid: Any, lists_of: Callable[[Any], NDArray[np.intp]], x: Array, y: Array, heading: Array
+) -> Array:
+    """Nearest wall of every ray, shape (N, R), searched band by band (limitation L7.6).
+
+    ``grid`` is a :class:`WallGrid` or a :class:`RoadGrids`; ``lists_of(g)`` gives the (N, R)
+    list numbers of grid g. Without bands it is one search of ``grid``'s own lists. With bands
+    r_0 = 0 < r_1 < ... < r_B (each band k a grid listing every wall a ray can hit at a distance
+    between r_(k-1) and r_k):
+
+    1. Every ray searches band 1's list.
+    2. A ray whose shortest hit t is at most r_1 is done; the others search band 2, and so on.
+
+    Why the answer is the full search's number, bit for bit: a ray hits a straight wall at most
+    once, at one distance t. A ray reaches band k only if no wall hit it within r_(k-1) (all of
+    those were on the earlier lists). Every wall it hits between r_(k-1) and r_k is on band k's
+    list, so if band k's shortest hit is at most r_k, it is the shortest of all, worked out with
+    the same arithmetic on the same wall. A ray that finds nothing within the last band's reach
+    sees nothing within range, which :func:`ray_distances` caps to the range anyway. Most rays
+    hit a road edge within 10 m (51 % in a ten-road generation) and short bands hold few walls,
+    so far fewer tests are made.
+    """
+    o_x, o_y = np.repeat(x, heading.shape[1]), np.repeat(y, heading.shape[1])
+    flat = heading.ravel()
+    if not grid.bands:
+        key = lists_of(grid).ravel()
+        return _nearest_on_lists(
+            key, grid.offsets, grid.walls, grid.columns, o_x, o_y, flat
+        ).reshape(heading.shape)
+    out = np.full(len(flat), np.inf)
+    left = np.arange(len(flat))
+    for band in grid.bands:
+        key = lists_of(band).ravel()[left]
+        t = _nearest_on_lists(
+            key, band.offsets, band.walls, grid.columns, o_x[left], o_y[left], flat[left]
+        )
+        out[left] = t
+        left = left[~(t <= band.reach)]
+        if not len(left):
+            break
+    return out.reshape(heading.shape)
+
+
+def _nearest_on_lists(
+    key: NDArray[np.intp],
+    offsets: NDArray[np.intp],
+    walls: NDArray[np.intp],
+    columns: Array,
+    o_x: Array,
+    o_y: Array,
+    heading: Array,
+) -> Array:
+    """The narrow phase of :meth:`WallGrid.nearest` for M rays whose list numbers are known.
+
+    Ray m starts at (``o_x[m]``, ``o_y[m]``) with direction angle ``heading[m]`` and tests list
+    ``key[m]`` of ``offsets`` / ``walls``, whose wall numbers index the columns a_x, a_y, e_x,
+    e_y of ``columns``. Returns shape (M,). Shared by :class:`WallGrid` and :class:`RoadGrids`
+    and by both passes (limitation L7.6), so all do the same arithmetic.
+    """
+    begin = offsets[key]
+    count = offsets[key + 1] - begin
+    d_x, d_y = np.cos(heading), np.sin(heading)
+    a_x, a_y, e_x, e_y = columns
+    nearest = np.full(len(key), np.inf)
+    for at in range(0, len(key), _RAY_BLOCK):
+        rays = slice(at, at + _RAY_BLOCK)
+        n = count[rays]  # walls on each ray's list
+        end = np.cumsum(n)  # one past each ray's last test
+        if end[-1] == 0:
+            continue
+        wall = np.repeat(begin[rays] - (end - n), n)
+        wall += np.arange(end[-1])
+        wall = walls.take(wall)
+        dx, dy = np.repeat(d_x[rays], n), np.repeat(d_y[rays], n)
+        wx, wy = a_x.take(wall), a_y.take(wall)
+        wx -= np.repeat(o_x[rays], n)  # w = a - o
+        wy -= np.repeat(o_y[rays], n)
+        ex, ey = e_x.take(wall), e_y.take(wall)
+        denom = dx * ey - dy * ex
+        with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+            u = (wx * dy - wy * dx) / denom  # inf or nan for a parallel wall
+        hit = np.flatnonzero((u >= -U_SLACK) & (u <= 1.0 + U_SLACK))
+        hit = hit[np.abs(denom[hit]) >= PARALLEL_EPS]
+        t = (wx[hit] * ey[hit] - wy[hit] * ex[hit]) / denom[hit]
+        ahead = t >= 0.0
+        ray = at + np.searchsorted(end, hit[ahead], side="right")
+        np.minimum.at(nearest, ray, t[ahead])
+    return nearest
 
 
 def _cross(p: Array, q: Array) -> float:
@@ -210,14 +280,17 @@ def _hull(points: Array) -> Array:
     return np.array(lower[:-1] + upper[:-1])
 
 
-def _region(cell: float, reach: float, bins: int, h: int) -> Array:
+def _region(cell: float, reach: float, bins: int, h: int, inner: float = 0.0) -> Array:
     """Corners of a convex polygon holding every point a ray of bin ``h`` reaches from the cell.
 
     The cell is the square from (0, 0) to (c, c). With ``bins=1`` the rays go anywhere, and the
     polygon is the square widened by ``reach`` on every side. Otherwise the wedge of bin ``h``
     (edge angles lo and hi, each pushed out by ``_BIN_SLACK``) is enclosed by the quadrilateral
     0, R(cos lo, sin lo), R / cos((hi - lo) / 2) (cos mid, sin mid), R(cos hi, sin hi), and the
-    polygon is the hull of every square corner plus every quadrilateral corner.
+    polygon is the hull of every square corner plus every quadrilateral corner. With ``inner``
+    r_0 > 0 only the points from r_0 to R matter (a band, limitation L7.6): the corner 0 becomes
+    the two points r_0 (cos lo, sin lo) and r_0 (cos hi, sin hi), with r_0 drawn
+    ``_INNER_SLACK`` closer; the straight line between them passes inside the inner arc.
     """
     square = np.array([[0.0, 0.0], [cell, 0.0], [cell, cell], [0.0, cell]])
     if bins == 1:
@@ -227,9 +300,15 @@ def _region(cell: float, reach: float, bins: int, h: int) -> Array:
         width = 2.0 * np.pi / bins
         lo, hi = h * width - _BIN_SLACK, (h + 1) * width + _BIN_SLACK
         mid, far = (lo + hi) / 2.0, reach / np.cos((hi - lo) / 2.0)
+        near = max(inner - _INNER_SLACK, 0.0)
+        start = (
+            [[0.0, 0.0]]
+            if near == 0.0
+            else [[near * np.cos(lo), near * np.sin(lo)], [near * np.cos(hi), near * np.sin(hi)]]
+        )
         fan = np.array(
-            [
-                [0.0, 0.0],
+            start
+            + [
                 [reach * np.cos(lo), reach * np.sin(lo)],
                 [far * np.cos(mid), far * np.sin(mid)],
                 [reach * np.cos(hi), reach * np.sin(hi)],
@@ -243,8 +322,13 @@ def wall_grid(
     reach: float = RAY_RANGE,
     cell: float = GRID_CELL,
     bins: int = GRID_BINS,
+    inner: float = 0.0,
 ) -> WallGrid:
     """Build a :class:`WallGrid` for walls of shape (S, 2, 2) and rays up to ``reach`` metres.
+
+    With ``inner`` > 0 (a distance band, limitation L7.6) a wall is listed only if a ray could hit
+    it at a distance between ``inner`` and ``reach``; the regions of step 3 leave out what lies
+    nearer (:func:`_region`).
 
     1. Cover the walls' bounding box, widened by ``reach`` on every side, with square cells of
        side ``cell``.
@@ -257,7 +341,8 @@ def wall_grid(
        directions. Each test looks only at the pairs the earlier ones left (task 12.3).
     5. Sort the kept pairs by list number and wall number into one ragged list.
 
-    ``bins`` is 1 (no directions) or at least 4 (a wedge of 90 degrees or less).
+    ``bins`` is 1 (no directions) or at least 4 (a wedge of 90 degrees or less); a band needs
+    bins.
     """
     seg = np.asarray(segments, dtype=np.float64)
     if seg.ndim != 3 or seg.shape[1:] != (2, 2):
@@ -266,6 +351,8 @@ def wall_grid(
         raise ValueError("reach and cell must be positive")
     if isinstance(bins, bool) or not isinstance(bins, int) or not (bins == 1 or bins >= 4):
         raise ValueError(f"bins must be 1 or a whole number >= 4, got {bins!r}")
+    if not 0.0 <= inner < reach or (inner > 0 and bins == 1):
+        raise ValueError("inner must lie in [0, reach), and a band (inner > 0) needs bins >= 4")
     n_seg = len(seg)
     lo = seg.min(axis=1) if n_seg else np.zeros((0, 2))  # (S, 2) box corners
     hi = seg.max(axis=1) if n_seg else np.zeros((0, 2))
@@ -300,7 +387,7 @@ def wall_grid(
 
     keys, kept = [], []
     for h in range(bins):
-        poly = _region(cell, reach, bins, h)
+        poly = _region(cell, reach, bins, h, inner)
         p = np.outer(wall_nx, poly[:, 0]) + np.outer(wall_ny, poly[:, 1])  # 4a. the wall's normal
         separated = has_axis & (p.min(axis=1)[wall] > wall_proj + _GRID_MARGIN)
         separated |= has_axis & (p.max(axis=1)[wall] < wall_proj - _GRID_MARGIN)
@@ -336,6 +423,7 @@ def wall_grid(
         offsets=_read_only(offsets),
         walls=_read_only(walls[order]),
         reach=float(reach),
+        inner=float(inner),
         columns=_read_only(np.ascontiguousarray(np.concatenate([starts, vectors], axis=1).T)),
     )
 
@@ -348,6 +436,12 @@ def edge_segments(track: Track) -> Array:
 _EDGE_GRIDS: dict[bytes, WallGrid] = {}
 
 
+def _grid_key(track: Track) -> bytes:
+    """SHA-256 checksum of ``track``'s edge coordinates, the key of its kept grid."""
+    segments = np.ascontiguousarray(edge_segments(track))
+    return hashlib.sha256(segments.tobytes() + str(segments.shape).encode()).digest()
+
+
 def edge_grid(track: Track) -> WallGrid:
     """The road edges of ``track`` as a :class:`WallGrid`, the fast form for ray casting.
 
@@ -356,41 +450,175 @@ def edge_grid(track: Track) -> WallGrid:
     track is built once per process and kept: the key is a SHA-256 checksum of the edge
     coordinates, so a changed track gets a new grid. At most ``_EDGE_GRID_CACHE_SIZE`` grids are
     kept (the oldest is dropped first). The grid's arrays are read-only, so sharing it is safe.
+    Since limitation L7.6 it also holds the same walls in the distance bands of ``EDGE_BANDS``,
+    which give the same readings with far fewer tests (:func:`_by_bands`).
     """
-    segments = np.ascontiguousarray(edge_segments(track))
-    key = hashlib.sha256(segments.tobytes() + str(segments.shape).encode()).digest()
+    key = _grid_key(track)
     grid = _EDGE_GRIDS.get(key)
     if grid is None:
-        grid = wall_grid(segments)
+        grid = _build_edge_grid(track)
         if len(_EDGE_GRIDS) >= _EDGE_GRID_CACHE_SIZE:
             _EDGE_GRIDS.pop(next(iter(_EDGE_GRIDS)))
         _EDGE_GRIDS[key] = grid
     return grid
 
 
+@dataclass(frozen=True)
+class RoadGrids:
+    """The wall grids of K roads joined into one, so the rays of cars on different roads are
+    cast in one call (limitation L7.6).
+
+    A GA generation on ten roads used to cast its rays road by road: ten small calls per step,
+    each paying the same fixed cost. Here the K grids' lists and walls are laid end to end:
+    road r's list k becomes list ``list_base[r] + k``, and its wall j becomes column
+    ``wall_base[r] + j``. A car on road r finds its list exactly as :meth:`WallGrid.lists` does,
+    with that road's grid corner and size, and tests exactly the same walls with the same
+    arithmetic (:func:`_nearest_on_lists`), so every reading equals the per-road one bit for bit.
+    Every grid must have the same cell size and number of bins. When every grid has the same
+    distance bands, only the bands' lists are joined: the full lists are never searched then, and
+    leaving them out saves memory (the top level keeps no lists of its own). All arrays are
+    read-only.
+    """
+
+    origin_x: Array  # (K,): x0 of each road's grid
+    origin_y: Array  # (K,)
+    nx: NDArray[np.intp]  # (K,)
+    ny: NDArray[np.intp]  # (K,)
+    list_base: NDArray[np.intp]  # (K,): number of road r's first list in the joined lists
+    offsets: NDArray[np.intp]
+    walls: NDArray[np.intp]
+    columns: Array  # (4, total walls including every grid's dummy)
+    cell: float
+    bins: int
+    reach: float
+    bands: "tuple[RoadGrids, ...]" = ()  # the joined distance bands, if every grid has the same
+
+    @classmethod
+    def join(cls, grids: Sequence[WallGrid]) -> "RoadGrids":
+        """Lay the K grids end to end (see the class docstring)."""
+        grids = tuple(grids)
+        if not grids:
+            raise ValueError("need at least one grid")
+        first = grids[0]
+        if any(g.cell != first.cell or g.bins != first.bins for g in grids):
+            raise ValueError("every grid must have the same cell size and number of bins")
+        banded = all(g.bands for g in grids) and all(
+            len(g.bands) == len(first.bands) for g in grids
+        )
+        bands = (
+            tuple(cls.join(same) for same in zip(*(g.bands for g in grids), strict=True))
+            if banded
+            else ()
+        )
+        n_columns = np.array([g.columns.shape[1] for g in grids], dtype=np.intp)
+        wall_base = np.concatenate([[0], np.cumsum(n_columns)[:-1]]).astype(np.intp)
+        if banded:  # the bands hold every list a search reads
+            n_lists = np.zeros(len(grids), dtype=np.intp)
+            offsets, walls = np.zeros(1, dtype=np.intp), np.zeros(0, dtype=np.intp)
+        else:
+            n_lists = np.array([len(g.offsets) - 1 for g in grids], dtype=np.intp)
+            test_base = np.concatenate([[0], np.cumsum([len(g.walls) for g in grids])[:-1]])
+            offsets = np.concatenate(
+                [g.offsets[:-1] + b for g, b in zip(grids, test_base, strict=True)]
+                + [[sum(len(g.walls) for g in grids)]]
+            ).astype(np.intp)
+            walls = np.concatenate(
+                [g.walls + b for g, b in zip(grids, wall_base, strict=True)]
+            ).astype(np.intp)
+        list_base = np.concatenate([[0], np.cumsum(n_lists)[:-1]]).astype(np.intp)
+        return cls(
+            origin_x=_read_only(np.array([g.origin[0] for g in grids])),
+            origin_y=_read_only(np.array([g.origin[1] for g in grids])),
+            nx=_read_only(np.array([g.nx for g in grids], dtype=np.intp)),
+            ny=_read_only(np.array([g.ny for g in grids], dtype=np.intp)),
+            list_base=_read_only(list_base),
+            offsets=_read_only(offsets),
+            walls=_read_only(walls),
+            columns=_read_only(np.ascontiguousarray(np.concatenate([g.columns for g in grids], 1))),
+            cell=first.cell,
+            bins=first.bins,
+            reach=min(g.reach for g in grids),
+            bands=bands,
+        )
+
+    def lists(self, road: NDArray[np.intp], x: Array, y: Array, heading: Array) -> NDArray[np.intp]:
+        """Joined list number of every ray, shape (N, R): :meth:`WallGrid.lists` on each car's
+        own road ``road[i]``, plus that road's ``list_base``."""
+        col = np.floor((x - self.origin_x[road]) / self.cell)
+        row = np.floor((y - self.origin_y[road]) / self.cell)
+        nx, ny = self.nx[road], self.ny[road]
+        inside = (col >= 0) & (col < nx) & (row >= 0) & (row < ny)
+        cell = np.where(inside, col * ny + row, 0).astype(np.intp)
+        width = 2.0 * np.pi / self.bins
+        b = np.floor(np.mod(heading, 2.0 * np.pi) / width).astype(np.intp) % self.bins
+        outside = nx * ny * self.bins
+        local = np.where(inside[:, None], cell[:, None] * self.bins + b, outside[:, None])
+        return local + self.list_base[road][:, None]
+
+    def nearest(self, road: NDArray[np.intp], x: Array, y: Array, heading: Array) -> Array:
+        """Distance from every car along every ray to the nearest wall of its own road's list,
+        shape (N, R); infinity where none is hit. The same as :meth:`WallGrid.nearest`."""
+        return _by_bands(self, lambda grids: grids.lists(road, x, y, heading), x, y, heading)
+
+
+def _build_edge_grid(track: Track) -> WallGrid:
+    """The full grid of ``track``'s edges with its distance bands (``EDGE_BANDS``)."""
+    segments = np.ascontiguousarray(edge_segments(track))
+    bands = tuple(
+        wall_grid(segments, reach=outer, cell=side, inner=inner)
+        for inner, outer, side in EDGE_BANDS
+    )
+    return replace(wall_grid(segments), bands=bands)
+
+
+_ROAD_GRIDS: dict[tuple[bytes, ...], RoadGrids] = {}
+
+
+def road_grids(roads: Sequence[Track]) -> RoadGrids:
+    """The edge grids of ``roads`` joined into one :class:`RoadGrids`, kept per process like
+    :func:`edge_grid` (the key is the roads' edge checksums, in order). A road's own grid is
+    taken from :func:`edge_grid`'s store when it is there; otherwise it is built only to be
+    joined and not kept, so the walls are held once."""
+    keys = tuple(_grid_key(road) for road in roads)
+    joined = _ROAD_GRIDS.get(keys)
+    if joined is None:
+        grids = [
+            _EDGE_GRIDS.get(k) or _build_edge_grid(r) for k, r in zip(keys, roads, strict=True)
+        ]
+        joined = RoadGrids.join(grids)
+        if len(_ROAD_GRIDS) >= _EDGE_GRID_CACHE_SIZE:
+            _ROAD_GRIDS.pop(next(iter(_ROAD_GRIDS)))
+        _ROAD_GRIDS[keys] = joined
+    return joined
+
+
 def ray_distances(
-    segments: ArrayLike | WallGrid,
+    segments: ArrayLike | WallGrid | RoadGrids,
     x: ArrayLike,
     y: ArrayLike,
     psi: ArrayLike,
     angles: ArrayLike = RAY_ANGLES,
     max_range: float = RAY_RANGE,
+    road: ArrayLike | None = None,
 ) -> Array:
     """Distance in metres from each car along each ray to the nearest wall, capped at ``max_range``.
 
     ``segments`` has shape (S, 2, 2) (start and end point of each wall), or is a :class:`WallGrid`
-    of them, which gives the same numbers faster. ``x``, ``y`` and ``psi`` (heading, radians) hold
+    of them, which gives the same numbers faster, or a :class:`RoadGrids` of several roads, for
+    which ``road`` (N,) names each car's road. ``x``, ``y`` and ``psi`` (heading, radians) hold
     the N cars' poses (scalars allowed). ``angles`` are the ray angles relative to the heading.
     The result has shape (N, number of rays); a ray that hits nothing within range returns
     ``max_range``.
     """
-    grid = segments if isinstance(segments, WallGrid) else None
+    grid = segments if isinstance(segments, WallGrid | RoadGrids) else None
     if grid is None:
         seg = np.asarray(segments, dtype=np.float64)
         if seg.ndim != 3 or seg.shape[1:] != (2, 2):
             raise ValueError(f"segments must have shape (S, 2, 2), got {seg.shape}")
     elif max_range > grid.reach:
         raise ValueError(f"the WallGrid was built for rays up to {grid.reach} m, not {max_range}")
+    if isinstance(grid, RoadGrids) and road is None:
+        raise ValueError("RoadGrids need the road of every car")
     x_, y_, psi_ = np.broadcast_arrays(*(np.atleast_1d(np.asarray(a, float)) for a in (x, y, psi)))
     if x_.ndim != 1:
         raise ValueError("x, y and psi must be scalars or 1-D")
@@ -398,7 +626,10 @@ def ray_distances(
 
     heading = psi_[:, None] + rays[None, :]  # (N, R) absolute ray angles
 
-    if grid is None:  # every car tests every wall: (N, R, 1) rays against (1, 1, S) walls
+    if isinstance(grid, RoadGrids):  # every ray tests its own road's list only
+        roads_ = np.broadcast_to(np.asarray(road, dtype=np.intp), x_.shape)
+        nearest = grid.nearest(roads_, x_, y_, heading)
+    elif grid is None:  # every car tests every wall: (N, R, 1) rays against (1, 1, S) walls
         a = seg[:, 0, :]  # segment start points (S, 2)
         e = seg[:, 1, :] - a  # segment vectors (S, 2)
         a_x, a_y, e_x, e_y = (v[None, None, :] for v in (a[:, 0], a[:, 1], e[:, 0], e[:, 1]))
@@ -433,15 +664,16 @@ def _hit_distance(d_x: Array, d_y: Array, w_x: Array, w_y: Array, e_x: Array, e_
 
 
 def ray_readings(
-    segments: ArrayLike | WallGrid,
+    segments: ArrayLike | WallGrid | RoadGrids,
     x: ArrayLike,
     y: ArrayLike,
     psi: ArrayLike,
     angles: ArrayLike = RAY_ANGLES,
     max_range: float = RAY_RANGE,
+    road: ArrayLike | None = None,
 ) -> Array:
     """Normalised sensor readings in [0, 1]: :func:`ray_distances` divided by ``max_range``."""
-    return ray_distances(segments, x, y, psi, angles, max_range) / max_range
+    return ray_distances(segments, x, y, psi, angles, max_range, road) / max_range
 
 
 # The observation contract, frozen at task 2.5 (ADR-005, ARCHITECTURE §6.4). Changing the number,
@@ -466,13 +698,14 @@ def wrap_angle(angle: ArrayLike) -> Array:
 
 
 def build_observation(
-    segments: ArrayLike | WallGrid,
+    segments: ArrayLike | WallGrid | RoadGrids,
     x: ArrayLike,
     y: ArrayLike,
     psi: ArrayLike,
     v: ArrayLike,
     road_heading: ArrayLike,
     v_max: float,
+    road: ArrayLike | None = None,
 ) -> Array:
     """The 7-number observation of every car (observation v1, ARCHITECTURE §6.4), shape (N, 7).
 
@@ -483,8 +716,10 @@ def build_observation(
     * o6 = v / v_max, in [0, 1].
     * o7 = wrap(psi - road_heading) / pi, in (-1, 1]; positive means the car points to the left
       of the road direction.
+
+    With a :class:`RoadGrids` of several roads, ``road`` names each car's road (limitation L7.6).
     """
-    readings = ray_readings(segments, x, y, psi)
+    readings = ray_readings(segments, x, y, psi, road=road)
     n = readings.shape[0]
     speed = np.broadcast_to(np.asarray(v, dtype=np.float64), (n,)) / v_max
     heading_error = wrap_angle(np.asarray(psi) - np.asarray(road_heading)) / np.pi

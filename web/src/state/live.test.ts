@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { FrameMessage, NetworkMessage, ScenarioMessage, TrackGeometry } from "../api/generated";
-import { attachSender, initialLive, useLive } from "./live";
+import { attachSender, initialLive, movedRoad, useLive } from "./live";
 
 function frame(step: number, playing = false): FrameMessage {
   return {
@@ -264,7 +264,7 @@ describe("live store: commands", () => {
 
   it("names a GA generation only for the population driver (task 7.6)", () => {
     const { loadScenario } = useLive.getState();
-    const population = { run: "r", unit: 5, start: 2, ghost_unit: 4 };
+    const population = { run: "r", unit: 5, start: 2, ghost_unit: 4, track: null };
     loadScenario({ track: "train_loop_01", policy: "population", population });
     expect(sent.at(-1)).toMatchObject({ policy: "population", population, checkpoint: null, start_shift: null });
     loadScenario({}); // a reload with no change keeps the same race
@@ -273,6 +273,25 @@ describe("live store: commands", () => {
     expect(sent.at(-1)).toMatchObject({ population: { run: "r", unit: 6, start: 2, ghost_unit: 5 } });
     loadScenario({ policy: "expert" });
     expect(sent.at(-1)).toMatchObject({ policy: "expert", population: null });
+  });
+
+  it("keeps the road a race was moved to, and only that (limitation L7.7)", () => {
+    // A loop-trained generation raced on Monza: the scenario's track is Monza, the info names the loop.
+    const info = {
+      run: "r", unit: 5, last_unit: 9, start: 2, n_starts: 10, start_s0_m: 1160.1, start_lateral_m: 1.5,
+      size: 2, fitness: [1, 0.5], ranks: [0, 1], finished: [1, 0], crashed: [0, 1], elite: [0], champion: 0,
+      ghost_unit: 4, ghost_car: 2, ghost_fitness: 0.9, start_roads: null, trained_road: "train_loop_01",
+    };
+    expect(movedRoad("monza_cw", info)).toBe("monza_cw");
+    expect(movedRoad("train_loop_01", info)).toBeNull();
+    const { receive, loadScenario } = useLive.getState();
+    receive({ ...scenario, track: "monza_cw", policy: "population", n_cars: 3, population: info });
+    loadScenario({}); // a reload with no change stays on Monza
+    expect(sent.at(-1)).toMatchObject({ policy: "population", population: { run: "r", unit: 5, start: 2, ghost_unit: 4, track: "monza_cw" } });
+    useLive.setState({ wanted: null });
+    receive({ ...scenario, track: "train_loop_01", policy: "population", n_cars: 3, population: info });
+    loadScenario({}); // on its own road no road is named, so another start goes to that start's own road
+    expect(sent.at(-1)).toMatchObject({ population: { track: null } });
   });
 
   it("can ask for the neuron driver and keeps it when other settings change", () => {

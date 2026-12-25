@@ -183,7 +183,7 @@ export function Timeline({ headerExtra }: { headerExtra?: ReactNode }) {
     if (runId === null || g === null) return;
     loadScenario({
       policy: "population",
-      population: { run: runId, unit: g, start, ghost_unit: defaultGhost(g) },
+      population: { run: runId, unit: g, start, ghost_unit: defaultGhost(g), track: null },
     });
     // after the load (the server answers in order and starts every race at car 0)
     if (car !== undefined) send({ type: "select_car", index: car });
@@ -405,7 +405,7 @@ export function Timeline({ headerExtra }: { headerExtra?: ReactNode }) {
           hint={
             <p className="dash-hint" data-testid="timeline-race-hint">
               {isRaced
-                ? `All ${raced?.size} networks of generation ${generation} race from start ${(raced?.start ?? 0) + 1} in the Environment view, coloured by their fitness rank, with ${raced?.ghost_unit === null ? "no ghost" : `generation ${raced?.ghost_unit}'s champion as a ghost`}; press Play there and click any car to see its network. Change the generation, start and ghost there.`
+                ? `All ${raced?.size} networks of generation ${generation} race from start ${(raced?.start ?? 0) + 1} in the Environment view, coloured by their fitness rank, with ${raced?.ghost_unit === null ? "no ghost" : `generation ${raced?.ghost_unit}'s champion as a ghost`}; press Play there and click any car to see its network. Change the generation, start, ghost and road there.`
                 : (replayHint ??
                   `Choose a generation here or on any chart. "Race generation ${generation}" puts the whole generation (not only its champion) on the track in the Environment view; "Replay champion" drives its best network from the exam's 10 starts.`)}
             </p>

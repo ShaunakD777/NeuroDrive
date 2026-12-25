@@ -4,6 +4,7 @@ import type {
   ActivationCurves,
   CheckpointRef,
   DagNetworkMessage,
+  PopulationInfo,
   PopulationRef,
   EpisodeEndMessage,
   DatasetSavedMessage,
@@ -131,6 +132,15 @@ export function isExpert(policy: string): policy is ExpertPolicy {
 }
 
 /** What a `load_scenario` message asks for. */
+/**
+ * The road a race was moved to (limitation L7.7, api v1.44), or null when it races on the road
+ * the raced start was trained on: the scenario's track unless that is `info.trained_road`.
+ * Example: a loop-trained generation raced on Monza gives "monza_cw"; on the loop, null.
+ */
+export function movedRoad(track: string, info: PopulationInfo): string | null {
+  return track === info.trained_road ? null : track;
+}
+
 export interface ScenarioRequest {
   track: string;
   policy:
@@ -352,6 +362,8 @@ export const useLive = create<LiveState & LiveActions>()((set, get) => ({
                   unit: scenario.population.unit,
                   start: scenario.population.start,
                   ghost_unit: scenario.population.ghost_unit,
+                  // the road the race was moved to, if any (limitation L7.7)
+                  track: movedRoad(scenario.track, scenario.population),
                 }
               : null,
           });

@@ -344,38 +344,19 @@ class Track:
         return np.arctan2(t[:, 1], t[:, 0])
 
     def _project_among(self, q: Array, rows: Array, first: NDArray[np.intp]) -> Projection:
-        """Nearest centreline point for each of the M rows of ``q`` among its candidate segments.
-
-        ``rows`` (5, M or 1, K) holds a_x, a_y, v_x, v_y and |v|^2 of the K candidates of each
-        point, and ``first`` (M,) the index of each point's first candidate (the others follow
-        it round the loop). For each query point q and candidate segment (from sample ``a`` to
-        the next sample ``b``, v = b - a):
-
-        1. How far along the segment is q? ``u = dot(q - a, v) / |v|^2``, clamped to [0, 1] so
-           the nearest point stays on the segment.
-        2. The nearest point is ``a + u v``; its distance to q is measured.
-
-        The segment with the smallest distance wins. The result gives arc length
-        ``s = s_a + u * |v|``; the lateral offset ``e`` (that distance, positive when q is
-        left of the direction of travel, decided by the sign of the 2-D cross product of the
-        segment direction with ``q - a``); and the road heading, a blend of the tangents at a
-        and b.
-        """
-        a_x, a_y, v_x, v_y, squared = rows
-        r_x, r_y = q[:, 0, None] - a_x, q[:, 1, None] - a_y  # q - a for every candidate
-        u = np.clip((r_x * v_x + r_y * v_y) / squared, 0.0, 1.0)
-        off_x, off_y = r_x - u * v_x, r_y - u * v_y  # from the nearest point to q
-        dist = np.sqrt(off_x * off_x + off_y * off_y)
-        best = np.argmin(dist, axis=1)
-        pick = np.arange(len(q)), best
-        idx = (first + best) % len(self.points)
-        u_best, d_best = u[pick], dist[pick]
-
-        cross = self._seg[idx, 0] * r_y[pick] - self._seg[idx, 1] * r_x[pick]
-        e = np.where(cross >= 0.0, d_best, -d_best)
-        s = self.s[idx] + u_best * self._seg_len[idx]
-        return Projection(
-            s=s % self.length, e=e, heading=self._blend_heading(idx, u_best), index=idx
+        """Nearest centreline point for each of the M rows of ``q`` among its candidate segments
+        (:func:`_project_rows` on this one track)."""
+        return _project_rows(
+            q,
+            rows,
+            first,
+            len(self.points),
+            0,
+            self._seg,
+            self.s,
+            self._seg_len,
+            self.tangent,
+            self.length,
         )
 
 
@@ -383,3 +364,115 @@ def load_tracks(names: Sequence[str], tracks_dir: str | Path) -> tuple[Track, ..
     """The tracks ``names`` (each a file name without ``.json``, relative to ``tracks_dir``, such
     as ``train_loop_01`` or ``training/train_gentle_01``), loaded in the order given."""
     return tuple(Track.from_json(Path(tracks_dir) / f"{name}.json") for name in names)
+
+
+def _project_rows(
+    q: Array,
+    rows: Array,
+    first: NDArray[np.intp],
+    n_points: int | NDArray[np.intp],
+    base: int | NDArray[np.intp],
+    seg: Array,
+    s: Array,
+    seg_len: Array,
+    tangent: Array,
+    length: float | Array,
+) -> Projection:
+    """Nearest centreline point for each of the M rows of ``q`` among its candidate segments.
+
+    ``rows`` (5, M or 1, K) holds a_x, a_y, v_x, v_y and |v|^2 of the K candidates of each
+    point, and ``first`` (M,) the index of each point's first candidate (the others follow
+    it round the loop). For each query point q and candidate segment (from sample ``a`` to
+    the next sample ``b``, v = b - a):
+
+    1. How far along the segment is q? ``u = dot(q - a, v) / |v|^2``, clamped to [0, 1] so
+       the nearest point stays on the segment.
+    2. The nearest point is ``a + u v``; its distance to q is measured.
+
+    The segment with the smallest distance wins. The result gives arc length
+    ``s = s_a + u * |v|``; the lateral offset ``e`` (that distance, positive when q is
+    left of the direction of travel, decided by the sign of the 2-D cross product of the
+    segment direction with ``q - a``); and the road heading, a blend of the tangents at a
+    and b.
+
+    ``n_points`` (samples of the loop), ``base`` (where the loop's samples begin in ``seg``,
+    ``s``, ``seg_len`` and ``tangent``) and ``length`` are one number for one track, or one per
+    point for points on several tracks laid end to end (:class:`RoadSet`, limitation L7.6):
+    every step is the same arithmetic on each point, so both give the same numbers.
+    """
+    a_x, a_y, v_x, v_y, squared = rows
+    r_x, r_y = q[:, 0, None] - a_x, q[:, 1, None] - a_y  # q - a for every candidate
+    u = np.clip((r_x * v_x + r_y * v_y) / squared, 0.0, 1.0)
+    off_x, off_y = r_x - u * v_x, r_y - u * v_y  # from the nearest point to q
+    dist = np.sqrt(off_x * off_x + off_y * off_y)
+    best = np.argmin(dist, axis=1)
+    pick = np.arange(len(q)), best
+    idx = (first + best) % n_points
+    u_best, d_best = u[pick], dist[pick]
+    at = base + idx
+
+    cross = seg[at, 0] * r_y[pick] - seg[at, 1] * r_x[pick]
+    e = np.where(cross >= 0.0, d_best, -d_best)
+    arc = s[at] + u_best * seg_len[at]
+    blend = (1.0 - u_best)[:, None] * tangent[at] + u_best[:, None] * tangent[
+        base + (idx + 1) % n_points
+    ]
+    return Projection(s=arc % length, e=e, heading=np.arctan2(blend[:, 1], blend[:, 0]), index=idx)
+
+
+class RoadSet:
+    """The centrelines of several tracks laid end to end, so that cars on different roads are
+    projected onto their own road in one call (limitation L7.6).
+
+    Track r's samples become rows ``base[r]`` to ``base[r] + n_r - 1`` of the joined arrays.
+    For the windowed search, each track's segment rows are laid out with ``half_window``
+    segments repeated at each end (as :meth:`Track._make_windows` does), one track after the
+    other; window i of track r starts at ``window_base[r] + i``. A point on road r then sees
+    exactly the candidates :meth:`Track.project_window` gives it, and :func:`_project_rows` does
+    the same arithmetic, so every number equals the per-track one bit for bit.
+    """
+
+    def __init__(self, tracks: Sequence["Track"], half_window: int) -> None:
+        self.tracks = tuple(tracks)
+        if not self.tracks:
+            raise ValueError("need at least one track")
+        self.half_window = half_window
+        n = np.array([len(t.points) for t in self.tracks], dtype=np.intp)
+        self.n_points = n
+        self.base = np.concatenate([[0], np.cumsum(n)[:-1]]).astype(np.intp)
+        self.length = np.array([t.length for t in self.tracks])
+        self._seg = np.concatenate([t._seg for t in self.tracks])
+        self._seg_len = np.concatenate([t._seg_len for t in self.tracks])
+        self.s = np.concatenate([t.s for t in self.tracks])
+        self.tangent = np.concatenate([t.tangent for t in self.tracks])
+        wrapped = [
+            t._segment_rows[:, np.arange(-half_window, len(t.points) + half_window) % len(t.points)]
+            for t in self.tracks
+        ]
+        widths = np.array([w.shape[1] for w in wrapped], dtype=np.intp)
+        self.window_base = np.concatenate([[0], np.cumsum(widths)[:-1]]).astype(np.intp)
+        self._windows = np.lib.stride_tricks.sliding_window_view(
+            np.concatenate(wrapped, axis=1), 2 * half_window + 1, axis=1
+        )
+
+    def project_window(
+        self, road: NDArray[np.intp], query: ArrayLike, near: ArrayLike
+    ) -> Projection:
+        """:meth:`Track.project_window` for points on several roads: point i lies on track
+        ``road[i]`` and was last on its segment ``near[i]``."""
+        q = Track._as_points(query)
+        n = self.n_points[road]
+        near_idx = np.broadcast_to(np.asarray(near, dtype=np.intp), (len(q),)) % n
+        rows = self._windows[:, self.window_base[road] + near_idx]
+        return _project_rows(
+            q,
+            rows,
+            near_idx - self.half_window,
+            n,
+            self.base[road],
+            self._seg,
+            self.s,
+            self._seg_len,
+            self.tangent,
+            self.length[road],
+        )

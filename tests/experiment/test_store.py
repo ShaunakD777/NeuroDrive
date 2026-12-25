@@ -4,6 +4,7 @@ import json
 import os
 import re
 import threading
+from contextlib import closing
 from datetime import UTC, datetime
 
 import numpy as np
@@ -207,3 +208,37 @@ def test_saving_the_state_waits_out_a_short_windows_file_lock(tmp_path, monkeypa
     assert runner == {"unit": 2} and state.info == {"units": 2}
     np.testing.assert_array_equal(state.arrays["w"], np.ones(2))
     assert not (store.path / "state" / "latest.tmp.npz").exists()
+
+
+def test_extra_lines_backward_reads_from_the_end(tmp_path):
+    """Limitation L7.8 (ADR-128): the same lines as read_extra_lines, last first, whatever the
+    block size, including blocks shorter than a line, an empty line and a missing final newline."""
+    store = new_store(tmp_path)
+    assert list(store.extra_lines_backward("lineage")) == []
+    assert store.read_extra_line("lineage", 1) is None and not store.has_extra_lines("lineage")
+    for unit in range(1, 8):
+        store.append_extra_line("lineage", {"unit": unit, "rows": list(range(unit * 5)), "é": "ü"})
+    path = store.path / "extra" / "lineage.jsonl"
+    path.write_text(path.read_text(encoding="utf-8") + "\n", encoding="utf-8")  # an empty line
+    forward = store.read_extra_lines("lineage")
+    for block in (1, 2, 7, 40, 65536):
+        assert list(store.extra_lines_backward("lineage", block=block)) == forward[::-1]
+    path.write_bytes(path.read_bytes().rstrip(b"\n"))  # no newline after the last line
+    assert list(store.extra_lines_backward("lineage", block=3)) == forward[::-1]
+    assert store.read_extra_line("lineage", 4) == forward[3]
+    assert store.read_extra_line("lineage", 9) is None and store.has_extra_lines("lineage")
+    # a unit written twice (never left by cut_back, but a dict of the lines would keep the last)
+    store.append_extra_line("population", {"unit": 1, "fitness": [1.0]})
+    store.append_extra_line("population", {"unit": 1, "fitness": [2.0]})
+    assert store.read_extra_line("population", 1) == {"unit": 1, "fitness": [2.0]}
+    with closing(store.extra_lines_backward("lineage")) as lines:  # stops early, file closed
+        assert next(lines)["unit"] == 7
+    with pytest.raises(ValueError, match="at least 1"):
+        list(store.extra_lines_backward("lineage", block=0))
+
+
+def test_one_unit_array(tmp_path):
+    store = new_store(tmp_path)
+    store.save_unit_arrays("generations", 2, {"genomes": np.eye(2), "status": np.zeros(2)})
+    assert np.array_equal(store.load_unit_array("generations", 2, "genomes"), np.eye(2))
+    assert store.load_unit_array("generations", 3, "genomes") is None

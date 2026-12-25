@@ -29,7 +29,7 @@ async function carPositions(canvas: Locator): Promise<[number, number][]> {
 }
 
 test("a GA generation races from the timeline, and any car can be inspected", async ({ page }) => {
-  test.setTimeout(120_000); // the race lasts 92 s of driving, about 12 s at full speed
+  test.setTimeout(150_000); // the race lasts 92 s of driving, about 12 s at full speed; then Monza (L7.7)
   const runId = await gaRun(page);
   await page.goto("/#/experiment");
   await page.getByRole("group", { name: "Layout" }).getByRole("button", { name: "All" }).click();
@@ -101,6 +101,29 @@ test("a GA generation races from the timeline, and any car can be inspected", as
   await generation.press("Enter");
   await expect(canvas).toHaveAttribute("data-race", "1:2:");
   await expect(page.getByTestId("race-ghost")).toBeDisabled();
+
+  // Limitation L7.7 (ADR-127, api v1.44): the same race on a road it never saw, then home again.
+  const track = page.getByTestId("select-track").first();
+  await expect(track).toBeEnabled();
+  await expect(track.locator("option", { hasText: "(trained here)" })).toHaveText("train_loop_01 (trained here)");
+  await track.selectOption("monza_cw");
+  await expect(track).toHaveValue("monza_cw");
+  await expect(canvas).toHaveAttribute("data-road", "monza_cw"); // Monza's outline is drawn
+  await expect(canvas).toHaveAttribute("data-race", "1:2:"); // the same generation and start
+  const place = page.getByTestId("race-start-place").first();
+  await expect(place).toContainText("on monza_cw (trained on train_loop_01), 1160 m along"); // 0.4 of 2,900 m
+  await expect(page.getByTestId("select-car").first().locator("option")).toHaveCount(50);
+  // Another start stays on Monza, and the cars drive there.
+  await start.fill("1");
+  await start.press("Enter");
+  await expect(canvas).toHaveAttribute("data-race", "1:0:");
+  await expect(track).toHaveValue("monza_cw");
+  await page.getByTestId("btn-play").click();
+  await expect.poll(async () => Number(await page.getByTestId("hud-step").textContent()), { timeout: 20_000 }).toBeGreaterThan(100);
+  await track.selectOption("train_loop_01");
+  await expect(track).toHaveValue("train_loop_01");
+  await expect(canvas).toHaveAttribute("data-road", "train_loop_01");
+  await expect(place).not.toContainText("trained on");
 });
 
 // Limitation L5.1d (ADR-110, api v1.38): a GA run trained on the 10 training roads races start k on

@@ -1,0 +1,48 @@
+# Genetic algorithm on the 10 training roads with the mutation tuned by Study S6e
+# (limitation L7.4, ADR-126): setting p005_s040, the highest median V* over seeds 40-44
+# at 10 M environment steps (1.0000); confirmed at 40 M steps on seeds 20-29, see
+# docs/studies/S6e.md. configs/ga_roads.yaml with only the variation, tag and budget
+# changed.
+# Train:   uv run python -m neurodrive train --config configs/ga_tuned.yaml
+# Resume:  uv run python -m neurodrive resume --run runs/<run_id>
+# Format: docs/ARCHITECTURE.md section 6.15 (config v1).
+method: ga
+seed: 0
+tag: tuned
+network:                    # the same driving network as random search (fair-comparison rule 2)
+  layer_sizes: [7, 16, 16, 2]
+  hidden_activation: tanh
+  output_activation: tanh
+  init_scheme: xavier       # the first generation: N fresh draws from this initialisation
+population:
+  size: 50                  # N networks per generation (500 cars: 50 x the 10 starts)
+  elite: 2                  # the best E pass unchanged; scored again, they must keep their fitness
+selection:
+  method: tournament        # tournament | rank
+  tournament_size: 3        # k: the best of 3 random networks becomes a parent
+  rank_pressure: 1.5        # s, used only by rank selection
+variation:
+  crossover_rate: 0.5       # c: half the children mix two parents, half copy one
+  mutation_rate: 0.05       # p (S6e)
+  mutation_strength: 0.4   # sigma (S6e)
+fitness:                    # random search's: f = progress (up to 1) + a time bonus; mean over starts
+  tracks:                   # training roads only (split train); start k on road k mod 10
+    - training/train_gentle_01
+    - training/train_gentle_01_mirror
+    - training/train_gentle_02
+    - training/train_gentle_02_mirror
+    - training/train_gentle_03
+    - training/train_gentle_03_mirror
+    - training/train_tight_01
+    - training/train_tight_01_mirror
+    - training/train_tight_02
+    - training/train_tight_02_mirror
+  start_fractions: [0.0, 0.2, 0.4, 0.6, 0.8]   # the Driving Exam's starts, dealt to the roads ...
+  lateral_offsets: [0.0, 1.5]                  # ... centred and 1.5 m to the left
+  target_laps: 2
+  formula: time_bonus        # time_bonus: p + c(1 - t/T) | finish_bonus: p + c | progress: p (ADR-062)
+budget:                     # any limit reached stops the run after that unit
+  units: null
+  env_steps: 40000000          # 40 M environment steps, as S6e confirmed
+  wall_clock_s: null
+exams: true                 # the Driving Exam at every checkpoint and every new best

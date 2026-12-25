@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { driveLoaded } from "./helpers";
+import { driveLoaded, expectBiasRings } from "./helpers";
 
 // Step R1 (ADR-066): these tests use the All layout, whose views are about 620 px wide in a 1920 px
 // window. In Playwright's default 1280 px window they would be about 412 px, where the Network view
@@ -90,6 +90,7 @@ test("scrubbing the timeline changes all three views consistently", async ({ pag
     await page.request.get(`/api/runs/${runId}/checkpoints/${units[last]}/diff?from=${units[last - 1]}`)
   ).json();
   await expect(page.getByTestId("net-edge-0-0-0")).toHaveAttribute("data-change", String(diff.weight_change[0][0][0]));
+  await expectBiasRings(page, diff.bias_change as number[][]); // limitation L7.8
   await page.getByTestId("show-weights").click(); // "Lines show: Weights" (step N1)
   await expect(page.getByTestId("network-legend")).toBeVisible();
   await page.getByTestId("show-change").click();
@@ -125,6 +126,10 @@ test("an imitation run's epochs replay in all three views, and its clone drives 
   await page.getByTestId("timeline-slider").fill("3");
   await expectAllViewsAt(page, runId, 3);
   await expect(page.getByTestId("network-change-legend")).toContainText("since unit 2");
+  // Limitation L7.8: training moves every bias, so every neuron gets a ring coloured by its change.
+  const diff = await (await page.request.get(`/api/runs/${runId}/checkpoints/3/diff?from=2`)).json();
+  expect((diff.bias_change as number[][]).flat().some((c) => c !== 0)).toBe(true);
+  await expectBiasRings(page, diff.bias_change as number[][]);
   await drivesAsItsCard(page);
 });
 

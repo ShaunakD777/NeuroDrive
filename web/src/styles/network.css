@@ -423,7 +423,14 @@
   stroke-dasharray: 2 3;
 }
 
-/* a mutated bias, in the mutation diff */
+/* a neuron's bias in the Mutation or Change diff (limitation L7.8): coloured like a weight's line
+   by the net-edge-pos / -neg / -other class it also carries */
+.net-bias-ring {
+  fill: none;
+  pointer-events: none;
+}
+
+/* a neuron NEAT added since the earlier checkpoint (task 9B.5) */
 .net-node-mutated {
   fill: none;
   stroke: var(--text);

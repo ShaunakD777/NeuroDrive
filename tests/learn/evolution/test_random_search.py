@@ -58,7 +58,8 @@ def test_the_three_formulas_on_the_briefs_example():
     assert start_fitness(*near, 92.0, "finish_bonus").tolist() == [0.99, 2.0]
     # a crash at 30 % scores 0.30 under every formula
     for formula in FITNESS_FORMULAS:
-        assert start_fitness([0.3], [False], [np.nan], 92.0, formula).tolist() == [0.3]
+        f = start_fitness([0.3], [False], [np.nan], 92.0, formula, [440.0], 1462.0)
+        assert f.tolist() == [0.3]
 
 
 def test_the_default_formula_is_fitness_v2_bit_for_bit():
@@ -91,7 +92,13 @@ def test_the_evaluation_uses_the_settings_formula():
     for formula in FITNESS_FORMULAS:
         ev = evaluate([neuron], TRACK, replace(settings, fitness_formula=formula))
         expected = start_fitness(
-            base.progress_frac, base.status == Status.FINISHED, base.finish_time, 92.0, formula
+            base.progress_frac,
+            base.status == Status.FINISHED,
+            base.finish_time,
+            92.0,
+            formula,
+            base.distance,
+            2 * TRACK.length,
         )
         assert np.array_equal(ev.per_start, expected)
         assert np.array_equal(ev.status, base.status) and ev.env_steps == base.env_steps

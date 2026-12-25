@@ -101,3 +101,23 @@ export async function pause(page: Page) {
     await expect(button).toHaveText("Play", { timeout: 1_000 });
   }).toPass({ timeout: 15_000 });
 }
+
+/**
+ * Every neuron's bias ring in the Network diagram matches the server's numbers (limitation L7.8,
+ * ADR-128): `change` is c = change / largest change per layer and neuron; `mutated` and
+ * `fromOther` (Mutation diff only) mark the genes. The ring's kind is "pos" or "neg" by the sign
+ * of a changed (or mutated) bias, "other" for an unmutated bias from the second parent, none else.
+ */
+export async function expectBiasRings(page: Page, change: number[][], mutated?: boolean[][], fromOther?: boolean[][]) {
+  const diagram = page.getByTestId("network-diagram").first();
+  for (const [l, layer] of change.entries()) {
+    for (const [i, c] of layer.entries()) {
+      const node = diagram.getByTestId(`net-node-${l + 1}-${i}`);
+      const isMutated = mutated ? (mutated[l]?.[i] ?? false) : c !== 0;
+      const kind = isMutated ? (c < 0 ? "neg" : "pos") : fromOther?.[l]?.[i] ? "other" : null;
+      await expect(node).toHaveAttribute("data-bias-change", String(c));
+      if (kind === null) await expect(node).not.toHaveAttribute("data-bias-ring");
+      else await expect(node).toHaveAttribute("data-bias-ring", kind);
+    }
+  }
+}

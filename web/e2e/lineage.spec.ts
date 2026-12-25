@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { driveLoaded } from "./helpers";
+import { driveLoaded, expectBiasRings } from "./helpers";
 
 // Step R1 (ADR-066): these tests use the All layout, whose views are about 620 px wide in a 1920 px
 // window. In Playwright's default 1280 px window they would be about 412 px, where the Network view
@@ -77,4 +77,9 @@ test("the line of descent races its ancestors, and a child's mutations colour it
   const legend = page.getByTestId("network-mutation-legend").first();
   await expect(legend).toHaveAttribute("data-weights", String(mutatedWeights));
   await expect(page.locator('[data-testid^="net-edge-"][data-mutated="true"]')).toHaveCount(mutatedWeights);
+  // Limitation L7.8: every bias's ring says which way its mutation went, or that it came from the second parent.
+  await expectBiasRings(page, mutation.bias_change as number[][], mutation.bias_mutated as boolean[][], mutation.bias_from_other as boolean[][]);
+  const mutatedBiases = (mutation.bias_mutated as boolean[][]).flat().filter(Boolean).length;
+  const otherBiases = (mutation.bias_from_other as boolean[][]).flat().filter((v, k) => v && !(mutation.bias_mutated as boolean[][]).flat()[k]).length;
+  await expect(page.locator('[data-testid^="net-bias-ring-"]')).toHaveCount(mutatedBiases + otherBiases);
 });

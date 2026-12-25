@@ -22,6 +22,19 @@ rate only *adds* mutated genes and never changes the nudge a gene gets: the muta
 p = 0.05 are a subset of those at p = 0.1, which lets a rate sweep compare settings on the same
 random numbers.
 
+Relative (scale-aware) mutation (limitation L7.4, ADR-126). With a relative strength r > 0 each
+nudged gene gets its own standard deviation, which grows with the gene's size:
+
+    sigma_i = sqrt(sigma^2 + (r * g_i)^2),   g'_i = g_i + sigma_i * z_i   if v_i < p.
+
+Here sigma is the smallest nudge (a gene at 0, such as a bias of a fresh network, still moves by
+sigma * z) and r the share of the gene's own size added to it. With r = 0 every sigma_i is sigma:
+exactly the rule above, and the code takes that rule's path unchanged. The random numbers v and z
+are drawn as always, so for one generator every r mutates the same genes with the same z; only the
+size of each nudge differs. Example (sigma = 0.05, r = 0.5, z = 1.2): a gene of 0 gets
+sigma_i = 0.05 and becomes 0.06; a gene of 0.2 gets sqrt(0.0025 + 0.01) = 0.112 and becomes
+0.334; a gene of -0.6 gets sqrt(0.0025 + 0.09) = 0.304 and becomes -0.235.
+
 Uniform crossover. For a pair of parents a and b, one w per child and one u per gene:
 
     the child is a copy of a       if w >= c,
@@ -97,29 +110,54 @@ def _probability(value: float, name: str) -> float:
 
 
 def gaussian_mutation(
-    genomes: ArrayLike, rng: Rng, rate: float = 0.05, strength: float = 0.1
+    genomes: ArrayLike,
+    rng: Rng,
+    rate: float = 0.05,
+    strength: float = 0.1,
+    relative: float = 0.0,
 ) -> MutationResult:
     """Mutate every row of a genome matrix: each gene, with probability p (``rate``), moves by
-    sigma * z, a normal amount with standard deviation sigma (``strength``).
+    sigma_i * z, a normal amount with standard deviation sigma_i.
+
+    sigma_i is sigma (``strength``) for every gene when r (``relative``) is 0, and
+    sqrt(sigma^2 + (r * g_i)^2) otherwise (limitation L7.4, ADR-126): sigma is then the smallest
+    nudge and r the share of the gene's own size added to it.
 
     1. Draw an (N, P) table of uniform numbers v, then an (N, P) table of standard normal z.
     2. The mask is v < p.
-    3. The children are the genomes plus sigma * z where the mask is True; every other gene is
+    3. The children are the genomes plus sigma_i * z where the mask is True; every other gene is
        copied exactly.
 
-    Every gene draws its v and z at any p, so the same generator gives nested masks and equal
-    nudges across rates. Raises ``ValueError`` for a non-2-D or non-finite matrix, p outside
-    [0, 1], or a negative or non-finite sigma.
+    Every gene draws its v and z at any p and r, so the same generator gives nested masks and
+    equal z across rates and relative strengths. Raises ``ValueError`` for a non-2-D or
+    non-finite matrix, p outside [0, 1], or a negative or non-finite sigma or r.
     """
     g = _genomes(genomes, "genomes")
     p = _probability(rate, "mutation rate")
     if isinstance(strength, bool) or not np.isfinite(sigma := float(strength)) or sigma < 0:
         raise ValueError(f"the mutation strength must be a finite number >= 0, got {strength!r}")
+    if isinstance(relative, bool) or not np.isfinite(r := float(relative)) or r < 0:
+        raise ValueError(
+            f"the relative mutation strength must be a finite number >= 0, got {relative!r}"
+        )
     v = rng.random(g.shape)
     z = rng.standard_normal(g.shape)
     mutated = v < p
-    children = np.where(mutated, g + sigma * z, g)
+    if r == 0.0:  # one strength for every gene: the rule of task 7.4, unchanged
+        children = np.where(mutated, g + sigma * z, g)
+    else:
+        children = np.where(mutated, g + relative_strengths(g, sigma, r) * z, g)
     return MutationResult(genomes=children, mutated=mutated)
+
+
+def relative_strengths(genomes: ArrayLike, strength: float, relative: float) -> Genomes:
+    """Each gene's standard deviation under relative mutation: sigma_i = sqrt(sigma^2 + (r g_i)^2).
+
+    sigma (``strength``) is the smallest nudge, r (``relative``) the share of the gene's size.
+    Example: sigma = 0.05, r = 0.5 gives 0.05 for a gene of 0, 0.112 for 0.2 and 0.304 for -0.6.
+    """
+    g = np.asarray(genomes, dtype=np.float64)
+    return np.sqrt(float(strength) ** 2 + (float(relative) * g) ** 2)
 
 
 def uniform_crossover(

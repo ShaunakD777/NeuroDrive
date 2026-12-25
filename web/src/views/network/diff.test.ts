@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 
-import { changeStroke, firstGenerationNote, mutatedCounts, mutationStroke, originText, OTHER_PARENT_STROKE, previousCheckpoint } from "./diff";
+import {
+  changeRing,
+  changeStroke,
+  firstGenerationNote,
+  mutatedCounts,
+  mutationRing,
+  mutationStroke,
+  originText,
+  OTHER_PARENT_STROKE,
+  previousCheckpoint,
+} from "./diff";
 
 describe("changeStroke (task 5.9)", () => {
   it("draws the Brief's worked example: change [0.25, 0, -1]", () => {
@@ -72,5 +82,34 @@ describe("originText and mutatedCounts (task 7.8)", () => {
   it("counts mutated weights and biases", () => {
     const m = { weight_mutated: [[[true, false], [false, true]], [[true]]], bias_mutated: [[false, true], [false]] };
     expect(mutatedCounts(m)).toEqual({ weights: 3, biases: 1 });
+  });
+});
+
+describe("bias rings (limitation L7.8)", () => {
+  // The L7.8 Brief: a weight nudged +0.2, bias b1 +0.05, bias b2 -0.1, so D = 0.2 and c = +1, +0.25, -0.5.
+  it("draws the Brief's worked example like the lines of the same nudges", () => {
+    const r = 10;
+    const b1 = mutationRing(0.05 / 0.2, true, false, r);
+    expect(b1?.kind).toBe("pos");
+    expect(b1?.width).toBeCloseTo(1.525, 12);
+    expect(b1?.opacity).toBeCloseTo(0.3625, 12);
+    expect(b1?.radius).toBeCloseTo(r + 2 + 1.525 / 2, 12);
+    const b2 = mutationRing(-0.1 / 0.2, true, false, r);
+    expect(b2?.kind).toBe("neg");
+    expect(b2?.width).toBeCloseTo(2.45, 12);
+    expect(b2?.opacity).toBeCloseTo(0.575, 12);
+    const weight = mutationStroke(1, true, false);
+    expect(mutationRing(1, true, false, r)).toMatchObject({ kind: weight.kind, width: weight.width, opacity: weight.opacity });
+  });
+  it("greys a bias from the second parent, draws a zero nudge at the thinnest, and nothing otherwise", () => {
+    expect(mutationRing(0, false, true, 10)).toMatchObject({ kind: "other", width: 0.8, opacity: 0.5 });
+    expect(mutationRing(0, true, false, 10)).toMatchObject({ kind: "pos", width: 0.6, opacity: 0.15 });
+    expect(mutationRing(0.3, true, true, 10)?.kind).toBe("pos"); // mutation wins, as for a weight
+    expect(mutationRing(0, false, false, 10)).toBeNull();
+  });
+  it("rings a bias's change between two checkpoints like changeStroke", () => {
+    expect(changeRing(-1, 8)).toMatchObject({ kind: "neg", width: 4.3, opacity: 1, radius: 8 + 2 + 2.15 });
+    expect(changeRing(0.25, 8)).toMatchObject({ kind: "pos", width: 1.525, opacity: 0.3625 });
+    expect(changeRing(0, 8)).toBeNull();
   });
 });

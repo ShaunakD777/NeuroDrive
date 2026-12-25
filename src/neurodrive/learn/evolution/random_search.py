@@ -22,6 +22,18 @@ above (fitness v2, the default). Two simpler ones take a part away: ``finish_bon
 finished at 69 s of 92 s scores 1.25, 2.0 and 1.0 under the three; a crash at 30 % scores 0.30
 under all of them.
 
+**A score for real speed** (limitation L7.2, ADR-124). Progress is measured along the centreline, so
+a car that keeps to the inside of a loop finishes sooner without driving faster. ``true_speed``
+takes that away. With l the metres the car really drove, counted as at most 2L (two laps along the
+centreline, the target distance), the corrected time is
+
+    t' = t * 2L / l,    f = p + c * max(0, 1 - t' / T):
+
+the time the car would have needed for all of 2L at the average speed it really drove. Example with
+2L = 1,462 m and T = 92 s: 1,433 m on the inside at 20.8 m/s take t = 68.89 s, so f = 1.251 under
+``time_bonus``; t' = 1,462 / 20.8 = 70.29 s gives 1.236. A car on the centreline at 21.0 m/s scores
+1.243 under both. Metres beyond 2L (weaving) earn nothing, and a finish never scores below 1.
+
 **One unit**: draw N networks; drive every network from every start in one batched world
 (N · S cars, car j belongs to network j // S); score them; if the best of the batch beats the
 best fitness so far (strictly), keep it. The evaluation is fixed and deterministic, so the best
@@ -38,6 +50,12 @@ for all cars. With K = 1 this is the one-road evaluation exactly. Example, S = 4
 A 1,000 m, T = 125 s; road B 800 m, T = 100 s): starts 0 and 2 drive A, 1 and 3 drive B; a finish
 at 100 s on A gives f = 1.2, a crash at 30 % on B 0.3, a crash at 50 % on A 0.5 and a finish at
 80 s on B 1.2, so F = 3.2 / 4 = 0.8.
+
+**Given starts** (limitation L7.1, ADR-123). By default the starts are the settings' fixed ones.
+``drive_population`` can instead be handed :class:`StartPoses`: for each start k a share u_k of
+its road's length, a sideways offset y_k (metres, left positive) and a turn theta_k (radians)
+added to the road's heading. Start k then begins at arc length u_k · L of its own road k mod K.
+The GA's fresh starts use this; every network still drives the same S starts.
 """
 
 from collections.abc import Sequence
@@ -53,14 +71,15 @@ from neurodrive.core.nn.population import Population
 from neurodrive.core.nn.spec import NetworkSpec
 from neurodrive.core.rng import Rng
 from neurodrive.env.policies import Policy, PopulationPolicy
-from neurodrive.env.sensors import OBSERVATION_SIZE, build_observation, edge_grid
+from neurodrive.env.sensors import OBSERVATION_SIZE, build_observation, edge_grid, road_grids
 from neurodrive.env.track import Track
-from neurodrive.env.world import Status, World, WorldConfig
+from neurodrive.env.world import Status, World, WorldConfig, WorldGroup
 from neurodrive.learn.base import LearnerState, UnitResult, generator_state, set_generator_state
 
 Array = NDArray[np.float64]
 
-FITNESS_FORMULAS = ("time_bonus", "finish_bonus", "progress")  # task 7.9, ADR-062
+# task 7.9, ADR-062; true_speed: limitation L7.2, ADR-124
+FITNESS_FORMULAS = ("time_bonus", "finish_bonus", "progress", "true_speed")
 
 Roads = Track | Sequence[Track]  # one training road, or several (limitation L5.1a)
 
@@ -139,10 +158,15 @@ def start_fitness(
     finish_time: ArrayLike,
     time_limit: float,
     formula: str = "time_bonus",
+    distance: ArrayLike | None = None,
+    target_distance: float | None = None,
 ) -> Array:
     """f per start (see the module docstring); t is ignored when c = 0.
 
-    ``time_bonus``: f = p + c · (1 − t / T); ``finish_bonus``: f = p + c; ``progress``: f = p.
+    ``time_bonus``: f = p + c · (1 − t / T); ``finish_bonus``: f = p + c; ``progress``: f = p;
+    ``true_speed``: f = p + c · max(0, 1 − t' / T) with t' = t · 2L / min(l, 2L), which needs l,
+    the metres driven (``distance``), and 2L, the target laps along the centreline
+    (``target_distance``); the other formulas ignore both.
     """
     p = np.clip(np.asarray(progress_frac, dtype=np.float64), 0.0, 1.0)
     c = np.asarray(completed, dtype=bool)
@@ -150,12 +174,51 @@ def start_fitness(
         return p
     if formula == "finish_bonus":
         return p + c * 1.0
+    if formula == "true_speed":
+        if distance is None or target_distance is None:
+            raise ValueError("true_speed needs the distance driven and the target distance")
+        # a car that did not finish gets t' = T, so no bonus (and no division by its distance)
+        driven = np.minimum(np.asarray(distance, dtype=np.float64), target_distance)
+        t = np.where(c, np.asarray(finish_time, dtype=np.float64), time_limit)
+        corrected = t * (target_distance / np.where(c, driven, target_distance))
+        return p + c * np.maximum(0.0, 1.0 - corrected / time_limit)
     if formula != "time_bonus":
         raise ValueError(
             f"unknown fitness formula {formula!r}; valid: {', '.join(FITNESS_FORMULAS)}"
         )
     t = np.where(c, np.asarray(finish_time, dtype=np.float64), time_limit)
     return p + c * (1.0 - t / time_limit)
+
+
+@dataclass(frozen=True)
+class StartPoses:
+    """S evaluation starts given explicitly (limitation L7.1, ADR-123), one entry per start:
+    ``fraction`` u_k in [0, 1) of the road's length, ``lateral`` y_k metres left of the centreline
+    and ``heading`` theta_k radians added to the road's direction. Start speed is 0.
+
+    Example: u = (0.25, 0.70) on a road of 731 m start at 182.75 m and 511.70 m."""
+
+    fraction: Array
+    lateral: Array
+    heading: Array
+
+    def __post_init__(self) -> None:
+        arrays = [
+            np.asarray(a, dtype=np.float64) for a in (self.fraction, self.lateral, self.heading)
+        ]
+        if any(a.ndim != 1 for a in arrays) or len({len(a) for a in arrays}) != 1:
+            raise ValueError("fraction, lateral and heading need one number per start each")
+        if np.any((arrays[0] < 0.0) | (arrays[0] >= 1.0)):
+            raise ValueError("start fractions must lie in [0, 1)")
+        for name, a in zip(("fraction", "lateral", "heading"), arrays, strict=True):
+            object.__setattr__(self, name, a)
+
+    def __len__(self) -> int:
+        return len(self.fraction)
+
+    def on(self, length: float) -> tuple[Array, Array, Array]:
+        """Arc lengths, sideways offsets and turns of the starts on a road ``length`` long."""
+        return self.fraction * length, self.lateral, self.heading
 
 
 @dataclass(frozen=True)
@@ -168,11 +231,18 @@ class Evaluation:
     status: NDArray[np.int8]  # (N, S): Status values
     finish_time: Array  # (N, S): seconds, NaN where the car did not finish
     env_steps: int  # car-steps driven (cars running at the start of each step)
+    distance: Array  # (N, S): metres really driven (limitation L7.2)
 
 
-def evaluate(networks: list[Network], track: Roads, settings: RandomSearchSettings) -> Evaluation:
+def evaluate(
+    networks: list[Network],
+    track: Roads,
+    settings: RandomSearchSettings,
+    poses: StartPoses | None = None,
+) -> Evaluation:
     """Drive every network from every start of ``settings`` on ``track`` (one road, or several:
-    start k on road k mod K) and score.
+    start k on road k mod K) and score. ``poses``, if given, replaces the settings' fixed starts
+    (limitation L7.1).
 
     Builds one layered population with every network repeated S times (car j is network j // S)
     and hands it to :func:`drive_population`.
@@ -180,11 +250,15 @@ def evaluate(networks: list[Network], track: Roads, settings: RandomSearchSettin
     s = settings.starts_per_network
     genomes = np.stack([net.flatten() for net in networks])
     policy = PopulationPolicy(Population.from_genomes(settings.spec, np.repeat(genomes, s, 0)))
-    return drive_population(policy, len(networks), track, settings)
+    return drive_population(policy, len(networks), track, settings, poses)
 
 
 def drive_population(
-    policy: Policy, n: int, track: Roads, settings: RandomSearchSettings
+    policy: Policy,
+    n: int,
+    track: Roads,
+    settings: RandomSearchSettings,
+    poses: StartPoses | None = None,
 ) -> Evaluation:
     """Drive n networks from every start of ``settings`` and score them.
 
@@ -196,58 +270,99 @@ def drive_population(
     network, as car j = network j // S orders them); each step, compute the sensors of the cars
     still running on every road still running, let the policy act once for all N · S cars, step
     each of those worlds and note when a car finishes; when no car runs any more, turn each car's
-    progress, finish and time into fitness on its own road's time limit.
+    progress, finish and time into fitness on its own road's time limit. With several roads the
+    sensors of all running cars are computed in one call (:class:`neurodrive.env.sensors.RoadGrids`)
+    and the worlds are stepped as one :class:`neurodrive.env.world.WorldGroup` (limitation L7.6),
+    which gives exactly the numbers of doing it road by road, in about 60 % of the time.
+    ``poses`` (limitation L7.1, ADR-123): S given starts instead of the settings' fixed ones, the
+    same for every network; without them the code path is exactly the one before.
     """
     roads = as_roads(track)
     s = settings.starts_per_network
+    if poses is not None and len(poses) != s:
+        raise ValueError(f"{len(poses)} given starts, but the settings have {s} starts per network")
     deal = road_of_start(s, len(roads))
     total = n * s
     worlds: list[World] = []
     cars_of: list[NDArray[np.intp]] = []  # the global car indices of each world's cars
     for r, road in enumerate(roads):
         starts = np.flatnonzero(deal == r)
-        s0_all, lateral_all = settings.starts(road.length)
         world = World(road, WorldConfig.for_track(road, settings.target_laps))
-        world.reset(s0=np.tile(s0_all[starts], n), lateral=np.tile(lateral_all[starts], n))
+        if poses is None:
+            s0_all, lateral_all = settings.starts(road.length)
+            world.reset(s0=np.tile(s0_all[starts], n), lateral=np.tile(lateral_all[starts], n))
+        else:  # the same given starts for every network (limitation L7.1)
+            s0_all, lateral_all, heading_all = poses.on(road.length)
+            world.reset(
+                s0=np.tile(s0_all[starts], n),
+                lateral=np.tile(lateral_all[starts], n),
+                heading_offset=np.tile(heading_all[starts], n),
+            )
         worlds.append(world)
         cars_of.append((np.arange(n)[:, None] * s + starts[None, :]).ravel())
-    segments = [edge_grid(road) for road in roads]
+    # One road: its own grid and world. Several: their grids joined and their worlds stepped as
+    # one group, so each step makes one call for all roads' cars instead of one per road
+    # (limitation L7.6; every number is the same).
+    segments = edge_grid(roads[0]) if len(roads) == 1 else road_grids(roads)
+    group = WorldGroup(worlds) if len(roads) > 1 else None
     obs = np.zeros((total, OBSERVATION_SIZE))
     finish_step = np.full(total, -1)
     env_steps = 0
     while not all(world.done for world in worlds):
         active = [r for r, world in enumerate(worlds) if not world.done]
+        picked = []
         for r in active:
-            world, cars = worlds[r], cars_of[r]
-            run = world.running
-            env_steps += int(run.sum())
+            world = worlds[r]
+            run = np.flatnonzero(world.running)
+            env_steps += len(run)
             state = world.cars
-            obs[cars[run]] = build_observation(
-                segments[r],
-                state.x[run],
-                state.y[run],
-                state.psi[run],
-                state.v[run],
-                world.road_heading[run],
-                world.params.v_max,
+            picked.append(
+                (
+                    cars_of[r][run],
+                    np.full(len(run), r),
+                    state.x[run],
+                    state.y[run],
+                    state.psi[run],
+                    state.v[run],
+                    world.road_heading[run],
+                )
             )
+        cars, road, x, y, psi, v, heading = (np.concatenate(c) for c in zip(*picked, strict=True))
+        obs[cars] = build_observation(
+            segments, x, y, psi, v, heading, worlds[0].params.v_max, road=road
+        )
         action = np.clip(policy.act(obs), -1.0, 1.0)
+        if group is None:
+            worlds[0].step(action[cars_of[0], 0], action[cars_of[0], 1])
+        else:  # every road's world in one batch (limitation L7.6; the same numbers)
+            group.step(
+                active,
+                [action[cars_of[r], 0] for r in active],
+                [action[cars_of[r], 1] for r in active],
+            )
         for r in active:
             world, cars = worlds[r], cars_of[r]
-            world.step(action[cars, 0], action[cars, 1])
             finished = (world.status == Status.FINISHED) & (finish_step[cars] < 0)
             finish_step[cars[finished]] = world.step_count
     progress_frac = np.zeros(total)
     status = np.zeros(total, dtype=np.int8)
     finish_time = np.full(total, np.nan)
+    distance = np.zeros(total)
     per_start = np.zeros(total)
     for road, world, cars in zip(roads, worlds, cars_of, strict=True):
         frac = np.clip(world.progress / (settings.target_laps * road.length), 0.0, 1.0)
         completed = world.status == Status.FINISHED
         time = np.where(completed, finish_step[cars] * world.dt, np.nan)
         progress_frac[cars], status[cars], finish_time[cars] = frac, world.status, time
+        distance[cars] = world.distance
         per_start[cars] = start_fitness(
-            frac, completed, time, world.config.time_limit, settings.fitness_formula
+            frac,
+            completed,
+            time,
+            world.config.time_limit,
+            settings.fitness_formula,
+            world.distance,
+            settings.target_laps * road.length,
         )
     shape = (n, s)
     return Evaluation(
@@ -257,6 +372,7 @@ def drive_population(
         status=status.reshape(shape),
         finish_time=finish_time.reshape(shape),
         env_steps=env_steps,
+        distance=distance.reshape(shape),
     )
 
 

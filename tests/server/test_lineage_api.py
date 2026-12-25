@@ -2,6 +2,7 @@
 ``GET /api/runs/{id}/generations/{g}/ancestry`` and ``.../generations/{g}/rows/{r}/mutation``."""
 
 import shutil
+import tracemalloc
 from pathlib import Path
 
 import numpy as np
@@ -12,6 +13,7 @@ from neurodrive.experiment.config import parse_config
 from neurodrive.experiment.runner import train_ga_run
 from neurodrive.experiment.store import RunStore
 from neurodrive.server.app import create_app
+from neurodrive.server.runs import RunLibrary
 from neurodrive.server.schemas import API_VERSION, Ancestry, MutationView
 
 GENERATIONS, N = 3, 6
@@ -116,5 +118,48 @@ def test_refusals(client, runs):
     assert client.get(f"/api/runs/{rid}/generations/2/ancestry?row=-1").status_code == 422
 
 
+def long_run(folder: Path, source: RunStore, n_generations: int) -> str:
+    """A made-up GA run of ``n_generations``: generation 1 is the small run's first, every later
+    one a copy of its third (its lineage rows name parents 0 to N - 1, so any line is valid)."""
+    store = RunStore.create(folder, "ga", f"long{n_generations}", source.read_config())
+    population, lineage = source.read_extra_lines("population"), source.read_extra_lines("lineage")
+    arrays = {k: source.load_unit_arrays("generations", k) for k in (1, 3)}
+    for unit in range(1, n_generations + 1):
+        k = 1 if unit == 1 else 3
+        store.append_extra_line("population", population[k - 1] | {"unit": unit})
+        store.append_extra_line("lineage", lineage[k - 1] | {"unit": unit})
+        store.save_unit_arrays("generations", unit, arrays[k])
+    store.finish("completed", "units")
+    return store.path.name
+
+
+def peak_bytes(library: RunLibrary, rid: str, unit: int) -> tuple[int, int]:
+    """The peak memory of one ancestry request and what is still held at its end (the answer)."""
+    tracemalloc.start()
+    try:
+        steps = library.ancestry(rid, unit).steps
+        held, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert len(steps) == unit
+    return peak, held
+
+
+def test_the_ancestry_memory_does_not_grow_with_the_run(runs, tmp_path):
+    """Limitation L7.8 (ADR-128): the walk holds two generations and one line of each file, so
+    the memory of one request does not depend on how long the run is. Only the answer grows,
+    one step per generation walked. Before, generation 400 needed every generation's genomes
+    (400 x 6 x 434 x 8 bytes = 8.3 MB) and every parsed line at once."""
+    source = RunStore.open(runs / run_id(runs, "lin"))
+    short, long = long_run(tmp_path, source, 20), long_run(tmp_path, source, 400)
+    library = RunLibrary(tmp_path)
+    library.ancestry(short, 20)  # warm up: config parsing, imports
+    small, _ = peak_bytes(library, short, 20)
+    same_line, _ = peak_bytes(library, long, 20)  # the same line in a run 20 times longer
+    assert same_line < 1.2 * small, (small, same_line)
+    peak, answer = peak_bytes(library, long, 400)
+    assert peak - answer < 1.2 * small, (small, peak, answer)
+
+
 def test_the_api_version():
-    assert API_VERSION == "v1.43"
+    assert API_VERSION == "v1.44"

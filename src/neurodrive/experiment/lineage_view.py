@@ -22,9 +22,12 @@ M = [0, 1]: delta = (-0.2, +0.1), c = (-1, +0.5).
 
 **Line of descent.** From (g, r): note the step, then go to (g - 1, main parent) (an elite's copied
 row) until a random or pretrained genome of generation 1, or a generation whose origins are unknown.
+Since limitation L7.8 (ADR-128) the walk asks for its lines in decreasing generation order and
+holds at most two genome matrices (X_g and X_{g-1}), so its memory does not grow with the run's
+length: the server feeds it the line files read from their ends (``RunStore.extra_lines_backward``).
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -61,57 +64,112 @@ class AncestryStep:
     distance: float | None
 
 
-def _lines_by_unit(lines: Sequence[Mapping[str, Any]], name: str) -> dict[int, Mapping[str, Any]]:
-    out: dict[int, Mapping[str, Any]] = {}
-    for line in lines:
-        unit = line.get("unit")
-        if not isinstance(unit, int):
-            raise ValueError(f"a line of {name} has no unit number")
-        out[unit] = line
-    return out
+class DescendingLines:
+    """One unit's line at a time from lines that come newest first (limitation L7.8).
+
+    ``get(u)`` must be asked for decreasing units u. It passes over lines of later units, returns
+    the first line of unit u it meets (the last one in the file, as reading the file into a dict
+    would keep) and None when it meets an earlier unit first, which it keeps for the next ask. So
+    one walk back through G generations is a single pass holding one line at a time."""
+
+    def __init__(self, lines_newest_first: Iterable[Mapping[str, Any]], name: str) -> None:
+        self._lines: Iterator[Mapping[str, Any]] = iter(lines_newest_first)
+        self._name = name
+        self._held: Mapping[str, Any] | None = None
+        self._asked: int | None = None
+
+    def get(self, unit: int) -> Mapping[str, Any] | None:
+        if self._asked is not None and unit > self._asked:
+            raise ValueError(f"lines of {self._name} must be asked for in decreasing order")
+        self._asked = unit
+        while True:
+            line = self._held if self._held is not None else next(self._lines, None)
+            self._held = None
+            if line is None:
+                return None
+            u = line.get("unit")
+            if not isinstance(u, int):
+                raise ValueError(f"a line of {self._name} has no unit number")
+            if u == unit:
+                return line
+            if u < unit:
+                self._held = line
+                return None
 
 
-def _rows(lineage: Mapping[int, Mapping[str, Any]], unit: int) -> list[dict[str, Any]] | None:
+def _descending(
+    lines: Iterable[Mapping[str, Any]], newest_first: bool, name: str
+) -> DescendingLines:
+    """Lines in file order (a list, reversed here) or already newest first (a backward reader)."""
+    if newest_first:
+        return DescendingLines(lines, name)
+    return DescendingLines(reversed(list(lines)), name)
+
+
+def _rows(lineage: DescendingLines, unit: int) -> list[dict[str, Any]] | None:
     """Generation ``unit``'s lineage records, None when they are unknown."""
-    if unit not in lineage:
+    line = lineage.get(unit)
+    if line is None:
         raise ValueError(
             f"generation {unit} has no lineage line (a run trained before task 7.8 has none): "
             "train the run again to see its ancestry"
         )
-    return lineage[unit].get("rows")
+    return line.get("rows")
 
 
 def ancestry(
-    lineage_lines: Sequence[Mapping[str, Any]],
-    population_lines: Sequence[Mapping[str, Any]],
+    lineage_lines: Iterable[Mapping[str, Any]],
+    population_lines: Iterable[Mapping[str, Any]],
     unit: int,
     row: int | None,
     n_genes: int,
-    genomes: Mapping[int, ArrayLike] | None = None,
+    genomes: Mapping[int, ArrayLike] | Callable[[int], ArrayLike | None] | None = None,
+    *,
+    newest_first: bool = False,
 ) -> list[AncestryStep]:
     """The line of descent of row ``row`` of generation ``unit`` (default: its champion).
 
     1. Start at (unit, row); look up its fitness (population line) and lineage record.
     2. Note the step: origin, parents, the genes from each parent, the mutated genes and, with
-       ``genomes`` ({unit: matrix (N, P)}), the distance to the main parent.
+       ``genomes`` ({unit: matrix (N, P)}, or a loader giving generation u's matrix or None),
+       the distance to the main parent.
     3. Stop at a random or pretrained genome or an unknown origin; else go to
        (unit - 1, main parent).
+
+    The lines come in file order, or newest first with ``newest_first`` (a backward reader).
+    Lines are asked for one generation at a time, going down, and at most two genome matrices
+    are held (X_u and X_{u-1}), so the memory does not grow with the run's length (L7.8).
 
     The steps run from generation ``unit`` back to the first. ``ValueError`` in plain words for a
     generation without its lines, a row that does not exist or records that do not fit.
     """
-    lineage = _lines_by_unit(lineage_lines, "extra/lineage.jsonl")
-    population = _lines_by_unit(population_lines, "extra/population.jsonl")
-    if unit not in population:
+    lineage = _descending(lineage_lines, newest_first, "extra/lineage.jsonl")
+    population = _descending(population_lines, newest_first, "extra/population.jsonl")
+    if genomes is None:
+        load: Callable[[int], ArrayLike | None] = lambda u: None  # noqa: E731
+    elif isinstance(genomes, Mapping):
+        load = genomes.get
+    else:
+        load = genomes
+    held: dict[int, NDArray[np.float64] | None] = {}
+
+    def matrix(g: int) -> NDArray[np.float64] | None:
+        if g not in held:
+            found = load(g)
+            held[g] = None if found is None else np.asarray(found)
+        return held[g]
+
+    line = population.get(unit)
+    if line is None:
         raise ValueError(f"there is no generation {unit}")
     if row is None:
-        row = int(population[unit]["champion"])
+        row = int(line["champion"])
     steps: list[AncestryStep] = []
     u, r = unit, row
     while True:
-        if u not in population:
+        if line is None:
             raise ValueError(f"generation {u} has no population line: the run folder is damaged")
-        fitness = population[u]["fitness"]
+        fitness = line["fitness"]
         if not 0 <= r < len(fitness):
             raise ValueError(f"generation {u} has {len(fitness)} networks; there is no row {r}")
         rows = _rows(lineage, u)
@@ -143,9 +201,12 @@ def ancestry(
         elif origin == "elite":
             from_main, from_other, mutated = n_genes, 0, 0
         distance = None
-        if parent is not None and genomes is not None and u in genomes and u - 1 in genomes:
-            child, older = np.asarray(genomes[u]), np.asarray(genomes[u - 1])
-            distance = float(np.sqrt(((child[r] - older[parent]) ** 2).sum()))
+        if parent is not None:
+            child, older = matrix(u), matrix(u - 1)
+            if child is not None and older is not None:
+                distance = float(np.sqrt(((child[r] - older[parent]) ** 2).sum()))
+            del child, older  # no name may keep X_u alive while X_{u-2} loads
+            held.pop(u, None)  # X_u is done with: hold only X_{u-1} from here on
         steps.append(
             AncestryStep(
                 unit=u,
@@ -165,6 +226,7 @@ def ancestry(
         if parent is None:
             return steps
         u, r = u - 1, parent
+        line = population.get(u)
 
 
 @dataclass(frozen=True)

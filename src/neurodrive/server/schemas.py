@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-API_VERSION = "v1.43"
+API_VERSION = "v1.44"
 
 
 class WireModel(BaseModel):
@@ -101,12 +101,18 @@ class PopulationRef(CommandModel):
     """A GA generation to race (api v1.22, task 7.6, ADR-057): generation ``unit`` of GA run
     ``run``, every network from evaluation start ``start`` (0-based, in the run's fitness layout:
     every lateral offset with every start fraction, offsets in the outer loop), and, when
-    ``ghost_unit`` is set, that earlier generation's champion as one extra car (the ghost)."""
+    ``ghost_unit`` is set, that earlier generation's champion as one extra car (the ghost).
+
+    ``track`` (api v1.44, limitation L7.7, ADR-127) races the generation on another road: a name
+    from the server's track list, of any split (held-out roads too, for watching only). Every car
+    starts at the start's share of that road's length, with its sideways offset and turn, against
+    that road's time limit. Null (the default) races on the start's own training road."""
 
     run: str
     unit: int = Field(ge=1)
     start: int = Field(default=0, ge=0)
     ghost_unit: int | None = Field(default=None, ge=1)
+    track: str | None = None
 
 
 class LoadScenario(CommandModel):
@@ -143,7 +149,9 @@ class LoadScenario(CommandModel):
     names it (see :class:`PopulationRef`). Car i is row i of the generation, every car starts at
     the chosen evaluation start of the run's fitness track (that track replaces ``track``), and
     the ghost, if asked for, is the last car. Each car's drive is exactly the drive the GA scored
-    for that network at that start. ``n_cars`` and ``seed`` are then ignored.
+    for that network at that start. ``n_cars`` and ``seed`` are then ignored. Since api v1.44
+    (limitation L7.7) ``population.track`` moves the race to another road the server lists; each
+    car then drives exactly as its network would alone from that start on that road.
     """
 
     type: Literal["load_scenario"] = "load_scenario"
@@ -324,6 +332,11 @@ class PopulationInfo(WireModel):
     Since api v1.38 (limitation L5.1d, ADR-110): ``start_roads`` names the road of every start
     (start k on road k mod K of a run trained on K roads; the raced one is the scenario's track),
     null for a run on one road.
+
+    Since api v1.44 (limitation L7.7, ADR-127): ``trained_road`` is the road the raced start was
+    driven on in training (its file name, ``train_loop_01``); the scenario's track differs from it
+    when the race was moved to another road. ``fitness``, ``ranks``, ``finished`` and ``crashed``
+    always stay the training ones, so the colours are the training ranks on every road.
     """
 
     run: str
@@ -344,6 +357,7 @@ class PopulationInfo(WireModel):
     ghost_car: int | None = None
     ghost_fitness: float | None = None
     start_roads: list[str] | None = None
+    trained_road: str
 
 
 class FeedbackInfo(WireModel):

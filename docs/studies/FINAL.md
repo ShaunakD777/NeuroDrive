@@ -147,6 +147,16 @@ configs and seeds and gave the same numbers, bit for bit ([REPRODUCIBILITY](REPR
 >
 > What stands: the feedback decides what is learned. For a copy, the feedback is the lesson itself: which states it contains, and whose answers.
 
+> **Follow-up (2026-12-25):** limitations phase 7 narrowed three of the evolution findings below. What held the GA back on unseen roads was mostly its setup.
+>
+> - **Ten training roads matter far more than fresh starts** ([S6b](S6b.md), part 1). On ten roads the GA drives unseen roads clearly further and hardly gets worse late in a run; ten new starts every generation add little.
+> - **The inside line is not worth exploiting** ([S6b](S6b.md), part 2). It saves about 1 % of the distance, and a score that removes it changes neither the line, nor the true speed, nor the driving on unseen roads.
+> - **S6's comparisons hold with ten seeds** ([S6c](S6c.md)), and a higher mutation rate now is clearly better too.
+> - **Stricter parents make the population alike sooner, and that does no harm here** ([S6d](S6d.md)). Every selection tested drives unseen roads equally well.
+> - **Much larger mutation nudges make the GA drive unseen roads far better** ([S6e](S6e.md)): eight times the default nudge, tuned on other seeds, finishes nearly every test road. Nudges in proportion to each weight's size are not clearly better. The GA verdicts of this report used the default nudge and were not repeated with the tuned one; random search was not trained again with ten roads either.
+>
+> What stands: the feedback decides what is learned. For evolution, where the score is measured and how far a child may move from its parent matter more than how the score is computed or how strictly parents are chosen.
+
 ## The scorecard: one set of networks, every test
 
 S11 picked one network from every run of nine methods: seeds 20–29, at most 10 M experience, chosen on

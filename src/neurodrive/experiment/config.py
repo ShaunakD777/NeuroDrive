@@ -54,7 +54,9 @@ A GA config (task 7.5, ADR-056, ``configs/ga.yaml``) has random search's ``netwo
 ``fitness``, ``budget`` (``--units`` overrides ``budget.units``: one unit is one generation) and
 ``exams``, plus ``population`` (``size`` N >= 2, ``elite`` E < N), ``selection`` (``method``
 tournament or rank, ``tournament_size`` k, ``rank_pressure`` s in [1, 2]) and ``variation``
-(``crossover_rate`` c and ``mutation_rate`` p in [0, 1], ``mutation_strength`` sigma >= 0).
+(``crossover_rate`` c and ``mutation_rate`` p in [0, 1], ``mutation_strength`` sigma >= 0, and
+since limitation L7.4 ``mutation_relative`` r >= 0, default 0: each nudged gene's standard
+deviation is sqrt(sigma^2 + (r g)^2), ADR-126).
 
 A GA or PPO config may have a ``pretrained`` section (task 11.2, ADR-089): start from a network
 another run trained instead of random weights. ``run`` is a run id or ``<method>-<tag>`` (the
@@ -121,7 +123,7 @@ from neurodrive.env.sensors import OBSERVATION_NAMES, OBSERVATION_SIZE
 from neurodrive.env.track import Track
 from neurodrive.experiment.exam import DEFAULT_TRACKS_DIR, EXAM_V1, TRAINING_TRACK
 from neurodrive.learn.evolution.es import SHAPINGS, ESSettings
-from neurodrive.learn.evolution.ga import SELECTIONS, BreedingSettings, GASettings
+from neurodrive.learn.evolution.ga import SELECTIONS, STARTS, BreedingSettings, GASettings
 from neurodrive.learn.evolution.neat.learner import NeatSettings
 from neurodrive.learn.evolution.neat.reproduction import ReproductionSettings
 from neurodrive.learn.evolution.neat.speciation import SpeciationSettings
@@ -355,6 +357,16 @@ class DrivingNetworkSection(NetworkSection):
         return tuple(sorted(OBSERVATION_NAMES.index(n) for n in self.blind_inputs))
 
 
+def _fixed_starts(fitness: "FitnessSection", method: str) -> None:
+    """Refuse ``fitness.starts: fresh`` for a method whose learner keeps fixed starts (random
+    search, ES, NEAT: limitation L7.1, ADR-123)."""
+    if fitness.starts != "fixed":
+        raise ValueError(
+            f"fitness.starts {fitness.starts!r} is not supported by {method}; only the GA draws "
+            "fresh starts"
+        )
+
+
 def _no_blind_inputs(network: DrivingNetworkSection, method: str) -> None:
     """Refuse ``network.blind_inputs`` for a method whose learner does not keep the weights at 0
     (random search, ES: ADR-111)."""
@@ -417,10 +429,15 @@ def _one_road_or_several(
 
 class FitnessSection(_Section):
     """Where fitness is measured: a training track and the starts (the exam's layout by default),
-    and its formula (task 7.9: time_bonus, the default, finish_bonus or progress).
+    and its formula (task 7.9: time_bonus, the default, finish_bonus or progress; limitation L7.2,
+    ADR-124: true_speed, which pays for the speed really driven).
 
     ``tracks`` (limitation L5.1a, ADR-106) lists several training roads instead of the one
     ``track``: start k is then driven on road k mod K, so a network still drives each start once.
+
+    ``starts`` (limitation L7.1, ADR-123): ``fixed`` (the default: the starts above, the same
+    every generation) or ``fresh`` (the GA only: as many new random starts every generation,
+    the same for every network of it). Stored in a run's config only when fresh.
     """
 
     track: str | None = TRAINING_TRACK
@@ -432,12 +449,19 @@ class FitnessSection(_Section):
         default_factory=lambda: list(EXAM_V1.lateral_offsets), min_length=1
     )
     target_laps: Annotated[StrictInt, Field(ge=1)] = 2
-    formula: str = "time_bonus"  # time_bonus | finish_bonus | progress (task 7.9, ADR-062)
+    # time_bonus | finish_bonus | progress (task 7.9, ADR-062) | true_speed (L7.2, ADR-124)
+    formula: str = "time_bonus"
+    starts: str = "fixed"  # fixed | fresh (limitation L7.1, ADR-123; the GA only)
 
     @field_validator("formula")
     @classmethod
     def _formula(cls, v: str) -> str:
         return _one_of(v, FITNESS_FORMULAS, "fitness formula")
+
+    @field_validator("starts")
+    @classmethod
+    def _starts(cls, v: str) -> str:
+        return _one_of(v, STARTS, "fitness starts")
 
     @field_validator("track")
     @classmethod
@@ -490,6 +514,7 @@ class RandomSearchRunConfig(_Section):
     @model_validator(mode="after")
     def _sees_everything(self) -> "RandomSearchRunConfig":
         _no_blind_inputs(self.network, "random search")
+        _fixed_starts(self.fitness, "random search")
         return self
 
 
@@ -526,11 +551,13 @@ class SelectionSection(_Section):
 
 
 class VariationSection(_Section):
-    """How the GA makes children: crossover rate c, mutation rate p and strength sigma."""
+    """How the GA makes children: crossover rate c, mutation rate p, strength sigma and the
+    relative strength r (limitation L7.4, ADR-126; 0, the default, is the old rule)."""
 
     crossover_rate: Annotated[float, Field(ge=0.0, le=1.0)] = _BREEDING.crossover_rate
     mutation_rate: Annotated[float, Field(ge=0.0, le=1.0)] = _BREEDING.mutation_rate
     mutation_strength: Annotated[float, Field(ge=0.0)] = _BREEDING.mutation_strength
+    mutation_relative: Annotated[float, Field(ge=0.0)] = _BREEDING.mutation_relative
 
 
 class PretrainedSection(_Section):
@@ -605,6 +632,7 @@ class ESRunConfig(_Section):
     @model_validator(mode="after")
     def _sees_everything(self) -> "ESRunConfig":
         _no_blind_inputs(self.network, "ES")
+        _fixed_starts(self.fitness, "ES")
         return self
 
 
@@ -694,6 +722,11 @@ class NeatRunConfig(_Section):
     fitness: FitnessSection = Field(default_factory=FitnessSection)
     budget: BudgetSection
     exams: bool = True
+
+    @model_validator(mode="after")
+    def _starts_fixed(self) -> "NeatRunConfig":
+        _fixed_starts(self.fitness, "NEAT")
+        return self
 
 
 Name = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]+$")]
@@ -1177,9 +1210,10 @@ def resolved(config: RunConfig) -> dict[str, Any]:
     only when they are switched on (``DECAY_DEFAULTS``, ADR-103), a toy config's
     ``training.val_split`` only when it is ``balanced`` (ADR-104), and ``fitness.tracks``,
     ``environment.tracks`` or ``dagger.tracks`` only when a list of roads is given (ADR-106,
-    ADR-108), ``network.blind_inputs`` only when it names an input (ADR-111), and
-    ``dagger.expert`` only when a racing expert labels (ADR-112), so a run without them stores the
-    same config as before they existed.
+    ADR-108), ``network.blind_inputs`` only when it names an input (ADR-111),
+    ``dagger.expert`` only when a racing expert labels (ADR-112), ``fitness.starts`` only when
+    fresh (ADR-123), and ``variation.mutation_relative`` only when above 0 (ADR-126), so a run
+    without them stores the same config as before they existed.
     """
     data = _drop_decay_defaults(config.model_dump(mode="json"))
     network = data.get("network")
@@ -1189,6 +1223,12 @@ def resolved(config: RunConfig) -> dict[str, Any]:
         section = data.get(name)
         if isinstance(section, dict) and section.get("tracks", 0) is None:
             del section["tracks"]
+    fitness = data.get("fitness")
+    if isinstance(fitness, dict) and fitness.get("starts") == "fixed":  # as before L7.1
+        del fitness["starts"]
+    variation = data.get("variation")
+    if isinstance(variation, dict) and variation.get("mutation_relative") == 0.0:  # before L7.4
+        del variation["mutation_relative"]
     dagger = data.get("dagger")
     if isinstance(dagger, dict) and dagger.get("expert") == "centre":
         del dagger["expert"]
@@ -1280,6 +1320,7 @@ def to_ga_settings(config: GARunConfig) -> GASettings:
         target_laps=config.fitness.target_laps,
         fitness_formula=config.fitness.formula,
         blind_inputs=net.blind_indices,
+        starts=config.fitness.starts,
         breeding=BreedingSettings(
             elite=config.population.elite,
             selection=sel.method,
@@ -1288,6 +1329,7 @@ def to_ga_settings(config: GARunConfig) -> GASettings:
             crossover_rate=var.crossover_rate,
             mutation_rate=var.mutation_rate,
             mutation_strength=var.mutation_strength,
+            mutation_relative=var.mutation_relative,
         ),
     )
 

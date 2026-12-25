@@ -1,6 +1,7 @@
 """Tests for env/sensors.py: hand cases, edge cases, and a slow scalar reference (Hypothesis)."""
 
 import math
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -10,17 +11,20 @@ from hypothesis import strategies as st
 
 from neurodrive.core.rng import make_rng
 from neurodrive.env.sensors import (
+    EDGE_BANDS,
     GRID_CELL,
     RAY_ANGLES,
     RAY_RANGE,
+    RoadGrids,
     _region,
     edge_grid,
     edge_segments,
     ray_distances,
     ray_readings,
+    road_grids,
     wall_grid,
 )
-from neurodrive.env.track import Track
+from neurodrive.env.track import Track, load_tracks
 
 TRACK_FILE = Path(__file__).resolve().parents[2] / "tracks" / "train_loop_01.json"
 
@@ -493,3 +497,124 @@ def test_walls_just_inside_the_range_seen_from_cell_corners():
     )
     assert got.tobytes() == want.tobytes()
     assert np.mean(want < RAY_RANGE) > 0.9  # nearly every ray really meets its wall
+
+
+# ── distance bands and several roads in one call (limitation L7.6) ──────────────────────────
+
+
+def banded(segments, bands=EDGE_BANDS):
+    """A grid of ``segments`` that searches the given (inner, outer, cell) bands."""
+    parts = tuple(wall_grid(segments, reach=r, cell=c, inner=i) for i, r, c in bands)
+    return replace(wall_grid(segments), bands=parts)
+
+
+def test_edge_grids_search_by_distance_bands_that_touch():
+    grid = edge_grid(TRACK)
+    assert [(b.inner, b.reach, b.cell) for b in grid.bands] == [
+        (0.0, 20.0, 5.0),
+        (20.0, 50.0, 10.0),
+    ]
+    assert grid.bands[-1].reach == grid.reach == RAY_RANGE
+    for near, far in zip(grid.bands, grid.bands[1:], strict=False):
+        assert near.reach == far.inner  # a gap would lose walls in it
+    # the short band lists far fewer walls than the full grid
+    assert grid.bands[0].list_lengths.mean() < grid.list_lengths.mean() / 2
+
+
+def test_a_wall_in_each_band_is_found_and_a_gap_between_bands_loses_it():
+    """The planted bug: bands (0-5) and (30-50) leave 5-30 m uncovered, so a wall 15 m ahead
+    reads as nothing. (A narrow gap can stay hidden: each band lists a convex region that
+    reaches a little across its edges.) The real bands find it, and every distance matches the
+    full search."""
+    for distance in (3.0, 17.0, 19.999, 20.0, 20.001, 35.0, 49.9):
+        segments = wall(distance, -30, distance, 30)
+        good = ray_distances(banded(segments), 0.0, 0.0, 0.0)
+        assert good.tobytes() == ray_distances(segments, 0.0, 0.0, 0.0).tobytes()
+        assert good[0, 2] == pytest.approx(distance)
+    segments = wall(15.0, -30, 15.0, 30)
+    gapped = banded(segments, ((0.0, 5.0, 5.0), (30.0, 50.0, 10.0)))
+    assert ray_distances(gapped, 0.0, 0.0, 0.0)[0, 2] == RAY_RANGE  # lost: the test sees a gap
+
+
+def test_a_band_lists_only_walls_it_can_reach_beyond_its_inner_edge():
+    near_wall, far_wall = wall(5, -3, 5, 3)[0], wall(40, -3, 40, 3)[0]
+    grid = wall_grid(np.array([near_wall, far_wall]), reach=50.0, cell=10.0, inner=20.0)
+    lists = grid.lists(np.array([0.5]), np.array([0.5]), np.array([[0.0]]))[0, 0]
+    listed = grid.walls[grid.offsets[lists] : grid.offsets[lists + 1]].tolist()
+    assert listed == [1]  # the wall 5 m ahead is nearer than any ray of the band can start
+    with pytest.raises(ValueError, match="inner"):
+        wall_grid(wall(5, -3, 5, 3), reach=20.0, inner=20.0)
+    with pytest.raises(ValueError, match="inner"):
+        wall_grid(wall(5, -3, 5, 3), reach=20.0, bins=1, inner=5.0)
+
+
+def test_the_region_of_a_band_holds_the_ring_between_its_two_radii():
+    poly = _region(10.0, 50.0, 16, 3, inner=20.0)
+    lo, hi = 3 * 2 * math.pi / 16, 4 * 2 * math.pi / 16
+    rng = make_rng(2)
+    r = rng.uniform(20.0, 50.0, 500)
+    phi = rng.uniform(lo, hi, 500)
+    corner = rng.uniform(0.0, 10.0, (500, 2))
+    pts = corner + np.stack([r * np.cos(phi), r * np.sin(phi)], axis=1)
+    edges = np.roll(poly, -1, axis=0) - poly
+    # inside a counter-clockwise convex polygon: left of (or on) every edge
+    cross = edges[None, :, 0] * (pts[:, None, 1] - poly[None, :, 1]) - edges[None, :, 1] * (
+        pts[:, None, 0] - poly[None, :, 0]
+    )
+    assert np.all(cross >= -1e-9)
+    assert np.hypot(*poly.T).min() > 0.0  # the car's own corner is no longer part of it
+
+
+@settings(max_examples=120, deadline=None)
+@given(random_walls, poses, st.floats(1.0, 30.0), st.floats(5.0, 60.0), st.floats(0.05, 0.95))
+def test_any_bands_give_the_full_search(walls, cars, cell, reach, split):
+    segments = np.array([[[a, b], [c, d]] for a, b, c, d in walls]).reshape(-1, 2, 2)
+    x, y, psi = (np.array(column) for column in zip(*cars, strict=True))
+    bands = ((0.0, split * reach, cell), (split * reach, reach, cell))
+    parts = tuple(wall_grid(segments, reach=r, cell=c, inner=i) for i, r, c in bands)
+    grid = replace(wall_grid(segments, reach=reach), bands=parts)
+    got = ray_distances(grid, x / 5.0, y / 5.0, psi, max_range=reach)
+    want = ray_distances(segments, x / 5.0, y / 5.0, psi, max_range=reach)
+    assert got.tobytes() == want.tobytes()
+
+
+ROADS = ["training/train_gentle_01", "training/train_tight_02_mirror", "train_loop_01"]
+
+
+@pytest.mark.slow
+def test_road_grids_read_every_car_exactly_as_its_own_road_does():
+    roads = load_tracks(ROADS, TRACK_FILE.parent)
+    joined = road_grids(roads)
+    assert road_grids(roads) is joined  # kept per process
+    rng = make_rng(13)
+    road, xs, ys = [], [], []
+    for r, track in enumerate(roads):
+        spots = rng.integers(0, len(track.points), 300)
+        xs.append(
+            np.r_[track.points[spots, 0] + rng.uniform(-6, 6, 300), rng.uniform(-900, 900, 50)]
+        )
+        ys.append(
+            np.r_[track.points[spots, 1] + rng.uniform(-6, 6, 300), rng.uniform(-900, 900, 50)]
+        )
+        road.append(np.full(350, r))
+    order = rng.permutation(1050)  # the roads' cars mixed together
+    road, x, y = (np.concatenate(a)[order] for a in (road, xs, ys))
+    psi = rng.uniform(-10.0, 10.0, len(x))
+    got = ray_distances(joined, x, y, psi, road=road)
+    for r, track in enumerate(roads):
+        on = road == r
+        want = ray_distances(edge_segments(track), x[on], y[on], psi[on])
+        assert got[on].tobytes() == want.tobytes()
+
+
+def test_road_grids_need_each_cars_road_and_matching_grids():
+    joined = RoadGrids.join([edge_grid(TRACK), edge_grid(MONZA)])
+    with pytest.raises(ValueError, match="road of every car"):
+        ray_distances(joined, 0.0, 0.0, 0.0)
+    with pytest.raises(ValueError, match="same cell size"):
+        RoadGrids.join([edge_grid(TRACK), wall_grid(edge_segments(MONZA), cell=7.0)])
+    one = ray_distances(joined, TRACK.points[:5, 0], TRACK.points[:5, 1], 0.3, road=0)
+    assert (
+        one.tobytes()
+        == ray_distances(edge_grid(TRACK), TRACK.points[:5, 0], TRACK.points[:5, 1], 0.3).tobytes()
+    )

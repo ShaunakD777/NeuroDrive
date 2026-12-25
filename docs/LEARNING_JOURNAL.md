@@ -4166,6 +4166,85 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   makes sure the expert answers the same moments the network learns from.
 - Open question: would a second person's drives, relabelled, do as well? That belongs to L6.6.
 
+### 2026-12-21 — Limitation L7.6 — Make scoring a generation faster
+- Concept: a library call has a fixed cost before it touches any number, so ten small batches cost
+  almost ten times one large one; and a search for the nearest thing can stop early if it looks near
+  first. Both change only how much work is done, never a number.
+- Key equation(s) in words: a ray meets a straight wall at most once, at one distance t. If the
+  shortest hit among the walls that can be met within 20 m is itself within 20 m, no other wall can
+  be nearer, so the far walls need not be tested. Joining roads only renumbers walls and road
+  samples by an offset per road; every car is still computed by the same formula on the same inputs.
+- What we observed: a late generation of S13's ten-road GA (1,535,173 car-steps) went from 19.83 s
+  to 12.45 s on one core (1.59 times), and a late one-road generation of S8a's GA from 9.15 s to
+  6.69 s. Every outcome equals the stored one, and S13's GA seed 20 trained again from its config
+  matched the stored run in all 16 generations: 99,540 numbers and 3.1 MB of arrays, 0 differences.
+- Surprise or difficulty: fewer tests did not mean less time. Three bands cut the tests most but
+  were slower than two, because every band adds its own calls; and storing wall numbers in 4 bytes
+  saved memory but cost a second per generation, because NumPy converts them on every lookup.
+  Timings swing by 30 % between the processor's fast and slow cores, so every comparison was made
+  pinned to one core, old code and new one after the other.
+- Open question: the grids of ten roads now take 62 MB per process instead of 36 MB. Would a single
+  search that walks the cells along each ray (stopping at the first hit) be both smaller and faster?
+
+### 2026-12-21 — Limitation L7.3 — Give S6's comparison arms 10 seeds
+- Concept: a paired comparison's bootstrap interval can only resample the pairs it has. With 5
+  pairs one odd seed decides where the interval ends; with 10 it no longer does, so intervals
+  often halve. A larger sample can make an effect clear or make it vanish; both are answers.
+- Key equation(s) in words: d_k = (arm − default) for seed k; the estimate is the median of the
+  d_k, the interval the middle 95 % of the medians of 10,000 resamples. Example: d = (+0.02,
+  +0.06, +0.03, −0.01, +0.10) has median 0.03 and an interval reaching below 0; five more pairs
+  (+0.04, +0.05, +0.02, +0.07, +0.03) give median 0.035 and an interval above 0.
+- What we observed: S6's 60 runs gave every stored number again, and one of them trained again for
+  10 generations matched file by file. With seeds 5–9 added, all four predictions held: σ = 0.2
+  (+0.067) and now p = 0.1 (+0.038) are clearly above the default in best fitness, N = 20 and
+  N = 100 stay unclear, and the time bonus buys 6.3 s a lap. Of 38 comparisons 4 became clear and
+  none became unclear. Choosing on the validation roads raised Q on the test roads in every arm
+  (default 0.34 → 0.54), far more than any setting did.
+- Surprise or difficulty: one N = 20 seed never lapped the loop in 304 generations. Its diversity
+  fell from 7.7 to 0.3 in five generations and its best fitness crept from 0.22 to 0.28. A small
+  population does not just do a little worse; sometimes it gets stuck for good.
+- Open question: is that collapse the tournament of 3 being too strict for 20 networks? L7.5
+  compares selection pressures and records when diversity halves.
+
+### 2026-12-21 — Limitation L7.1 — Score each generation on fresh random starts, and on several roads
+- Concept: evolution is only as good as its exam. Scoring every generation on the same ten starts
+  lets the GA learn those starts; *fresh starts* draw ten new ones per generation (the same for
+  every network, so the ranking stays fair), and *ten roads* deal the starts across ten different
+  roads. The *late loss* (best V minus last V) shows how much a run gives back by its end.
+- Key equation(s) in words: a fresh start k is a share u_k of the road (uniform in [0, 1)), an
+  offset y_k (uniform in ±1.5 m) and a turn θ_k (uniform in ±0.1 rad); on a 731 m loop u = 0.25,
+  y = 0.4 m, θ = 0.05 rad starts the car at 182.75 m, 0.4 m to the left, turned 0.05 rad. Late loss
+  = max V_g − V_G: V = 0.40, 0.62, 0.70, 0.58 gives 0.12.
+- What we observed: on one road V peaks within a few million steps and falls for the rest of a
+  40 M run (median 0.48 → 0.26), fresh starts or not. On ten roads V rises to about 30 M and holds
+  (0.85); Q on the test roads is 0.802 against 0.555 (+0.249, clear) and the late loss 0.03 against
+  0.22. Fresh starts change nothing on ten roads (+0.020); on one road they lift the validation
+  pick (+0.146, seven seeds up, three identical) but the run still collapses, so only the
+  validation rule makes use of them. The ten-road runs repeated S13's first generations exactly.
+- Surprise or difficulty: I predicted that half of the ten-road runs would at some point have a
+  network finishing all ten training starts; only 2 of 10 did, after 36 M and 39 M steps. The
+  networks drive most of every road well without finishing the tight ones.
+- Open question: is it the score that keeps the ten-road GA from finishing the tight roads (L7.2),
+  or the search itself, its selection pressure and mutation size (L7.5, L7.4)?
+
+### 2026-12-21 — Limitation L7.2 — A score that pays for real speed, not for hugging the inside
+- Concept: a score is a *proxy* for what we want, and an optimiser may find a loophole where the two
+  come apart. Here the time for two centreline laps stands in for fast driving, and the inside of
+  the loop is a shorter way round. *Normalising* divides the shortcut out; then we see whether
+  behaviour depended on it.
+- Key equation(s) in words: the corrected time is the time the car would have needed for two full
+  centreline laps at the average speed it really drove, t' = t × 2L / ℓ; f = p + c × max(0, 1 − t'/T).
+  With 2L = 1,462 m and T = 92 s, 1,433 m at 20.8 m/s score 1.251 today and 1.236 corrected; 21.0 m/s
+  on the centreline scores 1.243 under both, so the order of the two cars turns round.
+- What we observed: nothing changes clearly. True speed −0.08 m/s [−0.38, +0.28], distance share
+  +0.0004 [−0.0018, +0.0081], Q exactly 0. The inside saves about 1 % of the distance, 0.3 s a lap,
+  and in 9 of 10 runs of each arm both scores name the same champion of the last generation.
+- Surprise or difficulty: I predicted that the cars would leave the inside (E7); they did not. And
+  Q's interval was [0, 0]: in 8 of 10 seeds both runs' validation pick is the very same network,
+  found before the two runs parted, so that comparison had almost nothing to compare.
+- Open question: if the score is not what limits the GA, is it how strictly it selects parents
+  (L7.5) or how boldly it mutates them (L7.4)?
+
 ### 2026-12-25 — Limitation L6.6 — A second person, and smoother steering, as the human teacher
 - Concept: a control arm. A new driver and a new steering feel arrived together; the same friend driving the same
   starts with the plain keys separates "the person" from "the steering".
@@ -4200,3 +4279,107 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Open questions: L6.4's 2 seeds where only the pair of outputs is to blame; a control of short
   drives without trouble; a longer wait after the first lap on fresh seeds; DAgger with shorter
   rounds; an analogue teacher and more than two people.
+
+### 2026-12-25 — Limitation L7.5 — Compare selection pressures, and watch diversity
+- Concept: *exploration against exploitation* in evolution. Selection pressure (the best network's
+  expected children per N picks) decides how fast the population copies what works; diversity
+  says how much variety is left to choose from. *Genetic drift* is the part of the loss of variety
+  that comes from luck in the draws, not from fitness.
+- Key equation(s) in words: a tournament of k gives the best of N networks N (1 − (1 − 1/N)^k)
+  copies: 1.98, 2.94 and 6.59 for k = 2, 3, 7 with N = 50. A tournament of 2 gives place r the
+  chance (2 (N − r) − 1) / N², rank selection (s − 2 (s − 1) r / (N − 1)) / N; with s = 1 + (N − 1)/N
+  = 1.98 the two lines are the same. With N = 4 both give 7/16, 5/16, 3/16, 1/16, but in 4 picks the
+  tournament leaves the best without a child one time in ten, rank selection never. The half-life H
+  is the first generation with diversity at most half of generation 1's: 7.64, 7.40, 7.06, 6.14,
+  3.64 gives H = 5.
+- What we observed (Study S6d, 30 new runs on ten roads beside S6b's): the half-life is 4.5
+  generations with a tournament of 7, 7 with 3, 12.5 with 2 and 11.5 with rank 1.98; stricter
+  selection also leaves a lower floor of diversity (0.39 against 0.75). Yet Q on the 40 test roads is
+  0.79 to 0.82 in every arm, and no difference is clear. Every arm reaches its floor within the
+  first 4 M of 40 M steps.
+- Surprise or difficulty: I predicted that rank selection, with less luck in its draws, would keep
+  variety longer (P4); it did not (+0.5 generations, interval ±3.5). With 96 picks a generation the
+  tournament's luck averages out. Counted in environment steps rather than generations, even the
+  half-lives move closer together, because early generations are cheap.
+- Open question: the floor is set by mutation; does stronger mutation (L7.4) make selection
+  strength matter, or does it just raise the floor?
+
+### 2026-12-25 — Limitation L7.4 — Nudge each weight in proportion to its size, and re-tune the defaults
+- Concept: *hyperparameter tuning* done honestly: choose on one set of seeds and on the validation
+  roads, confirm on other seeds, judge on the test roads, which the choice never saw. The *winner's
+  curse* is the lead a setting gets from luck among many tried; the confirmation measures it.
+  *Relative mutation* lets each gene's nudge grow with the gene's own size.
+- Key equation(s) in words: a mutated gene g gets the standard deviation σ_i = √(σ₀² + (r·g)²),
+  σ₀ the smallest nudge and r the share of the gene's size; with σ₀ = 0.05 and r = 0.5, genes of 0,
+  0.2 and −0.6 move with 0.05, 0.112 and 0.304. To compare it fairly with a fixed σ\*, r is set so
+  that the median nudge is σ\*: r = √(σ\*² − σ₀²) / m, m the median gene size (0.211), so for
+  σ\* = 0.4 and σ₀ = 0.05, r = 1.878.
+- What we observed (Study S6e, 90 new runs on the ten training roads): tuning at 10 M steps put the
+  default last of 14 (median V\* 0.752) and p = 0.05, σ = 0.4 first (1.000, tied with four others at
+  the ceiling). Confirmed at 40 M steps on fresh seeds, it lifts Q on the 40 test roads from 0.802 to
+  0.987 (+0.186 [+0.137, +0.229]), on every seed; every tuned run learns to finish all ten training
+  starts, against 2 of 10 default runs. The relative rule drives as well (0.996), not clearly better
+  (+0.007 [−0.014, +0.022]), and keeps the weights smaller.
+- Surprise or difficulty: the size of the gain. Apart from S6b's ten training roads (+0.25), the
+  GA's changes since S6 (fresh starts, the score, selection) moved Q by a few hundredths at most;
+  the mutation size, never tuned since task 7.4, moved it by almost a fifth. The default nudge, 0.05 on weights of typical size
+  0.2, was too small to explore.
+- Open question: σ = 0.4 is the edge of the grid and the validation roads no longer separate the
+  top settings; how strong can the nudge get, and would harder validation roads rank them? Do the
+  earlier GA verdicts (against ES, NEAT, PPO, imitation) change with the tuned GA?
+
+### 2026-12-25 — Limitation L7.7 — Race a generation on any road
+- Concept: *generalisation, watched one network at a time.* The studies measure with one number
+  (Q, average progress on 40 test roads) how well evolution's networks drive roads they never saw;
+  racing a whole generation on such a road shows it car by car, with every car still coloured by
+  its rank on the road it was trained on.
+- Key equation(s) in words: a start is a share φ of the road plus a sideways offset d (and a turn θ
+  for a fresh start), so on a road of length L it stands at s₀ = φ · L: start 3 of `configs/ga.yaml`
+  (φ = 0.4, d = 0) is 292.3 m along the 730.7 m loop and 1,160.1 m along the 2,900.3 m Monza. The
+  score there is the run's formula with that road's numbers, f = p + c (1 − t / T), T = 363 s on
+  Monza: a car that finishes in 300 s gets 1 + (1 − 300/363) = 1.174.
+- What we observed (`population.track`, api v1.44, ADR-127): car i drives exactly as network i
+  alone on the new road, to the last digit, in tests on Monza (against `evaluate_genomes`), on the
+  held-out `hairpins_01` (against each network alone) and with fresh starts; a planted bug that
+  kept the loop's metres failed 4 tests. Three stored generations of seed 20 raced from start 1 on
+  Monza: S8a's one-road GA, generation 50, finished 0 of 50 (every car crashed after about 530 m,
+  all nearly alike); S13's ten-road GA, generation 16, finished 6 of 50 and its training order
+  hardly carried over (rank correlation 0.10); S6e's tuned GA (p 0.05, σ 0.4), generation 62,
+  finished 30 of 50 and kept its order (0.88).
+- Surprise or difficulty: the one-road generation is not only bad on Monza but uniform: the five
+  best at home end within 0.001 of each other there, because diversity collapsed long before
+  generation 50 (S6d). The tuned generation is the first whose ranking at home predicts its
+  ranking away.
+- Open question: which corners of Monza end the drives of the S13 and S8a generations, and do the
+  tuned GA's 20 non-finishers fail at the same one?
+
+### 2026-12-25 — Limitation L7.8 — Ancestry: load only what is needed; draw mutated biases
+- Concept: *constant memory by streaming.* Tracing a line of descent back needs only two
+  photographs at a time, the network and its parent; the old walk opened the whole album first.
+- Key equation(s) in words: one generation's genomes take N × P × 8 bytes (50 × 434 × 8 = 0.17 MB);
+  holding two of them is 0.35 MB whatever the generation, where holding all 62 of S6e's tuned run
+  took 10.8 MB. A bias's ring is drawn like a weight's line with the same change c = nudge / largest
+  nudge: width 0.6 + 3.7·|c| px, strength 0.15 + 0.85·|c|, so a bias nudged −0.1 when the largest
+  nudge is 0.2 gets an orange ring 2.45 px wide at 0.575.
+- What we observed: the line files, not the genomes, were most of the memory: on the 304-generation
+  run about 16 MB of one request was the parsed lineage file, even for generation 1. Read from the
+  end, one request needs 0.67 MB for generation 76 and 0.76 MB for 304 (21.7 and 37.9 MB before);
+  what still grows is the answer, about 1.5 kB a step. Old and new walks agree on all 81,200 steps
+  of 317 runs. The test that the walk holds two matrices failed at first: the loop's own variables
+  kept the previous generation alive while the next one loaded, three at once for a moment.
+- Surprise or difficulty: the bias nudges had been sent to the browser since task 7.8 and never
+  drawn, so the phase Brief's expected API change was not needed. In the screenshot a child of
+  generation 2 shows one orange ring: its only mutated bias, nudged −0.0641 from 0.
+- Open question: none for the walk; the rings make it possible to ask whether mutations of biases
+  or of weights more often make a child better than its parents.
+
+### 2026-12-25 — Limitations phase 7 complete — the genetic algorithm
+- Result: ✅ 8 of 8 (L7.1–L7.8), four new studies (S6b in two parts, S6c, S6d, S6e), ADR-122 to
+  ADR-128, api v1.44; 3 of the 19 predictions written before the runs failed.
+- What changed: where the GA is scored and how far its children move decide how well it drives
+  unseen roads. Ten training roads raise Q on the 40 test roads from 0.555 to 0.802; tuned mutation
+  (p 0.05, σ 0.4, `configs/ga_tuned.yaml`) raises it to 0.987. Fresh starts, a score without the
+  inside-line shortcut and the strictness of parent choice changed little. Scoring is 1.6 times
+  faster, a generation races on any road, and the ancestry's memory no longer grows with the run.
+- Open: the earlier comparisons of the GA with other methods used its default nudge; only 2 of 10
+  ten-road runs ever finish all ten training starts; σ 0.4 is at the edge of the tuning grid.

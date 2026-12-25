@@ -1,12 +1,15 @@
 """Tests for the lineage views (task 7.8, ADR-060): the Brief's worked example, the main parent,
 the line of descent on a real small GA run, and the refusals."""
 
+import weakref
+
 import numpy as np
 import pytest
 
 from neurodrive.core.nn.spec import NetworkSpec
 from neurodrive.experiment.config import parse_config
 from neurodrive.experiment.lineage_view import (
+    DescendingLines,
     ancestry,
     as_layers,
     mutation_change,
@@ -133,6 +136,46 @@ def test_the_line_stops_at_unknown_origins_and_refuses_missing_lines():
         ancestry(lineage, population, 3, 9, 2)
     with pytest.raises(ValueError, match="no generation 4"):
         ancestry(lineage, population, 4, None, 2)
+
+
+def test_the_walk_holds_two_generations_and_reads_newest_first():
+    """Limitation L7.8 (ADR-128): the same steps from lines given newest first and a genome
+    loader, which is asked for each generation once, with at most two matrices alive."""
+    lineage, population = lines(1, 2, 3)
+    want = ancestry(lineage, population, 3, None, 2, genomes={1: GEN1, 2: GEN2, 3: GEN2})
+    alive: list[weakref.ref] = []
+    asked: list[int] = []
+
+    def load(u: int) -> np.ndarray:
+        assert sum(r() is not None for r in alive) <= 1, "a third matrix would be held"
+        asked.append(u)
+        m = np.array({1: GEN1, 2: GEN2, 3: GEN2}[u])
+        alive.append(weakref.ref(m))
+        return m
+
+    later = {"unit": 4, "rows": None}  # a later generation is passed over
+    got = ancestry(
+        iter([later, *lineage[::-1]]),
+        iter([{"unit": 4}, *population[::-1]]),
+        3,
+        None,
+        2,
+        load,
+        newest_first=True,
+    )
+    assert got == want
+    assert asked == [3, 2, 1]
+    assert ancestry(lineage, population, 3, None, 2, lambda u: None)[1].distance is None
+
+
+def test_descending_lines():
+    lines_ = DescendingLines(iter([{"unit": 5}, {"unit": 3}, {"unit": 2}]), "x")
+    assert lines_.get(6) is None and lines_.get(5) == {"unit": 5}
+    assert lines_.get(4) is None and lines_.get(3) == {"unit": 3}  # 3 was kept for the next ask
+    with pytest.raises(ValueError, match="decreasing order"):
+        lines_.get(4)
+    with pytest.raises(ValueError, match="no unit number"):
+        DescendingLines(iter([{"rows": []}]), "x").get(1)
 
 
 def test_as_layers_follows_the_gene_map():

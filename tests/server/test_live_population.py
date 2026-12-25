@@ -1,5 +1,6 @@
 """Tests for racing a GA generation in the live session (task 7.6, ADR-057, api v1.22; a run
-trained on several roads races start k on road k mod K since limitation L5.1d, ADR-110).
+trained on several roads races start k on road k mod K since limitation L5.1d, ADR-110; since
+limitation L7.7, ADR-127, a generation may race on any road the server lists).
 
 The central check: generation g raced from evaluation start k drives exactly the drives the GA
 scored, car for car and to the last digit: every car ends with the status, progress, finish time
@@ -21,6 +22,8 @@ from neurodrive.experiment.config import parse_config, to_ga_settings
 from neurodrive.experiment.runner import train_ga_run
 from neurodrive.experiment.store import RunStore
 from neurodrive.learn.evolution.ga import GASettings, evaluate_genomes, ranking
+from neurodrive.learn.evolution.genome import networks_of
+from neurodrive.learn.evolution.random_search import StartPoses, evaluate
 from neurodrive.server.live import LiveSession, TrackLibrary
 from neurodrive.server.runs import RunLibrary
 
@@ -283,7 +286,7 @@ def test_other_refusals(runs):
     assert "no run folders" in error.message
 
 
-@pytest.mark.parametrize("formula", ["finish_bonus", "progress", "time_bonus"])
+@pytest.mark.parametrize("formula", ["finish_bonus", "progress", "time_bonus", "true_speed"])
 def test_the_race_scores_each_car_with_the_runs_own_formula(tmp_path, formula):
     # task 7.9 (ADR-062): a generation of hand-wired neurons (they finish the loop) in a run
     # trained with another formula shows the f that formula gives, as the GA computed it
@@ -472,3 +475,185 @@ def test_the_road_library_reads_training_roads_from_the_tracks_folder(tmp_path):
     road = library.road("training/train_gentle_02")
     assert road.name == "train_gentle_02" and library.road("training/train_gentle_02") is road
     assert library.road("train_loop_01").name == "train_loop_01"
+
+
+# ── racing on another road (limitation L7.7, ADR-127, api v1.44) ─────────────────────────────
+
+MONZA = Track.from_json(TRACKS / "monza_cw.json")  # a training road the runs never drove
+HAIRPINS = Track.from_json(TRACKS / "hairpins_01.json")  # a held-out road
+
+
+def race_on(session: LiveSession, run: str, unit: int, start: int, road: str | None, ghost=None):
+    population = {"run": run, "unit": unit, "start": start, "ghost_unit": ghost, "track": road}
+    return send(session, type="load_scenario", track="train_loop_01", policy="population",
+                population=population)  # fmt: skip
+
+
+def assert_placed_at_the_same_share(world: World, road: Track, s0, lateral, heading=None):
+    """The race's cars stand exactly where a world on ``road`` puts the given start."""
+    placed = World(road, WorldConfig.for_track(road, 1))
+    n = world.n
+    if heading is None:
+        placed.reset(s0=np.full(n, s0), lateral=np.full(n, lateral))
+    else:
+        placed.reset(
+            s0=np.full(n, s0), lateral=np.full(n, lateral), heading_offset=np.full(n, heading)
+        )
+    for name in ("x", "y", "psi", "v"):
+        assert np.array_equal(getattr(world.cars, name), getattr(placed.cars, name)), name
+
+
+def assert_ends_as_scored(session: LiveSession, end, road: Track, rows, start: int):
+    """Car c ends exactly as row r of evaluation e at ``start``, where (e, r) = ``rows[c]``."""
+    world = session._world
+    for car, (ev, row) in enumerate(rows):
+        assert int(world.status[car]) == int(ev.status[row, start])
+        progress = np.clip(world.progress[car] / road.length, 0.0, 1.0)
+        assert progress == ev.progress_frac[row, start]  # to the last digit
+        if world.status[car] == Status.FINISHED:
+            assert session._end_step[car] * world.dt == ev.finish_time[row, start]
+        assert end.fitness[car] == round(float(ev.per_start[row, start]), 6)
+    assert len(rows) == world.n
+
+
+@pytest.mark.parametrize("unit", [1, 3])
+@pytest.mark.parametrize("start", [0, 1])
+def test_a_generation_races_on_a_road_it_never_saw_exactly_as_the_ga_would_score_it(
+    runs, unit, start
+):
+    """A generation trained on ``train_loop_01`` raced on Monza: every car starts at the start's
+    share of Monza (fraction 0.5 is 1,450 m there, 365 m on the loop), against Monza's time limit,
+    and ends exactly as ``evaluate_genomes`` scores that network there; the ghost too. The
+    colours stay the training ranks and the scenario names the road it was trained on."""
+    settings, run = settings_of(runs), run_id(runs, "race")
+    ghost = None if unit == 1 else 1
+    home = race(session_for(runs), run, unit, start, ghost)[0]
+    session = session_for(runs)
+    scenario = race_on(session, run, unit, start, "monza_cw", ghost)[0]
+    assert scenario.type == "scenario" and scenario.track == "monza_cw"
+    assert scenario.geometry is None  # the list offers Monza: the browser fetches it
+    info = scenario.population
+    assert info.trained_road == home.population.trained_road == "train_loop_01"
+    assert info.ranks == home.population.ranks and info.fitness == home.population.fitness
+    world = session._world
+    assert world.track.name == "monza_cw"
+    assert world.config.time_limit == WorldConfig.for_track(MONZA, 1).time_limit
+    s0, lateral = settings.evaluation().starts(MONZA.length)
+    assert info.start_s0_m == round(float(s0[start]), 3)
+    assert_placed_at_the_same_share(world, MONZA, s0[start], lateral[start])
+    scored = evaluate_genomes(generation(runs, unit), MONZA, settings).evaluation
+    rows = [(scored, i) for i in range(N)]
+    if ghost is not None:
+        champion = line(runs, ghost)["champion"]
+        rows.append(
+            (evaluate_genomes(generation(runs, ghost), MONZA, settings).evaluation, champion)
+        )
+    assert_ends_as_scored(session, play_to_the_end(session), MONZA, rows, start)
+
+
+@pytest.mark.parametrize("start", [0, 1])
+def test_on_a_held_out_road_each_car_drives_as_its_network_alone(runs, start):
+    """Held-out roads may be raced for watching (phase decision D9 A); the GA's own scoring
+    refuses them (protocol rule 7), so the reference is each network alone in the GA's driving
+    code on that road: car i ends exactly as network i does there."""
+    settings, run = settings_of(runs), run_id(runs, "race")
+    genomes = generation(runs, 3)
+    with pytest.raises(ValueError, match="held-out"):
+        evaluate_genomes(genomes, HAIRPINS, settings)
+    session = session_for(runs)
+    scenario = race_on(session, run, 3, start, "hairpins_01")[0]
+    assert scenario.track == "hairpins_01" and scenario.population.trained_road == "train_loop_01"
+    end = play_to_the_end(session)
+    alone = [
+        (
+            evaluate(
+                networks_of(settings.spec, genomes[i : i + 1]), HAIRPINS, settings.evaluation()
+            ),
+            0,
+        )
+        for i in range(N)
+    ]
+    assert_ends_as_scored(session, end, HAIRPINS, alone, start)
+
+
+@pytest.fixture(scope="module")
+def fresh_runs(tmp_path_factory) -> Path:
+    """A small GA run on ``train_loop_01`` with fresh starts (limitation L7.1): 2 generations."""
+    folder = tmp_path_factory.mktemp("fresh_runs")
+    config = parse_config(
+        {
+            "method": "ga",
+            "seed": 4,
+            "tag": "fresh",
+            "population": {"size": N, "elite": 1},
+            "variation": {"mutation_rate": 0.2, "mutation_strength": 0.3},
+            "fitness": {
+                "start_fractions": [0.0, 0.5],
+                "lateral_offsets": [0.0],
+                "target_laps": 1,
+                "starts": "fresh",
+            },
+            "budget": {"units": 2},
+            "exams": False,
+        }
+    )
+    train_ga_run(config, folder)
+    return folder
+
+
+@pytest.mark.parametrize("start", [0, 1])
+def test_fresh_starts_keep_their_share_offset_and_turn_on_another_road(fresh_runs, start):
+    run = run_id(fresh_runs, "fresh")
+    store = RunStore.open(fresh_runs / run)
+    settings = to_ga_settings(parse_config(store.read_config()))
+    arrays = store.load_unit_arrays("generations", 2)
+    poses = StartPoses(arrays["start_fraction"], arrays["start_lateral"], arrays["start_heading"])
+    session = session_for(fresh_runs)
+    race_on(session, run, 2, start, "monza_cw")
+    s0, lateral, heading = poses.on(MONZA.length)
+    assert heading[start] != 0.0  # a fresh start is turned
+    assert_placed_at_the_same_share(
+        session._world, MONZA, s0[start], lateral[start], heading[start]
+    )
+    scored = evaluate_genomes(arrays["genomes"], MONZA, settings, poses).evaluation
+    end = play_to_the_end(session)
+    assert_ends_as_scored(session, end, MONZA, [(scored, i) for i in range(N)], start)
+
+
+def test_a_run_on_several_roads_names_the_starts_own_road_when_raced_elsewhere(road_runs):
+    run = run_id(road_runs, "roads")
+    home = race(session_for(road_runs), run, 2, start=1)[0]
+    assert home.track == home.population.trained_road == "train_tight_01_mirror"
+    away = race_on(session_for(road_runs), run, 2, 1, "monza_cw")[0]
+    assert away.track == "monza_cw" and away.geometry is None
+    assert away.population.trained_road == "train_tight_01_mirror"
+    assert away.population.start_roads == home.population.start_roads
+
+
+def test_a_moved_race_keeps_its_road_on_reset_and_null_brings_it_home(runs):
+    run = run_id(runs, "race")
+    session = session_for(runs)
+    first = race_on(session, run, 2, 1, "monza_cw")
+    assert [m.type for m in first] == ["scenario", "network", "frame"]
+    send(session, type="reset")
+    assert session._world.track.name == "monza_cw"
+    assert race_on(session, run, 2, 1, None)[0].track == "train_loop_01"
+
+
+@pytest.mark.parametrize("road", ["no_such_road", "../tracks/monza_cw", "training/train_gentle_01"])
+def test_a_road_the_track_list_does_not_offer_is_refused_and_the_race_stays(runs, road):
+    run = run_id(runs, "race")
+    session = session_for(runs)
+    race_on(session, run, 2, 1, "monza_cw")
+    (reply,) = race_on(session, run, 2, 1, road)
+    assert reply.type == "error" and reply.message == f"unknown track {road!r}"
+    assert session._world.track.name == "monza_cw" and session._scenario.policy == "population"
+
+
+def test_a_drive_raced_on_a_held_out_road_cannot_be_saved(runs, tmp_path):
+    session = LiveSession(TrackLibrary(TRACKS), RunLibrary(runs), datasets_dir=tmp_path)
+    race_on(session, run_id(runs, "race"), 2, 0, "hairpins_01")
+    session._advance(30)
+    (reply,) = send(session, type="save_drive", tag="away")
+    assert reply.type == "error" and "hairpins_01" in reply.message
+    assert not any(tmp_path.iterdir())
