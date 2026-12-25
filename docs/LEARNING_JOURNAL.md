@@ -4279,3 +4279,27 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Open questions: L6.4's 2 seeds where only the pair of outputs is to blame; a control of short
   drives without trouble; a longer wait after the first lap on fresh seeds; DAgger with shorter
   rounds; an analogue teacher and more than two people.
+
+### 2026-12-25 — Limitation L7.5 — Compare selection pressures, and watch diversity
+- Concept: *exploration against exploitation* in evolution. Selection pressure (the best network's
+  expected children per N picks) decides how fast the population copies what works; diversity
+  says how much variety is left to choose from. *Genetic drift* is the part of the loss of variety
+  that comes from luck in the draws, not from fitness.
+- Key equation(s) in words: a tournament of k gives the best of N networks N (1 − (1 − 1/N)^k)
+  copies: 1.98, 2.94 and 6.59 for k = 2, 3, 7 with N = 50. A tournament of 2 gives place r the
+  chance (2 (N − r) − 1) / N², rank selection (s − 2 (s − 1) r / (N − 1)) / N; with s = 1 + (N − 1)/N
+  = 1.98 the two lines are the same. With N = 4 both give 7/16, 5/16, 3/16, 1/16, but in 4 picks the
+  tournament leaves the best without a child one time in ten, rank selection never. The half-life H
+  is the first generation with diversity at most half of generation 1's: 7.64, 7.40, 7.06, 6.14,
+  3.64 gives H = 5.
+- What we observed (Study S6d, 30 new runs on ten roads beside S6b's): the half-life is 4.5
+  generations with a tournament of 7, 7 with 3, 12.5 with 2 and 11.5 with rank 1.98; stricter
+  selection also leaves a lower floor of diversity (0.39 against 0.75). Yet Q on the 40 test roads is
+  0.79 to 0.82 in every arm, and no difference is clear. Every arm reaches its floor within the
+  first 4 M of 40 M steps.
+- Surprise or difficulty: I predicted that rank selection, with less luck in its draws, would keep
+  variety longer (P4); it did not (+0.5 generations, interval ±3.5). With 96 picks a generation the
+  tournament's luck averages out. Counted in environment steps rather than generations, even the
+  half-lives move closer together, because early generations are cheap.
+- Open question: the floor is set by mutation; does stronger mutation (L7.4) make selection
+  strength matter, or does it just raise the floor?
