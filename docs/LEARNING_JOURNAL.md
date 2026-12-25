@@ -4372,3 +4372,14 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   generation 2 shows one orange ring: its only mutated bias, nudged −0.0641 from 0.
 - Open question: none for the walk; the rings make it possible to ask whether mutations of biases
   or of weights more often make a child better than its parents.
+
+### 2026-12-25 — Limitations phase 7 complete — the genetic algorithm
+- Result: ✅ 8 of 8 (L7.1–L7.8), four new studies (S6b in two parts, S6c, S6d, S6e), ADR-122 to
+  ADR-128, api v1.44; 3 of the 19 predictions written before the runs failed.
+- What changed: where the GA is scored and how far its children move decide how well it drives
+  unseen roads. Ten training roads raise Q on the 40 test roads from 0.555 to 0.802; tuned mutation
+  (p 0.05, σ 0.4, `configs/ga_tuned.yaml`) raises it to 0.987. Fresh starts, a score without the
+  inside-line shortcut and the strictness of parent choice changed little. Scoring is 1.6 times
+  faster, a generation races on any road, and the ancestry's memory no longer grows with the run.
+- Open: the earlier comparisons of the GA with other methods used its default nudge; only 2 of 10
+  ten-road runs ever finish all ten training starts; σ 0.4 is at the edge of the tuning grid.
