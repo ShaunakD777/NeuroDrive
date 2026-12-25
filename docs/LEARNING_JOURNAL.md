@@ -4180,3 +4180,23 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   checkbox follows the server's answer, so Playwright's check() raced it; clicking and then waiting fixed it.
 - Open question: would a gamepad's analogue stick, which gives every steering value directly, finally let a person
   teach without the expert?
+
+### 2026-12-25 — Limitations Phase 6 complete (tag `limitations-phase-6`)
+- What was cleared: ✅ 9 · ◑ 1 (L6.4) · ✗ 0 · ⏸ 0. Recovery drives for the recorder (ADR-120); the
+  expert relabelling someone else's drives (ADR-121); smooth steering for the keyboard (ADR-125, API
+  v1.43); the database after a DAgger run; app launches on the server's datasets folder and browser
+  tests for a clone and a DAgger run. Studies S5e, S5f (two parts), S5g, S5h and S5i (two parts).
+- What was learned: what the copy lacked was in the lesson, not in copying. Rescues in the data
+  lift a plain clone on unseen tight roads to DAgger's level (S5e); its collapse while the loss falls
+  is mostly the throttle arriving too fast, softened by a small weight decay or a falling rate (S5g);
+  a person's clone fails because of the keyboard's labels, not the person's line, and the expert's
+  answers in the person's own states make it lap every time (S5i). DAgger beats cloning at equal
+  steps and labels on ten roads, not on one (S5f part 2). "Two epochs after the first lap" holds on
+  fresh seeds, but validation roads choose better (S5f part 1).
+- Conclusions changed: "it knows only the teacher's states", "DAgger's extra labels bought nothing",
+  "the loss misled" and "a poor teacher teaches poorly" are each narrowed or explained (a dated note
+  in `FINAL.md`; the old text stays); S5a, S5b, S5c, S5d, S7 and S13 gained dated link lines only.
+  8 of the 27 predictions failed and are reported.
+- Open questions: L6.4's 2 seeds where only the pair of outputs is to blame; a control of short
+  drives without trouble; a longer wait after the first lap on fresh seeds; DAgger with shorter
+  rounds; an analogue teacher and more than two people.

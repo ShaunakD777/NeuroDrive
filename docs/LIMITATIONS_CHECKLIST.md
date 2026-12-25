@@ -42,7 +42,7 @@ Three project commands carry this out (`.claude/commands/`):
 | 3 Backpropagation | 4 | 0 | ✅ 4 · tag `limitations-phase-3` |
 | 4 Optimisers | 7 | 1 | ✅ 7 · tag `limitations-phase-4` |
 | 5 Exam and training tools | 12 | 4 | ✅ 11 · ◑ 1 (L5.6) · also cleared here: Phase 2's L2.1, Phase 1's L1.8 · tag `limitations-phase-5` |
-| 6 Imitation | 10 | 4 | ✅ 9 · ◑ 1 (L6.4) |
+| 6 Imitation | 10 | 4 | ✅ 9 · ◑ 1 (L6.4) · tag `limitations-phase-6` |
 | 7 Genetic algorithm | 8 | 2 | ☐ |
 | 8 Imitation vs evolution | 3 | 1 | ☐ |
 | 9 Advanced evolution | 7 | 1 | ☐ |
