@@ -4444,3 +4444,15 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Open question: studies whose arms share seeds and start networks (S13, S2e) report paired
   intervals, narrower than the app's unpaired ones; the app cannot know which pairing a study
   meant without a field in the run's metadata.
+
+### 2026-12-26 — Limitations phase 8 complete — imitation against evolution
+- Result: ✅ 3 of 3 (L8.1–L8.3), one new study (S7b, 80 runs), ADR-129 and ADR-130, api v1.46;
+  all 10 predictions written before the runs came out as expected.
+- What changed: S7's open question has an answer. On ten training roads, with each network picked
+  on validation roads among the same ten chances and with 20 seeds, DAgger is clearly the most
+  general driver (median Q 0.982 on 40 unseen roads, +0.182 over the GA), and plain imitation is
+  clearly less general than the GA (−0.110), perfect on gentle roads and the weakest on tight ones.
+  S7's two groups of seeds are gone, and the number of chances to be picked hardly mattered. Compare
+  methods now ticks a whole study by arm and shows every median's and difference's 95 % interval.
+- Open: whether DAgger's edge is its labels or its wide collection starts; paired intervals in the
+  app; studies with more than six arms.
