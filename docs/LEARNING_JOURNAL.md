@@ -4456,3 +4456,12 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   methods now ticks a whole study by arm and shows every median's and difference's 95 % interval.
 - Open: whether DAgger's edge is its labels or its wide collection starts; paired intervals in the
   app; studies with more than six arms.
+
+### 2026-12-26 — Limitation L9.7 — Correct one sentence in S8b
+- What I did: S8b's failure walk-through said the expert "steers more to the left (+0.29 against
+  +0.12)". A positive steer turns right (ARCHITECTURE §6), so a dated correction now sits under
+  that sentence. The sentence and every number stay, as the rule for old studies requires.
+- What I learned: a sign convention is easy to misread when the story ("the car leaves on the
+  left") pulls the other way. The expert steers right, away from the left edge the car drifts
+  towards; the network also steers right, only less.
+- Check: `scripts/final_report.py --check` still agrees with the results files.

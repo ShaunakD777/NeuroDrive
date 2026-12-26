@@ -45,7 +45,7 @@ Three project commands carry this out (`.claude/commands/`):
 | 6 Imitation | 10 | 4 | ✅ 9 · ◑ 1 (L6.4) · tag `limitations-phase-6` |
 | 7 Genetic algorithm | 8 | 1 | ✅ 8 · tag `limitations-phase-7` |
 | 8 Imitation vs evolution | 3 | 1 | ✅ 3 · tag `limitations-phase-8` |
-| 9 Advanced evolution | 7 | 1 | ☐ |
+| 9 Advanced evolution | 7 | 1 | ◐ ✅ 1 |
 | 10 Reinforcement learning | 7 | 4 | ☐ |
 | 11 Hybrids | 6 | 1 | ☐ |
 | 12 Final study | 13 | 3 | ☐ |
@@ -199,7 +199,7 @@ Proposed study: S8c.
 | L9.4 | Keep ES's best centre, and examine the last update | ES can step off its best network; the last update is never examined | 9A.1, 9A.2, S8a | Medium | M | ☐ | |
 | L9.5 | Test whether networks that survive small nudges also generalise | ES's advantage has an explanation nobody tested | S8a | Medium | M | ☐ | Works on existing runs |
 | L9.6 | Evolution views for ES and NEAT, and what-if for NEAT | Races, charts and ancestry are for the GA only; the server refuses what-if for NEAT | 9A.1, 9A.2, 9B.4a, 9B.5 | Low | L | ☐ | Could be split in two |
-| L9.7 | Correct one sentence in S8b | It says "+0.29" is steering left; positive is right | 10.9 | Low | S | ☐ | A dated correction; no number changes |
+| L9.7 | Correct one sentence in S8b | It says "+0.29" is steering left; positive is right | 10.9 | Low | S | ✅ | 2026-12-26, commit `limitation L9.7: ...` on `limitations-phase-9`. A dated correction under the sentence in `docs/studies/S8b.md` (the expert steers more to the right; ARCHITECTURE §6: +1 = full right); the sentence and every number unchanged; `final_report.py --check` passes |
 
 ### Phase 10 — Reinforcement learning
 
