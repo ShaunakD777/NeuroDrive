@@ -4521,3 +4521,15 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   champion's genome. So those views stay GA-only.
 - Check: server tests (`test_dag_view.py`, `test_evolution_api.py`), web unit tests and the NEAT
   browser spec.
+
+### 2026-12-26 — Limitation L9.3 — Tune ES with more seeds, combined settings and weight decay
+- What I did: Study S8f tried nine pairs of ES's noise scale σ and Adam's rate η, plus two
+  strengths of weight decay, five seeds each, for 10 M steps on the ten training roads, and chose
+  on the validation roads. The winner then trained on ten fresh seeds beside S13's ES.
+- What I learned: σ 0.1, η 0.1 beat the pilot's 0.05, 0.05 clearly in tuning, mostly because a
+  bigger nudge gets a stalled start moving: when every nudge scores the same, the ranks point
+  nowhere, and only a nudge big enough to make some car move gives ES a direction. On fresh seeds
+  the gain was not clear: one seed stalled even with the bigger nudges. Weight decay helped too,
+  which I had not expected.
+- Check: T1 holds, T2 and T3 do not; full suite 3,719 passed, 1 skipped (after one test changed
+  for L9.6); `final_report.py --check` passes.
