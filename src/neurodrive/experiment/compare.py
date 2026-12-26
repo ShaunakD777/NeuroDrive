@@ -46,6 +46,16 @@ then, and summarises the seeds of each group (a sweep, or a single run):
   a tie). A run with n <= K keeps all n. Imitation examined every epoch to 300 keeps epochs 1, 2,
   4, 7, 13, 24, 45, 84, 159 and 300. The candidates depend only on the units, never on a score;
   every rule, and the selection steps, read only them.
+* **Groups and intervals** (limitation L8.3, ADR-130). Groups are sweeps (``group_by="sweep"``,
+  the default) or a study's arms (``"arm"``): every run with a ``study`` in its ``meta.json``
+  joins the group ``<study>/<method>/<arm>``, where the arm is its tag without the trailing
+  ``-s<seed>`` (``s7b-ga-s50`` -> ``s7b-ga``); a run without a study keeps its sweep. Every group
+  gets a 95 % bootstrap interval of each exam number's median over its seeds
+  (``stats.bootstrap_median_ci``, 10,000 draws, seed 2026, a fresh generator for every number),
+  and every group but the reference (the first learning group, or the one named) its difference
+  from the reference in the asked number: median(group) - median(reference), with the unpaired
+  interval of ``stats.bootstrap_median_difference``; it is *clear* when the interval excludes 0.
+  Example: seeds 0.7, 0.8, 0.9 against 0.6, 0.7, 0.8 give +0.10.
 """
 
 import json
@@ -55,7 +65,14 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from neurodrive.experiment.stats import Summary, curve_bands, summarise
+from neurodrive.core.rng import make_rng
+from neurodrive.experiment.stats import (
+    Summary,
+    bootstrap_median_ci,
+    bootstrap_median_difference,
+    curve_bands,
+    summarise,
+)
 from neurodrive.experiment.store import RunStore
 
 BUDGETS = ("env_steps", "demo_frames", "teacher_queries", "wall_clock", "unit")
@@ -75,6 +92,8 @@ EXAM_METRICS = {
 SELECTIONS = ("last", "training", "validation")
 SCHEDULES = ("all", "equal")  # limitation L8.2, ADR-129
 EQUAL_CHANCES = 10
+GROUPINGS = ("sweep", "arm")  # limitation L8.3, ADR-130
+INTERVAL_SEED = 2026  # the studies' bootstrap seed
 # Made only when named: two_neurons, the braking driver of study S1c (ADR-100), and the racing
 # experts (ADR-112).
 BASELINE_METHODS = frozenset(
@@ -156,6 +175,8 @@ class RunSeries:
     native: NativeSeries | None
     total: dict[str, float] | None = None  # the whole run's budgets (last metrics line), task 8.2
     several_roads: bool = False  # trained on a list of roads (limitation L5.1a, ADR-106)
+    study: str | None = None  # meta.json's study (limitation L8.3)
+    tag: str = ""
 
     def final_budget(self, budget: str) -> float:
         return self.checkpoints[-1].budget[budget]
@@ -242,7 +263,26 @@ def run_series(
         native=native_series(meta["method"], config, meta, records),
         total=run_total(records),
         several_roads=trained_on_several_roads(config, meta),
+        study=meta.get("study"),
+        tag=str(meta.get("tag") or ""),
     )
+
+
+def arm_of(tag: str) -> str:
+    """A run's arm: its tag without a trailing ``-s<seed>`` (``s7b-ga-s50`` -> ``s7b-ga``,
+    ``baseline-s3`` -> ``baseline``, ``default`` stays)."""
+    stem, sep, seed = tag.rpartition("-s")
+    return stem if sep and stem and seed.isdigit() else tag
+
+
+def group_of(series: RunSeries, group_by: str) -> str:
+    """The group a run joins: its sweep (or itself) for ``"sweep"``; for ``"arm"``, a run of a
+    study joins ``<study>/<method>/<arm>``, any other run keeps its sweep."""
+    if group_by not in GROUPINGS:
+        raise ValueError(f"unknown grouping {group_by!r}; valid: {', '.join(GROUPINGS)}")
+    if group_by == "arm" and series.study:
+        return f"{series.study}/{series.method}/{arm_of(series.tag)}"
+    return series.group_id
 
 
 def _with_selection(store: RunStore, c: Checkpoint) -> Checkpoint:
@@ -515,6 +555,8 @@ class GroupComparison:
     curve: GroupCurve | None  # None for a baseline
     budget: BudgetTable | None = None  # task 8.2
     chances: list[int] | None = None  # each run's number of candidates (limitation L8.2)
+    study: str | None = None  # the study its runs share, else None (limitation L8.3)
+    ci: dict[str, tuple[float, float]] | None = None  # 95 % interval of each median (L8.3)
 
 
 @dataclass(frozen=True)
@@ -537,6 +579,33 @@ class Comparison:
     groups: list[GroupComparison]
     panels: list[NativePanel]
     schedule: str = "all"  # limitation L8.2
+    group_by: str = "sweep"  # limitation L8.3
+    reference: str | None = None  # the group the differences are measured from
+    differences: list["GroupDifference"] | None = None
+
+
+@dataclass(frozen=True)
+class GroupDifference:
+    """median(group) - median(reference) of the asked exam number over their seeds, with the
+    unpaired 95 % bootstrap interval; ``clear`` when it excludes 0 (limitation L8.3)."""
+
+    group_id: str
+    estimate: float
+    low: float
+    high: float
+    clear: bool
+
+
+def median_interval(values: Sequence[float]) -> tuple[float, float]:
+    """The 95 % bootstrap interval of the median of ``values`` (a fresh generator, seed 2026)."""
+    i = bootstrap_median_ci(list(values), make_rng(INTERVAL_SEED))
+    return i.low, i.high
+
+
+def difference(group_id: str, a: Sequence[float], b: Sequence[float]) -> GroupDifference:
+    """median(a) - median(b), the seeds of each resampled on their own (a fresh generator)."""
+    i = bootstrap_median_difference(list(a), list(b), make_rng(INTERVAL_SEED), paired=False)
+    return GroupDifference(group_id, i.estimate, i.low, i.high, not i.contains_zero)
 
 
 def compare_series(
@@ -545,10 +614,15 @@ def compare_series(
     budget: str,
     selection: str,
     schedule: str = "all",
+    group_by: str = "sweep",
+    reference: str | None = None,
 ) -> Comparison:
-    """Group ``series`` by ``group_id`` (in order of first appearance) and build the table at
-    each run's ``selection`` checkpoint among the candidates of ``schedule``, the exam curves on
-    ``budget`` for ``metric`` (every examined checkpoint) and the native panels."""
+    """Group ``series`` (by sweep, or by study arm, in order of first appearance; each group's
+    runs in seed order) and build the
+    table at each run's ``selection`` checkpoint among the candidates of ``schedule``, with every
+    median's interval and every group's difference from ``reference`` (default: the first
+    learning group), the exam curves on ``budget`` for ``metric`` (every examined checkpoint) and
+    the native panels."""
     if metric not in EXAM_METRICS:
         raise ValueError(f"unknown exam metric {metric!r}; valid: {', '.join(EXAM_METRICS)}")
     if budget not in BUDGETS:
@@ -557,6 +631,8 @@ def compare_series(
         raise ValueError(f"unknown selection {selection!r}; valid: {', '.join(SELECTIONS)}")
     if schedule not in SCHEDULES:
         raise ValueError(f"unknown schedule {schedule!r}; valid: {', '.join(SCHEDULES)}")
+    if group_by not in GROUPINGS:
+        raise ValueError(f"unknown grouping {group_by!r}; valid: {', '.join(GROUPINGS)}")
     if not series:
         raise ValueError("no run with an exam card to compare")
     versions = {s.exam_version for s in series}
@@ -567,8 +643,14 @@ def compare_series(
         )
     groups: list[GroupComparison] = []
     panels: dict[tuple[str, str, str | None], NativePanel] = {}
-    for group_id in dict.fromkeys(s.group_id for s in series):
-        members = [s for s in series if s.group_id == group_id]
+    keyed = [(group_of(s, group_by), s) for s in series]
+    for group_id in dict.fromkeys(k for k, _ in keyed):
+        # each group's runs in seed order (then by id), as the study scripts list them, so the
+        # intervals do not depend on the order the runs were ticked in
+        members = sorted(
+            (s for k, s in keyed if k == group_id),
+            key=lambda s: (s.seed is None, s.seed if s.seed is not None else 0, s.run_id),
+        )
         methods = {m.method for m in members}
         if len(methods) != 1:
             raise ValueError(f"group {group_id} mixes methods {sorted(methods)}")
@@ -589,6 +671,8 @@ def compare_series(
                 curve=None if baseline else step_hold_curve(members, budget, metric),
                 budget=budget_table(members, chosen, selection, baseline, schedule),
                 chances=[len(candidates(m, schedule)) for m in members],
+                study=studies.pop() if len(studies := {m.study for m in members}) == 1 else None,
+                ci={k: median_interval([c.exam[k] for c in chosen]) for k in EXAM_METRICS},
             )
         )
         natives = [m.native for m in members]
@@ -602,6 +686,29 @@ def compare_series(
                 key, NativePanel(method, n0.metric, n0.objective, n0.formula, [])
             )
             panel.groups.append(native_bands(group_id, members))
+    learning = [g.group_id for g in groups if not g.baseline]
+    if reference is not None and reference not in {g.group_id for g in groups}:
+        raise ValueError(f"the reference group {reference!r} is not among the groups compared")
+    ref = reference if reference is not None else (learning[0] if learning else None)
+    differences = []
+    if ref is not None:
+        base = next(g for g in groups if g.group_id == ref)
+        differences = [
+            difference(
+                g.group_id, [e[metric] for e in g.seed_exam], [e[metric] for e in base.seed_exam]
+            )
+            for g in groups
+            if g.group_id != ref
+        ]
     return Comparison(
-        metric, budget, selection, versions.pop(), groups, list(panels.values()), schedule
+        metric,
+        budget,
+        selection,
+        versions.pop(),
+        groups,
+        list(panels.values()),
+        schedule,
+        group_by,
+        ref,
+        differences,
     )

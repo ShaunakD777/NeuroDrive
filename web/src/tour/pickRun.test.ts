@@ -14,6 +14,7 @@ function run(id: string, method: string, tag: string, more: Partial<RunSummary> 
     started_at: "",
     ended_at: null,
     sweep: null,
+    study: null,
     ...more,
   };
 }

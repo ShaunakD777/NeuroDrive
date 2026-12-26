@@ -10,10 +10,20 @@ import {
   BUDGETS,
   BUDGET_COLUMNS,
   EXAM_METRICS,
+  GROUPINGS,
+  MAX_COMPARE_RUNS,
   SCHEDULES,
   SELECTIONS,
+  armKey,
+  armName,
   budgetCell,
   chancesNote,
+  differenceOf,
+  formatDifference,
+  formatInterval,
+  isArmGroup,
+  runsOfStudy,
+  studiesOf,
   curveNote,
   defaultBaselines,
   formatBudget,
@@ -28,6 +38,7 @@ import {
   type Budget,
   type BudgetCell,
   type ExamMetric,
+  type Grouping,
   type Schedule,
   type Selection,
 } from "./compareMethods";
@@ -42,9 +53,10 @@ let cachedRuns: RunSummary[] | null = null;
 const seriesStyle = (slot: number | undefined) =>
   (slot === undefined ? {} : { "--series": `var(--series-${slot + 1})` }) as CSSProperties;
 
-/** A group's name under its method: the sweep or run id without its time stamp and method. */
+/** A group's name under its method: a study arm's `S7b · s7b-ga`, else the sweep or run id
+ * without its time stamp and method. */
 function groupName(g: MethodCompareGroup): string {
-  return listName(g.group_id, g.method);
+  return isArmGroup(g.group_id) ? armName(g.group_id) : listName(g.group_id, g.method);
 }
 
 /**
@@ -62,6 +74,8 @@ export function Compare({ headerExtra }: { headerExtra?: ReactNode }) {
   const [budget, setBudget] = useState<Budget>("env_steps");
   const [selection, setSelection] = useState<Selection>("last");
   const [schedule, setSchedule] = useState<Schedule>("all");
+  const [groupBy, setGroupBy] = useState<Grouping>("sweep");
+  const [reference, setReference] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [data, setData] = useState<MethodCompareResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -71,6 +85,7 @@ export function Compare({ headerExtra }: { headerExtra?: ReactNode }) {
   const baselinesTicked = useRef(false);
 
   const examRuns = useMemo(() => (runs ?? []).filter((r) => takesExam(r.method)), [runs]);
+  const studies = useMemo(() => studiesOf(examRuns), [examRuns]);
   const others = (runs ?? []).length - examRuns.length;
   const groups = useMemo(() => groupRuns(examRuns), [examRuns]);
   const shown = useMemo(() => groupsByMethod(groups.filter((g) => matchesQuery(g, query))), [groups, query]);
@@ -109,6 +124,24 @@ export function Compare({ headerExtra }: { headerExtra?: ReactNode }) {
     slotMemory.current = { ...slotMemory.current, ...slots };
   });
 
+  // Tick every run of a study, grouped by arm (limitation L8.3); the ticked runs are replaced.
+  function tickStudy(study: string) {
+    setNotice(null);
+    if (!study) return;
+    const ids = runsOfStudy(examRuns, study);
+    const arms = new Set(examRuns.filter((r) => ids.includes(r.run_id) && !isBaseline(r.method)).map((r) => armKey(r)));
+    if (ids.length > MAX_COMPARE_RUNS) {
+      setNotice(`Study ${study} has ${ids.length} runs; at most ${MAX_COMPARE_RUNS} can be compared at once. Tick its sweeps instead.`);
+      return;
+    }
+    if (arms.size > MAX_GROUPS) {
+      setNotice(`Study ${study} has ${arms.size} arms; at most ${MAX_GROUPS} groups of learners can be compared at once. Tick its sweeps instead.`);
+      return;
+    }
+    setGroupBy("arm");
+    setSelected(new Set(ids));
+  }
+
   function toggle(runIds: string[], on: boolean) {
     setNotice(null);
     const next = new Set(selected);
@@ -135,7 +168,7 @@ export function Compare({ headerExtra }: { headerExtra?: ReactNode }) {
     }
     let live = true;
     setLoading(true);
-    fetchMethodCompare({ run_ids: ids, metric, budget, selection, schedule })
+    fetchMethodCompare({ run_ids: ids, metric, budget, selection, schedule, group_by: groupBy, reference })
       .then((answer) => {
         if (!live) return;
         setData(answer);
@@ -150,18 +183,24 @@ export function Compare({ headerExtra }: { headerExtra?: ReactNode }) {
     return () => {
       live = false;
     };
-  }, [selected, metric, budget, selection, schedule]);
+  }, [selected, metric, budget, selection, schedule, groupBy, reference]);
+
+  // A reference belongs to one set of groups: forget it when the groups change.
+  useEffect(() => setReference(null), [selected, groupBy]);
 
   // Label what is drawn: the choices of the last answer, not of the controls (Study S3's lesson).
   const shownMetric = EXAM_METRICS.find((m) => m.id === (data?.metric ?? metric))!;
   const shownBudget = BUDGETS.find((b) => b.id === (data?.budget ?? budget))!;
   const learners = data?.groups.filter((g) => !g.baseline) ?? [];
   const baselines = data?.groups.filter((g) => g.baseline) ?? [];
+  // Study arms are the server's groups, not the list's: give them their own colour slots.
+  const groupSlots =
+    data?.group_by === "arm" ? (colorSlots(learners.map((g) => g.group_id), slotMemory.current) ?? {}) : slots;
   const examSeries: ChartSeries[] = learners
     .filter((g) => g.curve_x.length > 0)
     .map((g) => ({
       id: g.group_id,
-      slot: slots[g.group_id] ?? 0,
+      slot: groupSlots[g.group_id] ?? 0,
       label: `${methodLabel(g.method)} · ${groupName(g)}`,
       x: g.curve_x,
       median: g.curve_median,
@@ -209,6 +248,21 @@ export function Compare({ headerExtra }: { headerExtra?: ReactNode }) {
             aria-label="Search runs"
             data-testid="method-run-search"
           />
+          {studies.length > 0 && (
+            <Select
+              label="Tick a study"
+              testId="method-study"
+              value=""
+              onChange={tickStudy}
+              options={[
+                { value: "", label: "Tick a study…" },
+                ...studies.map((st) => ({
+                  value: st.study,
+                  label: `${st.study} (${st.runs} run${st.runs === 1 ? "" : "s"}, ${st.arms} arm${st.arms === 1 ? "" : "s"})`,
+                })),
+              ]}
+            />
+          )}
           <div className="compare-list-actions">
             <Button testId="method-refresh" icon="reset" variant="ghost" onClick={loadRuns}>
               Refresh list
@@ -256,6 +310,25 @@ export function Compare({ headerExtra }: { headerExtra?: ReactNode }) {
                 options={SCHEDULES.map((s) => ({ id: s.id, label: s.label, hint: s.hint, testId: `method-schedule-${s.id}` }))}
               />
             </Field>
+            <Field label="Groups">
+              <Segmented
+                label="Groups"
+                value={groupBy}
+                onChange={setGroupBy}
+                options={GROUPINGS.map((g) => ({ id: g.id, label: g.label, hint: g.hint, testId: `method-group-${g.id}` }))}
+              />
+            </Field>
+            {data !== null && data.groups.length > 1 && (
+              <Field label="Differences from">
+                <Select
+                  label="Differences from"
+                  testId="method-difference-reference"
+                  value={data.reference ?? ""}
+                  onChange={(v) => setReference(v || null)}
+                  options={data.groups.map((g) => ({ value: g.group_id, label: `${methodLabel(g.method)} · ${groupName(g)}` }))}
+                />
+              </Field>
+            )}
             <Field label="Chart: exam number">
               <Select
                 label="Exam number"
@@ -306,7 +379,7 @@ export function Compare({ headerExtra }: { headerExtra?: ReactNode }) {
                 metric={data.metric}
                 metricLabel={shownMetric.label}
                 selectionLabel={selectionPhrase(data.selection)}
-                slots={slots}
+                slots={groupSlots}
                 nameOf={groupName}
               />
               <div className="mc-table-wrap">
@@ -315,7 +388,8 @@ export function Compare({ headerExtra }: { headerExtra?: ReactNode }) {
                     Driving Exam v{data.exam_version} at{" "}
                     {selectionPhrase(data.selection)}
                     {data.schedule === "equal" && data.selection !== "last" ? ", the same 10 chances for every method" : ""}
-                    : median [Q1 to Q3] across the seeds (shares of 1)
+                    : median [Q1 to Q3] across the seeds, and for the chart&apos;s number its 95 % bootstrap interval and its
+                    difference from the reference group, the seeds of each group drawn on their own (unpaired; shares of 1)
                   </caption>
                   <thead>
                     <tr>
@@ -332,6 +406,9 @@ export function Compare({ headerExtra }: { headerExtra?: ReactNode }) {
                           {m.lowerIsBetter ? " ↓" : ""}
                         </th>
                       ))}
+                      <th scope="col" className="r" data-testid="method-difference-head">
+                        Difference
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
@@ -341,7 +418,7 @@ export function Compare({ headerExtra }: { headerExtra?: ReactNode }) {
                         data-testid="method-row"
                         data-group-id={g.group_id}
                         data-baseline={g.baseline || undefined}
-                        style={seriesStyle(g.baseline ? undefined : slots[g.group_id])}
+                        style={seriesStyle(g.baseline ? undefined : groupSlots[g.group_id])}
                       >
                         <td>
                           <span className="compare-final-name" title={g.group_id}>
@@ -371,9 +448,15 @@ export function Compare({ headerExtra }: { headerExtra?: ReactNode }) {
                                   [{formatShare(s.q1)}, {formatShare(s.q3)}]
                                 </span>
                               )}
+                              {m.id === data.metric && g.run_ids.length > 1 && (
+                                <span className="mc-iqr mc-ci" data-testid="method-ci">
+                                  {formatInterval(g.ci[m.id].low, g.ci[m.id].high)}
+                                </span>
+                              )}
                             </td>
                           );
                         })}
+                        <DifferenceCell data={data} groupId={g.group_id} />
                       </tr>
                     ))}
                   </tbody>
@@ -386,7 +469,7 @@ export function Compare({ headerExtra }: { headerExtra?: ReactNode }) {
                 </p>
               )}
 
-              <BudgetTableView data={data} groups={[...learners, ...baselines]} slots={slots} />
+              <BudgetTableView data={data} groups={[...learners, ...baselines]} slots={groupSlots} />
 
               <MethodChart
                 testId="method-chart"
@@ -403,7 +486,7 @@ export function Compare({ headerExtra }: { headerExtra?: ReactNode }) {
                 footer={
                   <div className="toy-legend" data-testid="method-legend">
                     {learners.map((g) => (
-                      <span key={g.group_id} className="toy-legend-item" style={seriesStyle(slots[g.group_id])}>
+                      <span key={g.group_id} className="toy-legend-item" style={seriesStyle(groupSlots[g.group_id])}>
                         <span className="cmp-swatch" />
                         {methodLabel(g.method)} · {groupName(g)} ({g.run_ids.length} seed{g.run_ids.length === 1 ? "" : "s"}, final{" "}
                         {formatBudget(Math.min(...g.final_budget))}
@@ -421,7 +504,7 @@ export function Compare({ headerExtra }: { headerExtra?: ReactNode }) {
               {notes.length > 0 && (
                 <ul className="mc-notes" data-testid="method-curve-notes">
                   {notes.map(({ g, note }) => (
-                    <li key={g.group_id} style={seriesStyle(slots[g.group_id])} data-group-id={g.group_id}>
+                    <li key={g.group_id} style={seriesStyle(groupSlots[g.group_id])} data-group-id={g.group_id}>
                       <span className="cmp-swatch" /> {note}
                     </li>
                   ))}
@@ -447,7 +530,7 @@ export function Compare({ headerExtra }: { headerExtra?: ReactNode }) {
                         yLog={p.objective === "loss"}
                         series={p.groups.map((b) => ({
                           id: b.group_id,
-                          slot: slots[b.group_id] ?? 0,
+                          slot: groupSlots[b.group_id] ?? 0,
                           label: shortName(b.group_id),
                           x: b.unit,
                           median: b.median,
@@ -464,6 +547,28 @@ export function Compare({ headerExtra }: { headerExtra?: ReactNode }) {
         </section>
       </div>
     </section>
+  );
+}
+
+/**
+ * A group's difference from the reference group in the asked exam number, median minus median
+ * with its 95 % bootstrap interval (limitation L8.3); "clear" when the interval excludes 0.
+ */
+function DifferenceCell({ data, groupId }: { data: MethodCompareResponse; groupId: string }) {
+  if (data.reference === groupId) {
+    return (
+      <td className="r mc-none" data-testid="method-difference" data-reference="true">
+        reference
+      </td>
+    );
+  }
+  const d = differenceOf(data, groupId);
+  if (!d) return <td className="r mc-none" data-testid="method-difference" />;
+  return (
+    <td className="r num" data-testid="method-difference" data-clear={d.clear || undefined}>
+      {formatDifference(d)}
+      <span className="mc-iqr">{d.clear ? "clear" : "not clear"}</span>
+    </td>
   );
 }
 

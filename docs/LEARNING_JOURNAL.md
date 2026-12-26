@@ -4425,3 +4425,22 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   the clone steering the opposite way from the expert in a 13 m bend it had never seen.
 - Open question: is the teacher's edge DAgger's labels or its wide collection starts? S5e's
   rescue lessons came close on one band; S7b did not separate the two.
+
+### 2026-12-26 — Limitation L8.3 — Compare methods by study, with uncertainty ranges
+- Concept: *an interval says how far a median could move with other seeds.* The bootstrap treats
+  the seeds we have as the whole world, draws as many from them again with replacement 10,000
+  times, and reports where the middle 95 % of the medians fall. A difference whose interval leaves
+  out 0 would very likely survive other seeds.
+- Key equation(s) in words: an arm's difference from the reference is median(arm) − median(reference)
+  over their seeds, each side drawn on its own (unpaired). On S7's runs at the training rule the
+  app gives imitation − GA = +0.273, interval [−0.060, 0.633], and GA − random search = +0.071,
+  [−0.020, 0.166]: to the last digit S7's G1 and G4, so both "not clear".
+- What we observed: "Tick a study…" replaces 40 or 80 ticks with one choice and groups the runs by
+  arm. The bootstrap depends on the order of its values, so the app first puts each group's runs
+  in seed order; with the runs fed in reverse it still gives the study's numbers.
+- Surprise or difficulty: the first idea, sorting the values, would also have made the intervals
+  independent of the order, but would have given numbers different from the study scripts', which
+  list seeds in order. Ordering by seed keeps both properties.
+- Open question: studies whose arms share seeds and start networks (S13, S2e) report paired
+  intervals, narrower than the app's unpaired ones; the app cannot know which pairing a study
+  meant without a field in the run's metadata.

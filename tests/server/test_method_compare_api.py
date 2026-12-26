@@ -278,3 +278,45 @@ def test_the_equal_schedule(runs):
     assert equal.groups[0].chances == [len([x for x in u if x >= 1]) for u in units]
     bad = runs["client"].post("/api/compare", json={"run_ids": ids(runs["ga"]), "schedule": "x"})
     assert bad.status_code == 422
+
+
+def test_a_study_grouped_by_arm_with_intervals(runs, tmp_path):
+    """Limitation L8.3 (ADR-130, api v1.46): the run list names each run's study; group_by "arm"
+    joins a study's runs of one arm even from two sweeps; every median has its interval, every
+    group but the reference its difference; an unknown reference answers 400."""
+    import shutil
+
+    from neurodrive.core.rng import make_rng
+    from neurodrive.experiment.stats import bootstrap_median_ci
+    from neurodrive.server.schemas import RunListResponse
+
+    copy = tmp_path / "runs"
+    ga = [shutil.copytree(s.path, copy / s.path.name) for s in runs["ga"]]
+    neuron = shutil.copytree(runs["neuron"].path, copy / runs["neuron"].path.name)
+    for k, path in enumerate(ga):  # two sweeps of one study arm
+        meta = json.loads((path / "meta.json").read_text(encoding="utf-8"))
+        meta.update(study="SX", sweep=f"sweep-{k}", tag=f"sx-ga-s{k}")
+        (path / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
+    client = TestClient(create_app(runs_dir=copy, datasets_dir=copy / "none"))
+    listing = RunListResponse.model_validate(client.get("/api/runs").json())
+    studies = {r.run_id: r.study for r in listing.runs}
+    assert [studies[p.name] for p in ga] == ["SX", "SX"] and studies[neuron.name] is None
+    names = [p.name for p in ga]
+    by_sweep = client.post("/api/compare", json={"run_ids": [*names, neuron.name]}).json()
+    assert [g["group_id"] for g in by_sweep["groups"]] == ["sweep-0", "sweep-1", neuron.name]
+    answer = client.post("/api/compare", json={"run_ids": [*names, neuron.name], "group_by": "arm"})
+    assert answer.status_code == 200, answer.text
+    result = MethodCompareResponse.model_validate(answer.json())
+    assert result.group_by == "arm" and result.reference == "SX/ga/sx-ga"
+    group, baseline = result.groups
+    assert group.group_id == "SX/ga/sx-ga" and group.study == "SX" and group.run_ids == names
+    want = bootstrap_median_ci(group.seed_values, make_rng(2026))
+    assert group.ci.heldout_progress.low == pytest.approx(want.low, rel=1e-5)
+    assert group.ci.heldout_progress.high == pytest.approx(want.high, rel=1e-5)
+    (d,) = result.differences
+    assert d.group_id == baseline.group_id
+    assert d.estimate == pytest.approx(
+        baseline.table.heldout_progress.median - group.table.heldout_progress.median, abs=1e-5
+    )
+    bad = client.post("/api/compare", json={"run_ids": names, "reference": "nope"})
+    assert bad.status_code == 400 and "reference group" in bad.json()["detail"]

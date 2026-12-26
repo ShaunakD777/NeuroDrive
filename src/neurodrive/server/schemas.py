@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-API_VERSION = "v1.45"
+API_VERSION = "v1.46"
 
 
 class WireModel(BaseModel):
@@ -818,7 +818,9 @@ class RunSummary(WireModel):
     ``run_id`` is the folder name (``<YYYYMMDD-HHMMSS>-<method>-<tag>``), ``status`` one of
     running, completed, diverged, failed. ``checkpoints`` is how many checkpoints it holds and
     ``last_unit`` the latest one (null when there are none). ``sweep`` is the sweep id of a run
-    made by ``nd sweep`` (null otherwise).
+    made by ``nd sweep`` (null otherwise). Since api v1.46 (limitation L8.3, ADR-130) ``study`` is
+    the study it belongs to (``meta.json``'s ``study``, set by ``--study`` or a study script),
+    null when none.
     """
 
     run_id: str
@@ -830,6 +832,7 @@ class RunSummary(WireModel):
     checkpoints: int
     last_unit: int | None
     sweep: str | None = None
+    study: str | None = None
 
 
 class RunListResponse(WireModel):
@@ -1202,6 +1205,8 @@ BudgetCurrency = Literal["env_steps", "demo_frames", "teacher_queries", "wall_cl
 CheckpointSelection = Literal["last", "training", "validation"]
 # limitation L8.2, ADR-129, api v1.45: which checkpoints a rule may pick from
 CheckpointSchedule = Literal["all", "equal"]
+# limitation L8.3, ADR-130, api v1.46: groups are sweeps, or a study's arms
+CompareGrouping = Literal["sweep", "arm"]
 
 
 class MethodCompareRequest(WireModel):
@@ -1212,7 +1217,10 @@ class MethodCompareRequest(WireModel):
     lacks them answers 400 naming the command). Since api v1.45 (limitation L8.2, ADR-129)
     ``schedule`` says which checkpoints the rule picks from: ``all`` examined ones, or the
     ``equal`` schedule's 10 per run (``experiment/compare.py``), the same number for every
-    method."""
+    method. Since api v1.46 (limitation L8.3, ADR-130) ``group_by`` ``arm`` groups the runs of
+    a study by arm (``<study>/<method>/<tag without -s<seed>>``; other runs keep their sweep),
+    and ``reference`` names the group every difference is measured from (default: the first
+    learning group; an unknown one answers 400)."""
 
     model_config = ConfigDict(json_schema_serialization_defaults_required=True, extra="forbid")
 
@@ -1221,6 +1229,8 @@ class MethodCompareRequest(WireModel):
     budget: BudgetCurrency = "env_steps"
     selection: CheckpointSelection = "last"
     schedule: CheckpointSchedule = "all"
+    group_by: CompareGrouping = "sweep"
+    reference: str | None = None
 
 
 class ExamStat(WireModel):
@@ -1229,6 +1239,34 @@ class ExamStat(WireModel):
     median: float
     q1: float
     q3: float
+
+
+class ExamInterval(WireModel):
+    """A 95 % bootstrap interval [low, high] (limitation L8.3)."""
+
+    low: float
+    high: float
+
+
+class ExamIntervals(WireModel):
+    """The 95 % bootstrap interval of each exam number's median across a group's seeds."""
+
+    training_completion: ExamInterval
+    training_progress: ExamInterval
+    heldout_completion: ExamInterval
+    heldout_progress: ExamInterval
+    heldout_crash: ExamInterval
+
+
+class GroupDifference(WireModel):
+    """median(group) - median(reference) of the asked exam number, with its unpaired 95 %
+    bootstrap interval; ``clear`` when the interval excludes 0 (limitation L8.3)."""
+
+    group_id: str
+    estimate: float
+    low: float
+    high: float
+    clear: bool
 
 
 class ExamTable(WireModel):
@@ -1293,6 +1331,10 @@ class MethodCompareGroup(WireModel):
     budget: BudgetTable
     # api v1.45 (limitation L8.2): how many checkpoints each run's rule picked from
     chances: list[int]
+    # api v1.46 (limitation L8.3): the study all its runs share (else null), and each median's
+    # 95 % bootstrap interval across the seeds
+    study: str | None
+    ci: ExamIntervals
 
 
 class NativeGroup(WireModel):
@@ -1331,6 +1373,9 @@ class MethodCompareResponse(WireModel):
     budget: BudgetCurrency
     selection: CheckpointSelection
     schedule: CheckpointSchedule  # api v1.45
+    group_by: CompareGrouping  # api v1.46
+    reference: str | None  # the group the differences are measured from (null: no learner)
+    differences: list[GroupDifference]  # every other group, in group order
     exam_version: int
     groups: list[MethodCompareGroup]
     panels: list[NativePanel]

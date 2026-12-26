@@ -16,11 +16,13 @@ from neurodrive.experiment.compare import (
     EXAM_METRICS,
     Checkpoint,
     RunSeries,
+    arm_of,
     budget_table,
     candidates,
     card_numbers,
     compare_series,
     equal_schedule,
+    median_interval,
     native_bands,
     run_series,
     select_checkpoint,
@@ -28,7 +30,7 @@ from neurodrive.experiment.compare import (
     step_hold,
     step_hold_curve,
 )
-from neurodrive.experiment.stats import curve_bands, summarise
+from neurodrive.experiment.stats import bootstrap_median_difference, curve_bands, summarise
 from neurodrive.experiment.store import RunStore
 
 T0 = datetime(2026, 12, 7, 10, 0, 0, tzinfo=UTC)
@@ -697,3 +699,84 @@ def test_a_mixed_comparison_gives_every_method_the_same_chances():
     assert [g.units for g in equal.groups] == [[300], [10], [66], [5]]
     with pytest.raises(ValueError, match="unknown schedule"):
         compare_series(runs, "heldout_progress", "unit", "validation", "most")
+
+
+# ── groups by study arm and intervals (limitation L8.3, ADR-130) ────────────────────────────
+
+
+def study_run(name: str, method: str, tag: str, study: str | None, value: float, sweep: str):
+    """A run with one examined checkpoint (unit 1) whose held-out progress is ``value``."""
+    checkpoints = (Checkpoint(1, dict.fromkeys(BUDGETS, 1.0), exam(heldout_progress=value)),)
+    return RunSeries(name, method, sweep, 0, 1, checkpoints, None, study=study, tag=tag)
+
+
+def test_a_runs_arm_is_its_tag_without_the_seed():
+    assert arm_of("s7b-ga-s50") == "s7b-ga"
+    assert arm_of("baseline-s3") == "baseline"
+    assert arm_of("default") == "default"
+    assert arm_of("tight-s") == "tight-s"  # no digits: not a seed
+    assert arm_of("s5i2-smooth-s0") == "s5i2-smooth"
+
+
+def test_grouping_by_arm_joins_a_studys_sweeps_and_keeps_other_runs_apart():
+    runs = [
+        study_run("a1", "ga", "s7b-ga-s50", "S7b", 0.7, "sweep-1"),
+        study_run("a2", "ga", "s7b-ga-s51", "S7b", 0.8, "sweep-2"),  # resumed in another sweep
+        study_run("b1", "imitation", "s7b-imitation-s50", "S7b", 0.9, "sweep-3"),
+        study_run("c1", "ga", "other-s0", None, 0.5, "sweep-4"),
+    ]
+    by_sweep = compare_series(runs, "heldout_progress", "unit", "last")
+    assert [g.group_id for g in by_sweep.groups] == ["sweep-1", "sweep-2", "sweep-3", "sweep-4"]
+    by_arm = compare_series(runs, "heldout_progress", "unit", "last", group_by="arm")
+    assert by_arm.group_by == "arm"
+    assert [g.group_id for g in by_arm.groups] == [
+        "S7b/ga/s7b-ga",
+        "S7b/imitation/s7b-imitation",
+        "sweep-4",
+    ]
+    assert [g.run_ids for g in by_arm.groups][0] == ["a1", "a2"]
+    assert [g.study for g in by_arm.groups] == ["S7b", "S7b", None]
+    with pytest.raises(ValueError, match="unknown grouping"):
+        compare_series(runs, "heldout_progress", "unit", "last", group_by="tag")
+
+
+def test_every_median_has_its_interval_and_every_group_its_difference():
+    a = [
+        study_run(f"a{k}", "imitation", f"x-s{k}", "S", v, "A")
+        for k, v in enumerate([0.7, 0.8, 0.9])
+    ]
+    b = [study_run(f"b{k}", "ga", f"y-s{k}", "S", v, "B") for k, v in enumerate([0.6, 0.7, 0.8])]
+    result = compare_series([*a, *b], "heldout_progress", "unit", "last")
+    first, second = result.groups
+    low, high = first.ci["heldout_progress"]
+    assert low <= 0.8 <= high and 0.7 <= low and high <= 0.9
+    assert first.ci == {k: median_interval([0.0] * 3) for k in EXAM_METRICS} | {
+        "heldout_progress": median_interval([0.7, 0.8, 0.9])
+    }
+    assert result.reference == "A"  # the first learning group
+    (d,) = result.differences
+    assert d.group_id == "B" and d.estimate == pytest.approx(-0.1)
+    want = bootstrap_median_difference([0.6, 0.7, 0.8], [0.7, 0.8, 0.9], make_rng(2026))
+    assert (d.low, d.high) == (want.low, want.high) and d.clear == (not want.contains_zero)
+    other = compare_series([*a, *b], "heldout_progress", "unit", "last", reference="B")
+    assert other.reference == "B" and other.differences[0].estimate == pytest.approx(0.1)
+    with pytest.raises(ValueError, match="reference group"):
+        compare_series([*a, *b], "heldout_progress", "unit", "last", reference="C")
+
+
+def test_intervals_do_not_depend_on_the_order_of_the_runs():
+    a = [
+        study_run(f"a{k}", "imitation", f"x-s{k}", "S", v, "A")
+        for k, v in enumerate([0.9, 0.3, 0.7, 0.5])
+    ]
+    b = [study_run(f"b{k}", "ga", f"y-s{k}", "S", v, "B") for k, v in enumerate([0.2, 0.8, 0.4])]
+    one = compare_series([*a, *b], "heldout_progress", "unit", "last")
+    two = compare_series([*a[::-1], *b[::-1]], "heldout_progress", "unit", "last")
+    assert one.groups[0].ci == two.groups[0].ci and one.differences == two.differences
+
+
+def test_far_apart_groups_differ_clearly():
+    a = [study_run(f"a{k}", "imitation", f"x-s{k}", "S", 0.9 + 0.01 * k, "A") for k in range(10)]
+    b = [study_run(f"b{k}", "ga", f"y-s{k}", "S", 0.2 + 0.01 * k, "B") for k in range(10)]
+    (d,) = compare_series([*a, *b], "heldout_progress", "unit", "last").differences
+    assert d.clear and d.high < 0

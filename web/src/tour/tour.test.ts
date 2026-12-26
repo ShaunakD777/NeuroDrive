@@ -16,6 +16,7 @@ const RUN: RunSummary = {
   started_at: "",
   ended_at: null,
   sweep: null,
+  study: null,
 };
 
 /** The fields of a scenario message the tour compares; the rest does not matter here. */

@@ -154,6 +154,8 @@ def create_app(
                 request.budget,
                 request.selection,
                 request.schedule,
+                request.group_by,
+                request.reference,
             )
         except KeyError as error:
             raise missing(f"run {error.args[0]!r}") from None

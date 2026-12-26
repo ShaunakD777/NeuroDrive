@@ -162,4 +162,4 @@ def test_the_ancestry_memory_does_not_grow_with_the_run(runs, tmp_path):
 
 
 def test_the_api_version():
-    assert API_VERSION == "v1.45"
+    assert API_VERSION == "v1.46"

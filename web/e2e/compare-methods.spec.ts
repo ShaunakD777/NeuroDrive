@@ -199,3 +199,40 @@ test("compare methods: the same chances for every method (limitation L8.2)", asy
   await expect(row.getByTestId("method-chances")).toHaveText(`${equal.groups[0].chances[0]} chances`);
   await expect(row.getByTestId("method-units")).toHaveText(String(equal.groups[0].units[0]));
 });
+
+test("compare methods: a study by arm, with intervals and differences (limitation L8.3)", async ({ page }) => {
+  // global-setup.ts makes study E2E: two random-search arms (e2estudya, e2estudyb), seeds 0-1.
+  await openMethods(page);
+  const answer = page.waitForResponse(
+    (r) => r.url().endsWith("/api/compare") && r.request().postDataJSON()?.group_by === "arm",
+  );
+  await page.getByTestId("method-study").selectOption("E2E");
+  const data = await (await answer).json();
+  expect(data.group_by).toBe("arm");
+  const ids = data.groups.map((g: { group_id: string }) => g.group_id).sort();
+  expect(ids).toEqual(["E2E/random_search/e2estudya", "E2E/random_search/e2estudyb"]);
+  await expect(page.getByTestId("method-group-arm")).toHaveAttribute("aria-pressed", "true");
+
+  const rows = page.locator('[data-testid="method-row"]');
+  await expect(rows).toHaveCount(2); // the study's runs replace the ticked baselines
+  for (const g of data.groups) {
+    const row = page.locator(`[data-testid="method-row"][data-group-id="${g.group_id}"]`);
+    const ci = g.ci[data.metric];
+    await expect(row.getByTestId("method-ci")).toHaveText(`95 % [${formatShare(ci.low)}, ${formatShare(ci.high)}]`);
+  }
+  const reference = page.locator(`[data-testid="method-row"][data-group-id="${data.reference}"]`);
+  await expect(reference.getByTestId("method-difference")).toHaveAttribute("data-reference", "true");
+  const [d] = data.differences;
+  const other = page.locator(`[data-testid="method-row"][data-group-id="${d.group_id}"]`);
+  await expect(other.getByTestId("method-difference")).toContainText(d.clear ? "clear" : "not clear");
+
+  // Choosing the other arm as the reference flips the sign of the difference.
+  const flipped = page.waitForResponse(
+    (r) => r.url().endsWith("/api/compare") && r.request().postDataJSON()?.reference === d.group_id,
+  );
+  await page.getByTestId("method-difference-reference").selectOption(d.group_id);
+  const again = await (await flipped).json();
+  expect(again.reference).toBe(d.group_id);
+  expect(again.differences[0].estimate).toBeCloseTo(-d.estimate, 12);
+  await expect(other.getByTestId("method-difference")).toHaveAttribute("data-reference", "true");
+});
