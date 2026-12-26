@@ -10,8 +10,7 @@ each new run with S9's stored run of the same seed, its **twin**.
 | 1 | L10.1a | the noise shrinks toward the end of training (`policy.shrink`, ADR-133) | `default` |
 | 2 | L10.6 | the noise goes in before the network's tanh, so no action is clipped (`policy.squash`, ADR-135) | `default` |
 | 3 | L10.2 | the crash fine grows from 0 to 5 over the first 30 % of the budget (`reward.crash_growth`, ADR-136) | `default` and `no_crash_penalty` |
-
-Part 4 (L10.4) is added by its task, with its predictions written before its runs.
+| 4 | L10.4 | a bonus for finishing sooner (`reward.finish_bonus`, ADR-137), with γ 0.999 | `gamma_0999` |
 
 ## Part 1 — Does shrinking the noise make the exam's driver the practised one? (L10.1a)
 
@@ -342,3 +341,77 @@ checks and the noisy drives.
 then `uv run --with matplotlib python scripts/study_s9b.py --part part3 --figures` (twice: the
 results file must be the same bytes both times). `--part part3 --dry-check` first trains 3
 updates of seed 10 and checks update 1 against both twins.
+
+## Part 4 — Does a bonus for finishing sooner make PPO faster, and does it find a racing line? (L10.4)
+
+> **Status:** predictions written 2026-12-26, before any part 4 run. Results follow below them.
+
+### Why
+
+Reward v1 pays 0.1 per metre along the **centreline**. It pays for distance, not for time: a car
+that hugs the inside of the loop is paid as much as one that drives a racing line. In S9 no run
+drove a racing line (wide at entry, inside at the apex, wide at exit). The runs cut the inside
+instead.
+
+A reward for time could change that, but PPO only sees rewards a few seconds ahead. The discount
+γ = 0.99 halves a reward's weight every 69 steps (2.3 s). Seen 30 s (900 steps) before the
+finish, a reward is worth 0.99⁹⁰⁰ = 0.0001 of itself: nothing. With γ = 0.999 it is worth
+0.999⁹⁰⁰ = 0.41.
+
+- *The bonus.* A car that finishes its 2 laps at t seconds gets B·(1 − t/T) in its finishing step,
+  with T = 92 s, the time limit, and B = β·k·2L = 1 · 0.1 · 1,462 = 146.2, as large as the whole
+  drive's progress reward.
+- *Example.* Finishing at 60 s pays 146.2 · (1 − 60/92) = 50.9; at 58 s it pays 54.0. Two
+  seconds sooner earn 3.2 more. Seen 30 s earlier with γ 0.999 that is 3.2 · 0.41 = 1.3, about
+  as much as 13 m of progress.
+
+**Why the answer may still be "no racing line".** PPO's best training laps in S9 (28.3 s) and
+S10 (28.0 s) are already about as fast as the full-power racing expert's: 56.3 s for two laps
+from rest ([S5d](S5d.md)). For the GA, S6b part 2 found that closing the inside shortcut changed
+neither its line nor its speed. So on this loop the inside line may simply be fast.
+
+### Design
+
+- **The arm.** `finish_bonus`: S9's `gamma_0999` config (configs/ppo.yaml with γ 0.999) with only
+  `reward.finish_bonus: 1.0`; tag `s9b-finish_bonus-s<seed>`, seeds 10–19, 10 M environment steps
+  on `train_loop_01`. The script checks that each config differs from its twin's stored
+  `config.yaml` only in that key and the tag.
+- **The twin** is S9's `gamma_0999` run of the same seed. It has the same γ, so the bonus is the
+  only change.
+- **An exact check.** The two rewards differ only in a step in which a car finishes. So every
+  update before the twin's first update with a finished practice drive must equal the twin's, bit
+  for bit: metrics lines, checkpoints, critics, exam cards and episode lines (part 1's check, cut
+  at that update instead of at the shrink).
+- **The lap and the line**, both S9's own measures of the noisy driver at the last checkpoint: the
+  lap time L on the training loop (5 repeats of the exam's 50 starts, 92 s when no drive
+  finishes), and the line through the bends: e_in, the offset toward the inside at the apex, and
+  e_wide and e_exit at entry and exit. The expert's e_in is S9's stored 0.631 m.
+- **Statistics.** As in S9: 10 paired differences, their median and a bootstrap 95 % interval
+  (10,000 resamples, seed 2026). The lap is compared over the seeds where both drivers finish, as
+  in S9's post hoc lap comparison.
+- **Held-out tracks** are used only to report P. Nothing is chosen or tuned on them.
+
+### Predictions (written before any run)
+
+| ID | Prediction | Holds when |
+|---|---|---|
+| R3 | The noisy driver laps faster than its twin | paired L, finish_bonus − twin, over the seeds where both finish: interval below 0 (S9: γ 0.999 lapped 1.56 s slower than the default) |
+| R4 | Still no finishing run drives a racing line | no finishing run's noisy driver is wide at entry (e_wide > 0), deeper inside than the expert at the apex (e_in > 0.631 m) and wide at exit (e_exit > 0) |
+| R5 | It cuts the apex deeper than its twin | paired e_in, finish_bonus − twin: interval above 0 |
+
+**Described, no prediction:** the exam's and the noisy driver's T, P and L; P at the rule's
+checkpoint; E_fin and E_lap on log10; the mean distance from the centreline; which side each run
+keeps to; each run's first finished practice drive.
+
+**The failure to replay (chosen before the runs):** the seed whose `finish_bonus` run has the
+lowest exam T at the last checkpoint (ties: the lowest training progress, then the lowest seed).
+Its first failed exam drive on the training loop is described, beside the twin's mean driver and
+the noisy driver from the same start (part 1's rule).
+
+**Estimated time.** About 50–60 min of training with 10 runs at once, plus about 10 min for the
+checks and the noisy drives.
+
+**Command.** `uv run python scripts/study_s9b.py --part part4 --train --only-train --workers 10`,
+then `uv run --with matplotlib python scripts/study_s9b.py --part part4 --figures` (twice: the
+results file must be the same bytes both times). `--part part4 --dry-check` first trains 3
+updates of seed 10 and compares them with its twin.

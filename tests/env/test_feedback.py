@@ -319,3 +319,56 @@ def test_feedback_is_deterministic(loop):
     world = World(loop)
     world.reset()
     assert isinstance(step_with_feedback(world, 0.0, 0.0), StepFeedback)
+
+
+# ── the finishing bonus (limitation L10.4, ADR-137) ─────────────────────────────────────────
+
+
+def _finishing_world(t: float, finished: bool = True) -> SimpleNamespace:
+    """One car on train_loop_01's numbers (2 laps of 731 m, T = 92 s) ending in this step."""
+    return SimpleNamespace(
+        n=1,
+        running=np.array([False]),
+        status=np.array([Status.FINISHED if finished else Status.CRASHED]),
+        last_ds=np.array([0.0]),
+        time=t,
+        config=SimpleNamespace(target_laps=2, time_limit=92.0),
+        track=SimpleNamespace(length=731.0),
+    )
+
+
+def test_the_finish_bonus_on_the_briefs_worked_example():
+    # B = 0.1 * 2 * 731 = 146.2; at 60 s: 146.2 * (1 - 60/92) = 50.9; at 58 s: 54.0
+    bonus = RewardParams(finish_bonus=1.0)
+    at = {t: step_feedback(_finishing_world(t), [True], bonus).reward[0] for t in (60.0, 58.0)}
+    assert at[60.0] == pytest.approx(146.2 * (1 - 60 / 92), abs=1e-12)
+    assert round(at[60.0], 1) == 50.9 and round(at[58.0], 1) == 54.0
+    assert round(at[58.0] - at[60.0], 1) == 3.2
+    # a crash gets no bonus, only the fine; beta 0 is reward v1
+    assert step_feedback(_finishing_world(60.0, False), [True], bonus).reward[0] == -5.0
+    assert step_feedback(_finishing_world(60.0), [True]).reward[0] == 0.0
+
+
+def test_the_bonus_is_paid_once_in_the_finishing_step_of_a_real_drive(loop):
+    """The expert's exam drives with beta 0 and 0.5: the same drives, and the rewards differ only
+    in each car's finishing step, by beta * k * n * L * (1 - t / T)."""
+    runs = {}
+    for beta in (0.0, 0.5):
+        world = World(loop, WorldConfig.for_track(loop))
+        s0, lateral = exam_starts(loop.length)
+        world.reset(s0=s0[:3], lateral=lateral[:3])
+        expert = ScriptedExpert(world)
+        params = RewardParams(finish_bonus=beta)
+        rewards = []
+        while not world.done:
+            steer, throttle = expert.label().T
+            rewards.append(step_with_feedback(world, steer, throttle, params).reward)
+        assert (world.status == Status.FINISHED).all()
+        runs[beta] = np.array(rewards)
+    gap = runs[0.5] - runs[0.0]
+    paid = np.argwhere(gap != 0)
+    assert sorted(car for _, car in paid) == [0, 1, 2]  # once per car
+    for step, car in paid:
+        t = (step + 1) / 30.0
+        expected = 0.5 * 0.1 * 2 * loop.length * (1 - t / 92.0)
+        assert gap[step, car] == pytest.approx(expected, rel=1e-12)

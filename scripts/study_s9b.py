@@ -14,8 +14,8 @@ Run from the repository root:
     uv run --with matplotlib python scripts/study_s9b.py --figures    # also draw the figures
     uv run --with matplotlib python scripts/study_s9b.py --only-figures   # redraw from the JSON
 
-Part 2 (limitation L10.6) and part 3 (limitation L10.2) the same way with ``--part part2`` or
-``--part part3`` on every line.
+Parts 2, 3 and 4 (limitations L10.6, L10.2 and L10.4) the same way with ``--part part2``,
+``--part part3`` or ``--part part4`` on every line.
 
 Design and predictions: the L10.1a and L10.6 Briefs and docs/studies/S9b.md, each part's written
 and committed with this script before any run of that part.
@@ -53,6 +53,14 @@ update drives with fine 0, so that update must equal the ``no_crash_penalty`` ru
 every number (checked), and its practice drives the ``default`` run's. Per run: E_fin, the
 updates in which every car stood still (S9's ``standing_still``), the exam and the noisy driver at
 the last and the rule's checkpoint (S9's own drives, as part 1). Numbers under ``part3``.
+
+Part 4 (limitation L10.4, ADR-137) has one arm, ``finish_bonus``: S9's ``gamma_0999`` config
+(gamma 0.999, so a reward 30 s ahead still counts) with ``reward.finish_bonus: 1.0``: a car that
+finishes at t s gets 146.2 * (1 - t / 92) in its finishing step on ``train_loop_01``. Tag
+``s9b-finish_bonus-s<seed>``, seeds 10-19, paired with S9's ``gamma_0999`` run of the same seed.
+Until a practice drive first finishes the rewards are the same, so every update before the twin's
+first finish must equal the twin's, bit for bit (checked). Per run: the noisy driver's lap time,
+its line through the bends (S9's measures), the exam's numbers. Numbers under ``part4``.
 """
 
 import os
@@ -109,6 +117,7 @@ PARTS: dict[str, dict[str, dict[str, Any]]] = {
     "part1": {"shrink": {"changes": {"policy.shrink": SHRINK}, "twin": "default"}},
     "part2": {"squash": {"changes": {"policy.squash": True}, "twin": "default"}},
     "part3": {"grow_crash": {"changes": {"reward.crash_growth": 0.3}, "twin": "default"}},
+    "part4": {"finish_bonus": {"changes": {"reward.finish_bonus": 1.0}, "twin": "gamma_0999"}},
 }
 NO_FINE = "no_crash_penalty"  # part 3's second S9 arm
 W6_SEED, W6_UNIT = 12, 12  # S9's worked example: every car of the default run stood still
@@ -162,6 +171,20 @@ PREDICTIONS = {
         "(ties: the lowest training progress, then the lowest seed): its first failed exam drive "
         "on the training loop, beside the default twin's mean driver and the noisy driver from "
         "the same start (part 1's rule).",
+    },
+    "part4": {
+        "R3": "The noisy driver's lap at the last checkpoint is faster than the twin's: paired "
+        "L, finish_bonus - twin, over the seeds where both finish, interval below 0 (S9: gamma "
+        "0.999 lapped 1.56 s slower than the default).",
+        "R4": "Still no finishing run drives a racing line (wide at entry, deeper inside than the "
+        "expert at the apex, wide at exit; S9's definition), because on this loop the inside line "
+        "is about as fast as the full-power expert.",
+        "R5": "The noisy driver cuts the apex deeper than the twin: paired e_in at the last "
+        "checkpoint, finish_bonus - twin, interval above 0.",
+        "failure": "The seed whose finish_bonus run has the lowest exam T at the last checkpoint "
+        "(ties: the lowest training progress, then the lowest seed): its first failed exam drive "
+        "on the training loop, beside the twin's mean driver and the noisy driver from the same "
+        "start (part 1's rule).",
     },
 }
 
@@ -337,6 +360,9 @@ def dry_check(runs_dir: Path, part: str = "part1", updates: int = 3) -> None:
     if part == "part3":
         dry_check_grow(runs_dir, updates)
         return
+    if part == "part4":
+        dry_check_bonus(runs_dir, updates)
+        return
     seed = SEEDS[0]
     twin = RunStore.open(twins(runs_dir, "shrink")[seed]).read_metrics()[:updates]
     learner = learner_from_config(resolved(study_config("shrink", seed)))
@@ -410,13 +436,17 @@ def shrink_start_unit(metrics: list[dict[str, Any]], budget: int, start: float) 
     return k
 
 
-def twin_check(path: Path, twin: Path, budget: int, start: float) -> dict[str, Any]:
-    """Every file of updates 1..K (K from :func:`shrink_start_unit`) of the run against its twin:
+def twin_check(
+    path: Path, twin: Path, budget: int, start: float, k: int | None = None
+) -> dict[str, Any]:
+    """Every file of updates 1..K (K from :func:`shrink_start_unit`, or ``k``) of the run against
+    its twin:
     metrics lines (clock fields and ``std_range`` left out), checkpoints and critic arrays
     byte for byte, exam cards (the run's own id left out), episode lines."""
     mine, other = RunStore.open(path), RunStore.open(twin)
     metrics = mine.read_metrics()
-    k = shrink_start_unit(metrics, budget, start)
+    if k is None:
+        k = shrink_start_unit(metrics, budget, start)
     drop = TIMING_KEYS | {"std_range"}
     differences: list[str] = []
     a = [{x: v for x, v in m.items() if x not in drop} for m in metrics if m["unit"] <= k]
@@ -462,7 +492,7 @@ def twin_check(path: Path, twin: Path, budget: int, start: float) -> dict[str, A
     return {
         "twin": twin.name,
         "last_equal_unit": k,
-        "E_at_last_equal_unit": next(m["env_steps_total"] for m in metrics if m["unit"] == k),
+        "E_at_last_equal_unit": next((m["env_steps_total"] for m in metrics if m["unit"] == k), 0),
         "first_shrunk_range": after[0].get("std_range") if after else None,
         "compared": counted,
         "same": not differences,
@@ -1260,6 +1290,212 @@ def draw_part3(made: dict[str, Any], out: Path) -> None:
     plt.close(fig)
 
 
+# ── part 4: a bonus for finishing sooner (L10.4) ────────────────────────────────────────────
+
+
+def last_unit_before_finish(metrics: list[dict[str, Any]]) -> int:
+    """K: the last update in which no practice drive finished (0 if update 1 had a finish)."""
+    k = 0
+    for line in metrics:
+        if line["finished_share"] > 0:
+            break
+        k = line["unit"]
+    return k
+
+
+def dry_check_bonus(runs_dir: Path, updates: int) -> None:
+    """Seed 10's finish_bonus learner: its first updates equal the gamma_0999 twin's (no car of
+    seed 10's twin finishes that early)."""
+    seed = SEEDS[0]
+    twin = RunStore.open(twins(runs_dir, "finish_bonus")[seed]).read_metrics()
+    k = last_unit_before_finish(twin)
+    learner = learner_from_config(resolved(study_config("finish_bonus", seed)))
+    for line in twin[: min(updates, k)]:
+        got = learner.train_unit().metrics
+        shared = {x: line[x] for x in got if x in line}
+        found = first_difference(shared, got)
+        if found is not None or set(got) - set(line):
+            raise SystemExit(f"update {line['unit']} differs from the twin: {found}")
+        print(f"update {line['unit']}: equal to the twin ({len(shared)} numbers)")
+    print(f"the twin's first finish is in update {k + 1}")
+
+
+def judge_part4(
+    rows: list[dict[str, Any]], twin_rows: list[dict[str, Any]], expert_e_in: float
+) -> dict[str, Any]:
+    """R3-R5, and the descriptive paired differences, finish_bonus - twin."""
+    s9 = script("study_s9")
+    mine, base = s9.measure(rows, "L_noisy"), s9.measure(twin_rows, "L_noisy")
+    both = [m < s9.NO_LAP_S and b < s9.NO_LAP_S for m, b in zip(mine, base, strict=True)]
+    lap = s9.paired(
+        [m if d else None for m, d in zip(mine, both, strict=True)],
+        [b if d else None for b, d in zip(base, both, strict=True)],
+    )
+    noisy = [r["last"]["noisy"] for r in rows if r["last"]["noisy"]["e_in"] is not None]
+    out_in_out = [
+        r["seed"]
+        for r in rows
+        if r["last"]["noisy"]["e_in"] is not None
+        and r["last"]["noisy"]["e_wide"] > 0
+        and r["last"]["noisy"]["e_exit"] > 0
+        and r["last"]["noisy"]["e_in"] > expert_e_in
+    ]
+    e_in = s9.paired(s9.measure(rows, "e_in"), s9.measure(twin_rows, "e_in"))
+    hypotheses = {
+        "R3": {
+            "compares": "paired noisy lap time L at the last checkpoint, finish_bonus - twin, "
+            "over the seeds where both finish (S9's rule)",
+            **lap,
+            "supported": lap["ci"] is not None and lap["ci"][1] < 0,
+        },
+        "R4": {
+            "compares": "finishing runs whose noisy driver drives wide, inside (deeper than the "
+            "expert), wide at the last checkpoint",
+            "finishing_seeds": len(noisy),
+            "out_in_out_seeds": out_in_out,
+            "expert_e_in": expert_e_in,
+            "supported": not out_in_out,
+        },
+        "R5": {
+            "compares": "paired e_in of the noisy driver at the last checkpoint: finish_bonus - "
+            "twin",
+            **e_in,
+            "supported": e_in["ci"] is not None and e_in["ci"][0] > 0,
+        },
+    }
+    names = (
+        "T_exam",
+        "T_noisy",
+        "P_exam",
+        "P_noisy",
+        "P_rule",
+        "L_noisy",
+        "log10_e_fin",
+        "log10_e_lap",
+        "off_centre",
+    )
+    descriptive = {
+        name: s9.paired(s9.measure(rows, name), s9.measure(twin_rows, name)) for name in names
+    }
+    descriptive["L_exam"] = s9.paired(
+        [r["last"]["L"] for r in rows], [r["last"]["L"] for r in twin_rows]
+    )
+    side = {
+        "left": sum(n["side"] > 1 for n in noisy),
+        "right": sum(n["side"] < -1 for n in noisy),
+    }
+    return {"hypotheses": hypotheses, "descriptive": descriptive, "sides": side}
+
+
+def analyse_part4(runs_dir: Path, workers: int) -> dict[str, Any]:
+    s7, s9 = script("study_s7"), script("study_s9")
+    arm = "finish_bonus"
+    paths, twin_paths = ours(runs_dir, arm), twins(runs_dir, arm)
+    configs = check_configs(runs_dir, (arm,))
+    checks = {}
+    for seed in SEEDS:
+        k = last_unit_before_finish(RunStore.open(twin_paths[seed]).read_metrics())
+        checks[seed] = twin_check(paths[seed], twin_paths[seed], 0, 0.0, k)
+    rows = [s9.run_record(paths[s]) for s in SEEDS]
+    s9.add_drives(runs_dir, {arm: rows}, workers)
+    twin_rows = twin_records(runs_dir, arm)
+    recheck = recheck_twin(runs_dir, next(r for r in twin_rows if r["seed"] == RECHECK_SEED))
+    stored = json.loads((ROOT / "docs" / "studies" / "S9_results.json").read_text("utf-8"))
+    expert_e_in = float(stored["expert_line"]["e_in"])
+    for r in rows:
+        metrics = RunStore.open(paths[r["seed"]]).read_metrics()
+        first = next((m for m in metrics if m["finished_share"] > 0), None)
+        r["first_finish"] = (
+            None
+            if first is None
+            else {
+                "unit": first["unit"],
+                "E": first["env_steps_total"],
+            }
+        )
+    hidden = ("series", "git_commit", "git_dirty", "exam_wall_clock_s")
+    judged = judge_part4(rows, twin_rows, expert_e_in)
+    commits = sorted({(r["git_commit"], r["git_dirty"]) for r in rows})
+    ids = sorted(r["run_id"] for r in rows)
+    return s7._finite(
+        {
+            "design": {
+                "arm": arm,
+                "changes": ARMS[arm]["changes"],
+                "twin": {"study": TWIN_STUDY, "arm": ARMS[arm]["twin"]},
+                "seeds": list(SEEDS),
+                "budget_env_steps": s9.BUDGET_STEPS,
+                "bonus": "beta k n L (1 - t / T) = 146.2 (1 - t / 92) on train_loop_01",
+                "noise": {"repeats": s9.NOISE_REPEATS, "starts": 50, "sigma": "the checkpoint's"},
+                "bootstrap": {"resamples": 10_000, "seed": s9.BOOTSTRAP_SEED},
+            },
+            "predictions": PREDICTIONS["part4"],
+            "checks": {
+                "configs": configs,
+                "twins_equal_before_the_first_finish": {str(s): c for s, c in checks.items()},
+                "all_twins_equal": all(c["same"] for c in checks.values()),
+                "twin_noisy_drives_again": recheck,
+                "database": database_check(runs_dir, ids, arm),
+            },
+            **judged,
+            "arms": {arm: s9.arm_summary(rows), "twin": twin_summary(ARMS[arm]["twin"])},
+            "per_seed": {
+                arm: [{k: v for k, v in r.items() if k not in hidden} for r in rows],
+            },
+            "failure": failure(runs_dir, rows, twin_rows),
+            "run_ids": ids,
+            "twin_run_ids": sorted(r["run_id"] for r in twin_rows),
+            "made_from": [{"git_commit": c and c[:7], "git_dirty": d} for c, d in commits],
+        }
+    )
+
+
+def print_part4(numbers: dict[str, Any]) -> None:
+    checks = numbers["checks"]
+    print(f"twins equal before the first finish: {checks['all_twins_equal']}")
+    print(f"twin's noisy drives again: {checks['twin_noisy_drives_again']}")
+    print(f"database: {checks['database']}")
+    for name, h in numbers["hypotheses"].items():
+        shown = {k: v for k, v in h.items() if k != "compares"}
+        print(f"{name}: {h['compares']}: {shown}")
+    for name, d in numbers["descriptive"].items():
+        print(f"  {name}: {d['estimate']} {d['ci']} ({d['pairs']} pairs)")
+    print(f"sides: {numbers['sides']}")
+    f = numbers["failure"]
+    print(f"failure: seed {f['seed']} unit {f['unit']} T {f['T']} noisy {f['T_noisy']}")
+
+
+def draw_part4(made: dict[str, Any], out: Path) -> None:
+    """The noisy driver's lap time and its inside offset e_in at the last checkpoint, each seed
+    with its twin (gamma 0.999 without the bonus)."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    numbers = made["part4"]
+    stored = json.loads((ROOT / "docs" / "studies" / "S9_results.json").read_text("utf-8"))
+    twin = {r["seed"]: r for r in stored["per_seed"]["gamma_0999"]}
+    rows = numbers["per_seed"]["finish_bonus"]
+    fig, (left, right) = plt.subplots(1, 2, figsize=(10, 4))
+    for r in rows:
+        t = twin[r["seed"]]
+        left.plot([0, 1], [t["last"]["noisy"]["L"], r["last"]["noisy"]["L"]], "o-", ms=4)
+        if r["last"]["noisy"]["e_in"] is not None and t["last"]["noisy"]["e_in"] is not None:
+            right.plot([0, 1], [t["last"]["noisy"]["e_in"], r["last"]["noisy"]["e_in"]], "o-")
+    right.axhline(numbers["hypotheses"]["R4"]["expert_e_in"], color="grey", ls="--", lw=1)
+    for ax, title in (
+        (left, "noisy lap time L, s (92 = no finish)"),
+        (right, "inside offset at the apex e_in, m (dashed: expert)"),
+    ):
+        ax.set_xticks([0, 1], ["gamma 0.999 (S9)", "+ finish bonus"], fontsize=8)
+        ax.set_title(title, fontsize=9)
+    fig.suptitle("S9b part 4: a bonus for finishing sooner (seeds 10-19, 10 M steps)", fontsize=10)
+    fig.tight_layout()
+    fig.savefig(out / "S9b_part4.png", dpi=120)
+    plt.close(fig)
+
+
 def _shrink_settings():
     from neurodrive.learn.rl.reinforce import NoiseShrink
 
@@ -1411,9 +1647,9 @@ def draw_part2(made: dict[str, Any], out: Path) -> None:
     plt.close(fig)
 
 
-ANALYSES = {f"part{k}": f"analyse_part{k}" for k in (1, 2, 3)}
-PRINTS = {f"part{k}": f"print_part{k}" for k in (1, 2, 3)}
-DRAWS = {f"part{k}": f"draw_part{k}" for k in (1, 2, 3)}
+ANALYSES = {f"part{k}": f"analyse_part{k}" for k in (1, 2, 3, 4)}
+PRINTS = {f"part{k}": f"print_part{k}" for k in (1, 2, 3, 4)}
+DRAWS = {f"part{k}": f"draw_part{k}" for k in (1, 2, 3, 4)}
 
 
 def main() -> None:
