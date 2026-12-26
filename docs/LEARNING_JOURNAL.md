@@ -4609,3 +4609,16 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   the post hoc reading has to stay labelled as such.
 - Check: configs, update 1 against both twins, the twin's noisy drives again, the database; the
   analysis twice, byte-identical; 17 new tests.
+
+### 2026-12-26 — Limitation L10.4 — Reward time instead of centreline progress
+- What I did: `reward.finish_bonus` (ADR-137) adds β·k·n·L·(1 − t/T) in the step a car finishes.
+  Study S9b part 4 ran it with β 1 on S9's γ 0.999 config, seeds 10–19, each paired with S9's
+  stored γ 0.999 run, with predictions written first.
+- What I learned: a reward that changes only at the finish gives an exact check for free: every
+  run equalled its twin until the twin first finished, and the two runs that never finished
+  equalled their twins all the way. The bonus bought speed (−1.21 s a lap, faster in 8 of 8
+  seeds, R3 holds) but not a racing line: one seed drove wide, inside, wide, and it was the
+  slowest (R4 fails); the cut did not change clearly (R5 fails). On this loop the inside line is
+  about as fast, so paying for time has no reason to prefer a racing line.
+- Check: configs, equality with the twins until their first finish, the twin's noisy drives
+  again, the database; the analysis twice, byte-identical; 5 new tests.

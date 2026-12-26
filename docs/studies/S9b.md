@@ -460,7 +460,7 @@ in those seeds. The no-fine arm, which never fines a crash, learned in all 10.
 
 ## Part 4 — Does a bonus for finishing sooner make PPO faster, and does it find a racing line? (L10.4)
 
-> **Status:** predictions written 2026-12-26, before any part 4 run. Results follow below them.
+> **Status:** predictions written 2026-12-26, before any part 4 run; results added 2026-12-26.
 
 ### Why
 
@@ -531,3 +531,58 @@ checks and the noisy drives.
 then `uv run --with matplotlib python scripts/study_s9b.py --part part4 --figures` (twice: the
 results file must be the same bytes both times). `--part part4 --dry-check` first trains 3
 updates of seed 10 and compares them with its twin.
+
+### Results (2026-12-26)
+
+10 runs of 10 M environment steps, seeds 10–19, trained from 20:32 to 21:26 IST (9 processes at
+once, seed 19 after the first finished) at commit `f146717`, which holds the study script
+`06dc7ed`. Nine runs are marked dirty: L10.6's results and documentation were not yet committed
+when they started; no code was. Command:
+`uv run python scripts/study_s9b.py --part part4 --train --only-train --workers 9`, then
+`uv run --with matplotlib python scripts/study_s9b.py --part part4 --figures`. The analysis ran
+twice with byte-identical `S9b_results.json` (SHA-256 `eaa44c91…`). Numbers:
+[S9b_results.json](S9b_results.json), key `part4`.
+
+**The checks.**
+- Every config differs from its twin's stored `config.yaml` only in `reward.finish_bonus` and the
+  tag.
+- **Every run equals its `gamma_0999` twin, bit for bit, in every update before the twin's first
+  finish**: metrics lines, checkpoints, critics, exam cards and episode lines, from 19 updates
+  (seed 15) to the whole run. Seeds 11 and 19 never had a practice drive finish, so the bonus never
+  paid and they equal their twins through all 2,041 and 8,333 updates.
+- Seed 10's twin, driven again with its noise, gives S9's stored numbers; the database lists the
+  10 runs.
+
+**The predictions.**
+
+| ID | Measured (finish_bonus − twin, median and 95 % interval) | Verdict |
+|---|---|---|
+| R3 | noisy lap L −1.21 s [−1.64, −0.77], the 8 seeds where both finish; faster in all 8 | **holds** |
+| R4 | 1 of 8 finishing runs drives wide, inside, wide: seed 17 (e_wide +0.63 m, e_in 0.96 m against the expert's 0.63, e_exit +2.28 m) | **does not hold** |
+| R5 | e_in +0.22 m [−1.78, +1.32], 8 pairs | **does not hold**: no clear change in the cut |
+
+**Described, no prediction.**
+- *The lap.* The bonus runs lap in 28.45–29.36 s (median 28.96 s over the 8 finishing seeds), the
+  twins in 29.56–31.00 s (median 30.02 s). The bonus wins back most of what γ 0.999 cost, but not
+  all of it: S9's `default` (γ 0.99, no bonus) has a median noisy lap of 28.3 s.
+- *The exam.* T 0.00 [0.00, +0.10], noisy T 0.00 [0.00, +0.02]. Both arms finish the exam's
+  training starts in the same seeds. Held-out P +0.08 [0.00, +0.40] in the exam and +0.18
+  [0.00, +0.59] with noise; the exam's lap −0.88 s [−1.27, 0.00].
+- *The line.* 7 of the 8 finishing runs keep to the left of the road (median side offset beyond
+  1 m), as 7 of the twins' 8 did. Seed 17 is the exception: it keeps near the centre (−0.41 m)
+  and drives the only racing line seen in any S9 or S9b run. Its lap, 29.36 s, is the slowest of
+  the eight bonus runs.
+- *Learning to finish.* Unchanged: log10 E_fin 0.00 [−0.01, +0.05]. The first finished practice
+  drive came after 0.19 to 0.74 M steps, and only then could the bonus act.
+
+**The failure, replayed.** By the rule stated first, seed 19 (exam T 0, the lowest training
+progress). It stood still in 99.9 % of its 8,333 updates, as its twin did, with σ on its floor
+(0.052, 0.052). Its exam drive from the first start stalls after 2 s without moving, and so do its
+noisy driver and its twin's exam driver. A bonus paid at the finish cannot help a run that never
+finishes.
+
+**What this answers.** Paying for time works for speed: with the bonus, every finishing seed laps
+faster than its twin, by 1.2 s in the median. It does not produce a racing line: one seed of
+eight found one, and that seed was the slowest. The cut at the apex did not change clearly. This
+fits the re-check before the runs. On this loop the inside line is about as fast as a racing
+line, so a reward for time has no reason to prefer one.
