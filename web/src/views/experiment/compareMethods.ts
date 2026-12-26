@@ -3,7 +3,16 @@
 // step-hold curves, medians, quartiles, the checkpoint selection) comes from the server
 // (`POST /api/compare`, `experiment/compare.py`); this file only maps numbers to pixels and words.
 
-import type { BudgetTable, ExamStat, MethodCompareGroup, MethodCompareRequest, NativePanel } from "../../api/generated";
+import type {
+  BudgetTable,
+  ExamStat,
+  GroupDifference,
+  MethodCompareGroup,
+  MethodCompareRequest,
+  MethodCompareResponse,
+  NativePanel,
+  RunSummary,
+} from "../../api/generated";
 import type { RunGroup } from "./charts";
 import { formatNumber } from "./charts";
 import { isRlMethod, methodLabel } from "./runSummary";
@@ -11,6 +20,84 @@ import { isRlMethod, methodLabel } from "./runSummary";
 export type ExamMetric = MethodCompareRequest["metric"];
 export type Budget = MethodCompareRequest["budget"];
 export type Selection = MethodCompareRequest["selection"];
+export type Schedule = MethodCompareRequest["schedule"];
+export type Grouping = MethodCompareRequest["group_by"];
+
+/** How the ticked runs are grouped (limitation L8.3, ADR-130, api v1.46). */
+export const GROUPINGS: { id: Grouping; label: string; hint: string }[] = [
+  { id: "sweep", label: "Sweeps", hint: "Each sweep (or single run) is a group" },
+  {
+    id: "arm",
+    label: "Study arms",
+    hint: "The runs of a study are grouped by arm, their tag without the seed, even across sweeps; other runs keep their sweep",
+  },
+];
+
+/** At most this many runs go into one comparison (the server's limit). */
+export const MAX_COMPARE_RUNS = 100;
+
+/** A run's arm: its tag without a trailing `-s<seed>` (`s7b-ga-s50` → `s7b-ga`), as the server. */
+export function armOfTag(tag: string): string {
+  const match = /^(.+)-s(\d+)$/.exec(tag);
+  return match ? match[1] : tag;
+}
+
+/** The group a run joins when grouped by study arm, or null for a run without a study. */
+export function armKey(run: Pick<RunSummary, "study" | "method" | "tag">): string | null {
+  return run.study ? `${run.study}/${run.method}/${armOfTag(run.tag)}` : null;
+}
+
+/** Whether a group id is a study arm's (`<study>/<method>/<arm>`). */
+export function isArmGroup(groupId: string): boolean {
+  return /^[^/]+\/[^/]+\/.+$/.test(groupId);
+}
+
+/** A study arm's name for the table: `S7b · s7b-ga`; any other id unchanged. */
+export function armName(groupId: string): string {
+  if (!isArmGroup(groupId)) return groupId;
+  const [study, , ...arm] = groupId.split("/");
+  return `${study} · ${arm.join("/")}`;
+}
+
+/** The studies of the runs that take the exam, by name, with how many runs and arms each has. */
+export function studiesOf(runs: readonly RunSummary[]): { study: string; runs: number; arms: number }[] {
+  const found = new Map<string, { runs: number; arms: Set<string> }>();
+  for (const r of runs) {
+    if (!r.study || !takesExam(r.method)) continue;
+    const entry = found.get(r.study) ?? { runs: 0, arms: new Set<string>() };
+    entry.runs += 1;
+    if (!isBaseline(r.method)) entry.arms.add(armKey(r)!);
+    found.set(r.study, entry);
+  }
+  return [...found.entries()]
+    .sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }))
+    .map(([study, e]) => ({ study, runs: e.runs, arms: e.arms.size }));
+}
+
+/** The ids of a study's runs that take the exam. */
+export function runsOfStudy(runs: readonly RunSummary[], study: string): string[] {
+  return runs.filter((r) => r.study === study && takesExam(r.method)).map((r) => r.run_id);
+}
+
+/** A 95 % interval as the table shows it: `95 % [0.612, 0.744]`. */
+export function formatInterval(low: number, high: number): string {
+  return `95 % [${formatShare(low)}, ${formatShare(high)}]`;
+}
+
+/** A difference with its sign and interval: `+0.123 [0.050, 0.201]`. */
+export function formatDifference(d: Pick<GroupDifference, "estimate" | "low" | "high">): string {
+  const sign = d.estimate > 0 ? "+" : d.estimate < 0 ? "−" : "±";
+  return `${sign}${formatShare(Math.abs(d.estimate))} [${formatSigned(d.low)}, ${formatSigned(d.high)}]`;
+}
+
+function formatSigned(v: number): string {
+  return `${v < 0 ? "−" : v > 0 ? "+" : ""}${formatShare(Math.abs(v))}`;
+}
+
+/** The difference of a group from the answer's reference (undefined for the reference itself). */
+export function differenceOf(data: MethodCompareResponse, groupId: string): GroupDifference | undefined {
+  return data.differences.find((d) => d.group_id === groupId);
+}
 
 /** The exam numbers, in table order. Every one is a share from 0 to 1. */
 export const EXAM_METRICS: { id: ExamMetric; label: string; head: string; lowerIsBetter?: boolean }[] = [
@@ -46,6 +133,25 @@ export const SELECTIONS: { id: Selection; label: string; hint: string }[] = [
 ];
 
 /** The checkpoint a rule puts in the table, in words for captions. */
+/** Which checkpoints a rule picks from (limitation L8.2, ADR-129, api v1.45). */
+export const SCHEDULES: { id: Schedule; label: string; hint: string }[] = [
+  { id: "all", label: "Every examined checkpoint", hint: "A method examined more often has more chances to be picked" },
+  {
+    id: "equal",
+    label: "The same 10 for every method",
+    hint: "Each run is read at 10 of its examined checkpoints, spread evenly on a log scale over its own run (unit 0 never counts)",
+  },
+];
+
+/** "10 chances", or "3 to 10 chances" when a group's runs differ; null for a group of baselines. */
+export function chancesNote(chances: number[]): string {
+  if (chances.length === 0) return "";
+  const lo = Math.min(...chances);
+  const hi = Math.max(...chances);
+  const n = lo === hi ? `${lo}` : `${lo} to ${hi}`;
+  return `${n} chance${hi === 1 ? "" : "s"}`;
+}
+
 export function selectionPhrase(selection: Selection): string {
   if (selection === "training") return "the checkpoint chosen on the training track";
   if (selection === "validation") return "the checkpoint chosen on the validation roads";

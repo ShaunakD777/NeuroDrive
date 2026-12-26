@@ -6,21 +6,31 @@ import {
   budgetAt,
   budgetCell,
   budgetPosition,
+  armKey,
+  armName,
+  armOfTag,
   budgetTicks,
+  chancesNote,
   curveNote,
   defaultBaselines,
   formatBudget,
+  formatDifference,
   formatDuration,
+  formatInterval,
   formatSpent,
   heldIndex,
+  isArmGroup,
   isBaseline,
   nativeTitle,
+  SCHEDULES,
   SELECTIONS,
   selectionCell,
   selectionPhrase,
   selectionStepsNote,
   stepBandPath,
   stepPath,
+  runsOfStudy,
+  studiesOf,
   takesExam,
   unitName,
 } from "./compareMethods";
@@ -36,6 +46,7 @@ function run(run_id: string, method: string, sweep: string | null = null, tag = 
     checkpoints: 1,
     last_unit: 0,
     sweep,
+    study: null,
   };
 }
 
@@ -68,6 +79,15 @@ function group(extra: Partial<MethodCompareGroup>): MethodCompareGroup {
     curve_q1: [0, 0],
     curve_q3: [0, 0],
     flat: false,
+    chances: [1],
+    study: null,
+    ci: {
+      training_completion: { low: 0, high: 0 },
+      training_progress: { low: 0, high: 0 },
+      heldout_completion: { low: 0, high: 0 },
+      heldout_progress: { low: 0, high: 0 },
+      heldout_crash: { low: 0, high: 0 },
+    },
     ...extra,
   };
 }
@@ -231,5 +251,57 @@ describe("checkpoint rules (limitation L5.2)", () => {
     expect(selectionPhrase("validation")).toBe("the checkpoint chosen on the validation roads");
     expect(selectionStepsNote("last")).toBe("");
     expect(selectionStepsNote("validation")).toContain("validation-road drives");
+  });
+});
+
+describe("the equal schedule (limitation L8.2)", () => {
+  it("offers every checkpoint or the same 10, and says how many chances a group had", () => {
+    expect(SCHEDULES.map((s) => s.id)).toEqual(["all", "equal"]);
+    expect(chancesNote([10, 10, 10])).toBe("10 chances");
+    expect(chancesNote([3, 10])).toBe("3 to 10 chances");
+    expect(chancesNote([1])).toBe("1 chance");
+    expect(chancesNote([])).toBe("");
+  });
+});
+
+describe("study arms and intervals (limitation L8.3)", () => {
+  const study = (id: string, method: string, tag: string, name: string | null): RunSummary => ({
+    ...run(id, method, null, tag),
+    study: name,
+  });
+  const runs = [
+    study("a", "ga", "s7b-ga-s50", "S7b"),
+    study("b", "ga", "s7b-ga-s51", "S7b"),
+    study("c", "imitation", "s7b-imitation-s50", "S7b"),
+    study("d", "random_network", "baseline-s0", "S7b"),
+    study("e", "ga", "x-s0", "S6"),
+    study("f", "toy_xor", "t", "S6"),
+    study("g", "ga", "y-s0", null),
+  ];
+
+  it("names a run's arm as the server does", () => {
+    expect(armOfTag("s7b-ga-s50")).toBe("s7b-ga");
+    expect(armOfTag("baseline-s3")).toBe("baseline");
+    expect(armOfTag("default")).toBe("default");
+    expect(armKey(runs[0])).toBe("S7b/ga/s7b-ga");
+    expect(armKey(runs[6])).toBeNull();
+    expect(isArmGroup("S7b/ga/s7b-ga")).toBe(true);
+    expect(isArmGroup("20261226-101010-ga-s7b-ga")).toBe(false);
+    expect(armName("S7b/ga/s7b-ga")).toBe("S7b · s7b-ga");
+  });
+
+  it("lists the studies with their runs and arms, and ticks a study's exam runs", () => {
+    expect(studiesOf(runs)).toEqual([
+      { study: "S6", runs: 1, arms: 1 },
+      { study: "S7b", runs: 4, arms: 2 },
+    ]);
+    expect(runsOfStudy(runs, "S7b")).toEqual(["a", "b", "c", "d"]);
+    expect(runsOfStudy(runs, "S6")).toEqual(["e"]); // the toy run takes no exam
+  });
+
+  it("writes intervals and differences with their signs", () => {
+    expect(formatInterval(0.6123, 0.7444)).toBe("95 % [0.612, 0.744]");
+    expect(formatDifference({ estimate: 0.1234, low: 0.05, high: 0.2011 })).toBe("+0.123 [+0.050, +0.201]");
+    expect(formatDifference({ estimate: -0.1, low: -0.3, high: 0.02 })).toBe("−0.100 [−0.300, +0.020]");
   });
 });

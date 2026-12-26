@@ -44,7 +44,7 @@ Three project commands carry this out (`.claude/commands/`):
 | 5 Exam and training tools | 12 | 4 | ✅ 11 · ◑ 1 (L5.6) · also cleared here: Phase 2's L2.1, Phase 1's L1.8 · tag `limitations-phase-5` |
 | 6 Imitation | 10 | 4 | ✅ 9 · ◑ 1 (L6.4) · tag `limitations-phase-6` |
 | 7 Genetic algorithm | 8 | 1 | ✅ 8 · tag `limitations-phase-7` |
-| 8 Imitation vs evolution | 3 | 1 | ☐ |
+| 8 Imitation vs evolution | 3 | 1 | ✅ 3 · tag `limitations-phase-8` |
 | 9 Advanced evolution | 7 | 1 | ☐ |
 | 10 Reinforcement learning | 7 | 4 | ☐ |
 | 11 Hybrids | 6 | 1 | ☐ |
@@ -183,9 +183,9 @@ Proposed study: S7b.
 
 | ID | Task | Limitation it clears | From | Effect | Size | Status | Verified on / notes |
 |---|---|---|---|---|---|---|---|
-| L8.1 | Repeat the main comparison with several roads, the new rule and 20 seeds | "Does a teacher make driving more general?" was left unanswered; ten seeds split into two groups | 8.3, 8.4, S7 | High | L | ☐ | Needs L5.1, L5.2, L6.1, L7.1 |
-| L8.2 | The same exam schedule for every method | Imitation got about 109 chances to be picked, DAgger 11 | 8.2, 8.3, 9A.3 | Medium | S | ☐ | Decide before L8.1 runs |
-| L8.3 | Compare methods: group by study and show uncertainty ranges | Runs are ticked one sweep at a time; differences show no interval | 5.10, 8.1, X3 | Low | M | ☐ | Adds `study` to the API (ADR) |
+| L8.1 | Repeat the main comparison with several roads, the new rule and 20 seeds | "Does a teacher make driving more general?" was left unanswered; ten seeds split into two groups | 8.3, 8.4, S7 | High | L | ✅ | 2026-12-26, commit `limitation L8.1: ...` on `limitations-phase-8`. Study S7b ([S7b.md](studies/S7b.md)): S7's four arms on the 10 training roads, picked on validation roads with the same 10 chances (ADR-129), seeds 50-69, 80 runs; 10 of 10 predictions as written. Answered: DAgger clearly most general (median Q 0.982 on 40 test roads, +0.182 over the GA; C 0.594 on 23 circuits, +0.273), plain imitation clearly less general than the GA (−0.110; 1.000 gentle, 0.379 tight), GA and random search not different; no seed of a teacher arm more than 0.25 below its median (S7's two groups gone); equal chances change no pick's Q measurably. Analysis byte-identical on a second run; `final_report.py --check` passes |
+| L8.2 | The same exam schedule for every method | Imitation got about 109 chances to be picked, DAgger 11 | 8.2, 8.3, 9A.3 | Medium | S | ✅ | 2026-12-26, commit `limitation L8.2: ...` on `limitations-phase-8` (ADR-129, api v1.45). An equal schedule: every run is read at 10 of its examined checkpoints, log-spaced over its own run (`compare.equal_schedule`), as an option of every rule (Compare methods' "Chances", `nd validate --schedule equal`, the study scripts); default unchanged. On S7's 40 stored runs every run now has exactly 10 chances (before: median 109, 11, 29.5, 19); the training rule's pick is unchanged in 28 of 40. 9 new Python tests (incl. a planted score-ranking schedule), Vitest 415, the Compare spec 5 of 5; full suite 3,687 passed, 1 skipped, plus 5 api-version asserts updated and re-run |
+| L8.3 | Compare methods: group by study and show uncertainty ranges | Runs are ticked one sweep at a time; differences show no interval | 5.10, 8.1, X3 | Low | M | ✅ | 2026-12-26, commit `limitation L8.3: ...` on `limitations-phase-8` (ADR-130, api v1.46). `study` in the runs list; "Tick a study…" ticks every run of a study and groups them by arm (`compare.group_of`, tag without `-s<seed>`); each median of the chart's number shows its 95 % bootstrap interval and each group its difference from a chosen reference group, unpaired, "clear" when the interval leaves out 0; each group's runs in seed order. On S7's 40 runs at the training rule the app's differences equal S7's G1, G2 and G4 to the last digit, also with the runs given in reverse. 6 new Python tests, Vitest 418, Playwright 125 (one new, one test id renamed after a clash); full suite 3,708 passed, 1 skipped |
 
 ### Phase 9 — Advanced evolution
 

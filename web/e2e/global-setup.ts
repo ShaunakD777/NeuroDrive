@@ -179,6 +179,24 @@ function configOnTestDataset(method: string): string {
   return path;
 }
 
+// A tiny study for Compare methods' study grouping (limitation L8.3): two random-search arms,
+// tags e2estudya and e2estudyb, seeds 0-1, 2 units each, all four runs tagged with study E2E.
+export const E2E_STUDY = "E2E";
+export const E2E_STUDY_TAGS = ["e2estudya", "e2estudyb"] as const;
+
+function hasCompletedStudyArm(tag: string): boolean {
+  if (!existsSync(runsDir)) return false;
+  const done = readdirSync(runsDir)
+    .filter((name) => /-random_search-e2estudy[ab]-s[01]$/.test(name) && name.includes(`-${tag}-s`))
+    .filter((name) => {
+      const meta = join(runsDir, name, "meta.json");
+      if (!existsSync(meta)) return false;
+      const m = JSON.parse(readFileSync(meta, "utf8"));
+      return m.status === "completed" && m.study === E2E_STUDY;
+    });
+  return new Set(done.map((name) => name.slice(-3))).size === 2;
+}
+
 export default function globalSetup(): void {
   for (const [tag, randomStarts, roads] of [
     [E2E_DATASET_TAG, "0", []],
@@ -232,6 +250,14 @@ export default function globalSetup(): void {
     execFileSync(
       "uv",
       ["run", "python", "-m", "neurodrive", "train", "--config", "configs/ppo.yaml", "--units", "3", "--tag", E2E_PPO_TAG],
+      { cwd: repoRoot, stdio: "inherit" },
+    );
+  }
+  for (const tag of E2E_STUDY_TAGS) {
+    if (hasCompletedStudyArm(tag)) continue;
+    execFileSync(
+      "uv",
+      ["run", "python", "-m", "neurodrive", "sweep", "--config", "configs/random_search.yaml", "--seeds", "0-1", "--units", "2", "--tag", tag, "--study", E2E_STUDY],
       { cwd: repoRoot, stdio: "inherit" },
     );
   }

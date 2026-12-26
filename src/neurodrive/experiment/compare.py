@@ -36,15 +36,43 @@ then, and summarises the seeds of each group (a sweep, or a single run):
   training-road drives for a run on several roads, the validation drives for ``validation``);
   the ``last`` rule compares nothing and has none. Three seeds' whole-run steps 100, 200, 400 read
   200 [150, 300]; checkpoints whose training drives took 300, 250, 400 steps give S = 950.
+* **The schedule of chances** (limitation L8.2, ADR-129). Under ``schedule="all"`` (the default)
+  a rule compares every examined checkpoint, so a method examined more often has more chances to
+  be picked (S7: imitation 109, DAgger 11). Under ``"equal"`` every run is read at the same
+  number K = ``EQUAL_CHANCES`` = 10 of its checkpoints (``equal_schedule``): with u_1 < ... < u_n
+  its examined units from 1 on (unit 0, the untrained network, is never a candidate) and U = u_n,
+  the targets are t_j = U^(j / (K - 1)), j = 0 .. K - 1, evenly spaced on a log scale from 1 to
+  U, and each target in turn takes the free unit nearest to it on that scale (the smaller one on
+  a tie). A run with n <= K keeps all n. Imitation examined every epoch to 300 keeps epochs 1, 2,
+  4, 7, 13, 24, 45, 84, 159 and 300. The candidates depend only on the units, never on a score;
+  every rule, and the selection steps, read only them.
+* **Groups and intervals** (limitation L8.3, ADR-130). Groups are sweeps (``group_by="sweep"``,
+  the default) or a study's arms (``"arm"``): every run with a ``study`` in its ``meta.json``
+  joins the group ``<study>/<method>/<arm>``, where the arm is its tag without the trailing
+  ``-s<seed>`` (``s7b-ga-s50`` -> ``s7b-ga``); a run without a study keeps its sweep. Every group
+  gets a 95 % bootstrap interval of each exam number's median over its seeds
+  (``stats.bootstrap_median_ci``, 10,000 draws, seed 2026, a fresh generator for every number),
+  and every group but the reference (the first learning group, or the one named) its difference
+  from the reference in the asked number: median(group) - median(reference), with the unpaired
+  interval of ``stats.bootstrap_median_difference``; it is *clear* when the interval excludes 0.
+  Example: seeds 0.7, 0.8, 0.9 against 0.6, 0.7, 0.8 give +0.10.
 """
 
 import json
+import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from neurodrive.experiment.stats import Summary, curve_bands, summarise
+from neurodrive.core.rng import make_rng
+from neurodrive.experiment.stats import (
+    Summary,
+    bootstrap_median_ci,
+    bootstrap_median_difference,
+    curve_bands,
+    summarise,
+)
 from neurodrive.experiment.store import RunStore
 
 BUDGETS = ("env_steps", "demo_frames", "teacher_queries", "wall_clock", "unit")
@@ -62,6 +90,10 @@ EXAM_METRICS = {
     "heldout_crash": ("heldout", "crash_rate"),
 }
 SELECTIONS = ("last", "training", "validation")
+SCHEDULES = ("all", "equal")  # limitation L8.2, ADR-129
+EQUAL_CHANCES = 10
+GROUPINGS = ("sweep", "arm")  # limitation L8.3, ADR-130
+INTERVAL_SEED = 2026  # the studies' bootstrap seed
 # Made only when named: two_neurons, the braking driver of study S1c (ADR-100), and the racing
 # experts (ADR-112).
 BASELINE_METHODS = frozenset(
@@ -143,6 +175,8 @@ class RunSeries:
     native: NativeSeries | None
     total: dict[str, float] | None = None  # the whole run's budgets (last metrics line), task 8.2
     several_roads: bool = False  # trained on a list of roads (limitation L5.1a, ADR-106)
+    study: str | None = None  # meta.json's study (limitation L8.3)
+    tag: str = ""
 
     def final_budget(self, budget: str) -> float:
         return self.checkpoints[-1].budget[budget]
@@ -229,7 +263,26 @@ def run_series(
         native=native_series(meta["method"], config, meta, records),
         total=run_total(records),
         several_roads=trained_on_several_roads(config, meta),
+        study=meta.get("study"),
+        tag=str(meta.get("tag") or ""),
     )
+
+
+def arm_of(tag: str) -> str:
+    """A run's arm: its tag without a trailing ``-s<seed>`` (``s7b-ga-s50`` -> ``s7b-ga``,
+    ``baseline-s3`` -> ``baseline``, ``default`` stays)."""
+    stem, sep, seed = tag.rpartition("-s")
+    return stem if sep and stem and seed.isdigit() else tag
+
+
+def group_of(series: RunSeries, group_by: str) -> str:
+    """The group a run joins: its sweep (or itself) for ``"sweep"``; for ``"arm"``, a run of a
+    study joins ``<study>/<method>/<arm>``, any other run keeps its sweep."""
+    if group_by not in GROUPINGS:
+        raise ValueError(f"unknown grouping {group_by!r}; valid: {', '.join(GROUPINGS)}")
+    if group_by == "arm" and series.study:
+        return f"{series.study}/{series.method}/{arm_of(series.tag)}"
+    return series.group_id
 
 
 def _with_selection(store: RunStore, c: Checkpoint) -> Checkpoint:
@@ -304,6 +357,40 @@ def step_hold_curve(members: Sequence[RunSeries], budget: str, metric: str) -> G
     return GroupCurve(xs, median, q1, q3, flat=len(xs) == 1)
 
 
+def equal_schedule(units: Sequence[int], k: int = EQUAL_CHANCES) -> list[int]:
+    """The units the equal schedule reads (see the module docstring): k of the examined
+    ``units`` from 1 on, nearest on a log scale to k targets evenly spaced on a log scale from 1
+    to the last unit, each target taking a different unit; every unit from 1 on when there are
+    at most k; ``[0]`` when 0 is the only unit. Examples: 0 .. 300 give 1, 2, 4, 7, 13, 24, 45,
+    84, 159, 300; 0, 1, 2, 3, 5, 7, 10, 12, 20, 26, 35 give the ten units from 1 on."""
+    if k < 1:
+        raise ValueError(f"the equal schedule needs at least one chance, got {k}")
+    trained = sorted({int(u) for u in units if u >= 1})
+    if not trained:
+        return [0] if 0 in units else []
+    if len(trained) <= k:
+        return trained
+    top = math.log(trained[-1])
+    logs = {u: math.log(u) for u in trained}
+    taken: set[int] = set()
+    for j in range(k):
+        target = top * j / (k - 1)
+        free = (u for u in trained if u not in taken)
+        taken.add(min(free, key=lambda u: (abs(logs[u] - target), u)))
+    return sorted(taken)
+
+
+def candidates(series: RunSeries, schedule: str = "all") -> tuple[Checkpoint, ...]:
+    """The checkpoints a rule may pick from: every examined one (``"all"``), or those of
+    ``equal_schedule`` (``"equal"``, limitation L8.2)."""
+    if schedule == "all":
+        return series.checkpoints
+    if schedule != "equal":
+        raise ValueError(f"unknown schedule {schedule!r}; valid: {', '.join(SCHEDULES)}")
+    keep = set(equal_schedule([c.unit for c in series.checkpoints]))
+    return tuple(c for c in series.checkpoints if c.unit in keep)
+
+
 def training_key(checkpoint: Checkpoint) -> tuple[float, float]:
     """What the ``training`` selection ranks a checkpoint by: (completion rate, median progress)
     on the training track. No held-out number (protocol §2.8)."""
@@ -318,41 +405,44 @@ def _missing(series: RunSeries, what: str, units: list[int]) -> ValueError:
     )
 
 
-def selection_key(series: RunSeries, rule: str) -> Callable[[Checkpoint], Any]:
-    """What ``rule`` ranks a checkpoint by (higher is better; ``ValueError`` when a checkpoint
-    lacks the drives the rule reads):
+def selection_key(
+    series: RunSeries, rule: str, schedule: str = "all"
+) -> Callable[[Checkpoint], Any]:
+    """What ``rule`` ranks a checkpoint by (higher is better; ``ValueError`` when a candidate of
+    ``schedule`` lacks the drives the rule reads):
 
     * ``training``: (completion rate, median progress) on the training track, or for a run on
       several roads on its own training roads (``Checkpoint.roads_training``);
     * ``validation``: V, the average progress on the validation roads."""
+    pool = candidates(series, schedule)
     if rule == "training":
         if not series.several_roads:
             return training_key
-        lacking = [c.unit for c in series.checkpoints if c.roads_training is None]
+        lacking = [c.unit for c in pool if c.roads_training is None]
         if lacking:
             raise _missing(series, "training (on its own training roads)", lacking)
         return lambda c: c.roads_training
     if rule == "validation":
-        lacking = [c.unit for c in series.checkpoints if c.validation is None]
+        lacking = [c.unit for c in pool if c.validation is None]
         if lacking:
             raise _missing(series, "validation", lacking)
         return lambda c: c.validation
     raise ValueError(f"unknown selection {rule!r}; valid: {', '.join(SELECTIONS)}")
 
 
-def select_checkpoint(series: RunSeries, rule: str) -> Checkpoint:
+def select_checkpoint(series: RunSeries, rule: str, schedule: str = "all") -> Checkpoint:
     """The checkpoint of ``series`` that goes in the table: the ``last`` one, the one chosen on
     the ``training`` track (highest completion rate, then median progress, then the earliest) or
-    the one chosen on the ``validation`` roads (highest V, then the earliest). A run with one
-    checkpoint has nothing to choose from: every rule returns it."""
-    if rule == "last":
-        return series.checkpoints[-1]
+    the one chosen on the ``validation`` roads (highest V, then the earliest), among the
+    candidates of ``schedule`` (every examined checkpoint, or the equal schedule's, limitation
+    L8.2). A run with one candidate has nothing to choose from: every rule returns it."""
     if rule not in SELECTIONS:
         raise ValueError(f"unknown selection {rule!r}; valid: {', '.join(SELECTIONS)}")
-    if len(series.checkpoints) == 1:
-        return series.checkpoints[0]
+    pool = candidates(series, schedule)
+    if rule == "last" or len(pool) == 1:
+        return pool[-1]
     # max() keeps the first of equal keys, and the checkpoints are in unit order: the earliest.
-    return max(series.checkpoints, key=selection_key(series, rule))
+    return max(pool, key=selection_key(series, rule, schedule))
 
 
 @dataclass(frozen=True)
@@ -412,30 +502,35 @@ class BudgetTable:
     unspent: list[str]  # currencies no seed spent at all in its whole run (shown as "none")
 
 
-def selection_steps(series: RunSeries, rule: str) -> int:
-    """S: the car-steps of the drives ``rule`` read to pick the checkpoint, over every examined
-    checkpoint (it compares them all): the training-track exam drives for ``training`` (the
+def selection_steps(series: RunSeries, rule: str, schedule: str = "all") -> int:
+    """S: the car-steps of the drives ``rule`` read to pick the checkpoint, over every candidate
+    of ``schedule`` (it compares them all): the training-track exam drives for ``training`` (the
     training-road drives for a run on several roads), the validation drives for ``validation``,
     0 for ``last``."""
     if rule == "last":
         return 0
+    pool = candidates(series, schedule)
     if rule == "training":
         if series.several_roads:
-            return sum(c.roads_training_steps for c in series.checkpoints)
-        return sum(c.training_steps for c in series.checkpoints)
+            return sum(c.roads_training_steps for c in pool)
+        return sum(c.training_steps for c in pool)
     if rule == "validation":
-        return sum(c.validation_steps for c in series.checkpoints)
+        return sum(c.validation_steps for c in pool)
     raise ValueError(f"unknown selection {rule!r}; valid: {', '.join(SELECTIONS)}")
 
 
 def budget_table(
-    members: Sequence[RunSeries], chosen: Sequence[Checkpoint], rule: str, baseline: bool = False
+    members: Sequence[RunSeries],
+    chosen: Sequence[Checkpoint],
+    rule: str,
+    baseline: bool = False,
+    schedule: str = "all",
 ) -> BudgetTable:
     """The budget table of one group: ``chosen[i]`` is the checkpoint ``members[i]`` reports."""
     totals = [m.run_total() for m in members]
     sel = None
     if rule != "last" and not baseline:
-        sel = summarise([selection_steps(m, rule) for m in members])
+        sel = summarise([selection_steps(m, rule, schedule) for m in members])
     return BudgetTable(
         run={b: summarise([t[b] for t in totals]) for b in BUDGETS},
         checkpoint={b: summarise([c.budget[b] for c in chosen]) for b in BUDGETS},
@@ -459,6 +554,9 @@ class GroupComparison:
     final_budget: list[float]  # each run's budget at its last examined checkpoint
     curve: GroupCurve | None  # None for a baseline
     budget: BudgetTable | None = None  # task 8.2
+    chances: list[int] | None = None  # each run's number of candidates (limitation L8.2)
+    study: str | None = None  # the study its runs share, else None (limitation L8.3)
+    ci: dict[str, tuple[float, float]] | None = None  # 95 % interval of each median (L8.3)
 
 
 @dataclass(frozen=True)
@@ -480,19 +578,61 @@ class Comparison:
     exam_version: int
     groups: list[GroupComparison]
     panels: list[NativePanel]
+    schedule: str = "all"  # limitation L8.2
+    group_by: str = "sweep"  # limitation L8.3
+    reference: str | None = None  # the group the differences are measured from
+    differences: list["GroupDifference"] | None = None
+
+
+@dataclass(frozen=True)
+class GroupDifference:
+    """median(group) - median(reference) of the asked exam number over their seeds, with the
+    unpaired 95 % bootstrap interval; ``clear`` when it excludes 0 (limitation L8.3)."""
+
+    group_id: str
+    estimate: float
+    low: float
+    high: float
+    clear: bool
+
+
+def median_interval(values: Sequence[float]) -> tuple[float, float]:
+    """The 95 % bootstrap interval of the median of ``values`` (a fresh generator, seed 2026)."""
+    i = bootstrap_median_ci(list(values), make_rng(INTERVAL_SEED))
+    return i.low, i.high
+
+
+def difference(group_id: str, a: Sequence[float], b: Sequence[float]) -> GroupDifference:
+    """median(a) - median(b), the seeds of each resampled on their own (a fresh generator)."""
+    i = bootstrap_median_difference(list(a), list(b), make_rng(INTERVAL_SEED), paired=False)
+    return GroupDifference(group_id, i.estimate, i.low, i.high, not i.contains_zero)
 
 
 def compare_series(
-    series: Sequence[RunSeries], metric: str, budget: str, selection: str
+    series: Sequence[RunSeries],
+    metric: str,
+    budget: str,
+    selection: str,
+    schedule: str = "all",
+    group_by: str = "sweep",
+    reference: str | None = None,
 ) -> Comparison:
-    """Group ``series`` by ``group_id`` (in order of first appearance) and build the table, the
-    exam curves on ``budget`` for ``metric`` and the native panels."""
+    """Group ``series`` (by sweep, or by study arm, in order of first appearance; each group's
+    runs in seed order) and build the
+    table at each run's ``selection`` checkpoint among the candidates of ``schedule``, with every
+    median's interval and every group's difference from ``reference`` (default: the first
+    learning group), the exam curves on ``budget`` for ``metric`` (every examined checkpoint) and
+    the native panels."""
     if metric not in EXAM_METRICS:
         raise ValueError(f"unknown exam metric {metric!r}; valid: {', '.join(EXAM_METRICS)}")
     if budget not in BUDGETS:
         raise ValueError(f"unknown budget {budget!r}; valid: {', '.join(BUDGETS)}")
     if selection not in SELECTIONS:
         raise ValueError(f"unknown selection {selection!r}; valid: {', '.join(SELECTIONS)}")
+    if schedule not in SCHEDULES:
+        raise ValueError(f"unknown schedule {schedule!r}; valid: {', '.join(SCHEDULES)}")
+    if group_by not in GROUPINGS:
+        raise ValueError(f"unknown grouping {group_by!r}; valid: {', '.join(GROUPINGS)}")
     if not series:
         raise ValueError("no run with an exam card to compare")
     versions = {s.exam_version for s in series}
@@ -503,14 +643,20 @@ def compare_series(
         )
     groups: list[GroupComparison] = []
     panels: dict[tuple[str, str, str | None], NativePanel] = {}
-    for group_id in dict.fromkeys(s.group_id for s in series):
-        members = [s for s in series if s.group_id == group_id]
+    keyed = [(group_of(s, group_by), s) for s in series]
+    for group_id in dict.fromkeys(k for k, _ in keyed):
+        # each group's runs in seed order (then by id), as the study scripts list them, so the
+        # intervals do not depend on the order the runs were ticked in
+        members = sorted(
+            (s for k, s in keyed if k == group_id),
+            key=lambda s: (s.seed is None, s.seed if s.seed is not None else 0, s.run_id),
+        )
         methods = {m.method for m in members}
         if len(methods) != 1:
             raise ValueError(f"group {group_id} mixes methods {sorted(methods)}")
         method = methods.pop()
         baseline = method in BASELINE_METHODS
-        chosen = [select_checkpoint(m, selection) for m in members]
+        chosen = [select_checkpoint(m, selection, schedule) for m in members]
         groups.append(
             GroupComparison(
                 group_id=group_id,
@@ -523,7 +669,10 @@ def compare_series(
                 table={k: summarise([c.exam[k] for c in chosen]) for k in EXAM_METRICS},
                 final_budget=[m.final_budget(budget) for m in members],
                 curve=None if baseline else step_hold_curve(members, budget, metric),
-                budget=budget_table(members, chosen, selection, baseline),
+                budget=budget_table(members, chosen, selection, baseline, schedule),
+                chances=[len(candidates(m, schedule)) for m in members],
+                study=studies.pop() if len(studies := {m.study for m in members}) == 1 else None,
+                ci={k: median_interval([c.exam[k] for c in chosen]) for k in EXAM_METRICS},
             )
         )
         natives = [m.native for m in members]
@@ -537,4 +686,29 @@ def compare_series(
                 key, NativePanel(method, n0.metric, n0.objective, n0.formula, [])
             )
             panel.groups.append(native_bands(group_id, members))
-    return Comparison(metric, budget, selection, versions.pop(), groups, list(panels.values()))
+    learning = [g.group_id for g in groups if not g.baseline]
+    if reference is not None and reference not in {g.group_id for g in groups}:
+        raise ValueError(f"the reference group {reference!r} is not among the groups compared")
+    ref = reference if reference is not None else (learning[0] if learning else None)
+    differences = []
+    if ref is not None:
+        base = next(g for g in groups if g.group_id == ref)
+        differences = [
+            difference(
+                g.group_id, [e[metric] for e in g.seed_exam], [e[metric] for e in base.seed_exam]
+            )
+            for g in groups
+            if g.group_id != ref
+        ]
+    return Comparison(
+        metric,
+        budget,
+        selection,
+        versions.pop(),
+        groups,
+        list(panels.values()),
+        schedule,
+        group_by,
+        ref,
+        differences,
+    )

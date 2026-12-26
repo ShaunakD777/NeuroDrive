@@ -482,6 +482,12 @@ def validate(
     ),
     workers: int = typer.Option(1, "--workers", help="Checkpoints driven at once."),
     again: bool = typer.Option(False, "--again", help="Drive units already validated again."),
+    schedule: str = typer.Option(
+        "all",
+        "--schedule",
+        help="all: every examined checkpoint; equal: only the 10 the equal schedule reads "
+        "(limitation L8.2), and the picks printed come from those.",
+    ),
 ) -> None:
     """Drive every examined checkpoint on the validation roads (limitation L5.2, ADR-109).
 
@@ -490,14 +496,23 @@ def validate(
     also gets training_roads/unit_<n>.json, the drives its training rule reads. Units already
     done on the same roads are skipped. Prints every unit's V and each rule's pick.
     """
-    from neurodrive.experiment.compare import run_series, select_checkpoint, selection_steps
+    from neurodrive.experiment.compare import (
+        candidates,
+        run_series,
+        select_checkpoint,
+        selection_steps,
+    )
     from neurodrive.experiment.store import RunStore
     from neurodrive.experiment.validate import validate_run
 
     folder = Path(run) if (Path(run) / "meta.json").is_file() else Path(runs_dir) / run
     try:
         done = validate_run(
-            folder, None if units is None else _unit_list(units), workers, again=again
+            folder,
+            None if units is None else _unit_list(units),
+            workers,
+            again=again,
+            schedule=schedule,
         )
     except (FileNotFoundError, KeyError, ValueError) as exc:
         typer.echo(str(exc), err=True)
@@ -511,13 +526,16 @@ def validate(
     series = run_series(RunStore.open(folder))
     if series is None:
         return
+    if schedule == "equal":
+        shown = ", ".join(str(c.unit) for c in candidates(series, schedule))
+        typer.echo(f"equal schedule: units {shown}")
     for rule in ("training", "validation"):
         try:
-            c = select_checkpoint(series, rule)
+            c = select_checkpoint(series, rule, schedule)
         except ValueError as exc:
             typer.echo(f"{rule} rule: {exc}")
             continue
-        steps = selection_steps(series, rule)
+        steps = selection_steps(series, rule, schedule)
         typer.echo(f"{rule} rule picks unit {c.unit} (selection steps {steps:,})")
 
 

@@ -219,6 +219,7 @@ function run(run_id: string, tag: string, sweep: string | null): RunSummary {
     checkpoints: 1,
     last_unit: 1,
     sweep,
+    study: null,
   };
 }
 

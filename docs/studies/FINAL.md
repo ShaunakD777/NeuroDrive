@@ -157,6 +157,13 @@ configs and seeds and gave the same numbers, bit for bit ([REPRODUCIBILITY](REPR
 >
 > What stands: the feedback decides what is learned. For evolution, where the score is measured and how far a child may move from its parent matter more than how the score is computed or how strictly parents are chosen.
 
+> **Follow-up (2026-12-26):** limitations phase 8 answered S7's open question (the S7 row above: "Generality is not shown either way").
+>
+> - **A teacher makes driving more general when it labels the learner's own states** ([S7b](S7b.md)). S7 again, on ten training roads, picked on validation roads with the same ten chances for every method and with twenty seeds: DAgger drives unseen roads and real circuits clearly further than the GA, random search and plain imitation, from a small fraction of their experience. Plain imitation is clearly *less* general than the GA: perfect on gentle roads, the weakest on tight ones. The GA and random search still do not differ, and S7's two groups of seeds are gone.
+> - **The number of chances to be picked hardly matters** ([S7b](S7b.md), with the equal schedule of ADR-129). Giving every method the same ten checkpoints to be chosen from left the picks' scores on unseen roads practically unchanged and cut the cost of choosing.
+>
+> What stands: the feedback decides what is learned, and a label in the states the learner itself reaches is the feedback that generalises.
+
 ## The scorecard: one set of networks, every test
 
 S11 picked one network from every run of nine methods: seeds 20–29, at most 10 M experience, chosen on

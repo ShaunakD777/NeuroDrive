@@ -54,9 +54,12 @@ from neurodrive.server.schemas import (
     DagCheckpointDiff,
     EvolutionView,
     ExamCardResponse,
+    ExamInterval,
+    ExamIntervals,
     ExamStat,
     ExamTable,
     GenerationStarts,
+    GroupDifference,
     MethodCompareGroup,
     MethodCompareResponse,
     MutationView,
@@ -340,6 +343,7 @@ class RunLibrary:
             checkpoints=len(units),
             last_unit=units[-1] if units else None,
             sweep=meta.get("sweep"),
+            study=meta.get("study"),
         )
 
     def detail(self, run_id: str) -> RunDetail:
@@ -718,7 +722,14 @@ class RunLibrary:
         return CompareResponse(metric=metric, groups=groups, runs=curves, skipped=skipped)
 
     def compare_methods(
-        self, run_ids: Sequence[str], metric: str, budget: str, selection: str
+        self,
+        run_ids: Sequence[str],
+        metric: str,
+        budget: str,
+        selection: str,
+        schedule: str = "all",
+        group_by: str = "sweep",
+        reference: str | None = None,
     ) -> MethodCompareResponse:
         """Runs of any method side by side on the Driving Exam (task 8.1, ADR-069): the table at
         each run's ``selection`` checkpoint, the step-hold curves of ``metric`` on ``budget`` and
@@ -736,7 +747,7 @@ class RunLibrary:
                 series.append(s)
         if not series:
             raise ValueError("none of these runs has an exam card (toy runs take no exam)")
-        result = compare_series(series, metric, budget, selection)
+        result = compare_series(series, metric, budget, selection, schedule, group_by, reference)
 
         groups = []
         for g in result.groups:
@@ -758,6 +769,14 @@ class RunLibrary:
                     curve_q3=[] if curve is None else [_sig(v) for v in curve.q3],  # type: ignore[misc]
                     flat=False if curve is None else curve.flat,
                     budget=_budget_table(g.budget),
+                    chances=list(g.chances or []),
+                    study=g.study,
+                    ci=ExamIntervals(
+                        **{
+                            k: ExamInterval(low=_sig(lo), high=_sig(hi))  # type: ignore[arg-type]
+                            for k, (lo, hi) in (g.ci or {}).items()
+                        }
+                    ),
                 )
             )
         panels = [
@@ -787,6 +806,19 @@ class RunLibrary:
             metric=result.metric,  # type: ignore[arg-type]
             budget=result.budget,  # type: ignore[arg-type]
             selection=result.selection,  # type: ignore[arg-type]
+            schedule=result.schedule,  # type: ignore[arg-type]
+            group_by=result.group_by,  # type: ignore[arg-type]
+            reference=result.reference,
+            differences=[
+                GroupDifference(
+                    group_id=d.group_id,
+                    estimate=_sig(d.estimate),  # type: ignore[arg-type]
+                    low=_sig(d.low),  # type: ignore[arg-type]
+                    high=_sig(d.high),  # type: ignore[arg-type]
+                    clear=d.clear,
+                )
+                for d in result.differences or []
+            ],
             exam_version=result.exam_version,
             groups=groups,
             panels=panels,

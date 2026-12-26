@@ -4384,3 +4384,75 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Open: the earlier comparisons of the GA with other methods used its default nudge; σ 0.4 is at
   the edge of the tuning grid. (Only 2 of 10 default ten-road runs ever finish all ten training
   starts, but every tuned run does, within 2–14 M steps: S6e.) Kept in `docs/OPEN_QUESTIONS.md`.
+
+### 2026-12-26 — Limitation L8.2 — The same exam schedule for every method
+- Concept: *the number of chances is part of a selection rule.* An archer who may keep the best of
+  109 arrows usually beats one who keeps the best of 11, even at equal skill; a fair contest gives
+  both ten arrows at the same moments of their practice.
+- Key equation(s) in words: with U a run's last examined unit and K = 10, the targets are
+  t_j = U^(j/9), evenly spaced on a log scale from 1 to U, and each takes the free examined unit
+  nearest to it on that scale. Imitation examined every epoch to 300 keeps epochs 1, 2, 4, 7, 13,
+  24, 45, 84, 159 and 300; a run with ten or fewer examined units from 1 on keeps them all.
+- What we observed: on S7's 40 stored runs every run now has exactly 10 chances (before: a median
+  of 109 for imitation, 11 for DAgger, 29.5 for the GA, 19 for random search). The training rule
+  still picks the same checkpoint in 28 of 40 runs; where it moves, it moves a little later,
+  because the first lapping checkpoint is not always among the ten.
+- Surprise or difficulty: the full suite caught five old tests that pinned the api version; and
+  the browser test showed that a note added to a table cell breaks any test that reads the cell's
+  whole text, so the note went into its own element.
+- Open question: whether giving every method the same chances changes any verdict is L8.1's
+  question (Study S7b uses it as its primary rule).
+
+### 2026-12-26 — Limitation L8.1 — Study S7b: imitation against evolution again, on ten roads
+- Concept: *a comparison is only as good as its weakest part.* S7 had one training road, a rule
+  that stopped at the first lap and ten seeds; each could hide a difference or invent one. S7b
+  changed all three at once (ten roads, choosing on validation roads with the same ten chances,
+  twenty seeds) and kept everything else, so the answer belongs to the question, not to the setup.
+- Key equation(s) in words: Q is a network's average progress on 40 roads it never saw; an arm's
+  difference is median(a) − median(b) over its 20 seeds, called clear when two bootstrap 95 %
+  intervals (seeds drawn again; seeds and roads drawn again) both leave out 0. DAgger 0.982 against
+  the GA's 0.799 gives +0.182, intervals [0.135, 0.203] and [0.121, 0.224]: clear.
+- What we observed: every prediction came out as written. DAgger is clearly the most general
+  driver (Q 0.98, 0.96 on tight roads, 0.59 on real circuits) from 207 thousand car-steps of
+  experience, 0.5 % of the GA's. Plain imitation is clearly *less* general than the GA (−0.110):
+  1.000 on gentle roads, 0.379 on tight ones. The GA and random search still do not differ. No seed
+  of either teacher arm fell far below its arm (S7's two groups are gone). The same ten chances
+  changed nothing measurable (paired change 0 in three arms, −0.005 in the GA) and cut imitation's
+  cost of choosing from 2.74 M to 0.52 M car-steps.
+- Surprise or difficulty: the validation step first failed in its worker processes, because S13's
+  job function belongs to a script loaded by path, which a worker cannot find by name; a one-line
+  wrapper in S7b's own module fixed it (S5e had met the same problem). The failure replay shows
+  the clone steering the opposite way from the expert in a 13 m bend it had never seen.
+- Open question: is the teacher's edge DAgger's labels or its wide collection starts? S5e's
+  rescue lessons came close on one band; S7b did not separate the two.
+
+### 2026-12-26 — Limitation L8.3 — Compare methods by study, with uncertainty ranges
+- Concept: *an interval says how far a median could move with other seeds.* The bootstrap treats
+  the seeds we have as the whole world, draws as many from them again with replacement 10,000
+  times, and reports where the middle 95 % of the medians fall. A difference whose interval leaves
+  out 0 would very likely survive other seeds.
+- Key equation(s) in words: an arm's difference from the reference is median(arm) − median(reference)
+  over their seeds, each side drawn on its own (unpaired). On S7's runs at the training rule the
+  app gives imitation − GA = +0.273, interval [−0.060, 0.633], and GA − random search = +0.071,
+  [−0.020, 0.166]: to the last digit S7's G1 and G4, so both "not clear".
+- What we observed: "Tick a study…" replaces 40 or 80 ticks with one choice and groups the runs by
+  arm. The bootstrap depends on the order of its values, so the app first puts each group's runs
+  in seed order; with the runs fed in reverse it still gives the study's numbers.
+- Surprise or difficulty: the first idea, sorting the values, would also have made the intervals
+  independent of the order, but would have given numbers different from the study scripts', which
+  list seeds in order. Ordering by seed keeps both properties.
+- Open question: studies whose arms share seeds and start networks (S13, S2e) report paired
+  intervals, narrower than the app's unpaired ones; the app cannot know which pairing a study
+  meant without a field in the run's metadata.
+
+### 2026-12-26 — Limitations phase 8 complete — imitation against evolution
+- Result: ✅ 3 of 3 (L8.1–L8.3), one new study (S7b, 80 runs), ADR-129 and ADR-130, api v1.46;
+  all 10 predictions written before the runs came out as expected.
+- What changed: S7's open question has an answer. On ten training roads, with each network picked
+  on validation roads among the same ten chances and with 20 seeds, DAgger is clearly the most
+  general driver (median Q 0.982 on 40 unseen roads, +0.182 over the GA), and plain imitation is
+  clearly less general than the GA (−0.110), perfect on gentle roads and the weakest on tight ones.
+  S7's two groups of seeds are gone, and the number of chances to be picked hardly mattered. Compare
+  methods now ticks a whole study by arm and shows every median's and difference's 95 % interval.
+- Open: whether DAgger's edge is its labels or its wide collection starts; paired intervals in the
+  app; studies with more than six arms.

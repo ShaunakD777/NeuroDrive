@@ -1238,12 +1238,21 @@ export interface StartShift {
  * budget currency on their x-axis and which checkpoint of each run goes in the table (``last``,
  * the one chosen on the ``training`` track, or since api v1.37 the one chosen on the
  * ``validation`` roads, which needs ``nd validate`` to have driven every checkpoint; a run that
- * lacks them answers 400 naming the command).
+ * lacks them answers 400 naming the command). Since api v1.45 (limitation L8.2, ADR-129)
+ * ``schedule`` says which checkpoints the rule picks from: ``all`` examined ones, or the
+ * ``equal`` schedule's 10 per run (``experiment/compare.py``), the same number for every
+ * method. Since api v1.46 (limitation L8.3, ADR-130) ``group_by`` ``arm`` groups the runs of
+ * a study by arm (``<study>/<method>/<tag without -s<seed>>``; other runs keep their sweep),
+ * and ``reference`` names the group every difference is measured from (default: the first
+ * learning group; an unknown one answers 400).
  */
 export interface MethodCompareRequest {
   budget: "env_steps" | "demo_frames" | "teacher_queries" | "wall_clock" | "unit";
+  group_by: "sweep" | "arm";
   metric: "training_completion" | "training_progress" | "heldout_completion" | "heldout_progress" | "heldout_crash";
+  reference: string | null;
   run_ids: string[];
+  schedule: "all" | "equal";
   selection: "last" | "training" | "validation";
 }
 
@@ -1253,12 +1262,27 @@ export interface MethodCompareRequest {
  */
 export interface MethodCompareResponse {
   budget: "env_steps" | "demo_frames" | "teacher_queries" | "wall_clock" | "unit";
+  differences: GroupDifference[];
   exam_version: number;
+  group_by: "sweep" | "arm";
   groups: MethodCompareGroup[];
   metric: "training_completion" | "training_progress" | "heldout_completion" | "heldout_progress" | "heldout_crash";
   panels: NativePanel[];
+  reference: string | null;
+  schedule: "all" | "equal";
   selection: "last" | "training" | "validation";
   skipped: string[];
+}
+/**
+ * median(group) - median(reference) of the asked exam number, with its unpaired 95 %
+ * bootstrap interval; ``clear`` when the interval excludes 0 (limitation L8.3).
+ */
+export interface GroupDifference {
+  clear: boolean;
+  estimate: number;
+  group_id: string;
+  high: number;
+  low: number;
 }
 /**
  * One group (a sweep, or a single run) in ``POST /api/compare``.
@@ -1273,6 +1297,8 @@ export interface MethodCompareResponse {
 export interface MethodCompareGroup {
   baseline: boolean;
   budget: BudgetTable;
+  chances: number[];
+  ci: ExamIntervals;
   curve_median: number[];
   curve_q1: number[];
   curve_q3: number[];
@@ -1284,6 +1310,7 @@ export interface MethodCompareGroup {
   run_ids: string[];
   seed_values: number[];
   seeds: (number | null)[];
+  study: string | null;
   table: ExamTable;
   units: number[];
 }
@@ -1318,6 +1345,23 @@ export interface ExamStat {
   median: number;
   q1: number;
   q3: number;
+}
+/**
+ * The 95 % bootstrap interval of each exam number's median across a group's seeds.
+ */
+export interface ExamIntervals {
+  heldout_completion: ExamInterval;
+  heldout_crash: ExamInterval;
+  heldout_progress: ExamInterval;
+  training_completion: ExamInterval;
+  training_progress: ExamInterval;
+}
+/**
+ * A 95 % bootstrap interval [low, high] (limitation L8.3).
+ */
+export interface ExamInterval {
+  high: number;
+  low: number;
 }
 /**
  * A group's exam numbers at the selected checkpoint of each seed (shares from 0 to 1).
@@ -1663,7 +1707,9 @@ export interface RunListResponse {
  * ``run_id`` is the folder name (``<YYYYMMDD-HHMMSS>-<method>-<tag>``), ``status`` one of
  * running, completed, diverged, failed. ``checkpoints`` is how many checkpoints it holds and
  * ``last_unit`` the latest one (null when there are none). ``sweep`` is the sweep id of a run
- * made by ``nd sweep`` (null otherwise).
+ * made by ``nd sweep`` (null otherwise). Since api v1.46 (limitation L8.3, ADR-130) ``study`` is
+ * the study it belongs to (``meta.json``'s ``study``, set by ``--study`` or a study script),
+ * null when none.
  */
 export interface RunSummary {
   checkpoints: number;
@@ -1673,6 +1719,7 @@ export interface RunSummary {
   run_id: string;
   started_at: string;
   status: "running" | "completed" | "diverged" | "failed";
+  study: string | null;
   sweep: string | null;
   tag: string;
 }
@@ -1748,7 +1795,9 @@ export interface RunStatusMessage {
  * ``run_id`` is the folder name (``<YYYYMMDD-HHMMSS>-<method>-<tag>``), ``status`` one of
  * running, completed, diverged, failed. ``checkpoints`` is how many checkpoints it holds and
  * ``last_unit`` the latest one (null when there are none). ``sweep`` is the sweep id of a run
- * made by ``nd sweep`` (null otherwise).
+ * made by ``nd sweep`` (null otherwise). Since api v1.46 (limitation L8.3, ADR-130) ``study`` is
+ * the study it belongs to (``meta.json``'s ``study``, set by ``--study`` or a study script),
+ * null when none.
  */
 export interface RunSummary {
   checkpoints: number;
@@ -1758,6 +1807,7 @@ export interface RunSummary {
   run_id: string;
   started_at: string;
   status: "running" | "completed" | "diverged" | "failed";
+  study: string | null;
   sweep: string | null;
   tag: string;
 }
