@@ -4499,3 +4499,12 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   road it vanishes into noise, so "flatness causes generalisation" is supported across methods,
   not yet within one.
 - Check: F1-F3 hold; `final_report.py --check` passes.
+
+### 2026-12-26 — Limitation L9.2 — Tune NEAT's species settings and test 150 genomes
+- What I did: Study S8e trained NEAT with eight species settings, five seeds each, for 10 M steps
+  on the ten training roads, and scored each run's validation pick on the 8 validation roads.
+- What I learned: the shipped settings already score V = 1.00, so nothing can beat them by the
+  margin; tuning needs a task with room above the default. A bigger population is worse at the
+  same budget, because 150 genomes buy a third as many generations. The threshold's swing that
+  S8b saw over 40 M is only half visible in 10 M: it falls to its floor and starts back up.
+- Check: N1-N2 do not hold, N3 untested (default kept); full suite 3,717 passed, 1 skipped.

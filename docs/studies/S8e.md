@@ -51,3 +51,32 @@ population of 150 was never tried. A loss for NEAT could be the settings' fault.
 
 **Estimated time.** Tuning: about 35 min of training and 5 min of validation with 11 workers.
 Confirmation: about 30 min of training and 10 min of validation and test drives.
+
+## Results (2026-12-26)
+
+40 tuning runs of 10 M environment steps (8 settings × seeds 40-44), 27 min of training with 11
+workers, then 379 candidates on the validation roads (9 min). Command: `uv run --with matplotlib
+python scripts/study_s8e.py --tune --workers 11`. Numbers: [S8e_results.json](S8e_results.json).
+
+| Setting | median V of the five picks |
+|---|---|
+| `default` | 1.000 |
+| `target5` | 1.000 |
+| `target20` | 0.998 |
+| `fixed1` | 0.996 |
+| `step01` | 0.989 |
+| `norm0` | 0.979 |
+| `n150_target20` | 0.978 |
+| `n150` | 0.951 |
+
+| ID | Verdict | Numbers |
+|---|---|---|
+| N1 | does not hold | 0 of 5 default runs swing back: within 10 M (about 20 generations) the threshold falls from 3.0 by 0.3 a generation to 0.3-0.6 and climbs back only part of the way (seed 42 to 2.1) |
+| N2 | does not hold | the winner is `default`: no setting beats it by 0.03; four settings tie within 0.02, at V's ceiling |
+| N3 | not tested | the design trains the confirmation only for a winner that is not the default |
+
+**What it says.** On the ten training roads the shipped species settings already reach V = 1.00
+in three of five runs at 10 M; tuning has no room to show a gain on these roads. 150 genomes are
+worse at an equal budget (0.95): three times the genomes means a third of the generations (5-10
+picked units against 13-21). `configs/neat.yaml` stays as it is; no `configs/neat_tuned.yaml` is
+written. N1's window was too short: S8b saw the swing over 40 M; 10 M covers only the first fall.
