@@ -4,6 +4,8 @@
 
 > **Tested (2026-12-26):** [Study S8d](S8d.md) (limitation L9.5) measures the flatness this study's G1 explanation assumes and tests whether it predicts generalisation.
 
+> **Tuned (2026-12-26):** [Study S8f](S8f.md) (limitation L9.3) tunes the ES settings this study took from a two-seed pilot (σ, η, weight decay) on five seeds and the validation roads.
+
 Task 9A.3 (ADR-075), Phase 9A. The question, the measures, the checkpoint rule, every
 hypothesis's pass/fail rule and the rule that picks the failure were written in the task 9A.3
 Brief on 2026-12-08, **before any S8a run**. Every number comes from
