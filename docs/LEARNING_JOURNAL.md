@@ -4488,3 +4488,14 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   of it on the tight roads. The rewind at k = 10 almost never fires: ES keeps improving.
 - Check: 4 helper tests pass; `final_report.py --check` passes; predictions P2, P3 hold, P0, P1,
   P4 do not.
+
+### 2026-12-26 — Limitation L9.5 — Test whether networks that survive small nudges also generalise
+- What I did: Study S8d nudged each picked network of S8a and S8c 20 times (the same 20 random
+  directions for every network of a size, step 0.05) and measured how much its training fitness
+  falls on average, D. Then it ranked D against Q, the progress on the 40 unseen test roads.
+- What I learned: flat networks (small D) do drive unseen roads better (Spearman ρ −0.78), and
+  ES finds flatter networks than the GA on one road and on ten. The pooled number mixes road sets,
+  so I checked inside each study: the link stays (−0.53, −0.65). Among ten GA networks of one
+  road it vanishes into noise, so "flatness causes generalisation" is supported across methods,
+  not yet within one.
+- Check: F1-F3 hold; `final_report.py --check` passes.

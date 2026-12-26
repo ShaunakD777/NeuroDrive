@@ -45,7 +45,7 @@ Three project commands carry this out (`.claude/commands/`):
 | 6 Imitation | 10 | 4 | ✅ 9 · ◑ 1 (L6.4) · tag `limitations-phase-6` |
 | 7 Genetic algorithm | 8 | 1 | ✅ 8 · tag `limitations-phase-7` |
 | 8 Imitation vs evolution | 3 | 1 | ✅ 3 · tag `limitations-phase-8` |
-| 9 Advanced evolution | 7 | 1 | ◐ ✅ 3 |
+| 9 Advanced evolution | 7 | 1 | ◐ ✅ 4 |
 | 10 Reinforcement learning | 7 | 4 | ☐ |
 | 11 Hybrids | 6 | 1 | ☐ |
 | 12 Final study | 13 | 3 | ☐ |
@@ -197,7 +197,7 @@ Proposed study: S8c.
 | L9.2 | Tune NEAT's species settings and test 150 genomes | Untuned; the threshold swings over its whole range, and jumps at 20 genes | 9B.4, 9B.4a, 9B.6, S8b | Medium | L | ◐ | |
 | L9.3 | Tune ES with more seeds, combined settings and weight decay | Its settings came from a two-seed pilot | 9A.1, 9A.2, S8a | Medium | L | ☐ | Needs L4.2 |
 | L9.4 | Keep ES's best centre, and examine the last update | ES can step off its best network; the last update is never examined | 9A.1, 9A.2, S8a | Medium | M | ✅ | 2026-12-26, commit `limitation L9.4: ...` on `limitations-phase-9` (ADR-131). Two `es` options, off by default: `rewind_after` k (θ and the optimizer's memory back to the best centre's after k generations without a better one) and `examine_final` (a closing unit scores the last step's θ, which becomes the last checkpoint, examined). 5 new tests incl. the planted example; S8a's seed-20 runs retrained the same with both off (`reproduce.py --retrain --studies S8a`); full suite 3,713 passed, 1 skipped. Its effect on real runs: S8c (L9.1) |
-| L9.5 | Test whether networks that survive small nudges also generalise | ES's advantage has an explanation nobody tested | S8a | Medium | M | ◐ | Works on existing runs |
+| L9.5 | Test whether networks that survive small nudges also generalise | ES's advantage has an explanation nobody tested | S8a | Medium | M | ✅ | 2026-12-26, commit `limitation L9.5: ...` on `limitations-phase-9`. [S8d](studies/S8d.md): the fitness drop D under 20 nudges of size 0.05 for S8a's and S8c's 70 picked layered networks (and the 70 last ones) against Q on the 40 test roads. F1 holds (ρ −0.78, interval −0.85 to −0.67), F2 holds (ES flatter than the GA in S8a, −0.50, and S8c, −0.43), F3 holds (GA networks only, ρ −0.75). Post hoc: within each study ρ −0.53 and −0.65; among S8a's ten GA networks alone −0.10, unclear. NEAT's DAG networks are not covered |
 | L9.6 | Evolution views for ES and NEAT, and what-if for NEAT | Races, charts and ancestry are for the GA only; the server refuses what-if for NEAT | 9A.1, 9A.2, 9B.4a, 9B.5 | Low | L | ☐ | Could be split in two |
 | L9.7 | Correct one sentence in S8b | It says "+0.29" is steering left; positive is right | 10.9 | Low | S | ✅ | 2026-12-26, commit `limitation L9.7: ...` on `limitations-phase-9`. A dated correction under the sentence in `docs/studies/S8b.md` (the expert steers more to the right; ARCHITECTURE §6: +1 = full right); the sentence and every number unchanged; `final_report.py --check` passes |
 

@@ -47,3 +47,34 @@ the first part directly and checks whether it predicts the second.
 
 **Estimated time.** 140 networks, each scored with 40 nudged copies on its own starts: about 15 min
 with 11 workers. S8a's 60 picks on the test roads: about 5 min.
+
+## Results (2026-12-26)
+
+140 networks nudged (20 directions × 2 sizes each), S8a's 60 picks driven on the 40 test roads;
+about 18 min with 11 workers. Command: `uv run --with matplotlib python scripts/study_s8d.py
+--nudge --drive --figures --workers 11`. Numbers: [S8d_results.json](S8d_results.json); figure:
+[S8d_flatness.png](figures/S8d_flatness.png).
+
+| Group (primary picks) | median D_0.05 | median Q |
+|---|---|---|
+| S8a ES (η 0.05) | 0.265 | 0.567 |
+| S8a ES (η 0.02) | 0.433 | 0.460 |
+| S8a GA | 0.763 | 0.524 |
+| S8c ES | 0.138 | 1.000 |
+| S8c ES with rewind | 0.138 | 1.000 |
+| S8c GA [7, 2] | 0.159 | 0.854 |
+| S8c GA [7, 16, 16, 2] | 0.573 | 0.814 |
+
+| ID | Verdict | Numbers |
+|---|---|---|
+| F1 | holds | ρ(D_0.05, Q) = −0.78, interval −0.85 to −0.67, 70 networks; with s = 0.02 −0.65; for the last checkpoints −0.56 |
+| F2 | holds | D_0.05 ES − GA: S8a −0.50 (interval −0.63 to −0.09), S8c −0.43 (−0.56 to −0.30) |
+| F3 | holds | GA networks only: ρ = −0.75, interval −0.88 to −0.53, 30 networks |
+
+**Post hoc (not predicted).** The 70 networks mix one road and ten roads, and the ten-road
+networks are both flatter and better, so part of F1 is the road set. Within each study the link
+remains: ρ −0.53 (S8a, 30 networks, interval −0.74 to −0.23) and −0.65 (S8c, 40, −0.82 to
+−0.39). F3's 30 GA networks also mix both road sets and both sizes; within S8c's two GAs ρ is
+−0.67 (−0.83 to −0.38), but among S8a's ten GA networks alone it is −0.10 (−0.70 to +0.62),
+which says nothing either way. Within one method on one road the question stays open; across
+methods and settings, flatter networks drive unseen roads better, and ES finds flatter networks.
