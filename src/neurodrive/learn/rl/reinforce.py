@@ -48,6 +48,12 @@ sigma_max 1, sigma_end 0.01, p1 0.5, p2 0.9: c(0.7) = 0.01 ** 0.5 = 0.1 (floor 0
 c(0.8) = 0.01 ** 0.75 = 0.0316 (floor 0.0316). l is clipped into [ln floor, ln ceiling] before
 the update's rollout and after every step (:func:`std_range`). Up to p1 the range is the fixed
 [sigma_min, sigma_max], so a run is the same as without the option, bit for bit.
+
+**Squashed noise** (limitation L10.6, ADR-135; off unless ``settings.squash`` is set). The policy
+draws u = z + sigma * eps before the network's tanh and drives a = tanh(u), so no action is ever
+clipped (``gaussian_policy.py``). The rollout keeps the draws u, so every step above is unchanged;
+the metrics line gains ``saturated_share``, the share of drawn numbers whose tanh is exactly +-1
+in floating point (an action the world drives at its limit).
 """
 
 import math
@@ -144,8 +150,9 @@ class ReinforceSettings:
     the allowed sigma shrinks toward the end of the budget (None: never; L10.1a). ``blind_inputs``:
     inputs (counted from 0) the mean network must not see; their first-layer weights start at 0
     and get gradient 0 at every step (limitation L2.1, ADR-111; the critic still sees every
-    input). The defaults are the track's of the Brief; the corridor's are
-    :data:`CORRIDOR_SETTINGS`.
+    input). ``squash``: the noise goes in before the output tanh, so actions stay in range
+    (limitation L10.6, ADR-135; needs a tanh output layer). The defaults are the track's of the
+    Brief; the corridor's are :data:`CORRIDOR_SETTINGS`.
     """
 
     spec: NetworkSpec = field(default_factory=NetworkSpec)
@@ -161,9 +168,16 @@ class ReinforceSettings:
     weighting: str = "reward_to_go"
     blind_inputs: tuple[int, ...] = ()
     shrink: NoiseShrink | None = None
+    squash: bool = False
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "blind_inputs", check_blind(self.spec, self.blind_inputs))
+        if not isinstance(self.squash, bool):
+            raise ValueError(f"squash must be true or false, got {self.squash!r}")
+        if self.squash and self.spec.output_activation != "tanh":
+            raise ValueError(
+                "squash needs a tanh output layer, got " + repr(self.spec.output_activation)
+            )
         if not 0.0 <= self.gamma <= 1.0:
             raise ValueError(f"gamma must lie in [0, 1], got {self.gamma}")
         if not isinstance(self.learn_std, bool):
@@ -211,6 +225,11 @@ def policy_gradient(
     """g_hat = (1 / M) sum G * grad log pi(a | s) over every row of ``rollout``."""
     weights = reinforce_weights(rollout, gamma, weighting)
     return policy.log_prob_gradient(rollout.observations, rollout.actions, weights)
+
+
+def saturated_share(draws: Array) -> float:
+    """The share of squashed draws u whose action tanh(u) is exactly +-1 in floating point."""
+    return float(np.mean(np.abs(np.tanh(draws)) == 1.0)) if draws.size else 0.0
 
 
 def _flat(arrays: list[Array]) -> Array:
@@ -287,7 +306,9 @@ class ReinforceLearner:
         if start is None:
             start = init_network(spec, child_rng(rng, "init"), settings.init_scheme)
         network = blinded(start, settings.blind_inputs)  # zeroed after the same draw (L2.1)
-        self.policy = GaussianPolicy(network, math.log(settings.initial_std))
+        self.policy = GaussianPolicy(
+            network, math.log(settings.initial_std), squash=settings.squash
+        )
         self.action_rng = child_rng(rng, "actions")
         self.start_rng = child_rng(rng, "starts")
         self.step_rng = child_rng(rng, "noise")
@@ -407,6 +428,8 @@ class ReinforceLearner:
         }
         if st.shrink is not None:
             metrics["std_range"] = list(self.std_bounds)  # [floor, ceiling] (L10.1a)
+        if st.squash:  # only then, so old metrics lines keep their keys (L10.6)
+            metrics["saturated_share"] = saturated_share(rollout.actions)
         line = {
             "returns": rollout.returns.tolist(),
             "lengths": rollout.lengths.tolist(),
@@ -447,7 +470,9 @@ class ReinforceLearner:
         """Become exactly the learner that produced ``state``."""
         arrays, info = state.arrays, state.info
         self.policy = GaussianPolicy.unflatten(
-            self.settings.spec, np.array(arrays["theta"], dtype=np.float64)
+            self.settings.spec,
+            np.array(arrays["theta"], dtype=np.float64),
+            squash=self.settings.squash,
         )
         self.scored = np.array(arrays["scored"], dtype=np.float64)
         restore_optimizer(self.optimizer, arrays, info, "opt", "optimizer")

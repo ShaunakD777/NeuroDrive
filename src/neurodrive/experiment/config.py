@@ -85,7 +85,9 @@ track is refused), ``reward`` (reward v1's ``progress_scale`` k and ``crash_pena
 task 10.9, ADR-087, ``centre_penalty`` b, default 0; so a reward-shaping study is a config
 change), ``policy`` (``initial_std``, ``learn_std``, ``min_std``, ``max_std``, and since
 limitation L10.1a, ADR-133, ``shrink``: null, or ``start``, ``end`` and ``final_std`` of a ceiling
-on sigma that shrinks over the budget; it needs a budget of units or environment steps),
+on sigma that shrinks over the budget; it needs a budget of units or environment steps; since
+limitation L10.6, ADR-135, ``squash``: false, or true for noise added before the output tanh, so
+actions stay in range; it needs a tanh output layer),
 ``returns`` (``gamma``; REINFORCE also ``weighting``), the actor's ``optimizer``
 (default Adam at the learner's rate), ``budget`` (``--units`` overrides ``budget.units``: one unit
 is one policy update) and ``exams``. The actor-critic and PPO add ``critic`` (its network,
@@ -924,14 +926,16 @@ class ShrinkSection(_Section):
 
 class PolicySection(_Section):
     """The Gaussian policy's spread: sigma at the start, whether log sigma is learned, the
-    range [min_std, max_std] it is kept in, and whether that range shrinks toward the end of
-    the budget (``shrink``, default null: never)."""
+    range [min_std, max_std] it is kept in, whether that range shrinks toward the end of
+    the budget (``shrink``, default null: never), and whether the noise goes in before the
+    output tanh so no action leaves [-1, 1] (``squash``, default false; L10.6, ADR-135)."""
 
     initial_std: Annotated[float, Field(gt=0.0)] = _RL.initial_std
     learn_std: bool = _RL.learn_std
     min_std: Annotated[float, Field(gt=0.0)] = _RL.min_std
     max_std: Annotated[float, Field(gt=0.0)] = _RL.max_std
     shrink: ShrinkSection | None = None
+    squash: bool = False
 
     @model_validator(mode="after")
     def _ordered(self) -> "PolicySection":
@@ -953,6 +957,16 @@ def _shrink_budget(config: Any) -> Any:
     if config.policy.shrink is not None and budget.units is None and budget.env_steps is None:
         raise ValueError(
             "policy.shrink needs budget.units or budget.env_steps (a clock is not repeatable)"
+        )
+    return config
+
+
+def _squash_output(config: Any) -> Any:
+    """Squashed noise goes in before the network's output tanh, so it needs one (ADR-135)."""
+    if config.policy.squash and config.network.output_activation != "tanh":
+        raise ValueError(
+            "policy.squash needs network.output_activation tanh, got "
+            f"{config.network.output_activation!r}"
         )
     return config
 
@@ -1037,7 +1051,7 @@ class ReinforceRunConfig(_Section):
 
     @model_validator(mode="after")
     def _shrink(self) -> "ReinforceRunConfig":
-        return _shrink_budget(self)
+        return _squash_output(_shrink_budget(self))
 
 
 class ActorCriticRunConfig(_Section):
@@ -1058,7 +1072,7 @@ class ActorCriticRunConfig(_Section):
 
     @model_validator(mode="after")
     def _shrink(self) -> "ActorCriticRunConfig":
-        return _shrink_budget(self)
+        return _squash_output(_shrink_budget(self))
 
 
 class PPORunConfig(_Section):
@@ -1081,7 +1095,7 @@ class PPORunConfig(_Section):
 
     @model_validator(mode="after")
     def _shrink(self) -> "PPORunConfig":
-        return _shrink_budget(self)
+        return _squash_output(_shrink_budget(self))
 
 
 RLRunConfig = ReinforceRunConfig | ActorCriticRunConfig | PPORunConfig
@@ -1261,7 +1275,7 @@ def resolved(config: RunConfig) -> dict[str, Any]:
     ``training.val_split`` only when it is ``balanced`` (ADR-104), and ``fitness.tracks``,
     ``environment.tracks`` or ``dagger.tracks`` only when a list of roads is given (ADR-106,
     ADR-108), ``network.blind_inputs`` only when it names an input (ADR-111), ``policy.shrink``
-    only when it is set (ADR-133),
+    only when it is set (ADR-133), ``policy.squash`` only when true (ADR-135),
     ``dagger.expert`` only when a racing expert labels (ADR-112), ``fitness.starts`` only when
     fresh (ADR-123), and ``variation.mutation_relative`` only when above 0 (ADR-126), so a run
     without them stores the same config as before they existed.
@@ -1286,6 +1300,8 @@ def resolved(config: RunConfig) -> dict[str, Any]:
     policy = data.get("policy")
     if isinstance(policy, dict) and policy.get("shrink", 0) is None:  # as before L10.1a
         del policy["shrink"]
+    if isinstance(policy, dict) and policy.get("squash") is False:  # as before L10.6
+        del policy["squash"]
     training = data.get("training") if data.get("method") == "toy" else None
     if isinstance(training, dict) and training.get("val_split") == "random":
         del training["val_split"]
@@ -1453,6 +1469,7 @@ def _actor_settings(config: RLRunConfig) -> dict[str, Any]:
         "optimizer_settings": settings,
         "blind_inputs": net.blind_indices,
         "shrink": shrink,
+        "squash": policy.squash,
     }
 
 

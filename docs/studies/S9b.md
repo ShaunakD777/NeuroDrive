@@ -8,9 +8,10 @@ each new run with S9's stored run of the same seed, its **twin**.
 | Part | Limitation | Change | Twin |
 |---|---|---|---|
 | 1 | L10.1a | the noise shrinks toward the end of training (`policy.shrink`, ADR-133) | `default` |
+| 2 | L10.6 | the noise goes in before the network's tanh, so no action is clipped (`policy.squash`, ADR-135) | `default` |
 
-Parts 2–4 (L10.6, L10.2, L10.4) are added by their tasks, each with its predictions written before
-its runs.
+Parts 3–4 (L10.2, L10.4) are added by their tasks, each with its predictions written before its
+runs.
 
 ## Part 1 — Does shrinking the noise make the exam's driver the practised one? (L10.1a)
 
@@ -176,3 +177,88 @@ tiny change in the mean action changes each action's probability a lot, so PPO's
    seeds and the test roads before it is relied on.
 5. The rule S9 and FINAL read picks a checkpoint from before the shrink, so their numbers would
    not change. The gain is at the end of training, where the shrink acts.
+
+## Part 2 — Does in-range noise learn faster? (L10.6)
+
+> **Status:** predictions written 2026-12-26, before any part 2 run. Results follow below them.
+
+### Why
+
+PPO's network ends in a tanh, so its own choice μ lies in [−1, 1]. The practice action is
+μ + σε, which can land outside: a throttle of 1.16. The world clips that to 1.0, so the car
+drives as it would at 1.0. The learning step, though, treats the action as 1.16 and pulls μ
+toward it, where tanh can never get. μ then creeps toward 1, where the tanh's slope 1 − μ² is
+nearly 0 and learning slows (the 10.3 Report). How often does this happen? For S9's default
+twin of seed 10, 17 % of the throttle draws in its first update were clipped, and 11 % in a
+practice rollout at its last checkpoint (measured while the script was written; the study
+reports every twin).
+
+**Squashing** moves the nudge *before* the tanh. The draw is u = z + σε, where z is the output
+layer's weighted sum (so μ = tanh z), and the car drives a = tanh u. Every action lies inside
+(−1, 1), and what the learner thinks it did is what the car did. The log-probability needs a
+correction for how much the tanh squeezes the bell curve there:
+log π(a) = Σ [log N(u; z, σ) − ln(1 − tanh² u)].
+
+- *Example.* z = 1.0, σ = 0.5, ε = 0.8. Today: μ = 0.762, the draw 1.162 is clipped to 1.0, and
+  the pull on μ is toward 1.162. Squashed: u = 1.4 and a = tanh 1.4 = 0.885. Nothing is clipped,
+  and the pull on z is toward 1.4, which z can reach. log N(1.4; 1, 0.5) = −0.546, the correction
+  is +1.532, so log π = 0.986.
+
+The exam is unchanged: it still drives tanh z, the network's own output. That is now the
+*median* draw of the practice driver, no longer its average.
+
+### Design
+
+- **The arm.** `squash`: S9's `default` config (configs/ppo.yaml, 20 cars from random starts on
+  `train_loop_01`, 10 M environment steps) with only `policy.squash: true`; tag
+  `s9b-squash-s<seed>`, seeds 10–19. The script checks that each config differs from its twin's
+  stored `config.yaml` only in `policy.squash` and the tag.
+- **What the twins share.** The same first actor and critic (checkpoint 0 and the critic that
+  judged update 1, checked byte for byte), the same starts and the same random draws ε. The
+  actions differ from the first step (tanh u against clip(μ + σε)), so nothing later can be equal
+  and no "identical until" check is possible.
+- **The two drivers**, at the last checkpoint and at the checkpoint S9's rule picks: the exam's
+  card (T, P, L), and the noisy driver of that checkpoint, 5 seeded repeats of the exam's 50
+  starts by S9's own drive function. For the squash runs the noisy driver is the squashed one,
+  tanh(z + σε) with the same generators; the twins' numbers are S9's stored ones, and seed 10's
+  twin is driven again to check them.
+- **How often the world clipped.** For every run: its update 1 collected again with the learner's
+  own generators (it must have as many rows as its first metrics line), and one practice rollout
+  of its last checkpoint with that checkpoint's σ from fresh seeded starts. Counted: the share of
+  drawn numbers outside [−1, 1] (must be 0 for the squash runs) and, for the squash runs, the
+  share whose tanh is exactly ±1 in floating point (`saturated_share`, also in every metrics
+  line).
+- **σ is not on the same scale.** A squash run's σ measures the spread of u, before the tanh;
+  near the ends of the tanh the same σ moves the action much less. σ is reported, not compared.
+- **Statistics.** As in S9 and part 1: the 10 paired differences (squash − twin), their median and
+  a bootstrap 95 % interval (10,000 resamples, seed 2026). E_fin is compared on log10, "never"
+  counted as 10 × the budget (8.0).
+- **Held-out tracks** are used only to report P. Nothing is chosen or tuned on them.
+
+### Predictions (written before any run)
+
+| ID | Prediction | Holds when |
+|---|---|---|
+| Q1 | With in-range noise PPO learns to finish its practice drives sooner | paired log10 E_fin, squash − twin: median below 0 and interval below 0 |
+| Q2 | Its practised driver's lap is not clearly slower | paired noisy lap time L at the last checkpoint, squash − twin: the interval reaches 0 or below |
+
+**A check, not a prediction:** no action the world receives from a squash run lies outside
+[−1, 1].
+
+**Described, no prediction:** the exam's T, P and L and the noisy T and P at the last and the
+rule's checkpoint; E_lap on log10; standing still (S9's rule); σ; `saturated_share` over the
+run; the twins' clipped shares.
+
+**The failure to replay (chosen before the runs):** the seed with the largest paired log10 E_fin
+difference, squash − twin (ties: the lowest seed); if no squash run reaches E_fin, the lowest exam
+T at the last checkpoint (ties: the lowest seed). Its last checkpoint's first failed exam drive on
+the training loop (if it has none, its held-out exam drive that ended soonest) is described, beside
+the twin's exam drive and the squashed noisy driver (repeat 0) from the same start.
+
+**Estimated time.** About 50–60 min of training with 10 runs at once (part 1: 51 min), plus about
+15 min for the checks, the clipped shares and the noisy drives.
+
+**Command.** `uv run python scripts/study_s9b.py --part part2 --train --only-train --workers 10`,
+then `uv run --with matplotlib python scripts/study_s9b.py --part part2 --figures` (twice: the
+results file must be the same bytes both times). `--part part2 --dry-check` first trains 3
+updates of seed 10 and checks the first networks and the range of the actions.

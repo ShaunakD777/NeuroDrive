@@ -45,6 +45,7 @@ def test_the_worked_example_matches(check):
         "minibatch_checks",
         "explanation_checks",
         "decay_checks",
+        "policy_checks",
     ],
 )
 def test_every_case_agrees_with_pytorch(check, group):
@@ -55,10 +56,27 @@ def test_every_case_agrees_with_pytorch(check, group):
 
 def test_the_negative_controls_are_caught(check):
     controls = check.control_checks()
-    assert len(controls) == 4
+    assert len(controls) == 5
     assert not any(c.passed for c in controls)
     # Every control misses by far more than rounding (the pass rule allows about 1e-12).
     assert min(c.max_diff for c in controls) > 1e-6
+
+
+def test_the_policy_check_covers_both_kinds_and_the_worked_example(check):
+    """L10.6: plain and squashed cases, and the Brief's squashed example, 0.985980."""
+    import numpy as np
+
+    from neurodrive.core.nn.network import Network
+    from neurodrive.core.nn.spec import NetworkSpec
+    from neurodrive.learn.rl.gaussian_policy import GaussianPolicy
+
+    names = [c.case for c in check.policy_checks()]
+    assert any(n.startswith("plain") for n in names)
+    assert any(n.startswith("squashed") for n in names)
+    net = Network(NetworkSpec(layer_sizes=(1, 1)), [np.zeros((1, 1))], [np.array([1.0])])
+    policy = GaussianPolicy(net, [np.log(0.5)], squash=True)
+    theirs, _, _ = check.torch_log_probs(policy, np.ones((1, 1)), np.array([[1.4]]))
+    assert float(theirs.detach()[0]) == pytest.approx(0.985980, abs=1e-6)
 
 
 def test_the_compare_rule(check):

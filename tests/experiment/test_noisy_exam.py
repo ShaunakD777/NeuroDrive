@@ -249,3 +249,49 @@ def test_reproduce_compares_the_noisy_cards_the_stored_run_has(rl_runs, tmp_path
     path.write_text(json.dumps(card), encoding="utf-8")
     found = {(d.file, d.unit) for d in compare_runs(stored, again).differences}
     assert found == {("noisy_exams/unit_0", 0), ("noisy_exams/unit_2.json", 2)}
+
+
+# ── a run trained with squashed noise (limitation L10.6, ADR-135, D4c) ─────────────────────────
+
+
+def test_the_squashed_noisy_driver_draws_tanh_of_z_plus_noise(network):
+    obs = make_rng(1).uniform(-1.0, 1.0, (4, 7))
+    driver = NoisyDriver(network, [0.2, 0.4], noise_rng(10, 3, 0, "x"), squash=True)
+    eps = child_rng(make_rng(10), "s9-noise-3-0-x").standard_normal((4, 2))
+    acted = driver.act(obs)
+    z = driver.last_trace.weighted_sums[-1]
+    np.testing.assert_allclose(acted, np.tanh(z + [0.2, 0.4] * eps), atol=1e-12)
+    big = NoisyDriver(network, [50.0, 50.0], noise_rng(1, 0, 0, "x"), squash=True).act(obs)
+    assert np.abs(big).max() <= 1.0
+    np.testing.assert_array_equal(driver.last_trace.output, MLPPolicy(network).act(obs))
+    assert noisy_policy_ref("r", 1, [0.1, 0.2], squash=True)["squash"] is True
+    assert "squash" not in noisy_policy_ref("r", 1, [0.1, 0.2])  # every other card as before
+
+
+@pytest.mark.slow
+def test_a_squashed_runs_noisy_cards_drive_squashed(tmp_path):
+    data = {
+        "method": "ppo",
+        "seed": 3,
+        "tag": "squash",
+        "environment": {"cars": 4, "target_laps": 1},
+        "policy": {"squash": True},
+        "budget": {"units": 1},
+    }
+    store = train_rl_run(parse_config(data), tmp_path).store
+    assert store.read_config()["policy"]["squash"] is True
+    metrics = store.read_metrics()
+    assert 0.0 <= metrics[0]["saturated_share"] <= 1.0
+    for unit in store.exam_units():
+        card = store.load_noisy_exam(unit)
+        assert card.policy["squash"] is True
+        std = checkpoint_std(metrics, unit)
+        again = run_noisy_exam(
+            store.load_checkpoint(unit), std, 3, unit, store.path.name, squash=True
+        )
+        assert card.to_dict() == again.to_dict()
+    unit = store.exam_units()[-1]
+    shutil.rmtree(store.path / "noisy_exams")
+    out = cli.invoke(app, ["exam", "--run", str(store.path), "--unit", str(unit), "--noisy"])
+    assert out.exit_code == 0, out.output
+    assert store.load_noisy_exam(unit).to_dict() == again.to_dict()

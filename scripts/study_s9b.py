@@ -3,6 +3,9 @@
 Part 1 (limitation L10.1a, ADR-133): does shrinking the policy's noise toward the end of training
 make the Driving Exam's noise-free driver the driver PPO practised with?
 
+Part 2 (limitation L10.6, ADR-135): does noise added before the network's tanh (``policy.squash``,
+every action inside [-1, 1], nothing clipped) let PPO learn to finish its practice drives sooner?
+
 Run from the repository root:
 
     uv run python scripts/study_s9b.py --dry-check                    # 3 updates against S9
@@ -11,8 +14,10 @@ Run from the repository root:
     uv run --with matplotlib python scripts/study_s9b.py --figures    # also draw the figures
     uv run --with matplotlib python scripts/study_s9b.py --only-figures   # redraw from the JSON
 
-Design and predictions: the L10.1a Brief and docs/studies/S9b.md, written and committed with this
-script before any S9b run.
+Part 2 the same way with ``--part part2`` on every line.
+
+Design and predictions: the L10.1a and L10.6 Briefs and docs/studies/S9b.md, each part's written
+and committed with this script before any run of that part.
 
 Part 1 has one arm, ``shrink``: S9's ``default`` config (configs/ppo.yaml, 10 M environment steps,
 seeds 10-19) with ``policy.shrink`` = {start 0.5, end 0.9, final_std 0.01}, so the ceiling on each
@@ -28,6 +33,16 @@ sigma**, the exam's 50 starts, 5 seeded repeats, by S9's own ``NoisyDriver`` and
 twin is driven again to check that). Paired differences: median and bootstrap 95 % interval,
 10 000 resamples, seed 2026, as S9. Numbers go to docs/studies/S9b_results.json under ``part1``
 (the same bytes on every analysis of the same runs), pictures to docs/studies/figures/.
+
+Part 2 has one arm, ``squash``: S9's ``default`` config with ``policy.squash: true``, tag
+``s9b-squash-s<seed>``, seeds 10-19, each paired with S9's ``default`` run of the same seed. The
+twins share the first networks (checkpoint 0 and the critic that judged update 1, checked byte
+for byte) and the same random numbers, but their actions differ from the first step, so nothing
+later can be equal. Per run: E_fin (S9's rule), the exam at the last and the rule's checkpoint,
+and the noisy driver of those checkpoints, 5 repeats by S9's own ``_drive_job`` with the
+*squashed* noisy driver, tanh(z + sigma * eps), for the squash runs. Also: how often the twins'
+draws left [-1, 1] (their update 1 collected again, and one practice rollout of their last
+checkpoint), and ``saturated_share`` of the squash runs. Numbers under ``part2``.
 """
 
 import os
@@ -42,15 +57,20 @@ import json  # noqa: E402
 import math  # noqa: E402
 import sys  # noqa: E402
 from concurrent.futures import Future, ProcessPoolExecutor  # noqa: E402
-from contextlib import closing  # noqa: E402
+from contextlib import closing, contextmanager  # noqa: E402
 from datetime import UTC, datetime  # noqa: E402
 from functools import cache  # noqa: E402
 from pathlib import Path  # noqa: E402
 from types import ModuleType  # noqa: E402
 from typing import Any  # noqa: E402
 
+import numpy as np  # noqa: E402
+
+from neurodrive.core.rng import child_rng, make_rng  # noqa: E402
+from neurodrive.env.world import Status  # noqa: E402
 from neurodrive.experiment.config import parse_config, resolved  # noqa: E402
 from neurodrive.experiment.db import DB_NAME, connect, run_folders, runs_of_study  # noqa: E402
+from neurodrive.experiment.noisy_exam import NoisyDriver, checkpoint_std  # noqa: E402
 from neurodrive.experiment.reproduce import (  # noqa: E402
     EXAM_IGNORED,
     TIMING_KEYS,
@@ -62,7 +82,9 @@ from neurodrive.experiment.runner import (  # noqa: E402
     train_ppo_run,
 )
 from neurodrive.experiment.store import RunStore  # noqa: E402
-from neurodrive.learn.rl.reinforce import std_range  # noqa: E402
+from neurodrive.learn.rl.gaussian_policy import GaussianPolicy  # noqa: E402
+from neurodrive.learn.rl.reinforce import saturated_share, std_range  # noqa: E402
+from neurodrive.learn.rl.rollout import collect  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 RESULTS_FILE = ROOT / "docs" / "studies" / "S9b_results.json"
@@ -75,9 +97,10 @@ SHRINK = {"start": 0.5, "end": 0.9, "final_std": 0.01}
 # part -> arm -> its one change from its S9 twin arm (dotted keys) and the twin arm
 PARTS: dict[str, dict[str, dict[str, Any]]] = {
     "part1": {"shrink": {"changes": {"policy.shrink": SHRINK}, "twin": "default"}},
+    "part2": {"squash": {"changes": {"policy.squash": True}, "twin": "default"}},
 }
 ARMS = {arm: spec for part in PARTS.values() for arm, spec in part.items()}
-ALLOWED_CONFIG_DIFFERENCES = {"tag", "policy.shrink"}  # besides each arm's own changes
+ALLOWED_CONFIG_DIFFERENCES = {"tag"}  # besides each arm's own changes
 S1_GAP = 0.1  # S1: |T exam - T noisy| at most this ...
 S1_SEEDS = 9  # ... in at least this many of the 10 seeds
 RECHECK_SEED = 10  # the twin driven again with noise, to check S9's stored numbers
@@ -93,7 +116,21 @@ PREDICTIONS = {
         "failure": "The seed whose shrink run has the lowest exam T at the last checkpoint (ties: "
         "the lowest training progress, then the lowest seed): its first failed exam drive on the "
         "training loop, beside the twin's mean driver and the noisy driver from the same start.",
-    }
+    },
+    "part2": {
+        "Q1": "With in-range noise PPO learns to finish its practice drives sooner: paired log10 "
+        "E_fin, squash - twin, median below 0 and interval below 0 (never = 10 x the budget).",
+        "Q2": "Its practised driver's lap is not clearly slower: paired noisy lap time L at the "
+        "last checkpoint, squash - twin, the interval reaches 0 or below.",
+        "check": "No action the world receives from a squash run is outside [-1, 1] (a check, not "
+        "a prediction); the twins' share of draws outside [-1, 1] in update 1 and in one practice "
+        "rollout at the last checkpoint is reported.",
+        "failure": "The seed with the largest paired log10 E_fin difference, squash - twin (ties: "
+        "the lowest seed); if no squash run reaches E_fin, the lowest exam T at the last "
+        "checkpoint (ties: the lowest seed). Its last checkpoint's first failed exam drive on the "
+        "training loop (none: its held-out drive that ended soonest), beside the twin's exam "
+        "drive and the squashed noisy driver (repeat 0) from the same start.",
+    },
 }
 
 
@@ -255,9 +292,15 @@ def train(runs_dir: Path, workers: int, arms: tuple[str, ...]) -> None:
     print(f"{datetime.now():%H:%M:%S} training done", flush=True)
 
 
-def dry_check(runs_dir: Path, updates: int = 3) -> None:
-    """Before any run: the shrink arm's learner for seed 10, ``updates`` updates, against the
-    first lines of its twin's metrics (every key the learner writes, sigma's range left out)."""
+def dry_check(runs_dir: Path, part: str = "part1", updates: int = 3) -> None:
+    """Before any run: the part's learner for seed 10, ``updates`` updates, against its twin.
+
+    Part 1: the first lines of the twin's metrics (every key the learner writes, sigma's range
+    left out). Part 2: the same first networks as the twin (checkpoint 0, the critic that judged
+    update 1), and every action the world receives inside [-1, 1]."""
+    if part == "part2":
+        dry_check_squash(runs_dir, updates)
+        return
     seed = SEEDS[0]
     twin = RunStore.open(twins(runs_dir, "shrink")[seed]).read_metrics()[:updates]
     learner = learner_from_config(resolved(study_config("shrink", seed)))
@@ -269,6 +312,41 @@ def dry_check(runs_dir: Path, updates: int = 3) -> None:
         if found is not None or set(got) - set(line):
             raise SystemExit(f"update {line['unit']} differs from the twin: {found}")
         print(f"update {line['unit']}: equal to the twin ({len(shared)} numbers), range {rng}")
+
+
+def first_networks(learner: Any, twin: Path) -> dict[str, bool]:
+    """Whether a fresh learner starts from its twin's checkpoint 0 and first critic, exactly."""
+    store = RunStore.open(twin)
+    critic = np.load(twin / "extra" / "critic" / "unit_1.npz")["theta"]
+    return {
+        "checkpoint_0": learner.current_networks()[0].equals(store.load_checkpoint(0)),
+        "critic_1": bool(np.array_equal(learner.critic.flatten(), critic)),
+    }
+
+
+def dry_check_squash(runs_dir: Path, updates: int) -> None:
+    seed = SEEDS[0]
+    twin = twins(runs_dir, "squash")[seed]
+    learner = learner_from_config(resolved(study_config("squash", seed)))
+    same = first_networks(learner, twin)
+    if not all(same.values()):
+        raise SystemExit(f"the squash learner does not start as its twin: {same}")
+    seen: list[np.ndarray] = []
+    step = learner.env.step
+    learner.env.step = lambda a, rng=None: (seen.append(np.asarray(a)), step(a, rng))[1]
+    twin_lines = RunStore.open(twin).read_metrics()
+    for k in range(updates):
+        m = learner.train_unit().metrics
+        world = np.concatenate(seen)
+        seen.clear()
+        if np.abs(world).max() > 1.0:
+            raise SystemExit(f"update {k + 1}: an action outside [-1, 1] reached the world")
+        print(
+            f"update {k + 1}: largest |action| {np.abs(world).max():.6f}, saturated share "
+            f"{m['saturated_share']:.4f}, mean return {m['mean_return']:.2f} (twin "
+            f"{twin_lines[k]['mean_return']:.2f}), finished {m['finished_share']:.2f}"
+        )
+    print(f"seed {seed}: same first networks as the twin {same}")
 
 
 # ── the twin check ──────────────────────────────────────────────────────────────────────────
@@ -479,9 +557,10 @@ def judge(rows: list[dict[str, Any]], twin_rows: list[dict[str, Any]]) -> dict[s
     return {"hypotheses": hypotheses, "descriptive": descriptive}
 
 
-def database_check(runs_dir: Path, ids: list[str]) -> dict[str, Any]:
+def database_check(runs_dir: Path, ids: list[str], arm: str = "shrink") -> dict[str, Any]:
+    """The database mirror lists exactly this arm's run folders among the study's runs."""
     with closing(connect(runs_dir / DB_NAME)) as db:
-        listed = sorted(runs_of_study(db, STUDY))
+        listed = sorted(i for i in runs_of_study(db, STUDY) if f"-s9b-{arm}-s" in i)
     return {"listed": len(listed), "folders": len(ids), "same": listed == sorted(ids)}
 
 
@@ -529,7 +608,7 @@ def analyse_part1(runs_dir: Path, workers: int) -> dict[str, Any]:
                 "twins_equal_before_the_shrink": {str(s): c for s, c in checks.items()},
                 "all_twins_equal": all(c["same"] for c in checks.values()),
                 "twin_noisy_drives_again": recheck,
-                "database": database_check(runs_dir, ids),
+                "database": database_check(runs_dir, ids, arm),
             },
             **judged,
             "arms": {arm: s9.arm_summary(rows), "twin": twin_summary(ARMS[arm]["twin"])},
@@ -542,6 +621,328 @@ def analyse_part1(runs_dir: Path, workers: int) -> dict[str, Any]:
             "made_from": [{"git_commit": c and c[:7], "git_dirty": d} for c, d in commits],
         }
     )
+
+
+# ── part 2: squashed noise (L10.6) ──────────────────────────────────────────────────────────
+
+
+class SquashedNoisyDriver(NoisyDriver):
+    """S9's noisy driver as a squashed run practised: tanh(z + sigma * eps), the same eps."""
+
+    def __init__(self, network: Any, std: Any, rng: Any) -> None:
+        super().__init__(network, std, rng, squash=True)
+
+
+@contextmanager
+def squashed_noise():
+    """While inside, S9's own drive functions build the squashed noisy driver."""
+    s9 = script("study_s9")
+    plain = s9.NoisyDriver
+    s9.NoisyDriver = SquashedNoisyDriver
+    try:
+        yield s9
+    finally:
+        s9.NoisyDriver = plain
+
+
+def _squash_drive_job(job: tuple[str, str, int, int, list[float]]) -> dict[str, Any]:
+    """S9's ``_drive_job`` (5 noisy repeats of the exam's 50 starts, the mean line) with the
+    squashed noisy driver."""
+    with squashed_noise() as s9:
+        return s9._drive_job(job)
+
+
+def add_squash_drives(runs_dir: Path, rows: list[dict[str, Any]], workers: int) -> None:
+    """Put the mean line and the squashed noisy numbers beside each row's rule and last
+    checkpoint, as S9's ``add_drives`` does for its arms."""
+    jobs = {
+        (r["run_id"], r[at]["unit"]): (
+            str(runs_dir),
+            r["run_id"],
+            r["seed"],
+            r[at]["unit"],
+            r[at]["std"],
+        )
+        for r in rows
+        for at in ("rule", "last")
+    }
+    with ProcessPoolExecutor(workers) as pool:
+        done = {o["key"]: o for o in pool.map(_squash_drive_job, list(jobs.values()))}
+    for r in rows:
+        for at in ("rule", "last"):
+            found = done[(r["run_id"], r[at]["unit"])]
+            r[at]["mean"], r[at]["noisy"] = found["mean"], found["noisy"]
+
+
+def _outside(draws: np.ndarray, squash: bool) -> dict[str, Any]:
+    """How many drawn numbers the world would clip (plain: |a| > 1) and, for a squashed policy,
+    how many it drives at exactly +-1 (``saturated_share``), per action and in all."""
+    beyond = np.abs(np.tanh(draws) if squash else draws) > 1.0
+    return {
+        "rows": int(len(draws)),
+        "outside": float(beyond.mean()),
+        "outside_steer": float(beyond[:, 0].mean()),
+        "outside_throttle": float(beyond[:, 1].mean()),
+        "saturated": saturated_share(draws) if squash else None,
+    }
+
+
+def _clip_job(job: tuple[str, str]) -> dict[str, Any]:
+    """One run: its update 1 collected again with the learner's own generators (it must have
+    as many rows as metrics line 1 says), and one practice rollout of its last checkpoint with
+    that checkpoint's sigma from fresh seeded starts (the run's seed, stream ``s9b-clip``)."""
+    runs_dir, run_id = job
+    store = RunStore.open(Path(runs_dir) / run_id)
+    config = store.read_config()
+    squash = bool(config["policy"].get("squash", False))
+    metrics = store.read_metrics()
+    learner = learner_from_config(config)
+    first = collect(
+        learner.policy, learner.env, learner.action_rng, learner.start_rng, learner.step_rng
+    )
+    unit = store.checkpoint_units()[-1]
+    std = checkpoint_std(metrics, unit)
+    policy = GaussianPolicy(store.load_checkpoint(unit), np.log(std), squash=squash)
+    rng = child_rng(make_rng(int(config["seed"])), f"s9b-clip-{unit}")
+    late = collect(
+        policy,
+        learner_from_config(config).env,
+        child_rng(rng, "actions"),
+        child_rng(rng, "starts"),
+        child_rng(rng, "noise"),
+    )
+    return {
+        "run_id": run_id,
+        "update_1": {
+            **_outside(first.actions, squash),
+            "same_rows_as_stored": first.n_rows == metrics[0]["env_steps_total"],
+        },
+        "last_checkpoint": {
+            "unit": unit,
+            "std": std,
+            **_outside(late.actions, squash),
+            "finished": float(np.mean(late.status == Status.FINISHED)),
+        },
+    }
+
+
+def clipped_shares(runs_dir: Path, ids: list[str], workers: int) -> dict[str, dict[str, Any]]:
+    with ProcessPoolExecutor(workers) as pool:
+        done = list(pool.map(_clip_job, [(str(runs_dir), i) for i in ids]))
+    return {d["run_id"]: d for d in done}
+
+
+def start_check(path: Path, twin: Path) -> dict[str, Any]:
+    """The run's checkpoint 0 and first critic are its twin's, byte for byte."""
+    files = ("checkpoints/unit_0", "extra/critic/unit_1.npz")
+    out: dict[str, Any] = {"twin": twin.name}
+    for name in files:
+        mine = sorted(path.glob(name + "*"))
+        theirs = sorted(twin.glob(name + "*"))
+        out[name] = (
+            len(mine) == 1 and len(theirs) == 1 and mine[0].read_bytes() == theirs[0].read_bytes()
+        )
+    out["same"] = all(out[n] for n in files)
+    return out
+
+
+def failure_part2(
+    runs_dir: Path, rows: list[dict[str, Any]], twin_rows: list[dict]
+) -> dict[str, Any]:
+    """The pre-stated failure of part 2 (PREDICTIONS["part2"]["failure"])."""
+    s9, follow = script("study_s9"), script("study_s7_followup")
+    twin_by = {t["seed"]: t for t in twin_rows}
+    if any(math.isfinite(r["e_fin"]) for r in rows):
+        rule = "largest log10 E_fin difference, squash - twin, then the lowest seed"
+
+        def gap(r: dict[str, Any]) -> float:
+            return s9.log_steps(r["e_fin"]) - s9.log_steps(twin_by[r["seed"]]["e_fin"])
+
+        pick = max(rows, key=lambda r: (gap(r), -r["seed"]))
+        picked_by: dict[str, Any] = {"log10_e_fin_difference": gap(pick)}
+    else:
+        rule = "no squash run reached E_fin: lowest exam T at the last checkpoint, then seed"
+        pick = min(rows, key=lambda r: (r["last"]["T"], r["seed"]))
+        picked_by = {"T": pick["last"]["T"]}
+    twin = twin_by[pick["seed"]]
+    unit = pick["last"]["unit"]
+    card = s9.read_exam_card(RunStore.open(runs_dir / pick["run_id"]), unit)
+    loop = next(t for t in card["tracks"] if t["track"] == s9.TRAINING_TRACK)["episodes"]
+    failed = [e for e in loop if not e["completed"]]
+    if failed:
+        name, first = s9.TRAINING_TRACK, failed[0]
+    else:
+        name, first = s9.earliest_heldout(card)
+    car = int(first["start_index"])
+    twin_card = s9.read_exam_card(RunStore.open(runs_dir / twin["run_id"]), twin["last"]["unit"])
+    twin_ep = next(t for t in twin_card["tracks"] if t["track"] == name)["episodes"][car]
+    with squashed_noise():
+        drives = s9.failure_drives(
+            runs_dir, pick["run_id"], unit, pick["last"]["std"], pick["seed"], name, car
+        )
+
+    def short(e: dict[str, Any]) -> dict[str, Any]:
+        return {k: e[k] for k in ("status", "steps", "progress_frac", "end_s_m")}
+
+    mean = drives["mean"]
+    return {
+        "rule": rule,
+        **picked_by,
+        "seed": pick["seed"],
+        "run_id": pick["run_id"],
+        "unit": unit,
+        "T": pick["last"]["T"],
+        "T_noisy": pick["last"]["noisy"]["T"],
+        "std": pick["last"]["std"],
+        "track": name,
+        "start_index": car,
+        "start_s0_m": round(float(first["start_s0_m"]), 1),
+        "start_lateral_m": first["start_lateral_m"],
+        "exam": short(first),
+        "where": follow.where_on_track(s9.load_track(name), float(first["end_s_m"])),
+        "same_as_the_card": mean["episode"]["status"] == first["status"]
+        and mean["episode"]["steps"] == first["steps"],
+        "mean_speed": round(float(np.mean(mean["v"][1 : mean["steps"] + 1])), 2),
+        "throttle_full_share": round(float(np.mean(mean["action"][:, 1] >= 0.99)), 3),
+        "noisy_repeat_0": {
+            k: drives["noisy"]["episode"][k] for k in ("status", "steps", "progress_frac")
+        },
+        "twin_exam": short(twin_ep),
+    }
+
+
+def judge_part2(rows: list[dict[str, Any]], twin_rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Q1-Q2, and the descriptive paired differences, squash - twin."""
+    s9 = script("study_s9")
+    e_fin = s9.paired(s9.measure(rows, "log10_e_fin"), s9.measure(twin_rows, "log10_e_fin"))
+    lap = s9.paired(s9.measure(rows, "L_noisy"), s9.measure(twin_rows, "L_noisy"))
+    hypotheses = {
+        "Q1": {
+            "compares": "paired log10 E_fin: squash - twin",
+            **e_fin,
+            "supported": e_fin["ci"] is not None and e_fin["ci"][1] < 0,
+        },
+        "Q2": {
+            "compares": "paired noisy L at the last checkpoint: squash - twin; holds unless the "
+            "interval is above 0",
+            **lap,
+            "supported": lap["ci"] is not None and lap["ci"][0] <= 0,
+        },
+    }
+    descriptive = {
+        name: s9.paired(s9.measure(rows, name), s9.measure(twin_rows, name))
+        for name in ("T_exam", "T_noisy", "P_exam", "P_noisy", "P_rule", "log10_e_lap")
+    }
+    descriptive["T_rule"] = s9.paired(
+        [r["rule"]["T"] for r in rows], [r["rule"]["T"] for r in twin_rows]
+    )
+    descriptive["L_exam"] = s9.paired(
+        [r["last"]["L"] for r in rows], [r["last"]["L"] for r in twin_rows]
+    )
+    return {"hypotheses": hypotheses, "descriptive": descriptive}
+
+
+def analyse_part2(runs_dir: Path, workers: int) -> dict[str, Any]:
+    s7, s9 = script("study_s7"), script("study_s9")
+    arm = "squash"
+    paths, twin_paths = ours(runs_dir, arm), twins(runs_dir, arm)
+    configs = check_configs(runs_dir, (arm,))
+    starts = {seed: start_check(paths[seed], twin_paths[seed]) for seed in SEEDS}
+    rows = [s9.run_record(paths[s]) for s in SEEDS]
+    add_squash_drives(runs_dir, rows, workers)
+    twin_rows = twin_records(runs_dir, arm)
+    recheck = recheck_twin(runs_dir, next(r for r in twin_rows if r["seed"] == RECHECK_SEED))
+    clips = clipped_shares(
+        runs_dir, [p.name for p in paths.values()] + [p.name for p in twin_paths.values()], workers
+    )
+    for r in rows:
+        metrics = RunStore.open(paths[r["seed"]]).read_metrics()
+        shares = [m["saturated_share"] for m in metrics]
+        r["saturated"] = {
+            "median": float(np.median(shares)),
+            "max": float(max(shares)),
+            "last": shares[-1],
+        }
+        r["clip"] = clips[r["run_id"]]
+        r["twin_clip"] = clips[twin_paths[r["seed"]].name]
+    in_range = all(
+        r["clip"][k]["outside"] == 0.0 for r in rows for k in ("update_1", "last_checkpoint")
+    )
+    twin_first = [r["twin_clip"]["update_1"] for r in rows]
+    twin_last = [r["twin_clip"]["last_checkpoint"] for r in rows]
+    band = s9.band
+    hidden = ("series", "git_commit", "git_dirty", "exam_wall_clock_s")
+    judged = judge_part2(rows, twin_rows)
+    commits = sorted({(r["git_commit"], r["git_dirty"]) for r in rows})
+    ids = sorted(r["run_id"] for r in rows)
+    return s7._finite(
+        {
+            "design": {
+                "arm": arm,
+                "changes": ARMS[arm]["changes"],
+                "twin": {"study": TWIN_STUDY, "arm": ARMS[arm]["twin"]},
+                "seeds": list(SEEDS),
+                "budget_env_steps": s9.BUDGET_STEPS,
+                "noise": {
+                    "repeats": s9.NOISE_REPEATS,
+                    "starts": 50,
+                    "sigma": "the checkpoint's",
+                    "squash run": "tanh(z + sigma * eps)",
+                },
+                "bootstrap": {"resamples": 10_000, "seed": s9.BOOTSTRAP_SEED},
+            },
+            "predictions": PREDICTIONS["part2"],
+            "checks": {
+                "configs": configs,
+                "same_first_networks": {str(s): c for s, c in starts.items()},
+                "all_start_as_their_twins": all(c["same"] for c in starts.values()),
+                "no_squash_action_outside": in_range,
+                "update_1_rows_as_stored": all(
+                    c["update_1"]["same_rows_as_stored"] for c in clips.values()
+                ),
+                "twin_noisy_drives_again": recheck,
+                "database": database_check(runs_dir, ids, arm),
+            },
+            **judged,
+            "clipping": {
+                "twin_update_1": {
+                    k: band([c[k] for c in twin_first])
+                    for k in ("outside", "outside_steer", "outside_throttle")
+                },
+                "twin_last_checkpoint": {
+                    k: band([c[k] for c in twin_last])
+                    for k in ("outside", "outside_steer", "outside_throttle")
+                },
+                "squash_saturated_over_the_run": {
+                    k: band([r["saturated"][k] for r in rows]) for k in ("median", "max", "last")
+                },
+            },
+            "arms": {arm: s9.arm_summary(rows), "twin": twin_summary(ARMS[arm]["twin"])},
+            "per_seed": {
+                arm: [{k: v for k, v in r.items() if k not in hidden} for r in rows],
+            },
+            "failure": failure_part2(runs_dir, rows, twin_rows),
+            "run_ids": ids,
+            "twin_run_ids": sorted(r["run_id"] for r in twin_rows),
+            "made_from": [{"git_commit": c and c[:7], "git_dirty": d} for c, d in commits],
+        }
+    )
+
+
+def print_part2(numbers: dict[str, Any]) -> None:
+    checks = numbers["checks"]
+    print(f"start as their twins: {checks['all_start_as_their_twins']}")
+    print(f"no squash action outside [-1, 1]: {checks['no_squash_action_outside']}")
+    print(f"update 1 rows as stored: {checks['update_1_rows_as_stored']}")
+    print(f"twin's noisy drives again: {checks['twin_noisy_drives_again']}")
+    print(f"database: {checks['database']}")
+    for name, h in numbers["hypotheses"].items():
+        print(f"{name}: {h['compares']}: {h['estimate']} {h['ci']} -> supported {h['supported']}")
+    for name, d in numbers["descriptive"].items():
+        print(f"  {name}: {d['estimate']} {d['ci']} ({d['pairs']} pairs)")
+    print(f"clipping: {numbers['clipping']}")
+    f = numbers["failure"]
+    print(f"failure: seed {f['seed']} unit {f['unit']} {f['track']} {f['exam']}")
 
 
 def _shrink_settings():
@@ -646,6 +1047,60 @@ def draw_part1(made: dict[str, Any], out: Path) -> None:
     plt.close(fig)
 
 
+def draw_part2(made: dict[str, Any], out: Path) -> None:
+    """S9b_squash.png: per seed, E_fin on log10 and the noisy lap time, twin and squash."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    fig_style = script("study_s9_figures")
+    ink, ink_2, muted, ppo = fig_style.INK, fig_style.INK_2, fig_style.MUTED, fig_style.PPO
+    numbers = made["part2"]
+    s9 = json.loads((ROOT / "docs" / "studies" / "S9_results.json").read_text("utf-8"))
+    twin_rows = {r["seed"]: r for r in s9["per_seed"]["default"]}
+    rows = numbers["per_seed"]["squash"]
+    names = [f"seed {r['seed']}" for r in rows]
+    never = math.log10(10 * script("study_s9").BUDGET_STEPS)
+
+    def log_e(value: Any) -> float:
+        return never if value is None or not math.isfinite(value) else math.log10(value)
+
+    panels = (
+        ("first update where 90 % of practice drives finish", "log10 environment steps (8 = never)",
+         lambda r: log_e(r["e_fin"])),
+        ("noisy lap time, last checkpoint", "seconds (92 = no lap)",
+         lambda r: r["last"]["noisy"]["L"]),
+    )  # fmt: skip
+    fig, axes = plt.subplots(1, 2, figsize=(10, 3.8), sharey=True)
+    for ax, (title, xlabel, value) in zip(axes, panels, strict=True):
+        for i, r in enumerate(rows):
+            y = len(rows) - 1 - i
+            twin, mine = value(twin_rows[r["seed"]]), value(r)
+            ax.plot([twin, mine], [y, y], color=muted, linewidth=2, zorder=2)
+            ax.scatter(
+                twin, y, s=46, color="white", edgecolor=ink, linewidth=1.5, zorder=3,
+                label="S9 default (twin)" if i == 0 else None,
+            )  # fmt: skip
+            ax.scatter(
+                mine, y, s=46, color=ppo, edgecolor="white", linewidth=1.2, zorder=4,
+                label="squashed noise" if i == 0 else None,
+            )  # fmt: skip
+        fig_style._rows(ax, names, title, xlabel)
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, frameon=False, loc="lower right", ncols=2, fontsize=8)
+    note = "Same seed, same first network. Noisy laps: 5 seeded repeats of the exam's starts."
+    fig.text(0.01, 0.02, note, color=ink_2, fontsize=7.5)
+    fig.tight_layout(rect=(0, 0.06, 1, 1))
+    fig.savefig(out / "S9b_squash.png", dpi=150)
+    plt.close(fig)
+
+
+ANALYSES = {"part1": "analyse_part1", "part2": "analyse_part2"}
+PRINTS = {"part1": "print_part1", "part2": "print_part2"}
+DRAWS = {"part1": "draw_part1", "part2": "draw_part2"}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--part", default="part1", choices=sorted(PARTS))
@@ -659,7 +1114,7 @@ def main() -> None:
     args = parser.parse_args()
     runs_dir = Path(args.runs_dir)
     if args.dry_check:
-        dry_check(runs_dir)
+        dry_check(runs_dir, args.part)
         return
     if args.train:
         train(runs_dir, args.workers, tuple(PARTS[args.part]))
@@ -668,12 +1123,12 @@ def main() -> None:
     if args.only_figures:
         made = json.loads(RESULTS_FILE.read_text("utf-8"))
     else:
-        numbers = analyse_part1(runs_dir, args.workers)
+        numbers = globals()[ANALYSES[args.part]](runs_dir, args.workers)
         made = write_results(args.part, numbers)
-        print_part1(numbers)
+        globals()[PRINTS[args.part]](numbers)
     if args.figures or args.only_figures:
         FIGURES_DIR.mkdir(parents=True, exist_ok=True)
-        draw_part1(made, FIGURES_DIR)
+        globals()[DRAWS[args.part]](made, FIGURES_DIR)
 
 
 if __name__ == "__main__":

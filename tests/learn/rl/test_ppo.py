@@ -363,6 +363,38 @@ def test_ppo_learns_the_corridor_in_every_seed() -> None:
         assert score >= 95.0, (seed, score)
 
 
+@pytest.mark.slow  # 5 seeds x 100 updates of 16 corridors
+def test_squashed_ppo_still_learns_the_corridor() -> None:
+    """L10.6: with the noise before the tanh the corridor is still solved in seeds 0-4."""
+    for seed in range(5):
+        learner = ppo_learner(seed, n=16, squash=True)
+        for _ in range(100):
+            result = learner.train_unit()
+        assert 0.0 <= result.metrics["saturated_share"] <= 1.0
+        score = evaluate(Mean(learner.policy.network)).mean_return
+        assert score >= 95.0, (seed, score)
+
+
+def test_squash_starts_from_the_same_networks_and_restores_bit_for_bit() -> None:
+    plain, squashed = ppo_learner(6), ppo_learner(6, squash=True)
+    assert plain.current_networks()[0].equals(squashed.current_networks()[0])
+    assert plain.critic.equals(squashed.critic)
+    assert "saturated_share" not in plain.train_unit().metrics  # old lines keep their keys
+    lines = [squashed.train_unit().metrics for _ in range(3)]
+    again = ppo_learner(6, squash=True)
+    again.train_unit()
+    state = again.state()
+    other = ppo_learner(6, squash=True)
+    other.restore(state)
+    assert other.policy.squash
+    assert [other.train_unit().metrics for _ in range(2)] == lines[1:]
+
+
+def test_squash_refuses_a_linear_output() -> None:
+    with pytest.raises(ValueError, match="tanh"):
+        PPOSettings(squash=True, spec=BIAS_ONLY)
+
+
 # ── through the runner (learner v1) ─────────────────────────────────────────────────────────
 
 

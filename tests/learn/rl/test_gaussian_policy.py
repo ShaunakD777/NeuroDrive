@@ -273,3 +273,103 @@ def test_bad_inputs_are_refused() -> None:
         GaussianPolicy.unflatten(NetworkSpec(), np.zeros(434))
     with pytest.raises(ValueError, match="parameter arrays"):
         policy.with_parameters(policy.parameters()[:-1])
+
+
+# ── squashed noise (limitation L10.6, ADR-135) ──────────────────────────────────────────────
+
+
+def squash_example() -> GaussianPolicy:
+    """The L10.6 Brief's worked example: one action, z = 1 (bias 1, weight 0), sigma 0.5."""
+    spec = NetworkSpec(layer_sizes=(1, 1))
+    network = Network(spec, [np.zeros((1, 1))], [np.array([1.0])])
+    return GaussianPolicy(network, [LN_HALF], squash=True)
+
+
+def test_squash_worked_example() -> None:
+    from neurodrive.learn.rl.gaussian_policy import log_one_minus_tanh_squared
+
+    policy = squash_example()
+    obs, u = np.ones((1, 1)), np.array([[1.4]])  # eps = 0.8
+    assert math.tanh(1.4) == pytest.approx(0.885352, abs=1e-6)
+    assert float(log_one_minus_tanh_squared(1.4)) == pytest.approx(-1.531771, abs=1e-6)
+    direct = math.log(1 - math.tanh(1.4) ** 2)
+    assert float(log_one_minus_tanh_squared(1.4)) == pytest.approx(direct)
+    assert policy.log_prob(obs, u)[0] == pytest.approx(0.985980, abs=1e-6)
+    grads = policy.log_prob_gradient(obs, u)
+    assert grads.network.biases[0][0] == pytest.approx(1.6)  # d/dz, no tanh slope
+    assert grads.log_std[0] == pytest.approx(-0.36)
+
+
+def test_squashed_log_prob_is_the_change_of_variables_density() -> None:
+    """log pi(a) = log N(atanh a; z, sigma) - ln(1 - a^2), written out the long way."""
+    policy = squash_example()
+    for u in (-2.0, -0.3, 0.0, 0.7, 2.5):
+        a = math.tanh(u)
+        long_way = gaussian_log_density(u, 1.0, 0.5) - math.log(1 - a * a)
+        assert policy.log_prob(np.ones((1, 1)), np.array([[u]]))[0] == pytest.approx(long_way)
+
+
+def test_squashed_draws_stay_in_range_and_use_the_same_eps() -> None:
+    plain = driving_policy(3, (0.0, 0.0))  # sigma 1: plain draws often leave [-1, 1]
+    squashed = GaussianPolicy(plain.network, plain.log_std, squash=True)
+    obs = make_rng(4).uniform(0, 1, size=(500, 7))
+    p, s = plain.sample(obs, make_rng(5)), squashed.sample(obs, make_rng(5))
+    assert np.any(np.abs(p.actions) > 1.0)
+    assert np.all(np.abs(s.actions) <= 1.0)
+    np.testing.assert_array_equal(s.actions, np.tanh(s.draws))
+    z = s.trace.weighted_sums[-1]
+    eps_plain = (p.actions - p.means) / plain.std
+    np.testing.assert_allclose((s.draws - z) / squashed.std, eps_plain, atol=1e-12)
+    np.testing.assert_array_equal(s.means, p.means)  # mu = tanh z, the exam's driver
+    assert p.draws is p.actions  # the plain path keeps one array, as before
+
+
+def test_squashed_log_prob_is_finite_where_tanh_saturates() -> None:
+    policy = squash_example()
+    u = np.array([[-50.0], [-20.0], [20.0], [50.0]])
+    assert np.all(np.abs(np.tanh(u)) == 1.0)
+    log_probs = policy.log_prob(np.ones((4, 1)), u)
+    assert np.all(np.isfinite(log_probs))
+    assert np.all(np.isfinite(policy.log_prob_gradient(np.ones((4, 1)), u).flatten()))
+
+
+@pytest.mark.parametrize(
+    ("layer_sizes", "log_std"),
+    [((7, 16, 16, 2), (-0.4, -1.1)), ((1, 4, 1), (0.3,))],
+)
+def test_squashed_gradient_check_every_parameter(
+    layer_sizes: tuple[int, ...], log_std: tuple
+) -> None:
+    spec = NetworkSpec(layer_sizes=layer_sizes)
+    policy = GaussianPolicy(init_network(spec, make_rng(11)), log_std, squash=True)
+    n = 5
+    obs = make_rng(12).uniform(0, 1, size=(n, spec.n_inputs))
+    draws = policy.sample(obs, make_rng(13)).draws
+    weights = np.array([1.5, -0.7, 2.0, 0.0, -1.2])
+
+    def objective(theta: np.ndarray) -> float:
+        p = GaussianPolicy.unflatten(spec, theta, squash=True)
+        return float(np.dot(weights, p.log_prob(obs, draws)))
+
+    analytic = policy.log_prob_gradient(obs, draws, weights).flatten()
+    numeric = numeric_gradient(objective, policy.flatten())
+    assert relative_error(analytic, numeric) < 1e-6
+
+
+def test_squashed_act_and_parameters_keep_the_flag() -> None:
+    base = driving_policy(8)
+    policy = GaussianPolicy(base.network, base.log_std, rng=make_rng(9), squash=True)
+    obs = make_rng(10).uniform(0, 1, size=(3, 7))
+    a = policy.act(obs)
+    assert np.all(np.abs(a) <= 1.0)
+    np.testing.assert_array_equal(a, np.tanh(policy.last_sample.draws))
+    assert policy.with_parameters(policy.parameters()).squash
+    assert GaussianPolicy.unflatten(NetworkSpec(), policy.flatten(), squash=True).squash
+    exam = GaussianPolicy(base.network, base.log_std, deterministic=True, squash=True)
+    np.testing.assert_array_equal(exam.act(obs), MLPPolicy(base.network).act(obs))
+
+
+def test_squash_needs_a_tanh_output() -> None:
+    spec = NetworkSpec(layer_sizes=(2, 1), output_activation="linear")
+    with pytest.raises(ValueError, match="tanh output"):
+        GaussianPolicy(Network.zeros(spec), squash=True)

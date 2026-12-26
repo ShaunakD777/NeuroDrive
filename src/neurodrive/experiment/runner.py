@@ -110,7 +110,7 @@ from neurodrive.experiment.config import (
 )
 from neurodrive.experiment.db import DB_NAME, Mirror
 from neurodrive.experiment.exam import DEFAULT_TRACKS_DIR, ExamResult, run_exam
-from neurodrive.experiment.noisy_exam import checkpoint_std, run_noisy_exam
+from neurodrive.experiment.noisy_exam import checkpoint_std, run_noisy_exam, run_squashes
 from neurodrive.experiment.process import this_process
 from neurodrive.experiment.store import RunStore, _git_info
 from neurodrive.experiment.teachers import checkpoint_sha256, find_run, network_teacher
@@ -339,6 +339,7 @@ def _loop(
     # seed and the sigma of metrics line max(1, u), kept here as the lines are written.
     seed = store.read_config().get("seed") if isinstance(learner, ReinforceLearner) else None
     noisy = exams and seed is not None
+    squash = noisy and run_squashes(store.read_config())  # its noisy cards squash too (ADR-135)
     stds: dict[int, list[float]] = {}
 
     def mirror(record: dict[str, Any] | None) -> None:
@@ -365,7 +366,9 @@ def _loop(
             except ValueError:
                 return  # metrics line 1 is not written yet: checkpoint 0 waits for it
         t0 = time.perf_counter()
-        card = run_noisy_exam(network, stds[line], int(seed), at, store.path.name, tracks_dir)
+        card = run_noisy_exam(
+            network, stds[line], int(seed), at, store.path.name, tracks_dir, squash=squash
+        )
         store.save_noisy_exam(at, card)
         exam_here += time.perf_counter() - t0
 

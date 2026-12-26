@@ -113,7 +113,12 @@ from neurodrive.env.sensors import RAY_ANGLES, RAY_RANGE, edge_grid, observe
 from neurodrive.env.track import Track
 from neurodrive.env.world import Status, World, WorldConfig
 from neurodrive.experiment.exam import EXAM_V1, shifted_starts
-from neurodrive.experiment.noisy_exam import NOISY_METHODS, checkpoint_std, noisy_driver_for
+from neurodrive.experiment.noisy_exam import (
+    NOISY_METHODS,
+    checkpoint_std,
+    noisy_driver_for,
+    run_squashes,
+)
 from neurodrive.experiment.rl_view import (
     DEFAULT_FEEDBACK,
     FeedbackSettings,
@@ -396,7 +401,7 @@ class LiveSession:
         self._feedback = DEFAULT_FEEDBACK  # the step reward and discount of the loaded drive
         self._critic: Network | None = None  # the replayed checkpoint's critic, if it has one
         # a replay with noise (ADR-134): the network, sigma, the run's seed and the unit
-        self._noisy: tuple[Network, list[float], int, int] | None = None
+        self._noisy: tuple[Network, list[float], int, int, bool] | None = None
         self._returns: tuple[int, int, ReturnTrace] | None = None  # (car, end step, its returns)
 
     # ── incoming messages ───────────────────────────────────────────────────────────────────
@@ -525,7 +530,7 @@ class LiveSession:
             except KeyError:
                 return [ErrorMessage(message=f"unknown track {command.track!r}")]
         replayed: AnyNetwork | None = None
-        noisy: tuple[Network, list[float], int, int] | None = None
+        noisy: tuple[Network, list[float], int, int, bool] | None = None
         feedback, critic = DEFAULT_FEEDBACK, None
         laps = WorldConfig.for_track(track).target_laps
         if command.start_shift is not None and command.policy not in (
@@ -580,7 +585,7 @@ class LiveSession:
             self._policy = DagPolicy(replayed)
         elif noisy is not None:
             # The policy with its noise (ADR-134); _reset_world gives it a fresh generator.
-            self._policy = noisy_driver_for(*noisy[:3], noisy[3], track.name)
+            self._policy = noisy_driver_for(*noisy[:4], track.name, noisy[4])
         elif replayed is not None:
             # One network for every car, as one batch: exactly how the exam drove it.
             self._policy = MLPPolicy(replayed)
@@ -658,8 +663,10 @@ class LiveSession:
             )
             self._world.reset(s0=s0, lateral=lateral, heading_offset=heading)
             if self._noisy is not None:  # the same nudges again, from the first step (ADR-134)
-                network, std, seed, unit = self._noisy
-                self._policy = noisy_driver_for(network, std, seed, unit, self._world.track.name)
+                network, std, seed, unit, squash = self._noisy
+                self._policy = noisy_driver_for(
+                    network, std, seed, unit, self._world.track.name, squash
+                )
         elif scenario.seed is None:
             self._world.reset(n=scenario.n_cars)
         else:
@@ -803,9 +810,10 @@ class LiveSession:
 
     def _checkpoint_noise(
         self, command: LoadScenario, network: AnyNetwork
-    ) -> tuple[Network, list[float], int, int] | None:
-        """For ``checkpoint.noisy``: the network, its sigma, the run's seed and the unit of the
-        noisy replay (ADR-134); None for a plain replay. ``ValueError`` (in plain words) when the
+    ) -> tuple[Network, list[float], int, int, bool] | None:
+        """For ``checkpoint.noisy``: the network, its sigma, the run's seed, the unit of the
+        noisy replay (ADR-134) and whether the run's noise was squashed (ADR-135); None for a
+        plain replay. ``ValueError`` (in plain words) when the
         run is not an RL run. Called after ``_checkpoint_network`` accepted the checkpoint."""
         ref = command.checkpoint
         assert ref is not None and self.runs is not None
@@ -819,7 +827,8 @@ class LiveSession:
                 f"with noise to replay; {ref.run!r} is a {method} run"
             )
         std = checkpoint_std(store.read_metrics(), ref.unit)
-        return network, std, int(store.read_config()["seed"]), ref.unit
+        config = store.read_config()
+        return network, std, int(config["seed"]), ref.unit, run_squashes(config)
 
     def _checkpoint_feedback(
         self, command: LoadScenario

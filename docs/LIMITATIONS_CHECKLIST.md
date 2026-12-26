@@ -215,7 +215,7 @@ Proposed study: S9b.
 | L10.3 | Train PPO on several roads | One training track, weak on unseen roads | 10.5, 10.7, 10.9, S9 | High | L | ✅ | Already cleared by later work, recorded 2026-12-26: Study S13 (limitation L5.1c, study script `313fd77`, results commit `a3e1664`) trained PPO on the ten training roads, seeds 20–29, 10 M. Against its one-road twin: Q on the 40 test roads 0.650 → 0.954 (+0.295 [+0.173, +0.420]), on the 23 circuits 0.256 → 0.663 (+0.410 [+0.160, +0.494]). A *tuned* PPO on the ten roads is L10.5 |
 | L10.4 | Reward time instead of centreline progress | No racing line appeared: the reward pays for the inside of the loop | 10.1, 10.9, S9 | High | L | ☐ | New reward version (ADR); pairs with L7.2 |
 | L10.5 | Tune PPO and the critic | Mostly textbook defaults; the steering noise sits on its lower limit | 10.6, 10.7, 10.7b | Medium | L | ☐ | Before L10.3 and L10.4 if possible |
-| L10.6 | Try a driver whose random actions stay in range | Actions are cut off at ±1, which slows learning near full throttle | 10.3 | Medium | M | ☐ | |
+| L10.6 | Try a driver whose random actions stay in range | Actions are cut off at ±1, which slows learning near full throttle | 10.3 | Medium | M | ◐ | Started 2026-12-26: D4 A (squashed Gaussian, ADR-135), D4b A, D4c A; Study S9b part 2 |
 | L10.7 | More seeds and more centring strengths for S9 | Two verdicts rest on 5 pairs; one strength tried; PPO against the GA is unsettled | 10.9, S9 | Medium | L | ☐ | The first S9 took about 5 h |
 
 ### Phase 11 — Hybrids

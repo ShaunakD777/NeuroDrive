@@ -24,6 +24,12 @@ one batch, as in the mean exam, and every step draws one (10, 2) block of eps in
 
 Example, one car and one step: mu = (0.30, 0.90), sigma = (0.05, 0.40), eps = (-1.2, 0.6) gives
 steer 0.30 - 0.06 = 0.24 and throttle 0.90 + 0.24 = 1.14, clipped to 1.00.
+
+A run trained with squashed noise (``policy.squash``, limitation L10.6, ADR-135) practised with
+a = tanh(z + sigma * eps), z the network's output-layer weighted sum; its noisy driver draws the
+same way (the same eps), so nothing is clipped, and its card's ``policy`` says ``"squash": true``
+(only then, so every other card is as before). Example: z = (0.31, 1.47) (mu as above) with the
+same sigma and eps gives tanh(0.25) = 0.245 and tanh(1.71) = 0.937.
 """
 
 from collections.abc import Sequence
@@ -54,9 +60,10 @@ class NoisyDriver(MLPPolicy):
     :class:`GaussianPolicy`'s (sigma = exp(ln sigma), one (N, 2) block of eps per call), exactly
     as Study S9 drove it."""
 
-    def __init__(self, network: Network, std: ArrayLike, rng: Rng) -> None:
+    def __init__(self, network: Network, std: ArrayLike, rng: Rng, squash: bool = False) -> None:
         super().__init__(network)
-        self.policy = GaussianPolicy(network, np.log(np.asarray(std, dtype=np.float64)), rng=rng)
+        log_std = np.log(np.asarray(std, dtype=np.float64))
+        self.policy = GaussianPolicy(network, log_std, rng=rng, squash=squash)
 
     def act(self, observations: np.ndarray) -> np.ndarray:
         actions = self.policy.act(observations)
@@ -64,6 +71,12 @@ class NoisyDriver(MLPPolicy):
         assert sample is not None
         self.last_trace = sample.trace  # the mean network's forward pass of this call
         return np.clip(actions, -1.0, 1.0)
+
+
+def run_squashes(config: dict[str, Any]) -> bool:
+    """Whether a run's stored config trained with squashed noise (``policy.squash``, L10.6)."""
+    policy = config.get("policy")
+    return bool(isinstance(policy, dict) and policy.get("squash", False))
 
 
 def noise_stream(unit: int, repeat: int, track: str) -> str:
@@ -86,22 +99,32 @@ def checkpoint_std(metrics: Sequence[dict[str, Any]], unit: int) -> list[float]:
     return [float(s) for s in line["std"]]
 
 
-def noisy_policy_ref(run: str, unit: int, std: Sequence[float]) -> dict[str, Any]:
-    """What a noisy card says it examined."""
-    return {
+def noisy_policy_ref(
+    run: str, unit: int, std: Sequence[float], squash: bool = False
+) -> dict[str, Any]:
+    """What a noisy card says it examined (``squash`` only when true, ADR-135)."""
+    ref: dict[str, Any] = {
         "kind": NOISY_KIND,
         "run": run,
         "unit": unit,
         "std": [float(s) for s in std],
         "noise": noise_stream(unit, NOISE_REPEAT, "<track>"),
     }
+    if squash:
+        ref["squash"] = True
+    return ref
 
 
 def noisy_driver_for(
-    network: Network, std: Sequence[float], seed: int, unit: int, track: str
+    network: Network,
+    std: Sequence[float],
+    seed: int,
+    unit: int,
+    track: str,
+    squash: bool = False,
 ) -> NoisyDriver:
     """The noisy driver of checkpoint ``unit`` on ``track``, with that track's generator."""
-    return NoisyDriver(network, std, noise_rng(seed, unit, NOISE_REPEAT, track))
+    return NoisyDriver(network, std, noise_rng(seed, unit, NOISE_REPEAT, track), squash)
 
 
 def run_noisy_exam(
@@ -112,16 +135,18 @@ def run_noisy_exam(
     run: str,
     tracks_dir: str | Path = DEFAULT_TRACKS_DIR,
     spec: ExamSpec = EXAM_V1,
+    squash: bool = False,
 ) -> ExamResult:
     """The noisy card of checkpoint ``unit`` of run ``run`` (its config's ``seed``): the exam,
-    every track's starts driven as one batch by the noisy driver with that track's generator."""
+    every track's starts driven as one batch by the noisy driver with that track's generator
+    (squashed when the run trained so, ``squash``)."""
     if not isinstance(network, Network):
         raise ValueError("a noisy card needs a layered network (an RL checkpoint)")
     if len(std) != network.spec.n_outputs or min(std) <= 0:
         raise ValueError(f"std must be {network.spec.n_outputs} positive numbers, got {std}")
     return run_exam(
-        lambda world: noisy_driver_for(network, std, seed, unit, world.track.name),
-        noisy_policy_ref(run, unit, std),
+        lambda world: noisy_driver_for(network, std, seed, unit, world.track.name, squash),
+        noisy_policy_ref(run, unit, std, squash),
         tracks_dir,
         spec,
     )

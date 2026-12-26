@@ -455,6 +455,7 @@ def exam(
         checkpoint_std,
         noisy_driver_for,
         noisy_policy_ref,
+        run_squashes,
     )
     from neurodrive.experiment.store import NOISY_EXAMS, RunStore
 
@@ -472,7 +473,7 @@ def exam(
             chosen = sorted({u for u in _unit_list(units) if u in saved})
             if not chosen:
                 raise ValueError(f"none of the units {units} has a checkpoint; saved: {saved}")
-        seed, metrics = 0, []
+        seed, metrics, squash = 0, [], False
         if noisy:
             method = store.read_meta().get("method")
             if method not in NOISY_METHODS:
@@ -481,6 +482,7 @@ def exam(
                     f"this run's method is {method!r}"
                 )
             seed, metrics = int(store.read_config()["seed"]), store.read_metrics()
+            squash = run_squashes(store.read_config())  # squashed noise (L10.6, ADR-135)
         networks = {}
         for u in chosen:
             networks[u] = store.load_checkpoint(u)  # layered, or a DAG for a NEAT run (ADR-080)
@@ -500,9 +502,9 @@ def exam(
             std = stds[u]
             result = run_exam(
                 lambda world, n=network, s=std, k=u: noisy_driver_for(
-                    n, s, seed, k, world.track.name
+                    n, s, seed, k, world.track.name, squash
                 ),
-                noisy_policy_ref(store.path.name, u, std),
+                noisy_policy_ref(store.path.name, u, std, squash),
                 on_track=note,
             )
             store.save_noisy_exam(u, result)

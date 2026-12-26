@@ -120,3 +120,26 @@ def test_the_noisy_card_endpoint_and_compares_noisy_table(runs):
         card["training"]["completion_rate"]
     )
     assert other["noisy_units"] == [None] and other["noisy_table"] is None
+
+
+@pytest.mark.slow
+def test_a_squashed_runs_replay_with_noise_drives_its_squashed_card(tmp_path):
+    """L10.6 (ADR-135, D4c): a run trained with squashed noise replays tanh(z + sigma * eps)."""
+    data = {
+        "method": "ppo",
+        "seed": 7,
+        "tag": "squash",
+        "environment": {"cars": 4, "target_laps": 1},
+        "policy": {"squash": True},
+        "budget": {"units": 1},
+    }
+    store = train_rl_run(parse_config(data), tmp_path).store
+    unit = store.noisy_exam_units()[-1]
+    card = store.load_noisy_exam(unit)
+    assert card.policy["squash"] is True
+    session = LiveSession(TrackLibrary(TRACKS), RunLibrary(tmp_path))
+    load(session, store.path.name, unit, "train_loop_01")
+    assert session._policy.policy.squash
+    session._advance(10**7)
+    (part,) = [t for t in card.tracks if t.track == "train_loop_01"]
+    assert ends(session) == [(e["status"], e["progress_m"]) for e in part.episodes]
