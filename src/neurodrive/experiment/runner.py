@@ -406,6 +406,21 @@ def _loop(
                 last_saved = unit
             save_state(unit)
             mirror(record)
+        closing = getattr(learner, "close_unit", None)
+        result = closing() if status == "completed" and closing is not None else None
+        if result is not None:
+            # A closing unit (limitation L9.4, ADR-131): one last scoring of the network the run
+            # ended with, no learning; it gets a metrics line and becomes the last checkpoint.
+            unit += 1
+            totals["env_steps_total"] += result.env_steps
+            recorded = wall_clock()
+            record = {"unit": unit, **totals, "wall_clock_s": recorded}
+            record = {**record, **result.metrics, "diverged": False}
+            store.append_metrics(record)
+            last_done = unit
+            checkpoint(unit)
+            last_saved = unit
+            mirror(record)
         if last_saved != last_done:
             checkpoint(last_done)
             mirror(None)

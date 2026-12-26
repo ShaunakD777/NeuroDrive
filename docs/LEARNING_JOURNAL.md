@@ -4465,3 +4465,15 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   left") pulls the other way. The expert steers right, away from the left edge the car drifts
   towards; the network also steers right, only less.
 - Check: `scripts/final_report.py --check` still agrees with the results files.
+
+### 2026-12-26 — Limitation L9.4 — Keep ES's best centre, and examine the last update
+- What I did: ES got two switches, both off by default (ADR-131). `rewind_after: k` sends the
+  centre, and Adam's memory with it, back to the best centre after k generations without a better
+  one. `examine_final` adds a closing unit that only scores the network the last step made, so it
+  becomes the run's last checkpoint and gets an exam.
+- What I learned: going back means taking the optimizer's memory back too. Adam's moments and step
+  count decide how far the next step goes, so a position from generation 2 with a memory from
+  generation 5 would be a state the run never had. The noise generator is not rewound, so the run
+  tries new directions from the old place instead of repeating its mistake.
+- Check: the planted example (rewinds at generations 5 and 8 with k = 3); S8a's seed-20 runs
+  retrain the same with both switches off; full suite 3,713 passed.

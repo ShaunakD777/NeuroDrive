@@ -595,6 +595,8 @@ class ESSection(_Section):
     sigma: Annotated[float, Field(gt=0.0)] = _ES.sigma
     antithetic: bool = _ES.antithetic
     shaping: str = _ES.shaping
+    rewind_after: Annotated[StrictInt, Field(ge=1)] | None = None  # limitation L9.4, ADR-131
+    examine_final: bool = False
 
     @field_validator("shaping")
     @classmethod
@@ -1350,6 +1352,8 @@ def to_es_settings(config: ESRunConfig) -> ESSettings:
         sigma=es.sigma,
         antithetic=es.antithetic,
         shaping=es.shaping,
+        rewind_after=es.rewind_after,
+        examine_final=es.examine_final,
         optimizer=opt.name,
         learning_rate=opt.learning_rate,
         optimizer_settings=settings,

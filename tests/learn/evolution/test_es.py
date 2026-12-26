@@ -350,3 +350,111 @@ def test_a_failed_run_resumes_exactly_through_the_runner(tmp_path, monkeypatch):
 def test_held_out_tracks_are_refused():
     with pytest.raises(ValueError, match="held-out"):
         ESLearner(SMALL, HELD_OUT, make_rng(0))
+
+
+# ── limitation L9.4: the rewind and the closing unit (ADR-131) ────────────────────────────
+
+
+class _Planted:
+    """An evaluation whose centre scores a planted sequence; the nudges score row order."""
+
+    def __init__(self, centre_scores):
+        self.scores, self.calls = list(centre_scores), 0
+
+    def __call__(self, networks, tracks, settings):
+        from types import SimpleNamespace
+
+        n = len(networks)
+        centre = self.scores[self.calls] if self.calls < len(self.scores) else 0.0
+        self.calls += 1
+        fitness = np.concatenate([[centre], np.arange(1, n, dtype=np.float64)])
+        status = np.zeros((n, 2), dtype=np.int8)
+        return SimpleNamespace(fitness=fitness, status=status, env_steps=7 * n)
+
+
+def test_the_rewind_goes_back_to_the_best_centre_after_k_stale_generations(monkeypatch):
+    # the Brief's example, k = 3: centres 0.40, 0.90, 0.85, 0.70, 0.60, then the best again
+    import neurodrive.learn.evolution.es as es_module
+
+    planted = _Planted([0.40, 0.90, 0.85, 0.70, 0.60, 0.90, 0.80, 0.70, 0.60])
+    monkeypatch.setattr(es_module, "evaluate", planted)
+    learner = ESLearner(dataclasses.replace(SMALL, rewind_after=3), TRACK, make_rng(1))
+    before, rewound = [], []
+    for _ in range(9):
+        before.append(learner.theta.copy())
+        memory = learner._memory()
+        r = learner.train_unit()
+        rewound.append(r.metrics["rewound"])
+        if learner.units == 2:
+            best_theta, best_memory = before[1].copy(), memory
+    assert rewound == [False, False, False, False, True, False, False, True, False]
+    assert learner.rewinds == 2 and learner.best_unit == 2
+    # generation 6 started from generation 2's centre, with Adam's memory before its step
+    assert np.array_equal(before[5], best_theta)
+    assert np.array_equal(before[8], best_theta)
+    learner2 = ESLearner(dataclasses.replace(SMALL, rewind_after=3), TRACK, make_rng(1))
+    planted.calls = 0
+    for _ in range(5):
+        learner2.train_unit()
+    assert learner2.optimizer.t == best_memory["t"]
+    for a, b in zip(learner2.optimizer.first_moments, best_memory["first_moments"], strict=True):
+        assert np.array_equal(a, b)
+
+
+def test_without_the_options_nothing_changes(four_generations):
+    learner, _, results = four_generations
+    again = ESLearner(
+        dataclasses.replace(SMALL, rewind_after=None, examine_final=False), TRACK, make_rng(3)
+    )
+    for r in results:
+        other = again.train_unit()
+        assert other.metrics == r.metrics and "rewound" not in other.metrics
+    assert np.array_equal(again.theta, learner.theta)
+    assert again.close_unit() is None
+    info = again.state().info
+    assert "rewind" not in info and "closed" not in info
+
+
+def test_a_rewinding_learner_resumes_exactly(monkeypatch):
+    import neurodrive.learn.evolution.es as es_module
+
+    scores = [0.40, 0.90, 0.85, 0.70, 0.60, 0.90, 0.80, 0.70]
+    settings = dataclasses.replace(SMALL, rewind_after=2)
+    monkeypatch.setattr(es_module, "evaluate", _Planted(scores))
+    a = ESLearner(settings, TRACK, make_rng(4))
+    for _ in range(3):
+        a.train_unit()
+    saved = a.state()
+    rest_a = [a.train_unit().metrics for _ in range(5)]
+    monkeypatch.setattr(es_module, "evaluate", _Planted(scores[3:]))
+    b = ESLearner(settings, TRACK, make_rng(99))
+    b.restore(saved)
+    rest_b = [b.train_unit().metrics for _ in range(5)]
+    assert rest_a == rest_b and np.array_equal(a.theta, b.theta) and a.rewinds == b.rewinds
+
+
+def test_bad_rewind_and_final_settings_are_refused():
+    for bad in (0, -1, 1.5, True):
+        with pytest.raises(ValueError):
+            dataclasses.replace(SMALL, rewind_after=bad)
+    with pytest.raises(ValueError):
+        dataclasses.replace(SMALL, examine_final=1)
+
+
+@pytest.mark.slow  # trains a small run with Driving Exams
+def test_the_closing_unit_checkpoints_the_last_step_through_the_runner(tmp_path):
+    settings = dataclasses.replace(SMALL, examine_final=True)
+    learner = ESLearner(settings, TRACK, make_rng(6))
+    store = RunStore.create(tmp_path, "es", "t", {"seed": 6})
+    assert run(learner, store, Budget(units=2), exams=True, mirror=False) == "completed"
+    metrics = store.read_metrics()
+    assert [m["unit"] for m in metrics] == [1, 2, 3]
+    assert (
+        metrics[2]["closing"] is True
+        and metrics[2]["env_steps_total"] > metrics[1]["env_steps_total"]
+    )
+    assert 3 in store.checkpoint_units() and store.load_exam(3) is not None
+    assert np.array_equal(store.load_checkpoint(3).flatten(), learner.theta)  # θ after step 2
+    assert not np.array_equal(store.load_checkpoint(2).flatten(), learner.theta)
+    assert learner.close_unit() is None  # never twice
+    assert len(store.read_extra_lines("population")) == 2
