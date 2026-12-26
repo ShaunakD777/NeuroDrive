@@ -373,21 +373,26 @@ class RunLibrary:
         per-start results (or no such start) when ``start`` is given."""
         store = self.store(run_id)
         data = store.read_config()
-        if data.get("method") != "ga":
+        method = data.get("method")
+        if method not in ("ga", "es", "neat"):
             raise ValueError(
-                f"run {run_id!r} is a {data.get('method')} run; the evolution charts need a GA run"
+                f"run {run_id!r} is a {method} run; the evolution charts need a GA, ES or NEAT run"
             )
-        elite = int((data.get("population") or {}).get("elite", 0))
-        starts = {
-            u: store.load_unit_arrays("generations", u)
-            for u in store.unit_array_units("generations")
-        }
+        population = store.read_extra_lines("population")
+        starts = None
+        if method == "ga":
+            elite = int((data.get("population") or {}).get("elite", 0))
+            starts = {
+                u: store.load_unit_arrays("generations", u)
+                for u in store.unit_array_units("generations")
+            }
+        elif method == "neat":  # the champion always passes, so at least one (limitation L9.6)
+            elite = max((len(line.get("elite", [])) for line in population), default=0)
+        else:  # ES keeps no member: its N nudges are new every generation; "best" is the best one
+            elite = 0
+            population = [{**line, "champion": line["best"]} for line in population]
         view = evolution_view(
-            store.read_metrics(),
-            store.read_extra_lines("population"),
-            elite=elite,
-            starts=starts,
-            start=start,
+            store.read_metrics(), population, elite=elite, starts=starts, start=start
         )
         s = view.stats
         return EvolutionView(

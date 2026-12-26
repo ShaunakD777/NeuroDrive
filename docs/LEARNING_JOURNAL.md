@@ -4456,3 +4456,91 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   methods now ticks a whole study by arm and shows every median's and difference's 95 % interval.
 - Open: whether DAgger's edge is its labels or its wide collection starts; paired intervals in the
   app; studies with more than six arms.
+
+### 2026-12-26 — Limitation L9.7 — Correct one sentence in S8b
+- What I did: S8b's failure walk-through said the expert "steers more to the left (+0.29 against
+  +0.12)". A positive steer turns right (ARCHITECTURE §6), so a dated correction now sits under
+  that sentence. The sentence and every number stay, as the rule for old studies requires.
+- What I learned: a sign convention is easy to misread when the story ("the car leaves on the
+  left") pulls the other way. The expert steers right, away from the left edge the car drifts
+  towards; the network also steers right, only less.
+- Check: `scripts/final_report.py --check` still agrees with the results files.
+
+### 2026-12-26 — Limitation L9.4 — Keep ES's best centre, and examine the last update
+- What I did: ES got two switches, both off by default (ADR-131). `rewind_after: k` sends the
+  centre, and Adam's memory with it, back to the best centre after k generations without a better
+  one. `examine_final` adds a closing unit that only scores the network the last step made, so it
+  becomes the run's last checkpoint and gets an exam.
+- What I learned: going back means taking the optimizer's memory back too. Adam's moments and step
+  count decide how far the next step goes, so a position from generation 2 with a memory from
+  generation 5 would be a state the run never had. The noise generator is not rewound, so the run
+  tries new directions from the old place instead of repeating its mistake.
+- Check: the planted example (rewinds at generations 5 and 8 with k = 3); S8a's seed-20 runs
+  retrain the same with both switches off; full suite 3,713 passed.
+
+### 2026-12-26 — Limitation L9.1 — Repeat S8a and S8b on roads a minimal network cannot lap
+- What I did: Study S8c trained ES (with and without the rewind), NEAT (with and without growth)
+  and the small GA on the ten training roads at 40 M, seeds 20-29, beside S6b's large GA, and
+  scored each validation pick on the 40 test roads and the 23 circuits.
+- What I learned: the ten roads did not make a minimal network fail. NEAT without growth and the
+  7 x 2 GA finish all ten, so growth still has nothing to buy, even though NEAT grows a hidden
+  neuron in every seed. ES's lead over the GA grows from the loop to the ten roads (+0.19 Q), most
+  of it on the tight roads. The rewind at k = 10 almost never fires: ES keeps improving.
+- Check: 4 helper tests pass; `final_report.py --check` passes; predictions P2, P3 hold, P0, P1,
+  P4 do not.
+
+### 2026-12-26 — Limitation L9.5 — Test whether networks that survive small nudges also generalise
+- What I did: Study S8d nudged each picked network of S8a and S8c 20 times (the same 20 random
+  directions for every network of a size, step 0.05) and measured how much its training fitness
+  falls on average, D. Then it ranked D against Q, the progress on the 40 unseen test roads.
+- What I learned: flat networks (small D) do drive unseen roads better (Spearman ρ −0.78), and
+  ES finds flatter networks than the GA on one road and on ten. The pooled number mixes road sets,
+  so I checked inside each study: the link stays (−0.53, −0.65). Among ten GA networks of one
+  road it vanishes into noise, so "flatness causes generalisation" is supported across methods,
+  not yet within one.
+- Check: F1-F3 hold; `final_report.py --check` passes.
+
+### 2026-12-26 — Limitation L9.2 — Tune NEAT's species settings and test 150 genomes
+- What I did: Study S8e trained NEAT with eight species settings, five seeds each, for 10 M steps
+  on the ten training roads, and scored each run's validation pick on the 8 validation roads.
+- What I learned: the shipped settings already score V = 1.00, so nothing can beat them by the
+  margin; tuning needs a task with room above the default. A bigger population is worse at the
+  same budget, because 150 genomes buy a third as many generations. The threshold's swing that
+  S8b saw over 40 M is only half visible in 10 M: it falls to its floor and starts back up.
+- Check: N1-N2 do not hold, N3 untested (default kept); full suite 3,717 passed, 1 skipped.
+
+### 2026-12-26 — Limitation L9.6 — Evolution views for ES and NEAT, and what-if for NEAT
+- What I did: the what-if question ("what would this car's network do if input k were x?") now
+  works for a NEAT network: Python runs the DAG on the changed observation and sends its trace,
+  its explanation and its outputs, with the straight-line guess from the DAG's exact sensitivity.
+  The Timeline of an ES or NEAT run now also draws its whole population per generation (best,
+  quartiles, worst, and the heat map), read from the fitness lines both methods always stored.
+- What I learned: a view is cheap when the data is already on disk and impossible when it is not.
+  The charts needed no retraining; racing an ES generation would need the 50 nudged networks,
+  which ES throws away each generation (only the centre survives), and NEAT keeps only its
+  champion's genome. So those views stay GA-only.
+- Check: server tests (`test_dag_view.py`, `test_evolution_api.py`), web unit tests and the NEAT
+  browser spec.
+
+### 2026-12-26 — Limitation L9.3 — Tune ES with more seeds, combined settings and weight decay
+- What I did: Study S8f tried nine pairs of ES's noise scale σ and Adam's rate η, plus two
+  strengths of weight decay, five seeds each, for 10 M steps on the ten training roads, and chose
+  on the validation roads. The winner then trained on ten fresh seeds beside S13's ES.
+- What I learned: σ 0.1, η 0.1 beat the pilot's 0.05, 0.05 clearly in tuning, mostly because a
+  bigger nudge gets a stalled start moving: when every nudge scores the same, the ranks point
+  nowhere, and only a nudge big enough to make some car move gives ES a direction. On fresh seeds
+  the gain was not clear: one seed stalled even with the bigger nudges. Weight decay helped too,
+  which I had not expected.
+- Check: T1 holds, T2 and T3 do not; full suite 3,719 passed, 1 skipped (after one test changed
+  for L9.6); `final_report.py --check` passes.
+
+### 2026-12-26 — Limitations phase 9 complete — advanced evolution
+- What the phase did: seven tasks, ✅ 6 · ◑ 1. A sign corrected in S8b (L9.7); ES can rewind to its
+  best centre and examine its last step (L9.4, ADR-131); S8a and S8b repeated on ten roads (S8c,
+  L9.1); flatness tested against generality (S8d, L9.5); NEAT's species settings tuned (S8e, L9.2);
+  ES's σ, η and weight decay tuned (S8f, L9.3); what-if for NEAT and population charts for ES and
+  NEAT (L9.6, ADR-132, api v1.47), with racing their generations and ancestry still GA-only.
+- What I learned: ES's lead in generality over the GA is real and grows on ten roads, and it comes
+  with flatter networks. Growth and tuning both ran into the same wall: the ten roads are easy
+  enough that a network with no hidden neuron, or the default settings, already score at the top.
+  A harder road set is what the next evolution questions need.

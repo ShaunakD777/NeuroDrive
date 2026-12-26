@@ -19,6 +19,8 @@ es:
   sigma: 0.05               # the noise scale: a nudge has length about sigma * sqrt(434) = 1.04
   antithetic: true          # nudges in mirrored pairs +e, -e (N must be even)
   shaping: centered_ranks   # centered_ranks: only the order of the scores counts | raw
+  rewind_after: null        # k: back to the best centre (and its Adam memory) after k generations without a better one; null = never (L9.4, ADR-131)
+  examine_final: false      # true: one closing unit scores the last step's theta, which becomes the last checkpoint
 optimizer:                  # the step up the estimated gradient
   name: adam                # sgd | momentum | rmsprop | adam (with their own settings)
   learning_rate: 0.05       # eta: Adam's first steps move every weight by about eta (the 9A.2 pilot's choice)

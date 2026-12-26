@@ -105,6 +105,11 @@ class ESSettings:
     ``fitness_formula`` give the evaluation exactly as for random search and the GA. The defaults
     are ``configs/es.yaml``'s: N 50 and σ 0.05 as in task 9A.1, η 0.05 chosen by task 9A.2's
     pilot (ADR-074).
+
+    Since limitation L9.4 (ADR-131), both off by default: ``rewind_after`` k (None: never) sends
+    θ and the optimizer's memory back to the best centre's after k generations without a better
+    centre (and k more after each rewind); ``examine_final`` adds a closing unit after the last
+    one that scores the stepped θ alone, takes no step, and so makes it the last checkpoint.
     """
 
     spec: NetworkSpec = field(default_factory=NetworkSpec)
@@ -120,6 +125,8 @@ class ESSettings:
     lateral_offsets: tuple[float, ...] = (0.0, 1.5)
     target_laps: int = 2
     fitness_formula: str = "time_bonus"
+    rewind_after: int | None = None
+    examine_final: bool = False
 
     def __post_init__(self) -> None:
         n = self.population
@@ -130,6 +137,11 @@ class ESSettings:
         if self.antithetic and n % 2:
             raise ValueError(f"antithetic pairs need an even population, got {n}")
         _positive(self.sigma, "noise scale sigma")
+        k = self.rewind_after
+        if k is not None and (isinstance(k, bool) or not isinstance(k, int | np.integer) or k < 1):
+            raise ValueError(f"rewind_after must be a whole number >= 1 or None, got {k!r}")
+        if not isinstance(self.examine_final, bool):
+            raise ValueError(f"examine_final must be true or false, got {self.examine_final!r}")
         if self.shaping not in SHAPINGS:
             raise ValueError(
                 f"unknown fitness shaping {self.shaping!r}; valid: {', '.join(SHAPINGS)}"
@@ -265,6 +277,29 @@ class ESLearner:
         self.best_fitness: float | None = None  # the best centre of every generation so far
         self.best_unit = 0
         self.units = 0
+        # the rewind (limitation L9.4): the best centre and the optimizer's memory before its step
+        self.best_theta: Array | None = None
+        self.best_memory: dict[str, Any] | None = None
+        self.last_rewind = 0
+        self.rewinds = 0
+        self.closed = False  # the closing unit has been scored (a resume must not score it twice)
+
+    def _memory(self) -> dict[str, Any]:
+        """A copy of the optimizer's memory: its buffers and its step count."""
+        out: dict[str, Any] = {"t": getattr(self.optimizer, "t", None)}
+        for name in _OPTIMIZER_BUFFERS:
+            values = getattr(self.optimizer, name, None)
+            if values is not None:
+                out[name] = [np.array(v, dtype=np.float64) for v in values]
+        return out
+
+    def _set_memory(self, memory: dict[str, Any]) -> None:
+        for name, values in memory.items():
+            if name == "t":
+                if values is not None:
+                    self.optimizer.t = values
+            else:
+                setattr(self.optimizer, name, [np.array(v, dtype=np.float64) for v in values])
 
     def train_unit(self) -> UnitResult:
         """Score the centre and its N nudges, step θ up the estimated gradient, report."""
@@ -279,11 +314,23 @@ class ESLearner:
         improved = self.best_fitness is None or f_centre > self.best_fitness
         if improved:
             self.best_fitness, self.best_unit = f_centre, self.units
+            if st.rewind_after is not None:
+                self.best_theta, self.best_memory = theta.copy(), self._memory()
         grad = es_gradient(utilities(f, st.shaping), noise, st.sigma)
         new = ascent_step(theta, grad, self.optimizer)
         diverged = not np.isfinite(new).all()
         if not diverged:
             self.theta = new
+        rewound = False
+        if (
+            st.rewind_after is not None
+            and not diverged
+            and self.best_theta is not None
+            and self.units - max(self.best_unit, self.last_rewind) >= st.rewind_after
+        ):
+            self.theta = self.best_theta.copy()
+            self._set_memory(self.best_memory or {})
+            self.last_rewind, self.rewinds, rewound = self.units, self.rewinds + 1, True
         finished = (ev.status[1:] == Status.FINISHED).sum(axis=1)
         crashed = (ev.status[1:] == Status.CRASHED).sum(axis=1)
         drives = st.population * st.starts_per_network
@@ -306,6 +353,8 @@ class ESLearner:
             "step_norm": None if diverged else float(np.linalg.norm(new - theta)),
             "theta_norm": float(np.linalg.norm(self.theta)),
         }
+        if st.rewind_after is not None:
+            metrics.update(rewound=rewound, rewinds=self.rewinds)
         line: dict[str, Any] = {
             "fitness": f.tolist(),
             "finished": finished.tolist(),
@@ -320,6 +369,33 @@ class ESLearner:
             new_best=improved,
             extra={"population": line},
         )
+
+    def close_unit(self) -> UnitResult | None:
+        """The closing unit (limitation L9.4): with ``examine_final``, score θ, the network the
+        last step made, alone on the evaluation starts and take no step, so it becomes the last
+        checkpoint. None when the option is off (the runner then adds nothing)."""
+        st = self.settings
+        if not st.examine_final or self.closed:
+            return None
+        self.closed = True
+        self.units += 1
+        theta = self.theta
+        ev = evaluate(networks_of(st.spec, theta[None, :]), self.tracks, st.evaluation())
+        f_centre = float(ev.fitness[0])
+        self.centre, self.centre_fitness = theta.copy(), f_centre
+        improved = self.best_fitness is None or f_centre > self.best_fitness
+        if improved:
+            self.best_fitness, self.best_unit = f_centre, self.units
+        metrics: dict[str, Any] = {
+            "best_fitness": self.best_fitness,
+            "centre_fitness": f_centre,
+            "centre_finished": int((ev.status[0] == Status.FINISHED).sum()),
+            "improved": improved,
+            "best_unit": self.best_unit,
+            "closing": True,
+            "theta_norm": float(np.linalg.norm(theta)),
+        }
+        return UnitResult(metrics=metrics, env_steps=ev.env_steps, new_best=improved)
 
     def current_networks(self) -> list[Network]:
         """The centre last scored (θ₀ before the first unit)."""
@@ -344,8 +420,31 @@ class ESLearner:
                 "optimizer_buffers": buffers,
                 "optimizer_t": getattr(self.optimizer, "t", None),
                 "noise_rng": generator_state(self.noise_rng),
+                **self._rewind_info(arrays),
+                **({"closed": self.closed} if self.settings.examine_final else {}),
             },
         )
+
+    def _rewind_info(self, arrays: dict[str, Array]) -> dict[str, Any]:
+        """The rewind's part of the state, only when it is on (old state files stay as they are)."""
+        if self.settings.rewind_after is None:
+            return {}
+        memory = self.best_memory or {}
+        if self.best_theta is not None:
+            arrays["best_theta"] = self.best_theta
+        counts = {}
+        for name in _OPTIMIZER_BUFFERS:
+            if name in memory:
+                counts[name] = len(memory[name])
+                arrays.update({f"best_{name}_{i}": v for i, v in enumerate(memory[name])})
+        return {
+            "rewind": {
+                "last_rewind": self.last_rewind,
+                "rewinds": self.rewinds,
+                "best_t": memory.get("t"),
+                "best_buffers": counts,
+            }
+        }
 
     def restore(self, state: LearnerState) -> None:
         """Become exactly the learner that produced ``state``."""
@@ -360,3 +459,16 @@ class ESLearner:
         self.units, self.centre_fitness = info["units"], info["centre_fitness"]
         self.best_fitness, self.best_unit = info["best_fitness"], info["best_unit"]
         set_generator_state(self.noise_rng, info["noise_rng"])
+        self.closed = bool(info.get("closed", False))
+        rewind = info.get("rewind")
+        if rewind is not None:
+            self.last_rewind, self.rewinds = rewind["last_rewind"], rewind["rewinds"]
+            self.best_theta = (
+                np.array(arrays["best_theta"], dtype=np.float64) if "best_theta" in arrays else None
+            )
+            memory: dict[str, Any] = {"t": rewind["best_t"]}
+            for name, count in rewind["best_buffers"].items():
+                memory[name] = [
+                    np.array(arrays[f"best_{name}_{i}"], dtype=np.float64) for i in range(count)
+                ]
+            self.best_memory = memory if self.best_theta is not None else None

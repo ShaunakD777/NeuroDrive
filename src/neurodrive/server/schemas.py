@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-API_VERSION = "v1.46"
+API_VERSION = "v1.47"
 
 
 class WireModel(BaseModel):
@@ -637,14 +637,22 @@ class ExplanationMessage(WireModel):
     ``predicted_outputs`` what the real observation's sensitivity predicts for the tried one:
     base + sum over k of sensitivity[m][k] * (tried_k - real_k). The prediction is a straight-line
     guess; ``trace``'s last activations are the network's real answer. Rounded to 4 decimals.
+
+    Since api v1.47 (limitation L9.6, ADR-132) a NEAT car's DAG network answers too: then
+    ``trace`` and ``explain`` are null and ``dag_trace`` and ``dag_explain`` hold its forward pass
+    and explanation for the tried observation, as a frame's ``selected`` does. ``outputs`` is the
+    network's real answer for the tried observation, for both kinds.
     """
 
     type: Literal["explanation"] = "explanation"
     car: int
     step: int
     observation: list[float]
-    trace: NetworkTrace
-    explain: Explanation
+    trace: NetworkTrace | None = None
+    explain: Explanation | None = None
+    dag_trace: DagNetworkTrace | None = None
+    dag_explain: DagExplanation | None = None
+    outputs: list[float]
     base_outputs: list[float]
     predicted_outputs: list[float]
     ghost: GhostPaths
@@ -1487,6 +1495,12 @@ class EvolutionView(WireModel):
     (null for runs trained before); ``start_finish_share[g][k]`` the share of generation
     ``unit[g]`` that finished start k and ``start_mean[g][k]`` its mean f there (null without
     per-start results). ``diversity``, ``finished_share`` and ``finishers`` stay for every start.
+
+    Since api v1.47 (limitation L9.6, ADR-132) also for ES and NEAT runs, from the population line
+    each stores. ES: N is the nudged networks θ + σε of a generation, ``elite`` 0, ``champion``
+    the best nudge's row and ``best_so_far`` the best centre's fitness so far (the centre itself is
+    not among the N). NEAT: ``elite`` the most genomes any generation passed on unchanged. Neither
+    has per-start results, so ``n_starts`` is null.
     """
 
     run_id: str

@@ -1,5 +1,9 @@
 # Study S8b — Fixed against evolving topology, including network size
 
+> **Repeated (2026-12-26):** [Study S8c](S8c.md) (limitation L9.1) asks this study's growth question again on the ten training roads, where a minimal network may not lap; see it for the results.
+
+> **Tuned (2026-12-26):** [Study S8e](S8e.md) (limitation L9.2) tunes the species settings this study ran untuned, including 150 genomes.
+
 Task 9B.6 (ADR-082), Phase 9B. The question, the arms, the measures, the checkpoint rules, every
 hypothesis's pass/fail rule and the rule that picks the failure were written in the task 9B.6
 Brief on 2026-12-08, **before any S8b run**. One probe ran before the Brief: 3 generations of the
@@ -281,6 +285,12 @@ left-hand bend** that starts at 2,366 m. The grip limit (v²/R ≤ 9 m/s²) allo
   before). The network opens the throttle further (0.32 → 0.84) and speeds up from 17.1 to
   18.9 m/s. The left-hand rays close from 5.9 m to 1.1 m, and the car leaves the road on the
   left.
+
+  > **Correction, 2026-12-26 (limitation L9.7).** "Steers more to the left" above is wrong: a
+  > positive steer turns **right** (`docs/ARCHITECTURE.md` §6: −1 = full left, +1 = full right).
+  > The expert steers more to the **right**, away from the left edge the car is drifting towards
+  > (+0.29 against the network's +0.12 a second before). No number in this study changes. The sign
+  > was noticed in task 10.9.
 - **What the Network view shows at the last step** (`explain/dag.py`, the numbers the 9B.5 views
   draw):
   - *Hidden neurons:* 12 = +0.07, 16 = −0.72, 17 = +0.56. None is saturated.

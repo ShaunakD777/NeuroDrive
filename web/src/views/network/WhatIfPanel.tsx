@@ -117,7 +117,7 @@ export function WhatIfPanel() {
           <tbody>
             {OUTPUT_LABELS.map((label, m) => {
               const now = result.base_outputs[m] ?? 0;
-              const tried = result.trace.activations[result.trace.activations.length - 1]?.[m] ?? 0;
+              const tried = result.outputs[m] ?? 0;
               const guess = result.predicted_outputs[m] ?? 0;
               return (
                 <tr key={label} data-testid={`whatif-out-${m}`} data-now={now} data-tried={tried} data-predicted={guess}>

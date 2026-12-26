@@ -25,7 +25,6 @@ from neurodrive.server.schemas import (
     DagExplanation,
     DagNetworkMessage,
     DagNetworkTrace,
-    ErrorMessage,
     FrameMessage,
     MomentMessage,
 )
@@ -215,10 +214,31 @@ def test_layered_drivers_send_no_dag_fields(runs):
     assert moment.dag_trace is None and moment.dag_explain is None
 
 
-def test_what_if_is_refused_for_a_dag_in_plain_words(runs):
-    session, _ = replay(runs, 0)
-    (refused,) = send(session, type="what_if", overrides={"0": 1.0})
-    assert isinstance(refused, ErrorMessage) and "NEAT" in refused.message
+def test_what_if_answers_for_a_dag(runs):
+    """Limitation L9.6 (ADR-132): a NEAT car's network on a changed observation, with its DAG
+    trace and explanation, the real answer in ``outputs`` and the straight-line guess."""
+    session, _ = replay(runs, 4)
+    (frame,) = send(session, type="pause")
+    real = np.asarray(frame.selected.observation)
+    (same,) = send(session, type="what_if", overrides={})
+    assert same.trace is None and same.explain is None and same.dag_trace is not None
+    assert same.outputs == same.base_outputs == same.predicted_outputs
+    (answer,) = send(session, type="what_if", overrides={"1": 0.2})
+    network = session._policy.network_of(frame.selected.index)
+    tried = session._observe()[frame.selected.index].copy()
+    tried[1] = 0.2
+    trace = dag_forward(network, tried)
+    np.testing.assert_allclose(answer.outputs, trace.output, atol=5e-5)
+    base = dag_forward(network, session._observe()[frame.selected.index]).output
+    np.testing.assert_allclose(answer.base_outputs, base, atol=5e-5)
+    guess = base + dag_sensitivity(network, session._observe()[frame.selected.index]) @ (
+        tried - session._observe()[frame.selected.index]
+    )
+    np.testing.assert_allclose(answer.predicted_outputs, guess, atol=5e-5)
+    np.testing.assert_allclose(
+        answer.dag_explain.contributions, dag_contributions(network, trace), atol=5e-5
+    )
+    assert answer.observation[1] == 0.2 and np.allclose(answer.observation[2:], real[2:], atol=1e-4)
 
 
 # ── GET runs/{id}/checkpoints/{unit}/dag_diff ──────────────────────────────────────────────────

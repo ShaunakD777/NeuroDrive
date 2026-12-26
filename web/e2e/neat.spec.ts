@@ -83,7 +83,13 @@ test("a NEAT checkpoint is drawn by depth, with Python's values, Flow and an exp
   await expect(page.getByTestId("dag-node-7")).toHaveAttribute("data-selected", "true");
   const canvas = page.getByTestId("environment-canvas").first();
   await expect.poll(async () => ((await canvas.getAttribute("data-ray-sensitivity")) ?? "").split(",").length).toBe(5);
-  await expect(page.getByTestId("dag-whatif-note")).toBeVisible();
+  // What-if works for a NEAT network too (limitation L9.6): Python's answer for a changed ray.
+  await expect(page.getByTestId("whatif-panel")).toBeVisible();
+  await page.getByTestId("whatif-1").fill("0.2");
+  await expect(page.getByTestId("whatif-result")).toBeVisible();
+  await expect(page.getByTestId("whatif-out-0")).toHaveAttribute("data-tried", /\d/);
+  await page.getByTestId("whatif-reset").click();
+  await expect(page.getByTestId("whatif-result")).toHaveCount(0);
 
   // Selecting an input lights its ray on the track, as for a layered network.
   await page.getByTestId("dag-node-2").click();
@@ -138,4 +144,14 @@ test("a narrow Network view shows the compact DAG summary", async ({ page }) => 
   await expect(page.getByTestId("dag-compact-readout")).toContainText("Neuron 17: z = ");
   await page.setViewportSize({ width: 1920, height: 1080 }); // the same neuron is selected in the diagram
   await expect(page.getByTestId("dag-node-17")).toHaveAttribute("data-selected", "true");
+});
+
+test("the Timeline shows a NEAT run's population, generation by generation", async ({ page }) => {
+  // Limitation L9.6 (ADR-132): the GA's fitness chart and heat map for every genome of a NEAT run.
+  const { runId, units } = await neatRun(page);
+  await openAt(page, runId, units, 9);
+  const charts = page.getByTestId("population-charts");
+  await expect(charts).toHaveAttribute("data-generations", "9", { timeout: 15_000 });
+  await expect(charts).toHaveAttribute("data-population", "50");
+  await expect(charts.getByTestId("evolution-fitness")).toBeVisible();
 });

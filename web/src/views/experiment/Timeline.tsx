@@ -13,6 +13,7 @@ import { CarRows, ExamCard, useExamCard } from "./ExamCard";
 import { Evolution, Loading, Missing } from "./Evolution";
 import { LiveChart } from "./LiveChart";
 import { Figure } from "./Plot";
+import { PopulationCharts } from "./PopulationCharts";
 import { PolicyStdChart } from "./PolicyStdChart";
 import { stdBounds, stdSeries } from "./rlCharts";
 import { atOrBefore, configText, configValue, isRlMethod, methodLabel, percent, replayTracks, statusKind } from "./runSummary";
@@ -521,6 +522,21 @@ export function Timeline({ headerExtra }: { headerExtra?: ReactNode }) {
                   </Figure>
                 )}
               </div>
+              {run !== null && (run.method === "es" || run.method === "neat") && unit !== null && (
+                <div className="panel">
+                  <PopulationCharts
+                    runId={runId}
+                    method={run.method as "es" | "neat"}
+                    generations={watch.records.length}
+                    cursor={unit}
+                    checkpoints={units}
+                    onPick={(g) => {
+                      const at = atOrBefore(units, g);
+                      if (at !== null) moveTo(units.indexOf(at));
+                    }}
+                  />
+                </div>
+              )}
               {spread !== null && run !== null && (
                 <div className="panel">
                   <PolicyStdChart

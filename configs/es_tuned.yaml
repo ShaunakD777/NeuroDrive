@@ -1,0 +1,44 @@
+# ES with Study S8f's tuned setting 's010_e010' (limitation L9.3): {'es.sigma': 0.1, 'optimizer.learning_rate': 0.1}.
+# It won on the validation roads (median V 0.909 against 0.702, seeds 40-44); on seeds 20-29 its
+# test-road gain was not clear (Q +0.10, interval -0.15 to +0.23; seed 25 stalled). See docs/studies/S8f.md.
+# Everything else is configs/es.yaml's. Train: uv run python -m neurodrive train --config configs/es_tuned.yaml
+method: es
+seed: 0
+tag: tuned
+network:
+  layer_sizes:
+  - 7
+  - 16
+  - 16
+  - 2
+  hidden_activation: tanh
+  output_activation: tanh
+  init_scheme: xavier
+es:
+  population: 50
+  sigma: 0.1
+  antithetic: true
+  shaping: centered_ranks
+  rewind_after: null
+  examine_final: false
+optimizer:
+  name: adam
+  learning_rate: 0.1
+fitness:
+  track: train_loop_01
+  start_fractions:
+  - 0.0
+  - 0.2
+  - 0.4
+  - 0.6
+  - 0.8
+  lateral_offsets:
+  - 0.0
+  - 1.5
+  target_laps: 2
+  formula: time_bonus
+budget:
+  units: 100
+  env_steps: null
+  wall_clock_s: null
+exams: true

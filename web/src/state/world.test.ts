@@ -133,6 +133,7 @@ function whatIfResult(car: number, step: number): ExplanationMessage {
     base_outputs: [0.1, 0.5],
     predicted_outputs: [0.4, 0.5],
     trace: { activations: [[0], [0.3], [0.4, 0.5]] },
+    outputs: [0.4, 0.5],
     ghost,
   } as unknown as ExplanationMessage;
 }

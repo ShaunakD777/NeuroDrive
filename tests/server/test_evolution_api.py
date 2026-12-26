@@ -94,11 +94,11 @@ def test_refusals(client, runs):
     assert client.get("/api/runs/not-a-run/evolution").status_code == 404
     other = client.get(f"/api/runs/{run_id(runs, 'other')}/evolution")
     assert other.status_code == 400
-    assert "need a GA run" in other.json()["detail"]
+    assert "need a GA, ES or NEAT run" in other.json()["detail"]
 
 
 def test_api_version():
-    assert API_VERSION == "v1.46"
+    assert API_VERSION == "v1.47"
 
 
 # ── one start at a time (task 7.7 follow-up, ADR-059, api v1.24) ─────────────────────────────
@@ -201,3 +201,33 @@ def test_a_run_on_several_roads_has_its_outcome_grid_and_ancestry(tmp_path):
 def test_a_run_on_one_road_names_no_start_roads(client, runs):
     answer = client.get(f"/api/runs/{run_id(runs, 'evo')}/generations/1/starts")
     assert GenerationStarts.model_validate(answer.json()).start_roads is None
+
+
+# ── ES and NEAT (limitation L9.6, ADR-132, api v1.47) ────────────────────────────────────────
+
+
+@pytest.mark.parametrize("method", ["es", "neat"])
+def test_es_and_neat_runs_have_their_evolution_charts(tmp_path, method):
+    from neurodrive.experiment.runner import train_es_run, train_neat_run
+
+    fitness = {"start_fractions": [0.0, 0.5], "lateral_offsets": [0.0], "target_laps": 1}
+    if method == "es":
+        data = {"method": "es", "es": {"population": 4}, "fitness": fitness}
+        train = train_es_run
+    else:
+        data = {"method": "neat", "population": {"size": 8}, "fitness": fitness}
+        train = train_neat_run
+    config = parse_config({**data, "seed": 3, "tag": "evo", "budget": {"units": 3}, "exams": False})
+    store = train(config, tmp_path).store
+    lines = store.read_extra_lines("population")
+    with TestClient(create_app(runs_dir=tmp_path, datasets_dir=tmp_path / "none")) as client:
+        answer = client.get(f"/api/runs/{store.path.name}/evolution")
+    assert answer.status_code == 200, answer.text
+    view = EvolutionView.model_validate(answer.json())
+    assert view.unit == [1, 2, 3] and view.n_starts is None
+    n = len(lines[0]["fitness"])
+    assert view.population == n and all(sum(row) == n for row in view.counts)
+    for g, line in enumerate(lines):
+        assert view.best[g] == pytest.approx(max(line["fitness"]), rel=1e-5)
+        assert view.champion[g] == line["best" if method == "es" else "champion"]
+    assert view.elite == (0 if method == "es" else max(len(x["elite"]) for x in lines))
