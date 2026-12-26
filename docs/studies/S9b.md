@@ -83,3 +83,96 @@ for the checks and the noisy drives.
 **Command.** `uv run python scripts/study_s9b.py --train --only-train --workers 10`, then
 `uv run --with matplotlib python scripts/study_s9b.py --figures` (twice: the results file must be
 the same bytes both times).
+
+### Results (2026-12-26)
+
+10 runs of 10 M environment steps, seeds 10–19, trained from 16:23 to 17:14 IST (51 min, 10
+processes, one BLAS thread each) at commit `0f43b22` (the study script, committed before the
+runs), none dirty. Training took 29–32 min a run, 47 and 50 min for seeds 12 and 11. Command:
+`uv run python scripts/study_s9b.py --train --only-train --workers 10`, then
+`uv run --with matplotlib python scripts/study_s9b.py --figures`. The analysis ran twice with
+byte-identical `S9b_results.json` (SHA-256 `51d7ec86…`). Numbers:
+[S9b_results.json](S9b_results.json), key `part1`.
+
+**The checks.**
+- Every config differs from its twin's stored `config.yaml` only in `policy.shrink` and the tag.
+- **All 10 runs equal their twins in every update before the shrink**: 164 to 4,163 updates a
+  seed, the last of them ending between 5.000 M and 5.030 M steps. Metrics lines, checkpoints
+  (16–53 a seed), exam cards and critic arrays are the same, as are the episode lines. The first
+  shrunk update's ceiling lay between 0.966 and 0.9997.
+- Seed 10's twin driven again with its noise gives exactly S9's stored noisy numbers.
+- The database mirror lists exactly the 10 run folders.
+
+**What the shrink did to the two drivers, at the last checkpoint.**
+
+![Exam and noisy T per seed, twin and shrink](figures/S9b_shrink.png)
+
+| Seed | Twin: T exam | Twin: T noisy | Shrink: T exam | Shrink: T noisy | Shrink: P exam (twin) |
+|---|---|---|---|---|---|
+| 10 | 0.00 | 0.82 | 1.00 | 1.00 | 1.000 (0.098) |
+| 11 | 0.00 | 0.00 | 0.00 | 0.00 | 0.000 (0.000) |
+| 12 | 0.00 | 0.00 | 0.00 | 0.00 | 0.000 (0.000) |
+| 13 | 0.00 | 0.96 | 1.00 | 1.00 | 0.126 (0.102) |
+| 14 | 0.00 | 1.00 | 1.00 | 1.00 | 1.000 (0.204) |
+| 15 | 0.00 | 0.68 | 1.00 | 1.00 | 1.000 (0.066) |
+| 16 | 1.00 | 1.00 | 1.00 | 1.00 | 1.000 (0.216) |
+| 17 | 0.20 | 0.74 | 1.00 | 1.00 | 1.000 (0.250) |
+| 18 | 1.00 | 1.00 | 1.00 | 1.00 | 1.000 (0.225) |
+| 19 | 1.00 | 1.00 | 0.00 | 0.00 | 0.107 (0.182) |
+| **median** | **0.00** | **0.89** | **1.00** | **1.00** | **1.000 (0.142)** |
+
+Seeds 11 and 12 never learned to drive in either run (they stood still before the shrink began,
+as in S9). Both σ end at 0.01 in every seed.
+
+![σ under the shrinking ceiling](figures/S9b_sigma.png)
+
+| ID | Prediction | Result | Holds? |
+|---|---|---|---|
+| S1 | \|T exam − T noisy\| ≤ 0.1 in at least 9 of 10 seeds | **10 of 10** (every difference is 0.00) | **Yes** |
+| S2 | Exam T higher than the twin's, interval above 0 | +0.40 [0.00, +1.00]; per seed +1, 0, 0, +1, +1, +1, 0, +0.8, 0, −1 | **No** (the interval touches 0) |
+| S3 | Noisy T not clearly lower than the twin's | 0.00 [0.00, +0.18] | **Yes** |
+
+**Described, no prediction** (paired, shrink − twin, last checkpoint unless said):
+- Held-out P by the exam: +0.76 [0.00, +0.84]. Seven runs go from 0.07–0.25 to 1.00. Held-out
+  completion C goes from a median 0.00 to 0.75.
+- Held-out P with the noise: +0.35 [0.00, +0.80].
+- The noisy lap time L: +0.71 s [0.00, +1.91], a little slower. That is 28.3 s against 29.8 s
+  in median.
+- The rule's checkpoint (the highest T, then the earliest): T and P are 0.00 [0.00, 0.00]. The
+  rule picks the first checkpoint that laps, which comes before the shrink in 9 of 10 seeds, so
+  it picks the same network as the twin. The exception is seed 13, which first passed the exam
+  at 9.92 M steps, during the shrink (its twin never did).
+- E_fin (the first update in which 90 % of the practice drives finish) is unchanged in every
+  seed: that always happened before the shrink.
+
+**The failure to replay (chosen before the runs): seed 12.** Its last checkpoint, update 8,330,
+has exam T 0.00, as do its noisy driver and its twin. Its first exam drive on the training loop
+(start 0, at rest on the centreline) ends **stalled after 60 steps** (2 s) at 0 m, 227 m before the
+first bend. The noisy driver (repeat 0) and the twin's exam drive end the same way. The car never
+moves: the run stood still in 99.8 % of its updates, before and after the shrink. This failure
+is S9's standing-still problem (L10.2), not the shrink's.
+
+**Post hoc: seed 19 lost its drive during the shrink.** Its twin passes the exam at the last
+checkpoint (T 1.00); the shrink run does not (T 0.00 by both drivers).
+- Its practice drives all finished up to about 8.3 M steps, with σ down to 0.024.
+- Between 8.3 M and 8.8 M, as σ fell from 0.024 to 0.013, the finished share dropped from 1.00
+  to 0.35.
+- From about 9.2 M on (σ 0.01) every practice drive crashed, and it stayed that way to the end.
+
+The other seven runs that learned to drive kept finishing all their practice drives at σ 0.01.
+Why one run fell apart at small σ is not tested here. One possible reason: with σ near 0.01, a
+tiny change in the mean action changes each action's probability a lot, so PPO's clip
+([0.8, 1.2] on the probability ratio) can be hit by very small steps.
+
+**What it means.**
+1. The shrink does what L10.1a asked. At the end of training, the exam's driver *is* the practised
+   driver, in all 10 seeds (S1).
+2. It did not cost the practised driver anything that the test could see (S3).
+3. The exam's driver finished more often in 5 seeds and less often in one (seed 19). But four
+   seeds could not change (two never drove, two were already at 1.00), so the median gain of
+   +0.40 is not clear on 10 pairs (S2).
+4. The held-out tracks moved most: the last checkpoint finishes a median 75 % of the held-out
+   exam drives, against 0 % for the twin. That was not predicted and should be tested on fresh
+   seeds and the test roads before it is relied on.
+5. The rule S9 and FINAL read picks a checkpoint from before the shrink, so their numbers would
+   not change. The gain is at the end of training, where the shrink acts.

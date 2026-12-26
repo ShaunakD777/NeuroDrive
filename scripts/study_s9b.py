@@ -40,6 +40,7 @@ import argparse  # noqa: E402
 import importlib.util  # noqa: E402
 import json  # noqa: E402
 import math  # noqa: E402
+import sys  # noqa: E402
 from concurrent.futures import Future, ProcessPoolExecutor  # noqa: E402
 from contextlib import closing  # noqa: E402
 from datetime import UTC, datetime  # noqa: E402
@@ -103,6 +104,9 @@ def script(name: str) -> ModuleType:
     spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name(f"{name}.py"))
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
+    # Registered under its own name, so worker processes can unpickle its functions (S9's noisy
+    # drive job) by importing it from this folder, which is on their path too.
+    sys.modules[name] = module
     spec.loader.exec_module(module)
     return module
 
@@ -371,6 +375,13 @@ def twin_records(runs_dir: Path, arm: str) -> list[dict[str, Any]]:
     return out
 
 
+def twin_summary(twin_arm: str) -> dict[str, Any]:
+    """The twin arm's medians and IQRs as S9 stored them (its per-seed rows leave out the
+    clock fields ``arm_summary`` also reads)."""
+    stored = json.loads((ROOT / "docs" / "studies" / "S9_results.json").read_text("utf-8"))
+    return stored["arms"][twin_arm]
+
+
 def recheck_twin(runs_dir: Path, row: dict[str, Any]) -> dict[str, Any]:
     """Drive one twin's last checkpoint with its noise again: it must give S9's stored numbers."""
     s9 = script("study_s9")
@@ -521,7 +532,7 @@ def analyse_part1(runs_dir: Path, workers: int) -> dict[str, Any]:
                 "database": database_check(runs_dir, ids),
             },
             **judged,
-            "arms": {arm: s9.arm_summary(rows), "twin": s9.arm_summary(twin_rows)},
+            "arms": {arm: s9.arm_summary(rows), "twin": twin_summary(ARMS[arm]["twin"])},
             "per_seed": {
                 arm: [{k: v for k, v in r.items() if k not in hidden} for r in rows],
             },
@@ -543,7 +554,8 @@ def write_results(part: str, numbers: dict[str, Any]) -> dict[str, Any]:
     """Put ``part``'s numbers into S9b_results.json, keeping the other parts."""
     made = json.loads(RESULTS_FILE.read_text("utf-8")) if RESULTS_FILE.exists() else {}
     made = {**made, "study": STUDY, part: numbers}
-    RESULTS_FILE.write_text(json.dumps(made, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    text = json.dumps(made, indent=1, sort_keys=True) + "\n"
+    RESULTS_FILE.write_text(text, encoding="utf-8", newline="\n")  # the committed bytes
     return made
 
 
@@ -603,7 +615,8 @@ def draw_part1(made: dict[str, Any], out: Path) -> None:
         fig_style._rows(ax, names, title, "share of training-loop drives finished, T")
     handles, labels = axes[0].get_legend_handles_labels()
     fig.legend(handles, labels, frameon=False, loc="lower right", ncols=2, fontsize=8)
-    fig.text(0.01, 0.02, "Last checkpoint. Noise: 5 seeded repeats.", color=ink_2, fontsize=7.5)
+    note = "Last checkpoint. Noise: 5 seeded repeats. A ring alone: both drivers have the same T."
+    fig.text(0.01, 0.02, note, color=ink_2, fontsize=7.5)
     fig.tight_layout(rect=(0, 0.06, 1, 1))
     fig.savefig(out / "S9b_shrink.png", dpi=150)
     plt.close(fig)

@@ -46,7 +46,7 @@ Three project commands carry this out (`.claude/commands/`):
 | 7 Genetic algorithm | 8 | 1 | ✅ 8 · tag `limitations-phase-7` |
 | 8 Imitation vs evolution | 3 | 1 | ✅ 3 · tag `limitations-phase-8` |
 | 9 Advanced evolution | 7 | 1 | ✅ 6 · ◑ 1 · tag `limitations-phase-9` |
-| 10 Reinforcement learning | 8 | 5 | ◐ · ✅ 1 (L10.3, by S13) |
+| 10 Reinforcement learning | 8 | 5 | ◐ · ✅ 2 (L10.3 by S13, L10.1a) |
 | 11 Hybrids | 6 | 1 | ☐ |
 | 12 Final study | 13 | 3 | ☐ |
 | Visual redesign | 5 | 0 | ☐ |
@@ -209,7 +209,7 @@ Proposed study: S9b.
 
 | ID | Task | Limitation it clears | From | Effect | Size | Status | Verified on / notes |
 |---|---|---|---|---|---|---|---|
-| L10.1a | Shrink the driver's noise to zero by the end of training | The exam tests a noise-free driver that PPO never practised with; good drivers can fail it (S9 default: exam T 0.00, noisy T 0.89) | 10.6, 10.7, 10.7b, 10.9, S9, FINAL | High | L | ◐ | Started 2026-12-26 on `limitations-phase-10`. Option `policy.shrink` (ADR-133) and Study S9b part 1 |
+| L10.1a | Shrink the driver's noise to zero by the end of training | The exam tests a noise-free driver that PPO never practised with; good drivers can fail it (S9 default: exam T 0.00, noisy T 0.89) | 10.6, 10.7, 10.7b, 10.9, S9, FINAL | High | L | ✅ | **Cleared 2026-12-26** (ADR-133, study script `0f43b22`, commit `limitation L10.1a: ...` on `limitations-phase-10`). `policy.shrink` for REINFORCE, the actor-critic and PPO: the ceiling on σ falls from 1 at half the budget to σ_end at p₂, off by default (old configs, metrics and state files unchanged; tests). [S9b](studies/S9b.md) part 1: S9's default PPO with the shrink (0.5 → 0.9, σ 0.01), seeds 10–19, 10 M steps; every run identical to its S9 twin in every update before the shrink. At the last checkpoint: S1 holds (exam T = noisy T in 10 of 10 seeds), S3 holds (noisy T 0.00 [0.00, +0.18]), S2 fails (exam T +0.40 [0.00, +1.00]: 5 seeds better, 1 worse, 4 unchanged). Held-out completion of the last checkpoint 0.00 → 0.75 in median *(descriptive)*. The rule's checkpoint is unchanged (it lies before the shrink in 9 of 10 seeds). Post hoc: seed 19 crashed every practice drive once σ fell below about 0.013; why is not tested |
 | L10.1b | Report both drivers: a noisy exam card and a replay with noise | Only the mean driver has an exam card; the noisy driver exists only in S9's results; no noisy replay (10.8) | 10.7b, 10.8, S9, FINAL | High | L | ☐ | Exam result and api bump (ADR-134) |
 | L10.2 | A crash penalty that starts at 0 and grows | 3 of 10 PPO runs never lapped; the penalty may teach standing still | S9 | High | L | ☐ | Prediction written first |
 | L10.3 | Train PPO on several roads | One training track, weak on unseen roads | 10.5, 10.7, 10.9, S9 | High | L | ✅ | Already cleared by later work, recorded 2026-12-26: Study S13 (limitation L5.1c, study script `313fd77`, results commit `a3e1664`) trained PPO on the ten training roads, seeds 20–29, 10 M. Against its one-road twin: Q on the 40 test roads 0.650 → 0.954 (+0.295 [+0.173, +0.420]), on the 23 circuits 0.256 → 0.663 (+0.410 [+0.160, +0.494]). A *tuned* PPO on the ten roads is L10.5 |

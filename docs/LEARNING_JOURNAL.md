@@ -4544,3 +4544,20 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   with flatter networks. Growth and tuning both ran into the same wall: the ten roads are easy
   enough that a network with no hidden neuron, or the default settings, already score at the top.
   A harder road set is what the next evolution questions need.
+
+### 2026-12-26 — Limitation L10.1a — Shrink the driver's noise to zero by the end of training
+- What I did: an option `policy.shrink` (ADR-133) lets the ceiling on the RL policy's σ fall from
+  1 at half the budget to 0.01 at 90 % of it, by the same factor for every equal step. σ stays
+  learned underneath. Study S9b part 1 trained S9's default PPO with it on seeds 10–19 and paired
+  each run with S9's stored run of the same seed. Every run was identical to its twin, update for
+  update, until the shrink began.
+- What I learned: annealing the noise makes the exam's driver the practised driver: at the end
+  both drivers finish the same share in all 10 seeds, where S9's default had 0.00 against 0.89.
+  The exam's score rose in 5 seeds, fell in 1 and could not move in 4, so the median gain is not
+  clear on 10 pairs. The surprise is the unseen tracks: the annealed checkpoints finish a median
+  75 % of the held-out exam drives, against 0 % without the shrink, though that was not predicted.
+  One run fell apart once σ dropped below about 0.013. A very small σ is not free: PPO's
+  probability ratios become very sensitive, which may be why.
+- Check: S1 and S3 hold, S2 does not; the twin check passes for all 10 seeds; analysis twice,
+  byte-identical; full suite 3,749 passed, 1 skipped; `final_report.py --check` and `nd db check`
+  pass.
