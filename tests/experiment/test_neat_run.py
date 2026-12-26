@@ -258,8 +258,9 @@ def test_a_replayed_neat_checkpoint_drives_exactly_its_exam_drive(examined):
         assert float(world.progress[car]) == episode["progress_m"]  # to the last digit
     replies = session.handle_text(json.dumps({"type": "select_car", "index": 3}))
     assert [r.type for r in replies] == ["dag_network", "frame"]
-    (refused,) = session.handle_text(json.dumps({"type": "what_if", "overrides": {"0": 1.0}}))
-    assert refused.type == "error"
+    (answer,) = session.handle_text(json.dumps({"type": "what_if", "overrides": {"0": 1.0}}))
+    assert answer.type == "explanation"  # since limitation L9.6 (ADR-132)
+    assert answer.car == 3 and answer.dag_trace is not None and answer.trace is None
 
 
 @pytest.mark.slow

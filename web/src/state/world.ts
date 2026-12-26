@@ -203,7 +203,7 @@ export function buildWorld({ live, viewStep, overrides }: WorldInputs): World | 
     asking && result !== null && now !== null && result.car === now.index && result.step === frame.step
       ? {
           base: result.base_outputs,
-          tried: result.trace.activations[result.trace.activations.length - 1] ?? [],
+          tried: result.outputs,
           predicted: result.predicted_outputs,
           ghost: result.ghost,
         }

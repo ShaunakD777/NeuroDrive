@@ -8,6 +8,7 @@ import { dagNodeLabel, type DagLayout } from "./dagLayout";
 import { maxAbs, nudgeSentence, outputHeadline, receiptScale, topAndRest } from "./inspect";
 import { INPUT_LABELS, num } from "./networkLayout";
 import { OutputCards } from "./OutputCards";
+import { WhatIfPanel } from "./WhatIfPanel";
 
 const TOP_ROWS = 6;
 
@@ -158,9 +159,7 @@ function Explained({ msg, layout, explain, m }: { msg: DagNetworkMessage; layout
           </p>
         )}
       </section>
-      <p className="insp-note" data-testid="dag-whatif-note">
-        What-if questions are answered for layered networks only so far.
-      </p>
+      <WhatIfPanel />
     </>
   );
 }

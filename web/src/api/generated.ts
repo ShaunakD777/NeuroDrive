@@ -636,6 +636,12 @@ export interface ErrorMessage {
  * (null for runs trained before); ``start_finish_share[g][k]`` the share of generation
  * ``unit[g]`` that finished start k and ``start_mean[g][k]`` its mean f there (null without
  * per-start results). ``diversity``, ``finished_share`` and ``finishers`` stay for every start.
+ *
+ * Since api v1.47 (limitation L9.6, ADR-132) also for ES and NEAT runs, from the population line
+ * each stores. ES: N is the nudged networks θ + σε of a generation, ``elite`` 0, ``champion``
+ * the best nudge's row and ``best_so_far`` the best centre's fitness so far (the centre itself is
+ * not among the N). NEAT: ``elite`` the most genomes any generation passed on unchanged. Neither
+ * has per-start results, so ``n_starts`` is null.
  */
 export interface EvolutionView {
   band_width: number;
@@ -749,17 +755,68 @@ export interface OutputReceipt {
  * ``predicted_outputs`` what the real observation's sensitivity predicts for the tried one:
  * base + sum over k of sensitivity[m][k] * (tried_k - real_k). The prediction is a straight-line
  * guess; ``trace``'s last activations are the network's real answer. Rounded to 4 decimals.
+ *
+ * Since api v1.47 (limitation L9.6, ADR-132) a NEAT car's DAG network answers too: then
+ * ``trace`` and ``explain`` are null and ``dag_trace`` and ``dag_explain`` hold its forward pass
+ * and explanation for the tried observation, as a frame's ``selected`` does. ``outputs`` is the
+ * network's real answer for the tried observation, for both kinds.
  */
 export interface ExplanationMessage {
   base_outputs: number[];
   car: number;
-  explain: Explanation;
+  dag_explain: DagExplanation | null;
+  dag_trace: DagNetworkTrace | null;
+  explain: Explanation | null;
   ghost: GhostPaths;
   observation: number[];
+  outputs: number[];
   predicted_outputs: number[];
   step: number;
-  trace: NetworkTrace;
+  trace: NetworkTrace | null;
   type: "explanation";
+}
+/**
+ * The explanation of a DAG network's two outputs for one observation (api v1.31).
+ *
+ * ``receipts[m]`` explains output m. ``sensitivity[m][k]`` = d output m / d input k, exact, by a
+ * backward pass through the DAG (every path from the input to the output counts).
+ * ``contributions[e]`` = w_e * a of its source: what wire e of ``dag_network`` carries now.
+ * Rounded to 4 decimals.
+ */
+export interface DagExplanation {
+  contributions: number[];
+  receipts: DagOutputReceipt[];
+  sensitivity: number[][];
+}
+/**
+ * Why one output of a DAG network has its value (api v1.31, ``explain/dag.py``).
+ *
+ * ``output`` is 0 for steer and 1 for throttle, ``node`` its node id. ``sources`` are the nodes
+ * its wires come from (an input, a hidden node), ``inputs`` their values a, ``contributions`` the
+ * products w * a; with ``bias`` they add up to ``z``, and ``value`` = f(z). Rounded to 4
+ * decimals.
+ */
+export interface DagOutputReceipt {
+  bias: number;
+  contributions: number[];
+  inputs: number[];
+  node: number;
+  output: number;
+  sources: number[];
+  value: number;
+  z: number;
+}
+/**
+ * Every value of one forward pass of the selected car's DAG network (api v1.31).
+ *
+ * ``values[k]`` is a, the output of node ``node_ids[k]`` (for an input, the observation);
+ * ``weighted_sums[k]`` is z of computing node ``node_ids[n_inputs + k]``. Same node order as
+ * ``dag_network``. Rounded to 4 decimals; computed by Python (``core/nn/dag.py``).
+ */
+export interface DagNetworkTrace {
+  node_ids: number[];
+  values: number[];
+  weighted_sums: number[];
 }
 /**
  * The explanation of the selected car's two outputs for one observation (task 2.9).

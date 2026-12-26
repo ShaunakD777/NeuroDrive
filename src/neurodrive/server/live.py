@@ -81,7 +81,7 @@ from typing import Any, Literal
 import numpy as np
 from pydantic import ValidationError
 
-from neurodrive.core.nn.dag import DagNetwork, DagTrace
+from neurodrive.core.nn.dag import DagNetwork, DagTrace, dag_forward
 from neurodrive.core.nn.forward import ForwardTrace, forward
 from neurodrive.core.nn.init import init_population
 from neurodrive.core.nn.io import AnyNetwork
@@ -987,9 +987,7 @@ class LiveSession:
         """The selected car's network on a changed observation; the simulation is untouched."""
         policy, world = self._policy, self._world
         assert world is not None
-        if isinstance(policy, DagPolicy):
-            return [ErrorMessage(message="what_if is not available for a NEAT (DAG) network yet")]
-        if not isinstance(policy, MLPPolicy | PopulationPolicy):
+        if not isinstance(policy, MLPPolicy | PopulationPolicy | DagPolicy):
             return [
                 ErrorMessage(
                     message="what_if needs a network driver (policy 'random_networks' or "
@@ -1009,23 +1007,33 @@ class LiveSession:
             if not np.isfinite(value):
                 return [ErrorMessage(message="what_if values must be finite numbers")]
             tried[k] = value  # the other inputs keep their exact values
-        network = policy.network_of(car)
-        base = forward(
-            network, real
-        )  # same function as the what-if, so equal inputs give equal bits
-        slopes = sensitivity(network, real)
-        predicted = base.output + slopes @ (tried - real)  # the straight-line guess
-        trace = forward(network, tried)  # the car's own network on the tried observation
+        if isinstance(policy, DagPolicy):  # a NEAT car (limitation L9.6, ADR-132)
+            dag = policy.network_of(car)
+            one = dag_forward(dag, tried)  # the same function for both: equal inputs, equal bits
+            base_out, out = dag_forward(dag, real).output, one.output
+            slopes = dag_sensitivity(dag, real)
+            extra: dict[str, object] = {
+                "dag_trace": _wire_dag_trace(one),
+                "dag_explain": _dag_explanation(dag, one, tried),
+            }
+        else:
+            network = policy.network_of(car)
+            base = forward(network, real)  # same function as the what-if: equal inputs, equal bits
+            slopes = sensitivity(network, real)
+            trace = forward(network, tried)  # the car's own network on the tried observation
+            base_out, out = base.output, trace.output
+            extra = {"trace": _wire_trace(trace), "explain": _explanation(network, trace, tried)}
+        predicted = base_out + slopes @ (tried - real)  # the straight-line guess
         return [
             ExplanationMessage(
                 car=car,
                 step=world.step_count,
                 observation=np.round(tried, 4).tolist(),
-                trace=_wire_trace(trace),
-                explain=_explanation(network, trace, tried),
-                base_outputs=np.round(base.output, 4).tolist(),
+                outputs=np.round(out, 4).tolist(),
+                base_outputs=np.round(base_out, 4).tolist(),
                 predicted_outputs=np.round(predicted, 4).tolist(),
-                ghost=self._ghost(car, base.output, trace.output),
+                ghost=self._ghost(car, base_out, out),
+                **extra,  # type: ignore[arg-type]
             )
         ]
 

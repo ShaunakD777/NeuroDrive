@@ -4508,3 +4508,16 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   same budget, because 150 genomes buy a third as many generations. The threshold's swing that
   S8b saw over 40 M is only half visible in 10 M: it falls to its floor and starts back up.
 - Check: N1-N2 do not hold, N3 untested (default kept); full suite 3,717 passed, 1 skipped.
+
+### 2026-12-26 — Limitation L9.6 — Evolution views for ES and NEAT, and what-if for NEAT
+- What I did: the what-if question ("what would this car's network do if input k were x?") now
+  works for a NEAT network: Python runs the DAG on the changed observation and sends its trace,
+  its explanation and its outputs, with the straight-line guess from the DAG's exact sensitivity.
+  The Timeline of an ES or NEAT run now also draws its whole population per generation (best,
+  quartiles, worst, and the heat map), read from the fitness lines both methods always stored.
+- What I learned: a view is cheap when the data is already on disk and impossible when it is not.
+  The charts needed no retraining; racing an ES generation would need the 50 nudged networks,
+  which ES throws away each generation (only the centre survives), and NEAT keeps only its
+  champion's genome. So those views stay GA-only.
+- Check: server tests (`test_dag_view.py`, `test_evolution_api.py`), web unit tests and the NEAT
+  browser spec.
