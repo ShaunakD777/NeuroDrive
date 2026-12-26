@@ -4533,3 +4533,14 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   which I had not expected.
 - Check: T1 holds, T2 and T3 do not; full suite 3,719 passed, 1 skipped (after one test changed
   for L9.6); `final_report.py --check` passes.
+
+### 2026-12-26 — Limitations phase 9 complete — advanced evolution
+- What the phase did: seven tasks, ✅ 6 · ◑ 1. A sign corrected in S8b (L9.7); ES can rewind to its
+  best centre and examine its last step (L9.4, ADR-131); S8a and S8b repeated on ten roads (S8c,
+  L9.1); flatness tested against generality (S8d, L9.5); NEAT's species settings tuned (S8e, L9.2);
+  ES's σ, η and weight decay tuned (S8f, L9.3); what-if for NEAT and population charts for ES and
+  NEAT (L9.6, ADR-132, api v1.47), with racing their generations and ancestry still GA-only.
+- What I learned: ES's lead in generality over the GA is real and grows on ten roads, and it comes
+  with flatter networks. Growth and tuning both ran into the same wall: the ten roads are easy
+  enough that a network with no hidden neuron, or the default settings, already score at the top.
+  A harder road set is what the next evolution questions need.

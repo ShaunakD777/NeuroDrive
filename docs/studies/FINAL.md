@@ -164,6 +164,14 @@ configs and seeds and gave the same numbers, bit for bit ([REPRODUCIBILITY](REPR
 >
 > What stands: the feedback decides what is learned, and a label in the states the learner itself reaches is the feedback that generalises.
 
+> **Follow-up (2026-12-26):** limitations phase 9 tested the evolution findings (the S8a and S8b rows above) on ten training roads.
+>
+> - **ES generalises better than the GA, and the gap grows on ten roads** ([S8c](S8c.md)). Its median run finishes every test road; most of the GA's loss is on the tight roads. Networks that keep their score when their weights are nudged drive unseen roads better, and ES finds such flat networks more often than the GA ([S8d](S8d.md)); within one method on one road the link is not shown.
+> - **Growth still buys nothing, because the ten roads are still easy enough for a network with no hidden neuron** ([S8c](S8c.md)). NEAT grows in every seed, but its no-growth twin does as well.
+> - **Untuned settings were not what held NEAT back; ES's pilot settings were not the best** ([S8e](S8e.md), [S8f](S8f.md)). No species setting beat NEAT's default. For ES a larger nudge and step won the tuning, mainly by getting stalled starts moving, but its gain on fresh seeds was not clear.
+>
+> What stands: how a method searches shapes how general its networks are, and on roads a minimal network can drive, a growing one has nothing to add.
+
 ## The scorecard: one set of networks, every test
 
 S11 picked one network from every run of nine methods: seeds 20–29, at most 10 M experience, chosen on
