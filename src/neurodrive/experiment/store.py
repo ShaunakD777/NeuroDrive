@@ -15,6 +15,8 @@ A run folder is the master record of a run (ADR-007). Version 1 (task 5.5) adds 
                          learner's native metrics)
       checkpoints/       unit_<n>.npz (network files, core/nn/io.py) + index.json {"units": [...]}
       exams/             unit_<n>.json: Driving Exam cards of examined checkpoints (exam v1)
+      noisy_exams/       unit_<n>.json: for an RL run, the same exam driven with the policy's
+                         noise (limitation L10.1b, ADR-134; ``experiment/noisy_exam.py``)
       state/             latest.npz: the learner's state after the latest unit, for resuming
       validation/        unit_<n>.json: the checkpoint's drives on the validation roads and
                          its score V, written by ``nd validate`` after training (limitation
@@ -59,6 +61,7 @@ RUN_VERSION = 1
 STATUSES = ("running", "completed", "diverged", "failed")
 # Drives read only to choose a checkpoint, each in its own folder (limitation L5.2, ADR-109).
 SELECTION_KINDS = ("validation", "training_roads")
+NOISY_EXAMS = "noisy_exams"  # limitation L10.1b, ADR-134: an RL checkpoint's noisy cards
 STOP_FILE = "stop_requested"  # task 5.8, ADR-041: another process asks a run to stop
 _NAME_CHARS = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")
 
@@ -240,6 +243,10 @@ class RunStore:
         """Save a checkpoint's exam card as exams/unit_<unit>.json."""
         result.save(self.path / "exams" / f"unit_{unit}.json")
 
+    def save_noisy_exam(self, unit: int, result: ExamResult) -> None:
+        """Save a checkpoint's noisy card as noisy_exams/unit_<unit>.json (ADR-134)."""
+        result.save(self.path / NOISY_EXAMS / f"unit_{unit}.json")
+
     def save_state(self, state: LearnerState, runner: dict[str, Any]) -> None:
         """Replace state/latest.npz with the learner's ``state`` and the runner's bookkeeping.
 
@@ -283,6 +290,9 @@ class RunStore:
         for u in self.exam_units():
             if u > unit:
                 (self.path / "exams" / f"unit_{u}.json").unlink()
+        for u in self.noisy_exam_units():
+            if u > unit:
+                (self.path / NOISY_EXAMS / f"unit_{u}.json").unlink()
         for kind in SELECTION_KINDS:
             for u in self.selection_units(kind):
                 if u > unit:
@@ -361,6 +371,16 @@ class RunStore:
 
     def load_exam(self, unit: int) -> ExamResult:
         return ExamResult.load(self.path / "exams" / f"unit_{unit}.json")
+
+    def noisy_exam_units(self) -> list[int]:
+        """Units that have a noisy card (an RL run's exam driven with its noise), in order."""
+        folder = self.path / NOISY_EXAMS
+        if not folder.is_dir():
+            return []
+        return sorted(int(p.stem.removeprefix("unit_")) for p in folder.glob("unit_*.json"))
+
+    def load_noisy_exam(self, unit: int) -> ExamResult:
+        return ExamResult.load(self.path / NOISY_EXAMS / f"unit_{unit}.json")
 
     def save_selection(self, kind: str, unit: int, record: dict[str, Any]) -> None:
         """Save a checkpoint's selection drives as <kind>/unit_<unit>.json, atomically (``kind``

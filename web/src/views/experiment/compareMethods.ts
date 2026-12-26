@@ -175,6 +175,18 @@ const BASELINES = [
   "racing_expert_full",
 ];
 
+/**
+ * The noisy driver's row of a group (limitation L10.1b, ADR-134): how many of its seeds have a
+ * noisy card at the checkpoint the rule chose, e.g. "3 of 5 seeds". Null for a method without
+ * a noisy driver (only REINFORCE, the actor-critic and PPO have one).
+ */
+export function noisyNote(group: Pick<MethodCompareGroup, "method" | "noisy_units">): string | null {
+  if (!isRlMethod(group.method)) return null;
+  const have = group.noisy_units.filter((u) => u !== null).length;
+  const all = group.noisy_units.length;
+  return have === all ? `${all} seed${all === 1 ? "" : "s"}` : `${have} of ${all} seeds`;
+}
+
 /** Whether a method's runs take the Driving Exam (every driving method; toy runs do not). */
 export function takesExam(method: string): boolean {
   return !method.startsWith("toy_");

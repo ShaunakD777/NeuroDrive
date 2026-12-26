@@ -114,6 +114,14 @@ export async function fetchExamCard(runId: string, unit: number): Promise<ExamCa
   return getJson<ExamCardResponse>(`${runPath(runId)}/exams/${unit}`);
 }
 
+/**
+ * An RL checkpoint's noisy card (`GET /api/runs/{id}/noisy_exams/{unit}`, api v1.48, limitation
+ * L10.1b): the same exam driven by the policy with its own noise; 404 when it has none.
+ */
+export async function fetchNoisyExamCard(runId: string, unit: number): Promise<ExamCardResponse> {
+  return getJson<ExamCardResponse>(`${runPath(runId)}/noisy_exams/${unit}`);
+}
+
 /** The toy lab's view of one checkpoint (`GET /api/runs/{id}/checkpoints/{unit}/toy`). */
 export async function fetchToyCheckpoint(runId: string, unit: number): Promise<ToyCheckpointResponse> {
   return getJson<ToyCheckpointResponse>(`${runPath(runId)}/checkpoints/${unit}/toy`);

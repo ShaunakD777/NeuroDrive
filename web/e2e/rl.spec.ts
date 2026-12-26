@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { formatShare } from "../src/views/experiment/compareMethods";
 import { drivePast, pause } from "./helpers";
 
 // The reinforcement-learning views (task 10.8, ADR-086). global-setup.ts trains a 3-update PPO run
@@ -78,6 +79,57 @@ test("a replayed checkpoint shows the reward, the critic's value and the real re
   await expect(page.getByTestId("trail-legend")).toContainText("coloured by the critic's value");
   await expect.poll(() => trailValues(page)).not.toEqual(byReward);
   expect(Math.max(...(await trailValues(page)).map(Math.abs))).toBeCloseTo(1, 6);
+});
+
+// Limitation L10.1b (ADR-134): an RL checkpoint's two drivers. The runner wrote a noisy card beside
+// every exam card; the Timeline's "Driver" switch shows it and replays the policy with its noise.
+test("the Timeline shows a PPO checkpoint's noisy card and replays it with its noise", async ({ page }) => {
+  await openRun(page);
+  const runId = await ppoRun(page);
+  await page.getByTestId("timeline-slider").fill("3");
+  await expect(page.getByTestId("timeline-label")).toHaveAttribute("data-unit", "3");
+  await expect(page.getByTestId("exam-card")).toBeVisible();
+  await expect(page.getByTestId("exam-noisy-label")).toHaveCount(0); // the exam's mean driver first
+  await expect(page.getByTestId("timeline-driver-mean")).toHaveAttribute("aria-pressed", "true");
+
+  await page.getByTestId("timeline-driver-noisy").click();
+  await expect(page.getByTestId("exam-figure")).toContainText("checkpoint 3 · with its noise");
+  const label = page.getByTestId("exam-noisy-label");
+  await expect(label).toContainText(/σ steer [\d.]+, throttle [\d.]+/);
+  const card = (await (await page.request.get(`/api/runs/${runId}/noisy_exams/3`)).json()).card;
+  await expect(page.getByTestId("exam-card")).toContainText(`${card.env_steps.toLocaleString("en")} exam steps`);
+  await expect(page.getByTestId("timeline-replay")).toHaveText(/Replaying/); // the switch replays
+  await expect(page.locator(".dash-hint")).toContainText("with its own noise");
+
+  // the replay with noise drives the noisy card's drives: every car ends as the card says
+  await page.goto("/#/environment");
+  await page.getByTestId("speed-8").click();
+  await page.getByTestId("btn-play").click();
+  const part = card.tracks.find((t: { track: string }) => t.track === "train_loop_01");
+  const steps = Math.max(...part.episodes.map((e: { steps: number }) => e.steps));
+  await expect(page.getByTestId("hud-step")).toHaveText(String(steps), { timeout: 60_000 });
+
+  await page.goto("/#/experiment");
+  await page.getByTestId("timeline-driver-mean").click();
+  await expect(page.getByTestId("exam-noisy-label")).toHaveCount(0);
+  await expect(page.getByTestId("exam-figure")).not.toContainText("with its noise");
+});
+
+test("Compare methods shows a PPO group's noisy driver in a second, labelled row", async ({ page }) => {
+  const runId = await ppoRun(page);
+  await page.goto("/#/experiment");
+  await page.getByTestId("experiment-tab-methods").click();
+  await expect(page.getByTestId("runlist-group").first()).toBeVisible({ timeout: 15_000 });
+  await page.locator(`[data-testid="runlist-group"][data-group-id="${runId}"] input`).first().check();
+  const row = page.locator(`[data-testid="method-noisy-row"][data-group-id="${runId}"]`);
+  await expect(row).toContainText("with its noise");
+  await expect(row.getByTestId("method-noisy-seeds")).toHaveText("1 seed");
+  const card = (await (await page.request.get(`/api/runs/${runId}/noisy_exams/3`)).json()).card;
+  await expect(row.locator('[data-metric="training_completion"]')).toContainText(
+    formatShare(card.training.completion_rate),
+  );
+  // a baseline has no noisy driver, so no second row
+  await expect(page.locator('[data-testid="method-noisy-row"]')).toHaveCount(1);
 });
 
 test("a driver without a critic still shows its reward and return, and offers no value", async ({ page }) => {

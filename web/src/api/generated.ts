@@ -147,8 +147,15 @@ export interface CheckpointNetwork {
 
 /**
  * A saved network: checkpoint ``unit`` of run ``run`` (a run folder name).
+ *
+ * ``noisy`` (api v1.48, limitation L10.1b, ADR-134), for a REINFORCE, actor-critic or PPO run:
+ * replay the policy as it trained, every action the network's output plus its own noise
+ * (sigma of metrics line max(1, unit), the nudges from the run's seed and the track,
+ * ``experiment/noisy_exam.py``), exactly the drives of that checkpoint's noisy card
+ * (``noisy_exams/unit_<n>.json``). Reset drives the same nudges again.
  */
 export interface CheckpointRef {
+  noisy: boolean;
   run: string;
   unit: number;
 }
@@ -671,6 +678,9 @@ export interface EvolutionView {
 
 /**
  * Answer to ``GET /api/runs/{id}/exams/{unit}``: the exam card as stored (exam v1, §6.14).
+ * Since api v1.48 (limitation L10.1b, ADR-134) also of ``GET /api/runs/{id}/noisy_exams/{unit}``:
+ * an RL checkpoint's noisy card, an exam-v1 card whose ``policy.kind`` is ``noisy_checkpoint``
+ * and whose ``policy.std`` is the sigma it drove with.
  */
 export interface ExamCardResponse {
   card: {
@@ -1257,8 +1267,15 @@ export interface LoadScenario {
 }
 /**
  * A saved network: checkpoint ``unit`` of run ``run`` (a run folder name).
+ *
+ * ``noisy`` (api v1.48, limitation L10.1b, ADR-134), for a REINFORCE, actor-critic or PPO run:
+ * replay the policy as it trained, every action the network's output plus its own noise
+ * (sigma of metrics line max(1, unit), the nudges from the run's seed and the track,
+ * ``experiment/noisy_exam.py``), exactly the drives of that checkpoint's noisy card
+ * (``noisy_exams/unit_<n>.json``). Reset drives the same nudges again.
  */
 export interface CheckpointRef {
+  noisy: boolean;
   run: string;
   unit: number;
 }
@@ -1364,6 +1381,8 @@ export interface MethodCompareGroup {
   flat: boolean;
   group_id: string;
   method: string;
+  noisy_table: ExamTable | null;
+  noisy_units: (number | null)[];
   run_ids: string[];
   seed_values: number[];
   seeds: (number | null)[];
@@ -1940,8 +1959,15 @@ export interface ScenarioMessage {
 }
 /**
  * A saved network: checkpoint ``unit`` of run ``run`` (a run folder name).
+ *
+ * ``noisy`` (api v1.48, limitation L10.1b, ADR-134), for a REINFORCE, actor-critic or PPO run:
+ * replay the policy as it trained, every action the network's output plus its own noise
+ * (sigma of metrics line max(1, unit), the nudges from the run's seed and the track,
+ * ``experiment/noisy_exam.py``), exactly the drives of that checkpoint's noisy card
+ * (``noisy_exams/unit_<n>.json``). Reset drives the same nudges again.
  */
 export interface CheckpointRef {
+  noisy: boolean;
   run: string;
   unit: number;
 }

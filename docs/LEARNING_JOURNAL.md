@@ -4561,3 +4561,22 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Check: S1 and S3 hold, S2 does not; the twin check passes for all 10 seeds; analysis twice,
   byte-identical; full suite 3,749 passed, 1 skipped; `final_report.py --check` and `nd db check`
   pass.
+
+### 2026-12-26 — Limitation L10.1b — Report both drivers: a noisy exam card and a replay with noise
+- What I did: an RL checkpoint now has two exam cards (ADR-134). The usual one drives the mean
+  network; the new *noisy card* (`noisy_exams/`) drives the policy as it trained, a = clip(μ + σε),
+  with σ of the checkpoint's update and nudges from a generator fixed by the run's seed, the
+  checkpoint and the track. The runner writes it at every examined RL checkpoint, `nd exam --noisy`
+  adds it to old runs, Compare methods shows it as a labelled second row and the Timeline has a
+  "Driver: mean / with its noise" switch that also replays the policy with its noise.
+- What I learned: a random driver can still have an exact, checkable card if its randomness is
+  seeded; S9's own generator names made every stored S9 number a card, so the check could be
+  "equal to the last digit" instead of "about the same". Making the noisy driver a kind of
+  `MLPPolicy` meant every live view worked with it unchanged. And the two drivers really are
+  different drivers: S9's default seed 10 at its last checkpoint finishes 0 of 10 training starts
+  without noise and 10 of 10 with it.
+- Check: six S9 checkpoints reproduce S9's first repeat exactly and drive bit for bit as S9's
+  original code; an S9 run retrained for 6 units equals the stored one, mean cards byte-identical;
+  the replay with noise ends every car as its card says; full suite 3,763 passed, 1 skipped, 1
+  failed (a test that expected the old echo without `noisy`, updated; `--lf` passes); web 419 unit
+  tests, 27 browser tests.

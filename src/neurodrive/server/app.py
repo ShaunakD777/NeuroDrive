@@ -229,6 +229,16 @@ def create_app(
         except KeyError:
             raise missing(f"exam card {unit} of run {run_id!r}") from None
 
+    @app.get("/api/runs/{run_id}/noisy_exams/{unit}")
+    def noisy_exam_card(run_id: str, unit: int) -> ExamCardResponse:
+        try:
+            return runs.noisy_exam_card(run_id, unit)
+        except KeyError:
+            raise missing(
+                f"noisy card {unit} of run {run_id!r} (make it with: nd exam --noisy "
+                f"--run runs/{run_id} --unit {unit})"
+            ) from None
+
     @app.get("/api/runs/{run_id}/checkpoints/{unit}/toy")
     def toy_checkpoint(run_id: str, unit: int) -> ToyCheckpointResponse:
         try:

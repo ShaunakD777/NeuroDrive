@@ -487,6 +487,8 @@ discarded labels on finished cars during DAgger collection, and the exams. The c
 
 *Task 5.8 (ADR-041), additions without a version change:* the empty file `stop_requested` exists only while another process asks the run to stop; `stop_reason` gains `stopped`. Launched runs leave their printed output in `<runs dir>/.launches/<time>.log` (not a run folder: no `meta.json`, ignored by every reader and by the database). *Limitation L5.8 (ADR-118), an added field:* `process` = `{pid, started, system}`, the process that trains the run, written at the start and again by `nd resume`; absent in older folders.
 
+*Limitation L10.1b (ADR-134), an addition without a version change:* REINFORCE, actor-critic and PPO runs write `noisy_exams/unit_<n>.json` beside every exam card: the same exam driven by the policy with its noise (§6.14). `cut_back` deletes later ones; `reproduce.compare_runs` compares the ones the stored run has. Older runs have none until `nd exam --noisy` makes them.
+
 *Version 1 (task 5.5, ADR-037), as built:* `run_version: 1`; `exams/unit_<n>.json` (exam cards); `state/latest.npz` (the learner's state after the latest unit plus the runner's unit, totals and clocks; replaced atomically: written as `latest.tmp.npz`, then renamed); meta.json adds `budget`, `exams`, `stop_reason` (units, env_steps, wall_clock, diverged, error), `resumed_at` (UTC times) and `exam_wall_clock_s`. Version-0 folders are still read.
 
 *Task 6.3 (ADR-047), additions without a version change:* meta.json gains `checkpoint_every` (k, or null; absent in older folders, read as null), and imitation runs gain `dataset` = `{id, sha256, demo_frames, train_frames, val_episodes}`: the exact dataset learned from, the SHA-256 checksum of its `dataset.npz`, its frame count F, the training frames and the held-back episode numbers. Imitation metrics lines hold `loss`, `loss_steer`, `loss_throttle`, `val_loss`, `val_loss_steer`, `val_loss_throttle` (the last three only with a validation set), `loss_before` and `grad_norm`.
@@ -518,6 +520,7 @@ runs/<YYYYMMDD-HHMMSS>-<method>-<tag>/
                      wall_clock_s, native metrics (loss / fitness stats / return ...)
   checkpoints/       unit_<n>.npz (+ index.json listing units and what each holds)
   exams/             unit_<n>.json (Driving Exam results)
+  noisy_exams/       unit_<n>.json (an RL run's exam with its policy's noise, ADR-134)
   validation/        unit_<n>.json (drives on the validation roads, `nd validate`, ADR-109)
   training_roads/    unit_<n>.json (a multi-road run's drives on its own training roads)
   extra/             method-specific: population stats, lineage, dataset references
@@ -552,6 +555,16 @@ batch in start order: a network's output differs by about 1e-16 between batch si
 recording matches a card only when made the same way. Beside the card (limitation L5.4, ADR-113):
 `run_exam(..., on_track=)` hands each track's part and recording to a caller, and `nd exam` uses it to
 print steering reversals per second (`metrics.reversal_rates`) under the card; they are never stored.
+
+*The noisy card (limitation L10.1b, ADR-134, `experiment/noisy_exam.py`), an addition without a
+version change:* an RL checkpoint (REINFORCE, actor-critic, PPO) also gets the same exam v1 driven
+by its policy with noise, a = clip(μ + σ·ε, −1, 1): σ is the `std` of metrics line max(1, u), each
+track's 10 starts are one batch whose ε come from the child of `make_rng(seed)` named
+`s9-noise-<u>-0-<track>` (Study S9's first repeat, bit for bit). Its `policy` is `{kind:
+"noisy_checkpoint", run, unit, std, noise: "s9-noise-<u>-0-<track>"}`. Saved as
+`noisy_exams/unit_<n>.json` by the runner at every examined RL checkpoint (checkpoint 0's after
+metrics line 1) and by `nd exam --noisy`; never in `exams/`, never read by a selection rule, not
+mirrored in the database.
 
 ### 6.15 Config file (toy, random_search, imitation, dagger, ga, es, neat, reinforce, actor_critic and ppo: config v1, ADR-032, ADR-040, ADR-047, ADR-049, ADR-056, ADR-062, ADR-074, ADR-080, ADR-085)
 A YAML file; `method` picks the model in `experiment/config.py` (`toy`, and since task 5.7
@@ -698,7 +711,7 @@ data/demos/<dataset_id>/
   `world_configs`); `--starts-from` drives each source episode on its own road.
 - Shown by the dataset inspector (task 6.2, ADR-045; dense coverage and the comparator, ADR-046): `GET datasets` and `GET datasets/{id}` (§7).
 
-## 7. Server API (api v1.47, ADR-132, ADR-130, ADR-129, ADR-127, ADR-125, ADR-118, ADR-115, ADR-114, ADR-112, ADR-110, ADR-109, ADR-108, ADR-105, ADR-089, ADR-086, ADR-085, ADR-081, ADR-080, ADR-074, ADR-070, ADR-069, ADR-068, ADR-060, ADR-059, ADR-058, ADR-057, ADR-056, ADR-051, ADR-016, ADR-018, ADR-019, ADR-023, ADR-024, ADR-025, ADR-026, ADR-027, ADR-028, ADR-031, ADR-033, ADR-035, ADR-041, ADR-042, ADR-045, ADR-046, ADR-047, ADR-048, ADR-049)
+## 7. Server API (api v1.48, ADR-134, ADR-132, ADR-130, ADR-129, ADR-127, ADR-125, ADR-118, ADR-115, ADR-114, ADR-112, ADR-110, ADR-109, ADR-108, ADR-105, ADR-089, ADR-086, ADR-085, ADR-081, ADR-080, ADR-074, ADR-070, ADR-069, ADR-068, ADR-060, ADR-059, ADR-058, ADR-057, ADR-056, ADR-051, ADR-016, ADR-018, ADR-019, ADR-023, ADR-024, ADR-025, ADR-026, ADR-027, ADR-028, ADR-031, ADR-033, ADR-035, ADR-041, ADR-042, ADR-045, ADR-046, ADR-047, ADR-048, ADR-049)
 
 REST (`/api/...`):
 - `GET health` → `{status: "ok", version}` (`version` is the NeuroDrive package version)
@@ -924,6 +937,14 @@ REST (`/api/...`):
   for ES runs (N = the nudged copies, elite 0, champion the best nudge, best so far the best
   centre's fitness) and NEAT runs (elite = the most genomes passed on unchanged); neither has
   per-start results (`n_starts` null), so `?start=k` and `generations/{g}/starts` stay GA-only.
+  *Limitation L10.1b (ADR-134, api v1.48):* `GET runs/{id}/noisy_exams/{unit}` → `{run_id, unit,
+  card}`, an RL checkpoint's noisy card as stored (404 without one, naming `nd exam --noisy`).
+  `POST /api/compare` answers per group `noisy_units` (each run's chosen unit when that checkpoint
+  has a noisy card, else null) and `noisy_table` (the five exam numbers of those noisy cards,
+  median and IQR, or null when none has one); no rule reads them. `load_scenario`'s `checkpoint`
+  takes `noisy` (default false): for a REINFORCE, actor-critic or PPO run the replay is driven by
+  the policy with its noise, exactly the noisy card's drives on that track, and Reset drives the
+  same nudges again; another method's run answers `error`. The scenario echoes `checkpoint.noisy`.
 
 WebSocket `/ws/live` (one independent session per connection):
 - `hello` is sent first, on connect: `{type: "hello", version, api}` (`api` is the message-contract

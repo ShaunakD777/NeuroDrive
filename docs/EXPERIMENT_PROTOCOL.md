@@ -75,6 +75,11 @@
   2026-10-18 this read "90 s"; it changed before the exam was first implemented, and Study S1
   used 90 s.)
 - **Policy mode:** deterministic (RL policies use their mean action).
+- **Beside the exam, for RL checkpoints (limitation L10.1b, ADR-134):** a *noisy card*, the same
+  tracks, starts, limits and scoring driven by the policy with its own noise (σ of the checkpoint's
+  update, seeded nudges, Study S9's first repeat), in `noisy_exams/`. It is reported next to the
+  exam card, labelled, and never replaces it: every checkpoint rule and every cross-method number
+  reads the mean driver's card.
 - **Per-episode metrics** (exact definitions in `experiment/metrics.py`, task 5.2; only the steps
   a car took before its episode ended count, never its frozen frames or later actions):
   - `progress_m`: cumulative forward progress at the end

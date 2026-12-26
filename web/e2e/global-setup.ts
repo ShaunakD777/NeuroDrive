@@ -112,7 +112,8 @@ function hasCompletedNeat(): boolean {
 }
 
 // A 3-update PPO run of the shipped config for the RL views (task 10.8, about 30 s): its metrics hold
-// σ per update and each update saves its critic (extra/critic/).
+// σ per update and each update saves its critic (extra/critic/). Since limitation L10.1b every
+// examined checkpoint also has a noisy card (noisy_exams/), so an older e2e run is trained again.
 export const E2E_PPO_TAG = "e2e";
 
 function hasCompletedPPO(): boolean {
@@ -122,7 +123,13 @@ function hasCompletedPPO(): boolean {
     .some((name) => {
       const meta = join(runsDir, name, "meta.json");
       const critic = join(runsDir, name, "extra", "critic", "unit_3.npz");
-      return existsSync(meta) && existsSync(critic) && JSON.parse(readFileSync(meta, "utf8")).status === "completed";
+      const noisy = join(runsDir, name, "noisy_exams", "unit_3.json");
+      return (
+        existsSync(meta) &&
+        existsSync(critic) &&
+        existsSync(noisy) &&
+        JSON.parse(readFileSync(meta, "utf8")).status === "completed"
+      );
     });
 }
 

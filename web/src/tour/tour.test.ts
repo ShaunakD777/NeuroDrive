@@ -65,7 +65,7 @@ describe("scenarioFor (what a stop loads)", () => {
   it("replays a run's newest checkpoint and races its newest generation, ghosted by the one before", () => {
     expect(scenarioFor(stop("imitation"), { ...RUN, method: "imitation", last_unit: 300 })).toMatchObject({
       policy: "checkpoint",
-      checkpoint: { run: RUN.run_id, unit: 300 },
+      checkpoint: { run: RUN.run_id, unit: 300, noisy: false },
       start_shift: null,
     });
     expect(scenarioFor(stop("ga"), RUN)).toMatchObject({
@@ -92,9 +92,11 @@ describe("isLoaded (has the server loaded what the stop asked for?)", () => {
 
   it("compares a replay's run, checkpoint and starts, and a race's run, generation and start", () => {
     const replay = scenarioFor(stop("dagger"), { ...RUN, method: "dagger", last_unit: 10 })!;
-    const same = { policy: "checkpoint" as const, checkpoint: { run: RUN.run_id, unit: 10 } };
+    const same = { policy: "checkpoint" as const, checkpoint: { run: RUN.run_id, unit: 10, noisy: false } };
     expect(isLoaded(scenario(same), replay)).toBe(true);
-    expect(isLoaded(scenario({ ...same, checkpoint: { run: RUN.run_id, unit: 9 } }), replay)).toBe(false);
+    expect(isLoaded(scenario({ ...same, checkpoint: { run: RUN.run_id, unit: 9, noisy: false } }), replay)).toBe(false);
+    // the same checkpoint driven with its noise is another drive (limitation L10.1b)
+    expect(isLoaded(scenario({ ...same, checkpoint: { run: RUN.run_id, unit: 10, noisy: true } }), replay)).toBe(false);
     expect(isLoaded(scenario({ ...same, start_shift: { lateral_m: 2, heading_rad: 0 } }), replay)).toBe(false);
 
     const race = scenarioFor(stop("ga"), RUN)!;

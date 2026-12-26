@@ -56,10 +56,7 @@ from types import ModuleType  # noqa: E402
 from typing import Any  # noqa: E402
 
 import numpy as np  # noqa: E402
-from numpy.typing import ArrayLike  # noqa: E402
 
-from neurodrive.core.nn.network import Network  # noqa: E402
-from neurodrive.core.rng import Rng, child_rng, make_rng  # noqa: E402
 from neurodrive.env.experts import ScriptedExpert  # noqa: E402
 from neurodrive.env.policies import MLPPolicy, Policy  # noqa: E402
 from neurodrive.env.track import Track  # noqa: E402
@@ -76,6 +73,14 @@ from neurodrive.experiment.compare import (  # noqa: E402
 from neurodrive.experiment.config import load_config, parse_config, resolved  # noqa: E402
 from neurodrive.experiment.db import DB_NAME, connect, run_folders, runs_of_study  # noqa: E402
 from neurodrive.experiment.exam import DEFAULT_TRACKS_DIR, EXAM_V1, ExamSpec, exam_track  # noqa: E402
+
+# The noisy driver, its generator and its sigma moved to the package with limitation L10.1b
+# (ADR-134), unchanged, so a noisy exam card is exactly this study's first repeat.
+from neurodrive.experiment.noisy_exam import (  # noqa: E402
+    NoisyDriver,
+    checkpoint_std,
+    noise_rng,
+)
 from neurodrive.experiment.racing_line import (  # noqa: E402
     bend_offsets,
     bends,
@@ -91,7 +96,6 @@ from neurodrive.experiment.runner import (  # noqa: E402
 from neurodrive.experiment.stats import summarise  # noqa: E402
 from neurodrive.experiment.store import RunStore  # noqa: E402
 from neurodrive.learn.rl.actor_critic import critic_values  # noqa: E402
-from neurodrive.learn.rl.gaussian_policy import GaussianPolicy  # noqa: E402
 from neurodrive.learn.supervised.dagger import ExpertLabelled  # noqa: E402
 from neurodrive.learn.supervised.demos import driven_steps  # noqa: E402
 
@@ -322,13 +326,6 @@ def log_steps(value: float) -> float:
     return NEVER_LOG if math.isinf(value) else math.log10(value)
 
 
-def checkpoint_std(metrics: list[dict[str, Any]], unit: int) -> list[float]:
-    """The policy's spread [steer, throttle] that goes with checkpoint ``unit``: the sigma that
-    drove update ``unit`` (checkpoint 0 is the network that also drove update 1)."""
-    line = next(m for m in metrics if m["unit"] == max(1, unit))
-    return [float(s) for s in line["std"]]
-
-
 def checkpoint_record(store: RunStore, c: Checkpoint) -> dict[str, Any]:
     """One examined checkpoint: its unit, budgets and exam numbers."""
     details = script("study_s7").card_details(store, c.unit)
@@ -402,23 +399,6 @@ def standing_still(metrics: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 # ── driving with and without the noise ──────────────────────────────────────────────────────
-
-
-class NoisyDriver:
-    """The policy as it trained: the checkpoint's network gives the mean action, each action
-    gets sigma times a seeded draw from N(0, 1) on top and is clipped to [-1, 1]. This is not the
-    Driving Exam's driver, which is the mean alone (EXPERIMENT_PROTOCOL section 3)."""
-
-    def __init__(self, network: Network, std: ArrayLike, rng: Rng) -> None:
-        self.policy = GaussianPolicy(network, np.log(np.asarray(std, dtype=np.float64)), rng=rng)
-
-    def act(self, observations: np.ndarray) -> np.ndarray:
-        return np.clip(self.policy.act(observations), -1.0, 1.0)
-
-
-def noise_rng(seed: int, unit: int, repeat: int, track: str) -> Rng:
-    """The generator of one noisy drive: fixed by the run's seed, the unit, repeat and track."""
-    return child_rng(make_rng(seed), f"s9-noise-{unit}-{repeat}-{track}")
 
 
 def load_track(name: str) -> Track:

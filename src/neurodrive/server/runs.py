@@ -632,6 +632,14 @@ class RunLibrary:
             raise KeyError(unit)
         return ExamCardResponse(run_id=run_id, unit=unit, card=store.load_exam(unit).to_dict())
 
+    def noisy_exam_card(self, run_id: str, unit: int) -> ExamCardResponse:
+        """The noisy card of checkpoint ``unit`` (ADR-134); ``KeyError`` if there is none."""
+        store = self.store(run_id)
+        if unit not in store.noisy_exam_units():
+            raise KeyError(unit)
+        card = store.load_noisy_exam(unit).to_dict()
+        return ExamCardResponse(run_id=run_id, unit=unit, card=card)
+
     def toy(self, run_id: str, unit: int) -> ToyCheckpointResponse:
         """The toy lab's numbers for one checkpoint; ``ValueError`` if it is not a toy run."""
         store = self.store(run_id)
@@ -781,6 +789,12 @@ class RunLibrary:
                             k: ExamInterval(low=_sig(lo), high=_sig(hi))  # type: ignore[arg-type]
                             for k, (lo, hi) in (g.ci or {}).items()
                         }
+                    ),
+                    noisy_units=list(g.noisy_units or [None] * len(g.run_ids)),
+                    noisy_table=(
+                        None
+                        if g.noisy_table is None
+                        else ExamTable(**{k: _stat(v) for k, v in g.noisy_table.items()})
                     ),
                 )
             )

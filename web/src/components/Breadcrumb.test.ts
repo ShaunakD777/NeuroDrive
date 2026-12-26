@@ -80,7 +80,7 @@ describe("crumbsFor", () => {
     const scenario = {
       ...SCENARIO,
       policy: "checkpoint" as const,
-      checkpoint: { run: "20261101-090000-random_search-s3", unit: 120 },
+      checkpoint: { run: "20261101-090000-random_search-s3", unit: 120, noisy: false },
     };
     expect(read(input({ scenario })).slice(0, 3)).toEqual([
       "Run random_search-s3",

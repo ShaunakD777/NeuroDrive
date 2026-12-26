@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { RunSummary, StartShift } from "../../api/generated";
 import { fetchRunDetail, fetchRuns } from "../../api/rest";
-import { Button, Chip, Stat } from "../../components/ui/controls";
+import { Button, Chip, Segmented, Stat } from "../../components/ui/controls";
 import { useLive } from "../../state/live";
 import { useRunsSocket } from "../../state/runsSocket";
 import { defaultMetric, plottableKeys, series } from "../../state/runsWatch";
@@ -64,6 +64,9 @@ export function Timeline({ headerExtra }: { headerExtra?: ReactNode }) {
   const [shiftM, setShiftM] = useState(0);
   const [shiftDeg, setShiftDeg] = useState(0);
   const shift = startShift(shiftM, shiftDeg);
+  // An RL run's two drivers (limitation L10.1b, ADR-134): the exam's mean driver, or the policy
+  // with its own noise, for the card shown and the replay.
+  const [noisy, setNoisy] = useState(false);
 
   const loadScenario = useLive((s) => s.loadScenario);
   const served = useLive((s) => s.tracks);
@@ -150,16 +153,18 @@ export function Timeline({ headerExtra }: { headerExtra?: ReactNode }) {
     : unit !== null && examUnits.includes(unit)
       ? unit
       : null;
-  const { card, error: cardError } = useExamCard(runId, examUnit);
+  const isRl = run !== null && isRlMethod(run.method);
+  const withNoise = isRl && noisy;
+  const { card, error: cardError } = useExamCard(runId, examUnit, withNoise);
   const examTracks = replayTracks(card?.tracks.map((t) => t.track) ?? [wantedTrack], served.map((t) => t.name));
   const track = examTracks.includes(wantedTrack) ? wantedTrack : examTracks[0];
   const part = card?.tracks.find((t) => t.track === track) ?? null;
 
   /** Replay checkpoint `u` on `onTrack`; keeps playing if the live drive was playing. */
-  function replay(u: number, onTrack = track) {
+  function replay(u: number, onTrack = track, noise = withNoise) {
     if (runId === null) return;
     const wasPlaying = useLive.getState().frame?.playing ?? false;
-    loadScenario({ track: onTrack, policy: "checkpoint", checkpoint: { run: runId, unit: u }, start_shift: shift });
+    loadScenario({ track: onTrack, policy: "checkpoint", checkpoint: { run: runId, unit: u, noisy: noise }, start_shift: shift });
     if (wasPlaying) send({ type: "play" }); // after the load (the server answers in order)
   }
 
@@ -171,10 +176,13 @@ export function Timeline({ headerExtra }: { headerExtra?: ReactNode }) {
   const keys = plottableKeys(watch.records);
   const metric = defaultMetric(keys);
   const drawn = useMemo(() => (metric ? series(watch.records, metric) : { unit: [], value: [] }), [watch.records, metric]);
-  const isRl = run !== null && isRlMethod(run.method);
   const spread = useMemo(() => (isRl ? stdSeries(watch.records) : null), [isRl, watch.records]);
   const isReplayed =
-    replaying !== null && replaying.run === runId && replaying.unit === replayUnit && sameShift(replayedShift, shift);
+    replaying !== null &&
+    replaying.run === runId &&
+    replaying.unit === replayUnit &&
+    replaying.noisy === withNoise &&
+    sameShift(replayedShift, shift);
   const expertShown = policy === "expert" && replayedShift !== null && sameShift(replayedShift, shift);
   // A GA run (task 7.6): race the chosen generation (not only its champion).
   const isRaced = raced !== null && raced.run === runId && raced.unit === generation;
@@ -308,6 +316,16 @@ export function Timeline({ headerExtra }: { headerExtra?: ReactNode }) {
         ) : (
           <Missing testId="timeline-no-exam">Unit {unit} has no exam card, so there are no per-car results to show.</Missing>
         );
+  } else if (cardError !== null && withNoise && cardError.includes("404")) {
+    examBody = (
+      <Missing testId="timeline-no-noisy">
+        Checkpoint {examUnit} has no noisy card yet (runs trained before limitation L10.1b have none). Make it with{" "}
+        <code>
+          uv run python -m neurodrive exam --noisy --run runs/{runId} --unit {examUnit}
+        </code>
+        ; the replay with noise works without it.
+      </Missing>
+    );
   } else if (cardError !== null) {
     examBody = <p className="toylab-error">Could not load the exam card: {cardError}</p>;
   } else if (card === null) {
@@ -338,11 +356,17 @@ export function Timeline({ headerExtra }: { headerExtra?: ReactNode }) {
     <Figure
       testId="exam-figure"
       objective="exam"
-      title={examUnit === null ? "Driving Exam" : `Driving Exam · ${isGa ? `champion of generation ${examUnit}` : `checkpoint ${examUnit}`}`}
+      title={
+        examUnit === null
+          ? "Driving Exam"
+          : `Driving Exam · ${isGa ? `champion of generation ${examUnit}` : `checkpoint ${examUnit}`}${withNoise ? " · with its noise" : ""}`
+      }
       note={
         isGa && examUnit !== null && examUnit !== generation
           ? `The newest champion examined up to generation ${generation}.`
-          : "The same tracks, starts and limits for every method."
+          : withNoise
+            ? "The same exam, driven by the policy as it trained (its noisy card); the exam itself drives the mean."
+            : "The same tracks, starts and limits for every method."
       }
     >
       {examBody}
@@ -350,7 +374,7 @@ export function Timeline({ headerExtra }: { headerExtra?: ReactNode }) {
   );
 
   const replayHint = isReplayed
-    ? `The Environment view (page or drawer) drives ${isGa ? `generation ${replayUnit}'s champion` : "this checkpoint's network"} from the exam's 10 starts${shift === null ? "" : `, each moved ${shiftM} m sideways and turned ${shiftDeg}°`}; press Play there. ${isNeat ? "The Network view shows the evolved network, its neurons in columns by depth, and what grew and changed since the previous checkpoint." : "The Network view shows the network and what changed since the previous checkpoint."}`
+    ? `The Environment view (page or drawer) drives ${isGa ? `generation ${replayUnit}'s champion` : withNoise ? "this checkpoint's policy with its own noise (each car ends as its noisy card says)" : "this checkpoint's network"} from the exam's 10 starts${shift === null ? "" : `, each moved ${shiftM} m sideways and turned ${shiftDeg}°`}; press Play there. ${isNeat ? "The Network view shows the evolved network, its neurons in columns by depth, and what grew and changed since the previous checkpoint." : "The Network view shows the network and what changed since the previous checkpoint."}`
     : null;
 
   let body: ReactNode;
@@ -479,6 +503,30 @@ export function Timeline({ headerExtra }: { headerExtra?: ReactNode }) {
               </span>
             </div>
             <div className="dash-actions">
+              {isRl && (
+                <Segmented
+                  label="Driver"
+                  value={withNoise ? "noisy" : "mean"}
+                  onChange={(id) => {
+                    setNoisy(id === "noisy");
+                    replay(unit, track, id === "noisy");
+                  }}
+                  options={[
+                    {
+                      id: "mean",
+                      label: "Mean (the exam)",
+                      hint: "The network's own output, no noise: the driver the Driving Exam tests",
+                      testId: "timeline-driver-mean",
+                    },
+                    {
+                      id: "noisy",
+                      label: "With its noise",
+                      hint: "The policy as it trained: the output plus its own seeded noise (limitation L10.1b)",
+                      testId: "timeline-driver-noisy",
+                    },
+                  ]}
+                />
+              )}
               <Button
                 testId="timeline-replay"
                 variant="primary"

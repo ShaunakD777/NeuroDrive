@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { BudgetTable, MethodCompareGroup, NativePanel, RunSummary } from "../../api/generated";
 import { groupRuns } from "./charts";
 import {
+  noisyNote,
   budgetAt,
   budgetCell,
   budgetPosition,
@@ -56,6 +57,8 @@ function group(extra: Partial<MethodCompareGroup>): MethodCompareGroup {
     group_id: "20261207-100000-ga-a",
     method: "ga",
     baseline: false,
+    noisy_units: [null],
+    noisy_table: null,
     run_ids: ["r"],
     seeds: [0],
     units: [1],
@@ -303,5 +306,15 @@ describe("study arms and intervals (limitation L8.3)", () => {
     expect(formatInterval(0.6123, 0.7444)).toBe("95 % [0.612, 0.744]");
     expect(formatDifference({ estimate: 0.1234, low: 0.05, high: 0.2011 })).toBe("+0.123 [+0.050, +0.201]");
     expect(formatDifference({ estimate: -0.1, low: -0.3, high: 0.02 })).toBe("−0.100 [−0.300, +0.020]");
+  });
+});
+
+describe("the noisy driver's row (limitation L10.1b)", () => {
+  it("counts the seeds with a noisy card, and only RL methods have the row", () => {
+    expect(noisyNote(group({ method: "ppo", run_ids: ["a", "b", "c"], noisy_units: [4, null, 9] }))).toBe("2 of 3 seeds");
+    expect(noisyNote(group({ method: "reinforce", noisy_units: [4, 7] }))).toBe("2 seeds");
+    expect(noisyNote(group({ method: "actor_critic", noisy_units: [4] }))).toBe("1 seed");
+    expect(noisyNote(group({ method: "ppo", noisy_units: [null] }))).toBe("0 of 1 seeds");
+    expect(noisyNote(group({ method: "ga", noisy_units: [null] }))).toBeNull();
   });
 });

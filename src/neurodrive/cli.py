@@ -8,7 +8,7 @@ tasks.
 
 import sys
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import typer
 
@@ -425,43 +425,99 @@ def sweep(
 @app.command()
 def exam(
     run: str = typer.Option(..., "--run", help="Run folder, e.g. runs/<run_id>."),
-    unit: int = typer.Option(..., "--unit", help="Checkpoint unit to examine."),
+    unit: int | None = typer.Option(None, "--unit", help="Checkpoint unit to examine."),
+    units: str | None = typer.Option(
+        None,
+        "--units",
+        help="Several checkpoints instead of --unit, e.g. 0-20 or 0-4,10 (units without a "
+        "checkpoint are skipped).",
+    ),
+    noisy: bool = typer.Option(
+        False,
+        "--noisy",
+        help="An RL run's noisy card: the same exam driven with the policy's own noise, saved "
+        "as noisy_exams/unit_<n>.json (limitation L10.1b, ADR-134).",
+    ),
 ) -> None:
     """Take the Driving Exam with a checkpoint: write exams/unit_<n>.json and print the card.
 
     Under the card it prints steering reversals per second, which are not stored (ADR-113).
+    With ``--noisy`` (a REINFORCE, actor-critic or PPO run) the exam is driven by the policy
+    with its noise: sigma from metrics line max(1, n), the nudges from the run's seed, as Study
+    S9's first repeat (ADR-134); the mean card is left as it is.
     """
     from neurodrive.env.policies import network_policy
     from neurodrive.experiment.db import DB_NAME, Mirror
     from neurodrive.experiment.exam import format_card, format_reversals, run_exam
     from neurodrive.experiment.metrics import reversal_rates
-    from neurodrive.experiment.store import RunStore
+    from neurodrive.experiment.noisy_exam import (
+        NOISY_METHODS,
+        checkpoint_std,
+        noisy_driver_for,
+        noisy_policy_ref,
+    )
+    from neurodrive.experiment.store import NOISY_EXAMS, RunStore
 
     try:
         store = RunStore.open(run)
-        if unit not in store.checkpoint_units():
-            raise ValueError(
-                f"no checkpoint for unit {unit}; saved units: {store.checkpoint_units()}"
-            )
-        network = store.load_checkpoint(unit)  # layered, or a DAG for a NEAT run (ADR-080)
-        network_policy(network)  # refuses a network that is not 7 inputs -> 2 outputs
+        saved = store.checkpoint_units()
+        if (unit is None) == (units is None):
+            raise ValueError("give either --unit or --units")
+        if unit is not None:
+            if unit not in saved:
+                raise ValueError(f"no checkpoint for unit {unit}; saved units: {saved}")
+            chosen = [unit]
+        else:
+            assert units is not None
+            chosen = sorted({u for u in _unit_list(units) if u in saved})
+            if not chosen:
+                raise ValueError(f"none of the units {units} has a checkpoint; saved: {saved}")
+        seed, metrics = 0, []
+        if noisy:
+            method = store.read_meta().get("method")
+            if method not in NOISY_METHODS:
+                raise ValueError(
+                    f"--noisy needs a reinforcement-learning run ({', '.join(NOISY_METHODS)}); "
+                    f"this run's method is {method!r}"
+                )
+            seed, metrics = int(store.read_config()["seed"]), store.read_metrics()
+        networks = {}
+        for u in chosen:
+            networks[u] = store.load_checkpoint(u)  # layered, or a DAG for a NEAT run (ADR-080)
+            network_policy(networks[u])  # refuses a network that is not 7 inputs -> 2 outputs
+        stds = {u: checkpoint_std(metrics, u) for u in chosen} if noisy else {}
     except (FileNotFoundError, ValueError) as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=2) from None
-    ref = {"kind": "checkpoint", "run": store.path.name, "unit": unit}
-    rates: dict[str, list[float]] = {}
-    result = run_exam(
-        lambda world: network_policy(network),
-        ref,
-        on_track=lambda part, rec: rates.update({part.track: reversal_rates(rec).tolist()}),
-    )
-    path = result.save(store.path / "exams" / f"unit_{unit}.json")
-    mirror = Mirror(store.path.parent / DB_NAME)  # copy the run again, new card included
-    mirror.sync_run(store)
-    mirror.close()
-    typer.echo(format_card(result))
-    typer.echo(format_reversals(rates))
-    typer.echo(f"exam card: {path.as_posix()}")
+    for u in chosen:
+        network = networks[u]
+        rates: dict[str, list[float]] = {}
+
+        def note(part: Any, rec: Any, rates: dict[str, list[float]] = rates) -> None:
+            rates[part.track] = reversal_rates(rec).tolist()
+
+        if noisy:
+            std = stds[u]
+            result = run_exam(
+                lambda world, n=network, s=std, k=u: noisy_driver_for(
+                    n, s, seed, k, world.track.name
+                ),
+                noisy_policy_ref(store.path.name, u, std),
+                on_track=note,
+            )
+            store.save_noisy_exam(u, result)
+            path = store.path / NOISY_EXAMS / f"unit_{u}.json"
+        else:
+            ref = {"kind": "checkpoint", "run": store.path.name, "unit": u}
+            result = run_exam(lambda world, n=network: network_policy(n), ref, on_track=note)
+            path = result.save(store.path / "exams" / f"unit_{u}.json")
+        typer.echo(format_card(result))
+        typer.echo(format_reversals(rates))
+        typer.echo(f"{'noisy card' if noisy else 'exam card'}: {path.as_posix()}")
+    if not noisy:
+        mirror = Mirror(store.path.parent / DB_NAME)  # copy the run again, new cards included
+        mirror.sync_run(store)
+        mirror.close()
 
 
 def _unit_list(text: str) -> list[int]:
