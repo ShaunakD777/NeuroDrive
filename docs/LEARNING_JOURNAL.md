@@ -4402,3 +4402,26 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   whole text, so the note went into its own element.
 - Open question: whether giving every method the same chances changes any verdict is L8.1's
   question (Study S7b uses it as its primary rule).
+
+### 2026-12-26 — Limitation L8.1 — Study S7b: imitation against evolution again, on ten roads
+- Concept: *a comparison is only as good as its weakest part.* S7 had one training road, a rule
+  that stopped at the first lap and ten seeds; each could hide a difference or invent one. S7b
+  changed all three at once (ten roads, choosing on validation roads with the same ten chances,
+  twenty seeds) and kept everything else, so the answer belongs to the question, not to the setup.
+- Key equation(s) in words: Q is a network's average progress on 40 roads it never saw; an arm's
+  difference is median(a) − median(b) over its 20 seeds, called clear when two bootstrap 95 %
+  intervals (seeds drawn again; seeds and roads drawn again) both leave out 0. DAgger 0.982 against
+  the GA's 0.799 gives +0.182, intervals [0.135, 0.203] and [0.121, 0.224]: clear.
+- What we observed: every prediction came out as written. DAgger is clearly the most general
+  driver (Q 0.98, 0.96 on tight roads, 0.59 on real circuits) from 207 thousand car-steps of
+  experience, 0.5 % of the GA's. Plain imitation is clearly *less* general than the GA (−0.110):
+  1.000 on gentle roads, 0.379 on tight ones. The GA and random search still do not differ. No seed
+  of either teacher arm fell far below its arm (S7's two groups are gone). The same ten chances
+  changed nothing measurable (paired change 0 in three arms, −0.005 in the GA) and cut imitation's
+  cost of choosing from 2.74 M to 0.52 M car-steps.
+- Surprise or difficulty: the validation step first failed in its worker processes, because S13's
+  job function belongs to a script loaded by path, which a worker cannot find by name; a one-line
+  wrapper in S7b's own module fixed it (S5e had met the same problem). The failure replay shows
+  the clone steering the opposite way from the expert in a 13 m bend it had never seen.
+- Open question: is the teacher's edge DAgger's labels or its wide collection starts? S5e's
+  rescue lessons came close on one band; S7b did not separate the two.

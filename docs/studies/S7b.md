@@ -55,4 +55,57 @@ Never used for training, tuning or choosing: the 40 test roads and the 23 circui
 
 ## Results
 
-*Added after the runs.*
+*Added 2026-12-26 after the runs; the predictions above are unchanged.* All 80 runs completed (seeds 50–69, run folders `runs/<time>-<method>-s7b-<arm>-s<seed>`, from `20261225-203445-random_search-s7b-random_search-s50` to `20261225-234803-dagger-s7b-dagger-s69`, every id in `S7b_results.json`'s `per_run`), plus the 12 S7b baselines. Training took 3 h 19 min on 11 workers (a random-search run 68 min, the GA 15, DAgger 6, imitation 1.2 min of training plus its exams), validation 1 h 14 min (3,216 checkpoints), the test drives 64 min (287 networks). The analysis, `uv run --with matplotlib python scripts/study_s7b.py --figures`, writes `S7b_results.json`, the same bytes on a second run.
+
+### The four arms at the primary pick
+
+Median [Q1, Q3] over the 20 seeds; Q on the 40 test roads (gentle and tight bands below it), C on the 23 circuits, X the experience the whole run spent.
+
+| Arm | Q | Q gentle | Q tight | C | Runs that ever finished all 10 training roads | X spent | Training time |
+|---|---|---|---|---|---|---|---|
+| imitation | 0.689 [0.620, 0.795] | 1.000 [1.000, 1.000] | 0.379 [0.240, 0.590] | 0.313 [0.299, 0.380] | 0 of 20 | 45,842 frames | 1.2 min |
+| DAgger | **0.982** [0.952, 1.000] | 1.000 [1.000, 1.000] | **0.963** [0.904, 1.000] | **0.594** [0.545, 0.803] | 17 of 20 | 207,349 | 5.8 min |
+| GA | 0.799 [0.776, 0.851] | 0.968 [0.938, 0.991] | 0.653 [0.575, 0.715] | 0.320 [0.289, 0.408] | 1 of 20 | 40.97 M | 14.8 min |
+| random search | 0.831 [0.797, 0.883] | 0.974 [0.928, 0.986] | 0.699 [0.610, 0.814] | 0.360 [0.327, 0.475] | 0 of 20 | 40.01 M | 68.4 min |
+
+Baselines: the scripted expert Q 1.000 and C 1.000; the hand-wired neuron 0.636 and 0.210; random networks 0.001 and 0.000. No arm's network finished all 23 circuits.
+
+![Each seed's Q and C](figures/S7b_seeds.png)
+
+### The predictions
+
+| | Rule | Measured | Expected | Verdict |
+|---|---|---|---|---|
+| X1 | median X_lap(DAgger) finite and ≤ 0.1 × the GA's and random search's | DAgger 106,946; the GA and random search "never" (1 GA run of 20 and no random-search run ever finished all ten training roads) | holds | **holds** |
+| G1 | Q(imitation) − Q(GA) clear and > 0 | −0.110, intervals [−0.184, −0.011] (seeds) and [−0.201, −0.006] (seeds and roads): clear, but **below** 0 | does not hold | **does not hold** — and the opposite is clear |
+| G2 | Q(DAgger) − Q(GA) clear and > 0 | +0.182 [0.135, 0.203] and [0.121, 0.224] | holds | **holds** |
+| G3 | Q(DAgger) − Q(imitation) clear and > 0 | +0.292 [0.190, 0.360] and [0.188, 0.366] | holds | **holds** |
+| G4 | Q(GA) − Q(random search) not clear | −0.031 [−0.085, 0.021] and [−0.086, 0.028] | holds | **holds** |
+| C1 | C(DAgger) − C(GA) > 0, unpaired interval excluding 0 | +0.273 [0.187, 0.479] | holds | **holds** |
+| B1 | at most 4 of 20 seeds more than 0.25 below their arm's median, imitation and DAgger | 0 and 0 | holds | **holds** |
+| E1 | for every arm the paired interval of Q(primary) − Q(all) includes 0 | imitation 0.000 [0.000, 0.000], DAgger 0.000 [0.000, 0.000], GA −0.005 [−0.024, 0.004], random search 0.000 [0.000, 0.000] | holds | **holds** |
+| R1 | imitation: paired Q(primary) − Q(last) > 0, interval excluding 0 | +0.560 [0.338, 0.610]; the last checkpoint's Q is 0.166 | holds | **holds** |
+| R2 | the same for the GA | 0.000 [0.000, 0.019]; 8 of 20 GA picks are the last checkpoint | does not hold | **does not hold** |
+
+Every verdict came out as predicted. G1 went further than predicted: plain cloning is not just "not better" than evolution, it is clearly worse on roads it has never seen.
+
+### What the answers mean
+
+1. **Does a teacher make driving more general? It depends on how the teacher teaches.** A teacher that labels the learner's *own* states (DAgger) gives by far the most general driver: 0.98 on the test roads, 0.96 on the tight ones and 0.59 on real circuits, clearly ahead of every other arm on every measure, from 0.5 % of the GA's experience and in less than half its training time (5.8 against 14.8 min). A teacher that only shows its own laps (imitation) gives a driver that is perfect on gentle roads (1.000) but the weakest of all on tight ones (0.38), and below both evolution methods overall. S7's open question is closed: the teacher's advantage is DAgger's, not cloning's.
+2. **S7's "two groups" were not the methods.** With 20 seeds, ten roads and the validation rule, no seed of imitation or DAgger is more than 0.25 below its arm's median (B1). S7's split went away together with its one training road and its first-lap rule (which of the two caused it, this study does not separate).
+3. **The number of chances hardly matters here.** Giving every method the same 10 chances (L8.2) left DAgger's 20 picks and 13 of imitation's unchanged, and the paired change in Q is 0 for three arms and −0.005 for the GA, with intervals around 0 (E1). It cut the cost of choosing: imitation's validation drives fell from 2.74 M to 0.52 M car-steps, the GA's from 2.18 M to 0.78 M. So S7's imitation was not flattered by its 109 chances; the rule mattered (R1), the number of chances did not.
+4. **The GA is still random search** (G4, as in S6, S6c and S7): at 40 M steps on ten roads the two do not differ, and random search's median is even 0.03 higher.
+5. **When to stop.** Imitation's last epoch collapses (Q 0.166 against 0.689, R1: the S5g collapse again), so a clone must be picked; the GA's picks are no better than its last generation (R2), so evolution can just be stopped at the end.
+
+![The pick with 10 chances against the pick among every checkpoint](figures/S7b_schedule.png)
+
+### The failure, replayed
+
+The rule chose imitation's seed 59 (`20261225-232558-imitation-s7b-imitation-s59`), the teacher run with the lowest Q (0.526, unit 45). Its worst test road is `test_tight_06` (sharpest bend radius 12 m), where it makes 9.1 % progress; from start 4 it crashes after 152 steps, 2.1 % of the way round, in a left bend of radius 13.1 m at 9.96 m/s. In its last second the expert, asked at every step, would have steered at −0.61 on average and braked in 57 % of the steps; the network steered at +0.20 (between +0.07 and +0.42), the opposite way, with throttle 0.09, braking in 37 %. It never saw a state like this in the expert's laps, which stay on the centreline at the expert's speed; DAgger's labels on its own mistakes are exactly what such a state needs.
+
+### Limitations of this study
+
+- Each arm has its own seeds' networks, so the differences between arms are unpaired; two picks of one run are paired.
+- The GA and random search had 40 M steps, the teacher methods far less experience; S7's question was about the kind of feedback at each method's own budget, not at equal experience (that is S11's and S13's).
+- One teacher (the first scripted expert) and one network size; S5d and S5e varied those.
+- DAgger here is S7's wide DAgger (±3 m, ±0.35 rad collection starts), not S13's narrow one.

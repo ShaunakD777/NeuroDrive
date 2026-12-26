@@ -322,6 +322,12 @@ def find_runs(runs_dir: Path) -> dict[str, dict[int, Path]]:
 # ── validation drives ───────────────────────────────────────────────────────────────────────
 
 
+def _validate_job(job: tuple[str, int]) -> str:
+    """One checkpoint on the validation and training roads (a module-level function, so a worker
+    process can find it by name; S13's own is a function of a module loaded by path)."""
+    return s13()._validate_job(job)
+
+
 def validate(runs_dir: Path, workers: int) -> None:
     """Drive every examined checkpoint of every S7b run on the 8 validation roads and on its 10
     training roads (S13's job), skipping what is done."""
@@ -337,7 +343,7 @@ def validate(runs_dir: Path, workers: int) -> None:
                 done = done and val.is_current(store.load_selection("training_roads", unit), mine)
                 if not done:
                     jobs.append((str(path), unit))
-    s11b()._run(jobs, s13()._validate_job, workers, "checkpoints on validation and training roads")
+    s11b()._run(jobs, _validate_job, workers, "checkpoints on validation and training roads")
 
 
 # ── reading a run ───────────────────────────────────────────────────────────────────────────
