@@ -2,6 +2,8 @@
 
 > **Repeated (2026-12-26):** [Study S8c](S8c.md) (limitation L9.1) asks this study's ES-against-GA question again on the ten training roads, picked on validation roads; see it for the results.
 
+> **Tested (2026-12-26):** [Study S8d](S8d.md) (limitation L9.5) measures the flatness this study's G1 explanation assumes and tests whether it predicts generalisation.
+
 Task 9A.3 (ADR-075), Phase 9A. The question, the measures, the checkpoint rule, every
 hypothesis's pass/fail rule and the rule that picks the failure were written in the task 9A.3
 Brief on 2026-12-08, **before any S8a run**. Every number comes from
