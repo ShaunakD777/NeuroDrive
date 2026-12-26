@@ -216,7 +216,7 @@ Proposed study: S9b.
 | L10.4 | Reward time instead of centreline progress | No racing line appeared: the reward pays for the inside of the loop | 10.1, 10.9, S9 | High | L | ◐ | Started 2026-12-26 with the user's standing instruction to take every recommended option: D6 A (a finishing bonus β·k·n·L·(1 − t/T) with γ 0.999, `reward.finish_bonus`), D7 A (an optional term, no reward version bump; ADR-137); Study S9b part 4, predictions R3–R5 written first |
 | L10.5 | Tune PPO and the critic | Mostly textbook defaults; the steering noise sits on its lower limit | 10.6, 10.7, 10.7b | Medium | L | ◐ | Started 2026-12-26 with the user's standing instruction to take every recommended option: D8 A (ten roads, ten one-factor settings plus S9b's changes that held, seeds 40–44, 10 M, the validation rule with a 0.03 margin, then the confirmation); Study S9c, predictions K1–K3 written first |
 | L10.6 | Try a driver whose random actions stay in range | Actions are cut off at ±1, which slows learning near full throttle | 10.3 | Medium | M | ◐ | Started 2026-12-26: D4 A (squashed Gaussian, ADR-135), D4b A, D4c A; Study S9b part 2 |
-| L10.7 | More seeds and more centring strengths for S9 | Two verdicts rest on 5 pairs; one strength tried; PPO against the GA is unsettled | 10.9, S9 | Medium | L | ☐ | The first S9 took about 5 h |
+| L10.7 | More seeds and more centring strengths for S9 | Two verdicts rest on 5 pairs; one strength tried; PPO against the GA is unsettled | 10.9, S9 | Medium | L | ◐ | Started 2026-12-26 with the user's standing instruction to take every recommended option: D9 A (60 runs: `centring` and `gamma_095` on seeds 20–29, b 0.003 and 0.03 on 10–29; L1 from stored runs); Study S9d, predictions written first |
 
 ### Phase 11 — Hybrids
 
