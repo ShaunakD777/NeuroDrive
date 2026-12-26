@@ -29,7 +29,7 @@ the ledger of ARCHITECTURE §6.12).
 """
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Protocol
 
 import numpy as np
@@ -210,6 +210,10 @@ class TrackEnv:
         self._ready = True
         return self.observe()
 
+    def set_crash_penalty(self, penalty: float) -> None:
+        """Use the crash fine C = ``penalty`` from the next step on (a growing fine, L10.2)."""
+        self.reward = replace(self.reward, crash_penalty=float(penalty))
+
     def observe(self) -> Array:
         """The 7 observations of every car, (N, 7).
 
@@ -278,6 +282,16 @@ class MultiTrackEnv:
             TrackEnv(road, len(cars), target_laps, lateral_m, heading_rad, reward)
             for road, cars in zip(roads, self.cars_of, strict=True)
         ]
+
+    @property
+    def reward(self) -> RewardParams:
+        """The step reward every road uses (the same on every road)."""
+        return self.envs[0].reward
+
+    def set_crash_penalty(self, penalty: float) -> None:
+        """Use the crash fine C = ``penalty`` on every road from the next step on (L10.2)."""
+        for env in self.envs:
+            env.set_crash_penalty(penalty)
 
     def _gather(self, parts: Sequence[np.ndarray], fill: np.ndarray) -> np.ndarray:
         """Put each road's per-car values into ``fill`` at its cars' places."""

@@ -14,7 +14,8 @@ Run from the repository root:
     uv run --with matplotlib python scripts/study_s9b.py --figures    # also draw the figures
     uv run --with matplotlib python scripts/study_s9b.py --only-figures   # redraw from the JSON
 
-Part 2 the same way with ``--part part2`` on every line.
+Part 2 (limitation L10.6) and part 3 (limitation L10.2) the same way with ``--part part2`` or
+``--part part3`` on every line.
 
 Design and predictions: the L10.1a and L10.6 Briefs and docs/studies/S9b.md, each part's written
 and committed with this script before any run of that part.
@@ -43,6 +44,15 @@ and the noisy driver of those checkpoints, 5 repeats by S9's own ``_drive_job`` 
 *squashed* noisy driver, tanh(z + sigma * eps), for the squash runs. Also: how often the twins'
 draws left [-1, 1] (their update 1 collected again, and one practice rollout of their last
 checkpoint), and ``saturated_share`` of the squash runs. Numbers under ``part2``.
+
+Part 3 (limitation L10.2, ADR-136) has one arm, ``grow_crash``: S9's ``default`` config with
+``reward.crash_growth: 0.3``, so the crash fine grows from 0 at the start to S9's 5 at 30 % of the
+budget, tag ``s9b-grow_crash-s<seed>``, seeds 10-19. It is paired with two S9 arms of the same
+seed: ``default`` (the fine 5 from the start) and ``no_crash_penalty`` (no fine at all). Its first
+update drives with fine 0, so that update must equal the ``no_crash_penalty`` run's update 1 in
+every number (checked), and its practice drives the ``default`` run's. Per run: E_fin, the
+updates in which every car stood still (S9's ``standing_still``), the exam and the noisy driver at
+the last and the rule's checkpoint (S9's own drives, as part 1). Numbers under ``part3``.
 """
 
 import os
@@ -98,7 +108,10 @@ SHRINK = {"start": 0.5, "end": 0.9, "final_std": 0.01}
 PARTS: dict[str, dict[str, dict[str, Any]]] = {
     "part1": {"shrink": {"changes": {"policy.shrink": SHRINK}, "twin": "default"}},
     "part2": {"squash": {"changes": {"policy.squash": True}, "twin": "default"}},
+    "part3": {"grow_crash": {"changes": {"reward.crash_growth": 0.3}, "twin": "default"}},
 }
+NO_FINE = "no_crash_penalty"  # part 3's second S9 arm
+W6_SEED, W6_UNIT = 12, 12  # S9's worked example: every car of the default run stood still
 ARMS = {arm: spec for part in PARTS.values() for arm, spec in part.items()}
 ALLOWED_CONFIG_DIFFERENCES = {"tag"}  # besides each arm's own changes
 S1_GAP = 0.1  # S1: |T exam - T noisy| at most this ...
@@ -130,6 +143,25 @@ PREDICTIONS = {
         "checkpoint (ties: the lowest seed). Its last checkpoint's first failed exam drive on the "
         "training loop (none: its held-out drive that ended soonest), beside the twin's exam "
         "drive and the squashed noisy driver (repeat 0) from the same start.",
+    },
+    "part3": {
+        "explanation": "S9 (post hoc): a fine that comes before a beginner can drive teaches it "
+        "to stand still, because a few metres earn a few tenths and a crash costs 5, while "
+        "standing still costs nothing. If that is the cause, a fine that starts at 0 lets every "
+        "seed get going before the fine bites, and W4 and W6 hold; if W4 or W6 fails, the "
+        "explanation is refuted for this fine.",
+        "W4": "All 10 seeds learn to finish (E_fin reached), and none has all 20 cars standing "
+        "still (S9's rule) in more than half its updates (S9 default: 8 of 10 learned; two stood "
+        "still for most of the run).",
+        "W5": "At the last checkpoint the exam's T and the held-out progress P are not clearly "
+        "below the no-crash-penalty arm's: paired grow_crash - no_crash_penalty, each interval "
+        "reaches 0 or above.",
+        "W6": "In seed 12 fewer than half of the cars stand still (stalled share < 0.5) in "
+        "update 12 (S9 default: 100 %).",
+        "failure": "The seed whose grow_crash run has the lowest exam T at the last checkpoint "
+        "(ties: the lowest training progress, then the lowest seed): its first failed exam drive "
+        "on the training loop, beside the default twin's mean driver and the noisy driver from "
+        "the same start (part 1's rule).",
     },
 }
 
@@ -200,13 +232,14 @@ def study_runs(runs_dir: Path, study: str) -> dict[str, list[tuple[str, Path]]]:
     return out
 
 
-def twins(runs_dir: Path, arm: str) -> dict[int, Path]:
-    """S9's completed runs of ``arm``'s twin arm, one per seed."""
+def twins(runs_dir: Path, arm: str, s9_arm: str | None = None) -> dict[int, Path]:
+    """S9's completed runs of ``arm``'s twin arm (or of the S9 arm ``s9_arm``), one per seed."""
     found = study_runs(runs_dir, TWIN_STUDY)
     s9 = script("study_s9")
+    twin = s9_arm or ARMS[arm]["twin"]
     out = {}
     for seed in SEEDS:
-        done = [p for s, p in found.get(s9.tag_of(ARMS[arm]["twin"], seed), []) if s == "completed"]
+        done = [p for s, p in found.get(s9.tag_of(twin, seed), []) if s == "completed"]
         if len(done) != 1:
             raise SystemExit(f"S9b needs exactly one completed S9 twin for {arm}, seed {seed}")
         out[seed] = done[0]
@@ -300,6 +333,9 @@ def dry_check(runs_dir: Path, part: str = "part1", updates: int = 3) -> None:
     update 1), and every action the world receives inside [-1, 1]."""
     if part == "part2":
         dry_check_squash(runs_dir, updates)
+        return
+    if part == "part3":
+        dry_check_grow(runs_dir, updates)
         return
     seed = SEEDS[0]
     twin = RunStore.open(twins(runs_dir, "shrink")[seed]).read_metrics()[:updates]
@@ -437,11 +473,12 @@ def twin_check(path: Path, twin: Path, budget: int, start: float) -> dict[str, A
 # ── the analysis ────────────────────────────────────────────────────────────────────────────
 
 
-def twin_records(runs_dir: Path, arm: str) -> list[dict[str, Any]]:
-    """The twins' S9 records (per_seed of S9_results.json), as S9 stored them."""
+def twin_records(runs_dir: Path, arm: str, s9_arm: str | None = None) -> list[dict[str, Any]]:
+    """The twins' S9 records (per_seed of S9_results.json), as S9 stored them (of the S9 arm
+    ``s9_arm`` if given)."""
     stored = json.loads((ROOT / "docs" / "studies" / "S9_results.json").read_text("utf-8"))
-    rows = {r["seed"]: r for r in stored["per_seed"][ARMS[arm]["twin"]]}
-    by_seed = twins(runs_dir, arm)
+    rows = {r["seed"]: r for r in stored["per_seed"][s9_arm or ARMS[arm]["twin"]]}
+    by_seed = twins(runs_dir, arm, s9_arm)
     out = []
     for seed in SEEDS:
         row = rows[seed]
@@ -945,6 +982,284 @@ def print_part2(numbers: dict[str, Any]) -> None:
     print(f"failure: seed {f['seed']} unit {f['unit']} {f['track']} {f['exam']}")
 
 
+# ── part 3: a crash fine that grows (L10.2) ─────────────────────────────────────────────────
+
+FIRST_UPDATE_IGNORED = TIMING_KEYS | {"crash_penalty"}
+
+
+def first_update_check(path: Path, no_fine: Path, default: Path) -> dict[str, Any]:
+    """Update 1 drove with fine 0: its metrics line, episodes line and checkpoint 0 equal the
+    no-crash-penalty run's; its practice drives (lengths and endings) equal the default run's."""
+    mine, free = RunStore.open(path), RunStore.open(no_fine)
+
+    def line_1(store: RunStore) -> dict[str, Any]:
+        first = store.read_metrics()[0]
+        return {k: v for k, v in first.items() if k not in FIRST_UPDATE_IGNORED}
+
+    def episodes_1(p: Path) -> dict[str, Any]:
+        return next(e for e in _lines(p / "extra" / "episodes.jsonl") if e["unit"] == 1)
+
+    found = first_difference(line_1(free), line_1(mine))
+    ours_ep, full_ep = episodes_1(path), episodes_1(default)
+    out: dict[str, Any] = {
+        "no_fine_twin": no_fine.name,
+        "fine_of_update_1": mine.read_metrics()[0]["crash_penalty"],
+        "metrics_1_as_no_fine": found is None,
+        "difference": found,
+        "episodes_1_as_no_fine": episodes_1(no_fine) == ours_ep,
+        "checkpoint_0_as_no_fine": mine.load_checkpoint(0).equals(free.load_checkpoint(0)),
+        "drives_1_as_default": ours_ep["lengths"] == full_ep["lengths"]
+        and ours_ep["status"] == full_ep["status"],
+    }
+    keys = (
+        "metrics_1_as_no_fine",
+        "episodes_1_as_no_fine",
+        "checkpoint_0_as_no_fine",
+        "drives_1_as_default",
+    )
+    out["same"] = all(out[k] for k in keys) and out["fine_of_update_1"] == 0.0
+    return out
+
+
+def dry_check_grow(runs_dir: Path, updates: int) -> None:
+    """Seed 10's grow_crash learner: update 1 against both S9 runs, then the fines it grows to."""
+    seed = SEEDS[0]
+    free = RunStore.open(twins(runs_dir, "grow_crash", NO_FINE)[seed]).read_metrics()
+    full = RunStore.open(twins(runs_dir, "grow_crash")[seed]).read_metrics()
+    learner = learner_from_config(resolved(study_config("grow_crash", seed)))
+    for k in range(updates):
+        got = learner.train_unit().metrics
+        if k == 0:
+            mine = {x: v for x, v in got.items() if x not in FIRST_UPDATE_IGNORED}
+            theirs = {x: free[0][x] for x in mine if x in free[0]}  # the learner's own keys
+            found = first_difference(theirs, mine)
+            if found is not None or got["crash_penalty"] != 0.0:
+                raise SystemExit(f"update 1 differs from the no-fine twin: {found}")
+            same_drive = got["mean_length"] == full[0]["mean_length"]
+            print(
+                f"update 1: equal to the no-fine twin ({len(mine)} numbers); "
+                f"same drives as the default twin: {same_drive}"
+            )
+        else:
+            print(
+                f"update {k + 1}: fine {got['crash_penalty']:.4f}, mean return "
+                f"{got['mean_return']:.2f} (no fine {free[k]['mean_return']:.2f}, default "
+                f"{full[k]['mean_return']:.2f}), stalled {got['stalled_share']:.2f}"
+            )
+
+
+def judge_part3(
+    rows: list[dict[str, Any]], default_rows: list[dict[str, Any]], free_rows: list[dict]
+) -> dict[str, Any]:
+    """W4-W6, and the descriptive paired differences against both S9 arms."""
+    s9 = script("study_s9")
+    learned = [math.isfinite(r["e_fin"]) for r in rows]
+    mostly_still = [r["still"]["share"] > 0.5 for r in rows]
+    t = s9.paired(s9.measure(rows, "T_exam"), s9.measure(free_rows, "T_exam"))
+    p = s9.paired(s9.measure(rows, "P_exam"), s9.measure(free_rows, "P_exam"))
+    w6_share = next(r for r in rows if r["seed"] == W6_SEED)["stalled_at_w6"]
+    hypotheses = {
+        "W4": {
+            "compares": "per seed: E_fin reached, and the share of updates with every car "
+            "standing still at most 0.5",
+            "learned": sum(learned),
+            "mostly_still": sum(mostly_still),
+            "per_seed": {
+                str(r["seed"]): {"e_fin": r["e_fin"], "still_share": r["still"]["share"]}
+                for r in rows
+            },
+            "supported": all(learned) and not any(mostly_still),
+        },
+        "W5": {
+            "compares": "paired T_exam and P_exam at the last checkpoint: grow_crash - "
+            "no_crash_penalty; holds unless an interval is below 0",
+            "T_exam": t,
+            "P_exam": p,
+            "supported": t["ci"] is not None
+            and p["ci"] is not None
+            and t["ci"][1] >= 0
+            and p["ci"][1] >= 0,
+        },
+        "W6": {
+            "compares": f"stalled share of seed {W6_SEED}'s update {W6_UNIT}",
+            "stalled_share": w6_share,
+            "default": 1.0,
+            "supported": w6_share is not None and w6_share < 0.5,
+        },
+    }
+    names = ("T_exam", "T_noisy", "P_exam", "P_noisy", "P_rule", "log10_e_fin", "log10_e_lap")
+    descriptive = {
+        f"{name} vs {arm}": s9.paired(s9.measure(rows, name), s9.measure(other, name))
+        for arm, other in (("default", default_rows), (NO_FINE, free_rows))
+        for name in names
+    }
+    return {"hypotheses": hypotheses, "descriptive": descriptive}
+
+
+def fine_path(metrics: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """About 40 points of (unit, E, fine, mean return, stalled share), and the last."""
+    keep = metrics[:: max(1, len(metrics) // 40)] + metrics[-1:]
+    return [
+        {
+            "unit": m["unit"],
+            "E": m["env_steps_total"],
+            "fine": m["crash_penalty"],
+            "mean_return": round(m["mean_return"], 4),
+            "stalled": m["stalled_share"],
+        }
+        for m in keep
+    ]
+
+
+def early_updates(path: Path, units: tuple[int, ...] = (1, 3, 6, 12, 60)) -> list[dict]:
+    """S9's seed-12 table for one run: mean return, crashed and stalled share at these updates."""
+    lines = {m["unit"]: m for m in RunStore.open(path).read_metrics()}
+    return [
+        {
+            "unit": u,
+            "fine": lines[u].get("crash_penalty"),
+            "mean_return": round(lines[u]["mean_return"], 2),
+            "crashed": lines[u]["crashed_share"],
+            "stalled": lines[u]["stalled_share"],
+        }
+        for u in units
+        if u in lines
+    ]
+
+
+def analyse_part3(runs_dir: Path, workers: int) -> dict[str, Any]:
+    s7, s9 = script("study_s7"), script("study_s9")
+    arm = "grow_crash"
+    paths = ours(runs_dir, arm)
+    default_paths, free_paths = twins(runs_dir, arm), twins(runs_dir, arm, NO_FINE)
+    configs = check_configs(runs_dir, (arm,))
+    firsts = {
+        seed: first_update_check(paths[seed], free_paths[seed], default_paths[seed])
+        for seed in SEEDS
+    }
+    rows = [s9.run_record(paths[s]) for s in SEEDS]
+    s9.add_drives(runs_dir, {arm: rows}, workers)
+    default_rows = twin_records(runs_dir, arm)
+    free_rows = twin_records(runs_dir, arm, NO_FINE)
+    recheck = recheck_twin(runs_dir, next(r for r in default_rows if r["seed"] == RECHECK_SEED))
+    for r in rows:
+        metrics = RunStore.open(paths[r["seed"]]).read_metrics()
+        r["fine_path"] = fine_path(metrics)
+        at = [m["stalled_share"] for m in metrics if m["unit"] == W6_UNIT]
+        r["stalled_at_w6"] = at[0] if at else None
+        full = next((m for m in metrics if m["crash_penalty"] >= 5.0), None)
+        r["full_fine_from"] = (
+            None
+            if full is None
+            else {
+                "unit": full["unit"],
+                "E_after": full["env_steps_total"],
+            }
+        )
+    seed12 = {
+        arm: early_updates(paths[W6_SEED]),
+        "default": early_updates(default_paths[W6_SEED]),
+        NO_FINE: early_updates(free_paths[W6_SEED]),
+    }
+    hidden = ("series", "git_commit", "git_dirty", "exam_wall_clock_s")
+    judged = judge_part3(rows, default_rows, free_rows)
+    commits = sorted({(r["git_commit"], r["git_dirty"]) for r in rows})
+    ids = sorted(r["run_id"] for r in rows)
+    still = {
+        name: {k: [r["still"][k] for r in group] for k in ("updates", "share")}
+        for name, group in ((arm, rows), ("default", default_rows), (NO_FINE, free_rows))
+    }
+    return s7._finite(
+        {
+            "design": {
+                "arm": arm,
+                "changes": ARMS[arm]["changes"],
+                "twins": {"study": TWIN_STUDY, "arms": ["default", NO_FINE]},
+                "seeds": list(SEEDS),
+                "budget_env_steps": s9.BUDGET_STEPS,
+                "fine": "C(p) = 5 * min(1, p / 0.3), p = E before the update / 10 M",
+                "noise": {"repeats": s9.NOISE_REPEATS, "starts": 50, "sigma": "the checkpoint's"},
+                "bootstrap": {"resamples": 10_000, "seed": s9.BOOTSTRAP_SEED},
+            },
+            "predictions": PREDICTIONS["part3"],
+            "checks": {
+                "configs": configs,
+                "first_update": {str(s): c for s, c in firsts.items()},
+                "all_first_updates_as_no_fine": all(c["same"] for c in firsts.values()),
+                "twin_noisy_drives_again": recheck,
+                "database": database_check(runs_dir, ids, arm),
+            },
+            **judged,
+            "standing_still": still,
+            "seed_12": seed12,
+            "arms": {
+                arm: s9.arm_summary(rows),
+                "default": twin_summary("default"),
+                NO_FINE: twin_summary(NO_FINE),
+            },
+            "per_seed": {
+                arm: [{k: v for k, v in r.items() if k not in hidden} for r in rows],
+            },
+            "failure": failure(runs_dir, rows, default_rows),
+            "run_ids": ids,
+            "twin_run_ids": sorted(r["run_id"] for r in default_rows + free_rows),
+            "made_from": [{"git_commit": c and c[:7], "git_dirty": d} for c, d in commits],
+        }
+    )
+
+
+def print_part3(numbers: dict[str, Any]) -> None:
+    checks = numbers["checks"]
+    print(f"first updates as the no-fine twin: {checks['all_first_updates_as_no_fine']}")
+    print(f"twin's noisy drives again: {checks['twin_noisy_drives_again']}")
+    print(f"database: {checks['database']}")
+    for name, h in numbers["hypotheses"].items():
+        shown = {k: v for k, v in h.items() if k not in ("per_seed", "compares")}
+        print(f"{name}: {h['compares']}: {shown}")
+    for name, d in numbers["descriptive"].items():
+        print(f"  {name}: {d['estimate']} {d['ci']} ({d['pairs']} pairs)")
+    print(f"standing still: {numbers['standing_still']}")
+    for name, table in numbers["seed_12"].items():
+        print(f"  seed 12 {name}: {table}")
+    f = numbers["failure"]
+    print(f"failure: seed {f['seed']} unit {f['unit']} T {f['T']} noisy {f['T_noisy']}")
+
+
+def draw_part3(made: dict[str, Any], out: Path) -> None:
+    """Left: the share of updates with every car standing still, per seed and arm. Right: the
+    exam's T at the last checkpoint, per seed and arm."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    numbers = made["part3"]
+    arms = ("default", "grow_crash", NO_FINE)
+    labels = ("fine 5 (S9 default)", "fine grows 0 -> 5", "no fine (S9)")
+    stored = json.loads((ROOT / "docs" / "studies" / "S9_results.json").read_text("utf-8"))
+    t_of = {
+        "grow_crash": [r["last"]["T"] for r in numbers["per_seed"]["grow_crash"]],
+        "default": [r["last"]["T"] for r in stored["per_seed"]["default"]],
+        NO_FINE: [r["last"]["T"] for r in stored["per_seed"][NO_FINE]],
+    }
+    fig, (left, right) = plt.subplots(1, 2, figsize=(10, 4))
+    for i, arm in enumerate(arms):
+        x = np.full(len(SEEDS), i) + np.linspace(-0.2, 0.2, len(SEEDS))
+        left.scatter(x, numbers["standing_still"][arm]["share"], s=18)
+        right.scatter(x, t_of[arm], s=18)
+    for ax, title in (
+        (left, "share of updates with every car standing still"),
+        (right, "exam T at the last checkpoint"),
+    ):
+        ax.set_xticks(range(len(arms)), labels, fontsize=8)
+        ax.set_title(title, fontsize=9)
+        ax.set_ylim(-0.05, 1.05)
+    fig.suptitle("S9b part 3: a crash fine that grows (seeds 10-19, 10 M steps)", fontsize=10)
+    fig.tight_layout()
+    fig.savefig(out / "S9b_part3.png", dpi=120)
+    plt.close(fig)
+
+
 def _shrink_settings():
     from neurodrive.learn.rl.reinforce import NoiseShrink
 
@@ -1096,9 +1411,9 @@ def draw_part2(made: dict[str, Any], out: Path) -> None:
     plt.close(fig)
 
 
-ANALYSES = {"part1": "analyse_part1", "part2": "analyse_part2"}
-PRINTS = {"part1": "print_part1", "part2": "print_part2"}
-DRAWS = {"part1": "draw_part1", "part2": "draw_part2"}
+ANALYSES = {f"part{k}": f"analyse_part{k}" for k in (1, 2, 3)}
+PRINTS = {f"part{k}": f"print_part{k}" for k in (1, 2, 3)}
+DRAWS = {f"part{k}": f"draw_part{k}" for k in (1, 2, 3)}
 
 
 def main() -> None:

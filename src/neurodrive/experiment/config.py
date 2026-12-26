@@ -83,7 +83,9 @@ An RL config (task 10.7b, ADR-085: ``reinforce``, ``actor_critic`` or ``ppo``) h
 ``target_laps``, and the random starts' ``start_lateral`` m and ``start_heading`` rad; a held-out
 track is refused), ``reward`` (reward v1's ``progress_scale`` k and ``crash_penalty`` C, and since
 task 10.9, ADR-087, ``centre_penalty`` b, default 0; so a reward-shaping study is a config
-change), ``policy`` (``initial_std``, ``learn_std``, ``min_std``, ``max_std``, and since
+change; since limitation L10.2, ADR-136, ``crash_growth``: null, or the share p_g of the budget by
+which the crash fine grows from 0 to C; it needs a budget of units or environment steps),
+``policy`` (``initial_std``, ``learn_std``, ``min_std``, ``max_std``, and since
 limitation L10.1a, ADR-133, ``shrink``: null, or ``start``, ``end`` and ``final_std`` of a ceiling
 on sigma that shrinks over the budget; it needs a budget of units or environment steps; since
 limitation L10.6, ADR-135, ``squash``: false, or true for noise added before the output tanh, so
@@ -135,7 +137,12 @@ from neurodrive.learn.evolution.neat.variation import MutationSettings
 from neurodrive.learn.evolution.random_search import FITNESS_FORMULAS, RandomSearchSettings
 from neurodrive.learn.rl.actor_critic import ActorCriticSettings
 from neurodrive.learn.rl.ppo import PPOSettings
-from neurodrive.learn.rl.reinforce import WEIGHTINGS, NoiseShrink, ReinforceSettings
+from neurodrive.learn.rl.reinforce import (
+    WEIGHTINGS,
+    CrashGrowth,
+    NoiseShrink,
+    ReinforceSettings,
+)
 from neurodrive.learn.rl.rollout import TRACK_START_HEADING, TRACK_START_LATERAL
 from neurodrive.learn.supervised.dagger import DaggerSettings
 from neurodrive.learn.supervised.demos import RANDOM_START_HEADING, RANDOM_START_LATERAL
@@ -899,11 +906,14 @@ class EnvironmentSection(_Section):
 
 class RewardSection(_Section):
     """The step reward r = k * ds - C * crashed - b * |e| (reward v1: k = 0.1 per metre, C = 5 and
-    b = 0, ADR-083; the centring penalty b per metre off-centre per step, ADR-087)."""
+    b = 0, ADR-083; the centring penalty b per metre off-centre per step, ADR-087). ``crash_growth``
+    p_g (limitation L10.2, ADR-136): the crash fine grows as C * min(1, p / p_g) with the budget
+    share p; null, the default, keeps it at C from the start."""
 
     progress_scale: Annotated[float, Field(gt=0.0)] = REWARD_V1.progress_scale
     crash_penalty: Annotated[float, Field(ge=0.0)] = REWARD_V1.crash_penalty
     centre_penalty: Annotated[float, Field(ge=0.0)] = REWARD_V1.centre_penalty
+    crash_growth: Annotated[float, Field(gt=0.0, le=1.0)] | None = None
 
 
 _SHRINK = NoiseShrink(budget_units=1)  # the shrink's defaults (the budget comes from the run)
@@ -954,10 +964,16 @@ class PolicySection(_Section):
 def _shrink_budget(config: Any) -> Any:
     """A shrinking sigma needs a budget it can measure: units or environment steps."""
     budget = config.budget
-    if config.policy.shrink is not None and budget.units is None and budget.env_steps is None:
-        raise ValueError(
-            "policy.shrink needs budget.units or budget.env_steps (a clock is not repeatable)"
-        )
+    if budget.units is not None or budget.env_steps is not None:
+        return config
+    for name, value in (
+        ("policy.shrink", config.policy.shrink),
+        ("reward.crash_growth", config.reward.crash_growth),
+    ):
+        if value is not None:
+            raise ValueError(
+                f"{name} needs budget.units or budget.env_steps (a clock is not repeatable)"
+            )
     return config
 
 
@@ -1276,6 +1292,7 @@ def resolved(config: RunConfig) -> dict[str, Any]:
     ``environment.tracks`` or ``dagger.tracks`` only when a list of roads is given (ADR-106,
     ADR-108), ``network.blind_inputs`` only when it names an input (ADR-111), ``policy.shrink``
     only when it is set (ADR-133), ``policy.squash`` only when true (ADR-135),
+    ``reward.crash_growth`` only when it is set (ADR-136),
     ``dagger.expert`` only when a racing expert labels (ADR-112), ``fitness.starts`` only when
     fresh (ADR-123), and ``variation.mutation_relative`` only when above 0 (ADR-126), so a run
     without them stores the same config as before they existed.
@@ -1302,6 +1319,9 @@ def resolved(config: RunConfig) -> dict[str, Any]:
         del policy["shrink"]
     if isinstance(policy, dict) and policy.get("squash") is False:  # as before L10.6
         del policy["squash"]
+    reward = data.get("reward")
+    if isinstance(reward, dict) and reward.get("crash_growth", 0) is None:  # as before L10.2
+        del reward["crash_growth"]
     training = data.get("training") if data.get("method") == "toy" else None
     if isinstance(training, dict) and training.get("val_split") == "random":
         del training["val_split"]
@@ -1452,6 +1472,13 @@ def _actor_settings(config: RLRunConfig) -> dict[str, Any]:
             budget_env_steps=config.budget.env_steps,
             budget_units=config.budget.units,
         )
+    growth = None
+    if config.reward.crash_growth is not None:
+        growth = CrashGrowth(
+            share=config.reward.crash_growth,
+            budget_env_steps=config.budget.env_steps,
+            budget_units=config.budget.units,
+        )
     return {
         "spec": NetworkSpec(
             layer_sizes=tuple(net.layer_sizes),
@@ -1470,6 +1497,7 @@ def _actor_settings(config: RLRunConfig) -> dict[str, Any]:
         "blind_inputs": net.blind_indices,
         "shrink": shrink,
         "squash": policy.squash,
+        "crash_growth": growth,
     }
 
 

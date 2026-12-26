@@ -54,6 +54,14 @@ draws u = z + sigma * eps before the network's tanh and drives a = tanh(u), so n
 clipped (``gaussian_policy.py``). The rollout keeps the draws u, so every step above is unchanged;
 the metrics line gains ``saturated_share``, the share of drawn numbers whose tanh is exactly +-1
 in floating point (an action the world drives at its limit).
+
+**A growing crash fine** (limitation L10.2, ADR-136; off unless ``settings.crash_growth`` is set).
+Symbols: C, the reward's crash penalty (5 in reward v1); p_g, the share of the budget by which
+the fine is complete; p, as for the shrink. Before each update's rollout the world's fine is set
+to C(p) = C * min(1, p / p_g). Example with C = 5, p_g = 0.3 and a 10 M step budget: the first
+update (p = 0) drives with no fine, an update starting after 1.5 M steps (p = 0.15) with 2.5, and
+every update from 3 M steps on with 5. The metrics line gains ``crash_penalty``, the fine that
+update drove with.
 """
 
 import math
@@ -111,12 +119,51 @@ class NoiseShrink:
 
     def progress(self, env_steps: int, units: int) -> float:
         """p: the share of the budget used after ``env_steps`` steps in ``units`` updates."""
-        shares = []
-        if self.budget_env_steps is not None:
-            shares.append(env_steps / self.budget_env_steps)
-        if self.budget_units is not None:
-            shares.append(units / self.budget_units)
-        return max(shares)
+        return budget_progress(env_steps, units, self.budget_env_steps, self.budget_units)
+
+
+def budget_progress(
+    env_steps: int, units: int, budget_env_steps: int | None, budget_units: int | None
+) -> float:
+    """p: the share of the budget used, the larger of steps / budget steps and units / budget
+    units (only the limits that are given count)."""
+    shares = []
+    if budget_env_steps is not None:
+        shares.append(env_steps / budget_env_steps)
+    if budget_units is not None:
+        shares.append(units / budget_units)
+    return max(shares)
+
+
+@dataclass(frozen=True)
+class CrashGrowth:
+    """A crash fine that grows from 0 over the first part of the budget (limitation L10.2,
+    ADR-136).
+
+    ``share`` p_g: the share of the budget by which the fine reaches the reward's own C
+    (0 < p_g <= 1). ``budget_env_steps`` and ``budget_units``: the run's budget limits that p is
+    measured against (at least one; the larger share counts). The fine of an update that starts
+    at share p is C(p) = C * min(1, p / p_g).
+    """
+
+    share: float = 0.3
+    budget_env_steps: int | None = None
+    budget_units: int | None = None
+
+    def __post_init__(self) -> None:
+        if not (math.isfinite(self.share) and 0.0 < self.share <= 1.0):
+            raise ValueError(f"crash_growth must lie in (0, 1], got {self.share}")
+        limits = (self.budget_env_steps, self.budget_units)
+        if all(v is None for v in limits) or any(v is not None and v < 1 for v in limits):
+            raise ValueError(
+                "a growing crash fine needs a budget of environment steps or units (>= 1), got "
+                f"{self.budget_env_steps}, {self.budget_units}"
+            )
+
+    def penalty(self, full: float, env_steps: int, units: int) -> float:
+        """C(p) = C * min(1, p / p_g) after ``env_steps`` steps in ``units`` updates."""
+        p = budget_progress(env_steps, units, self.budget_env_steps, self.budget_units)
+        return full * min(1.0, p / self.share)
 
 
 def std_range(
@@ -151,8 +198,9 @@ class ReinforceSettings:
     inputs (counted from 0) the mean network must not see; their first-layer weights start at 0
     and get gradient 0 at every step (limitation L2.1, ADR-111; the critic still sees every
     input). ``squash``: the noise goes in before the output tanh, so actions stay in range
-    (limitation L10.6, ADR-135; needs a tanh output layer). The defaults are the track's of the
-    Brief; the corridor's are :data:`CORRIDOR_SETTINGS`.
+    (limitation L10.6, ADR-135; needs a tanh output layer). ``crash_growth``: the world's crash
+    fine grows from 0 over the first part of the budget (None: never; L10.2, ADR-136). The
+    defaults are the track's of the Brief; the corridor's are :data:`CORRIDOR_SETTINGS`.
     """
 
     spec: NetworkSpec = field(default_factory=NetworkSpec)
@@ -169,6 +217,7 @@ class ReinforceSettings:
     blind_inputs: tuple[int, ...] = ()
     shrink: NoiseShrink | None = None
     squash: bool = False
+    crash_growth: CrashGrowth | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "blind_inputs", check_blind(self.spec, self.blind_inputs))
@@ -301,6 +350,11 @@ class ReinforceLearner:
                 f"{env.n_observations} -> {env.n_actions}"
             )
         self.settings, self.env = settings, env
+        self.crash_full = None  # C, the fine a growing fine grows to (L10.2)
+        if settings.crash_growth is not None:
+            if not hasattr(env, "set_crash_penalty"):
+                raise ValueError("a growing crash fine needs a world with a crash fine")
+            self.crash_full = float(env.reward.crash_penalty)  # type: ignore[attr-defined]
         if start is not None and start.spec != spec:
             raise ValueError(f"the starting network is {start.spec}, the policy needs {spec}")
         if start is None:
@@ -319,7 +373,7 @@ class ReinforceLearner:
         self.best_return: float | None = None
         self.best_unit = 0
         self.units = 0
-        self.env_steps = 0  # driven before the current update; p of the shrink (L10.1a)
+        self.env_steps = 0  # driven before the current update; p of the shrink (L10.1a, L10.2)
         self.std_bounds = (settings.min_std, settings.max_std)  # this update's (floor, ceiling)
 
     def train_unit(self) -> UnitResult:
@@ -353,6 +407,9 @@ class ReinforceLearner:
             params = list(self.policy.parameters())
             params[-1] = np.clip(params[-1], low, high)
             self.policy = self.policy.with_parameters(params)
+        if st.crash_growth is not None:
+            fine = st.crash_growth.penalty(self.crash_full, self.env_steps, self.units)
+            self.env.set_crash_penalty(fine)  # type: ignore[attr-defined]
         self.units += 1
         policy = self.policy
         rollout = collect(policy, self.env, self.action_rng, self.start_rng, self.step_rng)
@@ -428,6 +485,8 @@ class ReinforceLearner:
         }
         if st.shrink is not None:
             metrics["std_range"] = list(self.std_bounds)  # [floor, ceiling] (L10.1a)
+        if st.crash_growth is not None:  # the fine this update drove with (L10.2)
+            metrics["crash_penalty"] = float(self.env.reward.crash_penalty)  # type: ignore
         if st.squash:  # only then, so old metrics lines keep their keys (L10.6)
             metrics["saturated_share"] = saturated_share(rollout.actions)
         line = {
@@ -443,6 +502,10 @@ class ReinforceLearner:
             extra={"episodes": line},
             arrays=arrays or {},
         )
+
+    def _tracks_progress(self) -> bool:
+        """Whether the update needs the budget used so far (a shrink or a growing fine)."""
+        return self.settings.shrink is not None or self.settings.crash_growth is not None
 
     def current_networks(self) -> list[Network]:
         """The mean network that drove the last rollout (the starting one before unit 1)."""
@@ -462,7 +525,7 @@ class ReinforceLearner:
             "start_rng": generator_state(self.start_rng),
             "step_rng": generator_state(self.step_rng),
         }
-        if self.settings.shrink is not None:  # only then, so old state files stay as they were
+        if self._tracks_progress():  # only then, so old state files stay as they were
             info["env_steps"] = self.env_steps
         return LearnerState(arrays=arrays, info=info)
 
@@ -478,7 +541,7 @@ class ReinforceLearner:
         restore_optimizer(self.optimizer, arrays, info, "opt", "optimizer")
         self.units, self.best_return = info["units"], info["best_return"]
         self.best_unit = info["best_unit"]
-        if self.settings.shrink is not None:
+        if self._tracks_progress():
             self.env_steps = info["env_steps"]
         set_generator_state(self.action_rng, info["action_rng"])
         set_generator_state(self.start_rng, info["start_rng"])

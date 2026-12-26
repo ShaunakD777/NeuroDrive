@@ -837,7 +837,9 @@ class LiveSession:
         that judged it (None without one). Called after ``_checkpoint_network`` accepted it."""
         assert command.checkpoint is not None and self.runs is not None
         store = self.runs.store(command.checkpoint.run)
-        return run_feedback(store.read_config()), checkpoint_critic(store, command.checkpoint.unit)
+        unit = command.checkpoint.unit
+        feedback = run_feedback(store.read_config(), store.read_metrics(), unit)
+        return feedback, checkpoint_critic(store, unit)
 
     def _observe(self) -> np.ndarray:
         """The (N, 7) observation of every car now (computed once per step)."""

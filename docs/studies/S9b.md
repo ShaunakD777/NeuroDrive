@@ -9,9 +9,9 @@ each new run with S9's stored run of the same seed, its **twin**.
 |---|---|---|---|
 | 1 | L10.1a | the noise shrinks toward the end of training (`policy.shrink`, ADR-133) | `default` |
 | 2 | L10.6 | the noise goes in before the network's tanh, so no action is clipped (`policy.squash`, ADR-135) | `default` |
+| 3 | L10.2 | the crash fine grows from 0 to 5 over the first 30 % of the budget (`reward.crash_growth`, ADR-136) | `default` and `no_crash_penalty` |
 
-Parts 3–4 (L10.2, L10.4) are added by their tasks, each with its predictions written before its
-runs.
+Part 4 (L10.4) is added by its task, with its predictions written before its runs.
 
 ## Part 1 — Does shrinking the noise make the exam's driver the practised one? (L10.1a)
 
@@ -262,3 +262,83 @@ the twin's exam drive and the squashed noisy driver (repeat 0) from the same sta
 then `uv run --with matplotlib python scripts/study_s9b.py --part part2 --figures` (twice: the
 results file must be the same bytes both times). `--part part2 --dry-check` first trains 3
 updates of seed 10 and checks the first networks and the range of the actions.
+
+## Part 3 — Does a crash fine that starts at 0 stop PPO from learning to stand still? (L10.2)
+
+> **Status:** predictions written 2026-12-26, before any part 3 run. Results follow below them.
+
+### Why
+
+In S9, 3 of the 10 default runs never learned to finish, and two of them spent most of their
+updates with all 20 cars **standing still**. S9 explained it after the runs (seed 12 in
+[S9](S9.md)): a beginner crashes after a few metres. It earns a few tenths and pays the crash fine
+C = 5. Standing still earns 0, which is better, so PPO learns to stand still, and once every car
+stands still there is nothing left to learn from. The `no_crash_penalty` arm never got stuck.
+Without a fine, though, crashing costs nothing, and S9 found that arm crashes more on held-out
+tracks.
+
+A fine that **grows** tries to get both: no fine while the driver is a beginner, the full fine
+once it can drive.
+
+- *The fine.* C(p) = C·min(1, p/p_g), with C = 5 (reward v1's), p_g = 0.3 and p the share of the
+  10 M step budget used before the update.
+- *Break-even distance.* A drive that crashes after d metres returns k·d − C(p), and standing
+  still returns 0, so a crash beats standing still once d > C(p)/k, with k = 0.1 per metre. With
+  the full fine that is 50 m. With this schedule the first update (p = 0) has no fine at all.
+  After 300,000 steps (p = 0.03, about 10 default updates) the fine is 0.5 and the break-even
+  distance 5 m. After 1.5 M steps it is 2.5, or 25 m, and from 3 M steps on it is the full 5, or
+  50 m.
+
+### Design
+
+- **The arm.** `grow_crash`: S9's `default` config with only `reward.crash_growth: 0.3`; tag
+  `s9b-grow_crash-s<seed>`, seeds 10–19, 10 M environment steps on `train_loop_01`. The script
+  checks that each config differs from its `default` twin's stored `config.yaml` only in that key
+  and the tag.
+- **Two twins of each seed**, S9's stored runs: `default` (the full fine from the start) and
+  `no_crash_penalty` (no fine ever). All three start from the same networks and draw the same
+  random numbers.
+- **An exact check.** Update 1 drives with fine 0. Its practice drives are therefore the `default`
+  run's (the fine changes the score, not the driving), and everything it learns from them is the
+  `no_crash_penalty` run's. So the update-1 metrics line, episodes line and checkpoint 0 must equal
+  the `no_crash_penalty` twin's (clock fields and the new `crash_penalty` left out), and its
+  drives' lengths and endings the `default` twin's. From update 2 on the fine is above 0, and the
+  runs part.
+- **Standing still** is S9's rule: an update in which every practice drive was ended as stalled at
+  the first moment the stall rule is checked (2 s).
+- **The two drivers**, at the last checkpoint and at the checkpoint S9's rule picks: the exam's
+  card and the noisy driver of that checkpoint, 5 seeded repeats of the exam's 50 starts by S9's
+  own drive function (as in part 1; seed 10's `default` twin is driven again to check S9's stored
+  numbers).
+- **Statistics.** As in S9: 10 paired differences, their median and a bootstrap 95 % interval
+  (10,000 resamples, seed 2026). E_fin is compared on log10, "never" counted as 8.0.
+- **Held-out tracks** are used only to report P. Nothing is chosen or tuned on them.
+
+### Predictions (written before any run)
+
+| ID | Prediction | Holds when |
+|---|---|---|
+| W4 | Every seed learns to finish, and none gets stuck standing still | all 10 seeds reach E_fin, and no seed has every car standing still in more than half its updates (S9 default: 8 of 10 reached E_fin; two stood still for most of the run) |
+| W5 | The growing fine does not cost the driving that no fine gets | paired grow_crash − no_crash_penalty at the last checkpoint: the intervals of the exam's T and of held-out P both reach 0 or above |
+| W6 | Seed 12 does not stand still where the default did | in seed 12's update 12 fewer than half of the cars stand still (stalled share below 0.5; S9 default: 1.0) |
+
+**The explanation's test.** S9's explanation predicts W4 and W6. If either fails, the
+explanation is refuted for this schedule.
+
+**Described, no prediction:** the paired differences against both twins of the exam's and the
+noisy driver's T and P, of P at the rule's checkpoint, and of E_fin and E_lap on log10; standing
+still per seed in all three arms; seed 12's early updates beside S9's table; the fine over each
+run.
+
+**The failure to replay (chosen before the runs):** the seed whose `grow_crash` run has the
+lowest exam T at the last checkpoint (ties: the lowest training progress, then the lowest seed).
+Its first failed exam drive on the training loop is described, beside the `default` twin's mean
+driver and the noisy driver from the same start (part 1's rule).
+
+**Estimated time.** About 50–60 min of training with 10 runs at once, plus about 10 min for the
+checks and the noisy drives.
+
+**Command.** `uv run python scripts/study_s9b.py --part part3 --train --only-train --workers 10`,
+then `uv run --with matplotlib python scripts/study_s9b.py --part part3 --figures` (twice: the
+results file must be the same bytes both times). `--part part3 --dry-check` first trains 3
+updates of seed 10 and checks update 1 against both twins.
