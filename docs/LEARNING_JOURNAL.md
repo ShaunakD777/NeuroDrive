@@ -4477,3 +4477,14 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   tries new directions from the old place instead of repeating its mistake.
 - Check: the planted example (rewinds at generations 5 and 8 with k = 3); S8a's seed-20 runs
   retrain the same with both switches off; full suite 3,713 passed.
+
+### 2026-12-26 — Limitation L9.1 — Repeat S8a and S8b on roads a minimal network cannot lap
+- What I did: Study S8c trained ES (with and without the rewind), NEAT (with and without growth)
+  and the small GA on the ten training roads at 40 M, seeds 20-29, beside S6b's large GA, and
+  scored each validation pick on the 40 test roads and the 23 circuits.
+- What I learned: the ten roads did not make a minimal network fail. NEAT without growth and the
+  7 x 2 GA finish all ten, so growth still has nothing to buy, even though NEAT grows a hidden
+  neuron in every seed. ES's lead over the GA grows from the loop to the ten roads (+0.19 Q), most
+  of it on the tight roads. The rewind at k = 10 almost never fires: ES keeps improving.
+- Check: 4 helper tests pass; `final_report.py --check` passes; predictions P2, P3 hold, P0, P1,
+  P4 do not.

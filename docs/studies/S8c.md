@@ -55,3 +55,43 @@ It is replayed from its worst start on its worst test road, with the expert's la
 
 **Estimated time.** 50 runs of 40 M, 11 workers: about 2.5–3 h of training. Validation of 10
 candidates a run: about 40 min. Test drives: about 30 min.
+
+## Results (2026-12-26)
+
+50 new runs of 40 M environment steps (seeds 20-29), 11 workers, 1 h 31 min of training, plus
+S6b's ten-road GA runs; 600 candidates validated, 162 networks driven on the 40 test roads and the
+23 circuits. Command: `uv run --with matplotlib python scripts/study_s8c.py --train --validate
+--drive --figures --workers 11`. Numbers: [S8c_results.json](S8c_results.json); figure:
+[S8c_seeds.png](figures/S8c_seeds.png).
+
+| Arm | Q, validation pick (median, IQR) | Q, last | C (circuits) | Runs finishing all ten training roads |
+|---|---|---|---|---|
+| `es` | 1.000 (0.964-1.000) | 1.000 | 0.895 | 10/10 |
+| `es_rewind` | 1.000 (0.964-1.000) | 1.000 | 0.854 | 10/10 |
+| `neat` | 0.949 | 0.927 | 0.459 | 10/10 |
+| `neat_fixed` | 0.965 | 0.889 | 0.480 | 10/10 |
+| `ga_small` | 0.854 | 0.875 | 0.422 | 7/10 |
+| `ga` | 0.814 (0.764-0.824) | 0.787 | 0.337 | 2/10 |
+
+| ID | Verdict | Numbers |
+|---|---|---|
+| P0 | does not hold | `neat_fixed` 10 of 10 runs and `ga_small` 7 of 10 finish every training start: a network with no hidden neuron can lap all ten roads |
+| P1 | does not hold | paired Q `neat` − `neat_fixed` −0.012, interval −0.037 to +0.010 |
+| P2 | holds | the last champion has a hidden neuron in 10 of 10 seeds (1 or 2) |
+| P3 | holds | Q `es` − `ga` +0.186, interval 0.137 to 0.236 (seeds), 0.130 to 0.262 (seeds and roads) |
+| P4 | does not hold | the rewind fired in 1 run of 10 (seed 24); Q identical in every seed, fallen share differs only in seed 24 (+0.12) |
+
+**What it says.**
+- The ten roads are still within reach of a minimal network. NEAT grows anyway (P2), but the
+  growth buys nothing on the test roads (P1). S8b's answer, "topology search has nothing to buy
+  here", is now shown on ten roads, not only on the loop; P0's premise was wrong.
+- ES's lead over the GA (S8a's G1) holds on ten roads, and is larger: +0.19 in Q, and ES's median
+  run never leaves a test road unfinished. Most of the gap is on the tight roads (GA 0.65 there).
+- The small GA beats the large one (+0.04, interval 0.02 to 0.12), as S8b found on the loop.
+- With k = 10 the rewind almost never fires: on ten roads ES's centre keeps finding a better
+  generation within 10. Its cost is zero and so is its effect at this k.
+
+**Pre-stated failure.** The `es` run with the lowest Q is seed 21 (Q 0.938, unit 45). On
+`test_tight_07` (sharpest bend 14.2 m) from start 0 it never moves: it steers full left (−0.99)
+from rest and holds the brake, while the expert would steer −0.18 and accelerate. It stalls after
+60 steps with no progress. The failure is at the start, not in a bend at speed.
