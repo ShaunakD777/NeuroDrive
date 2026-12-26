@@ -4580,3 +4580,17 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   the replay with noise ends every car as its card says; full suite 3,763 passed, 1 skipped, 1
   failed (a test that expected the old echo without `noisy`, updated; `--lf` passes); web 419 unit
   tests, 27 browser tests.
+
+### 2026-12-26 — Limitation L10.6 — Try a driver whose random actions stay in range
+- What I did: `policy.squash` (ADR-135) moves PPO's random nudge before the network's tanh: the
+  draw is u = z + σε and the car drives tanh u, so no action is ever clipped. The log-probability
+  gets the change-of-variables term −ln(1 − tanh² u), checked against PyTorch. Study S9b part 2
+  ran it on S9's default, seeds 10–19, each paired with S9's stored run of the same seed.
+- What I learned: the twins clipped a real share of their draws (8.8 % in update 1, 13 % of the
+  throttle draws at the end), and squashing removed all of it, yet PPO did not learn to finish
+  sooner (log10 E_fin −0.01 [−1.05, +0.30]: Q1 fails) and laps just as fast (Q2 holds). The
+  noisy driver finished every start in 9 seeds against 4, but 10 pairs cannot call that clear.
+  The one seed that failed (19) failed by standing still, S9's trap, and two twins that were
+  trapped learned when squashed: the trap seems to depend on early luck more than on clipping.
+- Check: configs, first networks byte-identical to the twins', no action outside [−1, 1], the
+  twin's noisy drives again equal to S9's, the database; the analysis twice, byte-identical.

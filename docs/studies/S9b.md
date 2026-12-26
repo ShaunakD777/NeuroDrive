@@ -179,7 +179,7 @@ tiny change in the mean action changes each action's probability a lot, so PPO's
 
 ## Part 2 — Does in-range noise learn faster? (L10.6)
 
-> **Status:** predictions written 2026-12-26, before any part 2 run. Results follow below them.
+> **Status:** predictions written 2026-12-26, before any part 2 run; results added 2026-12-26.
 
 ### Why
 
@@ -261,6 +261,64 @@ the twin's exam drive and the squashed noisy driver (repeat 0) from the same sta
 then `uv run --with matplotlib python scripts/study_s9b.py --part part2 --figures` (twice: the
 results file must be the same bytes both times). `--part part2 --dry-check` first trains 3
 updates of seed 10 and checks the first networks and the range of the actions.
+
+### Results (2026-12-26)
+
+10 runs of 10 M environment steps, seeds 10–19, trained from 19:18 to about 20:10 IST with 10
+processes, one BLAS thread each, at commit `77a93cf` (the study script, committed before the
+runs), none dirty. For part of the time part 3's runs shared the machine, so the clock numbers are
+not comparable with part 1's. Command:
+`uv run python scripts/study_s9b.py --part part2 --train --only-train --workers 10`, then
+`uv run --with matplotlib python scripts/study_s9b.py --part part2 --figures`. The analysis ran
+twice with byte-identical `S9b_results.json` (SHA-256 `4cc06346…`). Numbers:
+[S9b_results.json](S9b_results.json), key `part2`.
+
+**The checks.**
+- Every config differs from its twin's stored `config.yaml` only in `policy.squash` and the tag.
+- Every run starts from its twin's networks: checkpoint 0 and the critic that judged update 1
+  are byte-identical in all 10 pairs.
+- **No action a squash run sent to the world lies outside [−1, 1]**, in update 1 collected again
+  or in a practice rollout of the last checkpoint. `saturated_share` (a draw whose tanh is exactly
+  ±1 in floating point) is 0 in every update of every run.
+- Each update 1 collected again has as many rows as its stored metrics line; seed 10's twin,
+  driven again with its noise, gives S9's stored numbers; the database lists the 10 runs.
+
+**How often the twins were clipped** (share of drawn numbers outside [−1, 1], median over seeds):
+8.8 % in update 1 (steering 6.4 %, throttle 7.2 %), 8.4 % in a practice rollout of the last
+checkpoint (steering 2.2 %, throttle 13.0 %). So about one throttle draw in eight was clipped
+once the twins drove well.
+
+**The predictions.**
+
+| ID | Measured (squash − twin, median and 95 % interval) | Verdict |
+|---|---|---|
+| Q1 | log10 E_fin −0.01 [−1.05, +0.30], 10 pairs | **does not hold**: no clear change in when PPO learns to finish |
+| Q2 | noisy lap time L −0.10 s [−31.7, +0.16] | **holds**: the practised driver is not slower |
+
+**Described, no prediction** (last checkpoint, squash − twin):
+- *Learning to finish.* 9 of 10 squash runs reach E_fin (the twins: 8 of 10). But the failures
+  are not the same seeds. **Seed 19 stood still** in 8,326 of its 8,332 updates (99.9 %) and
+  never finished, where its twin learned at 0.76 M steps. Seeds 11 and 12 did the opposite: their
+  twins got stuck, the squash runs learned.
+- *The noisy driver.* T = 1.0 in 9 of 10 squash runs, against 4 of 10 twins: +0.11 [0.00, +0.63].
+- *The exam's driver.* T = 1.0 in 6 of 10 squash runs, against 3 of 10 twins: 0.00 [0.00, +1.00].
+  Not clear on 10 pairs.
+- *Held-out progress.* Exam P +0.004 [−0.10, +0.06], noisy P −0.06 [−0.14, +0.05].
+- *σ.* The steering σ sits on its floor of 0.05 in the median squash run, as in S9; throttle σ
+  0.17. (A squash run's σ is measured before the tanh and is not compared.)
+
+**The failure, replayed.** By the rule stated first, seed 19 (the largest E_fin difference, +2.12
+on log10: "never" against 0.76 M). Its last checkpoint (unit 8,332) drives the exam's first start
+on `train_loop_01` and **stalls after 60 steps (2 s) without moving**; its noisy driver (repeat 0)
+does the same. Its σ is [0.050, 0.052], both on the floor. The twin's exam driver finishes from
+that start in 1,737 steps. This is S9's standing-still trap: with σ on its floor no car tries
+anything else, so nothing is left to learn from.
+
+**What this answers.** In-range noise removes clipping completely and costs the practised driver
+nothing in lap time. It does not make PPO learn to finish sooner on this loop: the median paired
+change in E_fin is 0. The noisy driver finished every start in more seeds, but on 10 pairs that
+is not clear either. The one seed that failed failed in the way S9 explained, by standing still,
+which part 3 tests directly.
 
 ## Part 3 — Does a crash fine that starts at 0 stop PPO from learning to stand still? (L10.2)
 
