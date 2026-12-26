@@ -4594,3 +4594,18 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   trapped learned when squashed: the trap seems to depend on early luck more than on clipping.
 - Check: configs, first networks byte-identical to the twins', no action outside [−1, 1], the
   twin's noisy drives again equal to S9's, the database; the analysis twice, byte-identical.
+
+### 2026-12-26 — Limitation L10.2 — A crash penalty that starts at 0 and grows
+- What I did: `reward.crash_growth` (ADR-136) sets the crash fine to C·min(1, p/p_g) before each
+  update, p the share of the budget used. Study S9b part 3 ran S9's default with p_g 0.3, seeds
+  10–19, beside S9's `default` (fine 5 from the start) and `no_crash_penalty` (no fine), with
+  predictions written first.
+- What I learned: update 1 (fine 0) equalled the no-fine run's update 1 in every number, a clean
+  check that the fine changes the scoring and not the driving. The standing-still trap vanished:
+  no seed stood still in more than 4.5 % of its updates, and S9's example seed 12 learned. But two
+  seeds (11, 14) got going and then got stuck crashing, with σ on its floor, so "every seed learns
+  to finish" (W4) failed, and by the rule written first the explanation counts as refuted for
+  this schedule. Predictions written first can fail for a reason the prediction did not foresee;
+  the post hoc reading has to stay labelled as such.
+- Check: configs, update 1 against both twins, the twin's noisy drives again, the database; the
+  analysis twice, byte-identical; 17 new tests.

@@ -322,7 +322,7 @@ which part 3 tests directly.
 
 ## Part 3 — Does a crash fine that starts at 0 stop PPO from learning to stand still? (L10.2)
 
-> **Status:** predictions written 2026-12-26, before any part 3 run. Results follow below them.
+> **Status:** predictions written 2026-12-26, before any part 3 run; results added 2026-12-26.
 
 ### Why
 
@@ -399,6 +399,64 @@ checks and the noisy drives.
 then `uv run --with matplotlib python scripts/study_s9b.py --part part3 --figures` (twice: the
 results file must be the same bytes both times). `--part part3 --dry-check` first trains 3
 updates of seed 10 and checks update 1 against both twins.
+
+### Results (2026-12-26)
+
+10 runs of 10 M environment steps, seeds 10–19, trained from 19:36 to 20:29 IST with 10
+processes beside part 2's last runs, at commit `d642c9d` (the study script, committed before the
+runs). The runs are marked dirty: two documentation files of L10.6 (CLAUDE.md and the glossary)
+were not yet committed when they started; no code was. Command:
+`uv run python scripts/study_s9b.py --part part3 --train --only-train --workers 10`, then
+`uv run --with matplotlib python scripts/study_s9b.py --part part3 --figures`. The analysis ran
+twice with byte-identical `S9b_results.json` (SHA-256 `2ebbf36f…`). Numbers:
+[S9b_results.json](S9b_results.json), key `part3`.
+
+**The checks.**
+- Every config differs from its `default` twin's stored `config.yaml` only in
+  `reward.crash_growth` and the tag.
+- **Update 1 of every run drove with fine 0 and equals the `no_crash_penalty` twin's update 1 in
+  every number** (metrics line, episodes line, checkpoint 0), and its practice drives are the
+  `default` twin's (same lengths and endings), in all 10 seeds.
+- The fine reached 5 after 3.01 to 3.07 M steps (updates 113 to 727).
+- Seed 10's `default` twin, driven again with its noise, gives S9's stored numbers; the database
+  lists the 10 runs.
+
+**The predictions.**
+
+| ID | Measured | Verdict |
+|---|---|---|
+| W4 | 8 of 10 seeds reach E_fin; **no seed** has every car standing still in more than half its updates (at most 4.5 % of a run's updates; S9 default: 49 % in seed 11, 99.8 % in seed 12) | **does not hold**: seeds 11 and 14 never learn to finish |
+| W5 | grow_crash − no_crash_penalty: exam T 0.00 [−1.00, 0.00], held-out P −0.02 [−0.10, +0.02] | **holds** (both intervals reach 0), only just for T |
+| W6 | seed 12's update 12: 0 % of cars standing still (S9 default: 100 %) | **holds** |
+
+**The explanation's test.** By the rule written before the runs, W4 failing refutes S9's
+explanation for this schedule. *(Post hoc)* the failure is of a different kind from the one the
+explanation is about: no seed stood still. Seeds 11 and 14 got going and then got stuck
+**crashing**. Over their last 20 updates every practice drive crashed, after 395 and 251 steps on
+average, with the steering σ on its floor of 0.05. The standing-still trap itself is gone in all
+10 seeds. Seed 12 now looks like the no-fine run in S9's table (update 12: every car crashing on
+the way, mean return 18.0, beside 14.6 without a fine and 0.07 with the full fine), and by update
+60 it returns 132.6 where the default twin stood still at 0.01.
+
+**Described, no prediction.**
+- *Against the `default` twin:* exam T 0.00 [0.00, +0.80], noisy T 0.00 [−0.06, +0.26], held-out
+  P +0.02 [−0.04, +0.32], log10 E_fin +0.08 [−0.13, +0.35]. The default's two stuck seeds (11, 12)
+  became one stuck-crashing seed (11) and one that learned (12); seed 14 went the other way.
+- *Against `no_crash_penalty`:* exam T 0.00 [−1.00, 0.00] (3 seeds worse, 1 better), noisy T
+  0.00 [−0.49, 0.00], log10 E_fin +0.04 [−0.05, +0.92]. The no-fine arm reached E_fin in 10 of
+  10 seeds.
+
+**The failure, replayed.** By the rule stated first, seed 11 (exam T 0 at the last checkpoint,
+the lowest training progress). Its last checkpoint (unit 1,238) drives the exam's first start on
+`train_loop_01` and **crashes after 237 steps at 172.7 m**, 54 m before the first bend, a left
+bend of radius 39.5 m. Its noisy driver (repeat 0) crashes after 485 steps. The `default` twin
+from that start stalls after 2 s without moving.
+
+**What this answers.** A fine that starts at 0 removes the standing-still trap S9 found: no seed
+stood still, and seed 12, S9's example, learned. But it did not make every seed learn to finish,
+so the prediction as written fails. Two seeds were caught by a second trap, crashing at the same
+place with the steering noise on its floor, which the full fine from the start had not produced
+in those seeds. The no-fine arm, which never fines a crash, learned in all 10.
 
 ## Part 4 — Does a bonus for finishing sooner make PPO faster, and does it find a racing line? (L10.4)
 
