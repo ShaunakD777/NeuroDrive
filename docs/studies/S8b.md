@@ -2,6 +2,8 @@
 
 > **Repeated (2026-12-26):** [Study S8c](S8c.md) (limitation L9.1) asks this study's growth question again on the ten training roads, where a minimal network may not lap; see it for the results.
 
+> **Tuned (2026-12-26):** [Study S8e](S8e.md) (limitation L9.2) tunes the species settings this study ran untuned, including 150 genomes.
+
 Task 9B.6 (ADR-082), Phase 9B. The question, the arms, the measures, the checkpoint rules, every
 hypothesis's pass/fail rule and the rule that picks the failure were written in the task 9B.6
 Brief on 2026-12-08, **before any S8b run**. One probe ran before the Brief: 3 generations of the
