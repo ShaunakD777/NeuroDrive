@@ -37,6 +37,17 @@ One update (:meth:`ReinforceLearner.train_unit`):
 4. without ``learn_std`` the l part is zeroed; the optimizer steps with -g_hat; l is kept in
    [ln sigma_min, ln sigma_max] (reported when that bites);
 5. a step that is not finite is not taken: the unit reports ``diverged``.
+
+**Shrinking the noise** (limitation L10.1a, ADR-133; off unless ``settings.shrink`` is set).
+Symbols: p, the share of the budget used before this update (environment steps / the budget's
+environment steps, or updates / the budget's units, the larger when both are given); p1 and p2,
+where the shrink starts and ends; sigma_end, the final width. The ceiling is
+c(p) = sigma_max while p <= p1, sigma_max * (sigma_end / sigma_max) ** ((p - p1) / (p2 - p1))
+between p1 and p2, and sigma_end from p2 on; the floor is min(sigma_min, c(p)). Example with
+sigma_max 1, sigma_end 0.01, p1 0.5, p2 0.9: c(0.7) = 0.01 ** 0.5 = 0.1 (floor 0.05) and
+c(0.8) = 0.01 ** 0.75 = 0.0316 (floor 0.0316). l is clipped into [ln floor, ln ceiling] before
+the update's rollout and after every step (:func:`std_range`). Up to p1 the range is the fixed
+[sigma_min, sigma_max], so a run is the same as without the option, bit for bit.
 """
 
 import math
@@ -66,6 +77,62 @@ _STATUS_NAMES = {s: s.name.lower() for s in Status if s != Status.RUNNING}
 
 
 @dataclass(frozen=True)
+class NoiseShrink:
+    """How the allowed sigma shrinks over the budget (limitation L10.1a, ADR-133).
+
+    ``start`` p1 and ``end`` p2: shares of the budget, 0 <= p1 < p2 <= 1. ``final_std``:
+    sigma_end, the ceiling from p2 on. ``budget_env_steps`` and ``budget_units``: the run's
+    budget limits that p is measured against (at least one; the larger share counts).
+    """
+
+    start: float = 0.5
+    end: float = 0.9
+    final_std: float = 0.01
+    budget_env_steps: int | None = None
+    budget_units: int | None = None
+
+    def __post_init__(self) -> None:
+        if not 0.0 <= self.start < self.end <= 1.0:
+            raise ValueError(f"need 0 <= start < end <= 1, got {self.start}, {self.end}")
+        if not (math.isfinite(self.final_std) and self.final_std > 0.0):
+            raise ValueError(f"final_std must be positive and finite, got {self.final_std}")
+        limits = (self.budget_env_steps, self.budget_units)
+        if all(v is None for v in limits) or any(v is not None and v < 1 for v in limits):
+            raise ValueError(
+                "shrinking the noise needs a budget of environment steps or units (>= 1), got "
+                f"{self.budget_env_steps}, {self.budget_units}"
+            )
+
+    def progress(self, env_steps: int, units: int) -> float:
+        """p: the share of the budget used after ``env_steps`` steps in ``units`` updates."""
+        shares = []
+        if self.budget_env_steps is not None:
+            shares.append(env_steps / self.budget_env_steps)
+        if self.budget_units is not None:
+            shares.append(units / self.budget_units)
+        return max(shares)
+
+
+def std_range(
+    min_std: float, max_std: float, shrink: NoiseShrink | None, progress: float
+) -> tuple[float, float]:
+    """The (floor, ceiling) sigma is kept in at budget share ``progress``.
+
+    Without ``shrink``, or while p <= p1, it is the fixed (sigma_min, sigma_max). Then the
+    ceiling c(p) falls geometrically to sigma_end at p2 and stays there; the floor is
+    min(sigma_min, c(p)).
+    """
+    if shrink is None or progress <= shrink.start:
+        return min_std, max_std
+    if progress >= shrink.end:
+        ceiling = shrink.final_std
+    else:
+        fraction = (progress - shrink.start) / (shrink.end - shrink.start)
+        ceiling = max_std * (shrink.final_std / max_std) ** fraction
+    return min(min_std, ceiling), ceiling
+
+
+@dataclass(frozen=True)
 class ReinforceSettings:
     """What one REINFORCE update is.
 
@@ -73,7 +140,8 @@ class ReinforceSettings:
     it starts. ``gamma``: the discount. ``initial_std``: sigma at the start, one value for every
     action. ``learn_std``: whether l is learned; ``min_std`` / ``max_std``: the range sigma is kept
     in. ``optimizer``, ``learning_rate``, ``optimizer_settings``: a ``core.optim`` optimizer.
-    ``weighting``: ``reward_to_go`` (G_t) or ``episode`` (G_0 for every step). ``blind_inputs``:
+    ``weighting``: ``reward_to_go`` (G_t) or ``episode`` (G_0 for every step). ``shrink``: how
+    the allowed sigma shrinks toward the end of the budget (None: never; L10.1a). ``blind_inputs``:
     inputs (counted from 0) the mean network must not see; their first-layer weights start at 0
     and get gradient 0 at every step (limitation L2.1, ADR-111; the critic still sees every
     input). The defaults are the track's of the Brief; the corridor's are
@@ -92,6 +160,7 @@ class ReinforceSettings:
     optimizer_settings: dict[str, float] = field(default_factory=dict)
     weighting: str = "reward_to_go"
     blind_inputs: tuple[int, ...] = ()
+    shrink: NoiseShrink | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "blind_inputs", check_blind(self.spec, self.blind_inputs))
@@ -107,6 +176,10 @@ class ReinforceSettings:
         if self.weighting not in WEIGHTINGS:
             raise ValueError(
                 f"unknown weighting {self.weighting!r}; valid: {', '.join(WEIGHTINGS)}"
+            )
+        if self.shrink is not None and self.shrink.final_std > self.max_std:
+            raise ValueError(
+                f"shrink.final_std {self.shrink.final_std} is above max_std {self.max_std}"
             )
         object.__setattr__(self, "optimizer_settings", dict(self.optimizer_settings))
         make_optimizer(self.optimizer, self.learning_rate, self.optimizer_settings)  # validates
@@ -225,6 +298,8 @@ class ReinforceLearner:
         self.best_return: float | None = None
         self.best_unit = 0
         self.units = 0
+        self.env_steps = 0  # driven before the current update; p of the shrink (L10.1a)
+        self.std_bounds = (settings.min_std, settings.max_std)  # this update's (floor, ceiling)
 
     def train_unit(self) -> UnitResult:
         """Collect a rollout, estimate g_hat, step theta up it, report."""
@@ -239,11 +314,28 @@ class ReinforceLearner:
 
     # ----- the pieces of one update, shared with the actor-critic (10.6) ----------------------
 
+    def _log_std_range(self) -> tuple[float, float]:
+        """(ln floor, ln ceiling) of the current update."""
+        return math.log(self.std_bounds[0]), math.log(self.std_bounds[1])
+
     def _collect(self) -> tuple[Rollout, GaussianPolicy, bool]:
-        """Count the unit, drive one rollout, remember its mean network, note a new best."""
+        """Count the unit, drive one rollout, remember its mean network, note a new best.
+
+        With ``shrink`` the update's sigma range is set first from the budget used so far, and
+        the policy's l is clipped into it, so the rollout is driven with an allowed sigma.
+        """
+        st = self.settings
+        if st.shrink is not None:
+            p = st.shrink.progress(self.env_steps, self.units)
+            self.std_bounds = std_range(st.min_std, st.max_std, st.shrink, p)
+            low, high = self._log_std_range()
+            params = list(self.policy.parameters())
+            params[-1] = np.clip(params[-1], low, high)
+            self.policy = self.policy.with_parameters(params)
         self.units += 1
         policy = self.policy
         rollout = collect(policy, self.env, self.action_rng, self.start_rng, self.step_rng)
+        self.env_steps += rollout.n_rows
         self.scored = policy.network.flatten()
         mean_return = float(rollout.returns.mean())
         improved = self.best_return is None or mean_return > self.best_return
@@ -266,7 +358,7 @@ class ReinforceLearner:
         new = blind_first(
             self.optimizer.step(policy.parameters(), [-g for g in grads]), st.blind_inputs
         )
-        low, high = math.log(st.min_std), math.log(st.max_std)
+        low, high = self._log_std_range()
         std_clipped = bool(np.any((new[-1] < low) | (new[-1] > high)))
         new[-1] = np.clip(new[-1], low, high)
         return grads, new, std_clipped
@@ -313,6 +405,8 @@ class ReinforceLearner:
             "theta_norm": float(np.linalg.norm(self.policy.flatten())),
             **(more_metrics or {}),
         }
+        if st.shrink is not None:
+            metrics["std_range"] = list(self.std_bounds)  # [floor, ceiling] (L10.1a)
         line = {
             "returns": rollout.returns.tolist(),
             "lengths": rollout.lengths.tolist(),
@@ -336,18 +430,18 @@ class ReinforceLearner:
         arrays: dict[str, np.ndarray] = {"theta": self.policy.flatten(), "scored": self.scored}
         opt_arrays, opt_info = optimizer_state(self.optimizer, "opt", "optimizer")
         arrays.update(opt_arrays)
-        return LearnerState(
-            arrays=arrays,
-            info={
-                "units": self.units,
-                "best_return": self.best_return,
-                "best_unit": self.best_unit,
-                **opt_info,
-                "action_rng": generator_state(self.action_rng),
-                "start_rng": generator_state(self.start_rng),
-                "step_rng": generator_state(self.step_rng),
-            },
-        )
+        info = {
+            "units": self.units,
+            "best_return": self.best_return,
+            "best_unit": self.best_unit,
+            **opt_info,
+            "action_rng": generator_state(self.action_rng),
+            "start_rng": generator_state(self.start_rng),
+            "step_rng": generator_state(self.step_rng),
+        }
+        if self.settings.shrink is not None:  # only then, so old state files stay as they were
+            info["env_steps"] = self.env_steps
+        return LearnerState(arrays=arrays, info=info)
 
     def restore(self, state: LearnerState) -> None:
         """Become exactly the learner that produced ``state``."""
@@ -359,6 +453,8 @@ class ReinforceLearner:
         restore_optimizer(self.optimizer, arrays, info, "opt", "optimizer")
         self.units, self.best_return = info["units"], info["best_return"]
         self.best_unit = info["best_unit"]
+        if self.settings.shrink is not None:
+            self.env_steps = info["env_steps"]
         set_generator_state(self.action_rng, info["action_rng"])
         set_generator_state(self.start_rng, info["start_rng"])
         set_generator_state(self.step_rng, info["step_rng"])

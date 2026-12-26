@@ -31,6 +31,8 @@ policy:                     # the spread sigma of a = mu + sigma * eps, one per 
   learn_std: true           # log sigma is learned along with the weights
   min_std: 0.05             # sigma is kept in [min_std, max_std]
   max_std: 1.0
+  shrink: null              # or {start: 0.5, end: 0.9, final_std: 0.01}: the ceiling on sigma falls from max_std at
+                            # half the budget to 0.01 at 90 %, so training ends as the exam drives (L10.1a, ADR-133)
 returns:
   gamma: 0.99               # the discount: a reward k steps ahead counts gamma^k (horizon about 100 steps)
   weighting: reward_to_go   # reward_to_go: each action by the return after it | episode: by the whole episode's

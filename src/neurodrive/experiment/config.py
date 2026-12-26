@@ -83,7 +83,9 @@ An RL config (task 10.7b, ADR-085: ``reinforce``, ``actor_critic`` or ``ppo``) h
 ``target_laps``, and the random starts' ``start_lateral`` m and ``start_heading`` rad; a held-out
 track is refused), ``reward`` (reward v1's ``progress_scale`` k and ``crash_penalty`` C, and since
 task 10.9, ADR-087, ``centre_penalty`` b, default 0; so a reward-shaping study is a config
-change), ``policy`` (``initial_std``, ``learn_std``, ``min_std``, ``max_std``),
+change), ``policy`` (``initial_std``, ``learn_std``, ``min_std``, ``max_std``, and since
+limitation L10.1a, ADR-133, ``shrink``: null, or ``start``, ``end`` and ``final_std`` of a ceiling
+on sigma that shrinks over the budget; it needs a budget of units or environment steps),
 ``returns`` (``gamma``; REINFORCE also ``weighting``), the actor's ``optimizer``
 (default Adam at the learner's rate), ``budget`` (``--units`` overrides ``budget.units``: one unit
 is one policy update) and ``exams``. The actor-critic and PPO add ``critic`` (its network,
@@ -131,7 +133,7 @@ from neurodrive.learn.evolution.neat.variation import MutationSettings
 from neurodrive.learn.evolution.random_search import FITNESS_FORMULAS, RandomSearchSettings
 from neurodrive.learn.rl.actor_critic import ActorCriticSettings
 from neurodrive.learn.rl.ppo import PPOSettings
-from neurodrive.learn.rl.reinforce import WEIGHTINGS, ReinforceSettings
+from neurodrive.learn.rl.reinforce import WEIGHTINGS, NoiseShrink, ReinforceSettings
 from neurodrive.learn.rl.rollout import TRACK_START_HEADING, TRACK_START_LATERAL
 from neurodrive.learn.supervised.dagger import DaggerSettings
 from neurodrive.learn.supervised.demos import RANDOM_START_HEADING, RANDOM_START_LATERAL
@@ -902,14 +904,34 @@ class RewardSection(_Section):
     centre_penalty: Annotated[float, Field(ge=0.0)] = REWARD_V1.centre_penalty
 
 
+_SHRINK = NoiseShrink(budget_units=1)  # the shrink's defaults (the budget comes from the run)
+
+
+class ShrinkSection(_Section):
+    """A ceiling on sigma that shrinks over the budget (limitation L10.1a, ADR-133): sigma_max
+    until the budget share ``start``, then falling geometrically to ``final_std`` at ``end``."""
+
+    start: Annotated[float, Field(ge=0.0, lt=1.0)] = _SHRINK.start
+    end: Annotated[float, Field(gt=0.0, le=1.0)] = _SHRINK.end
+    final_std: Annotated[float, Field(gt=0.0)] = _SHRINK.final_std
+
+    @model_validator(mode="after")
+    def _ordered(self) -> "ShrinkSection":
+        if not self.start < self.end:
+            raise ValueError(f"need start < end, got {self.start}, {self.end}")
+        return self
+
+
 class PolicySection(_Section):
-    """The Gaussian policy's spread: sigma at the start, whether log sigma is learned, and the
-    range [min_std, max_std] it is kept in."""
+    """The Gaussian policy's spread: sigma at the start, whether log sigma is learned, the
+    range [min_std, max_std] it is kept in, and whether that range shrinks toward the end of
+    the budget (``shrink``, default null: never)."""
 
     initial_std: Annotated[float, Field(gt=0.0)] = _RL.initial_std
     learn_std: bool = _RL.learn_std
     min_std: Annotated[float, Field(gt=0.0)] = _RL.min_std
     max_std: Annotated[float, Field(gt=0.0)] = _RL.max_std
+    shrink: ShrinkSection | None = None
 
     @model_validator(mode="after")
     def _ordered(self) -> "PolicySection":
@@ -918,7 +940,21 @@ class PolicySection(_Section):
                 "need min_std <= initial_std <= max_std, got "
                 f"{self.min_std}, {self.initial_std}, {self.max_std}"
             )
+        if self.shrink is not None and self.shrink.final_std > self.max_std:
+            raise ValueError(
+                f"shrink.final_std {self.shrink.final_std} is above max_std {self.max_std}"
+            )
         return self
+
+
+def _shrink_budget(config: Any) -> Any:
+    """A shrinking sigma needs a budget it can measure: units or environment steps."""
+    budget = config.budget
+    if config.policy.shrink is not None and budget.units is None and budget.env_steps is None:
+        raise ValueError(
+            "policy.shrink needs budget.units or budget.env_steps (a clock is not repeatable)"
+        )
+    return config
 
 
 class ReturnsSection(_Section):
@@ -999,6 +1035,10 @@ class ReinforceRunConfig(_Section):
     budget: BudgetSection
     exams: bool = True
 
+    @model_validator(mode="after")
+    def _shrink(self) -> "ReinforceRunConfig":
+        return _shrink_budget(self)
+
 
 class ActorCriticRunConfig(_Section):
     """A complete actor-critic run (task 10.7b, ADR-085): one unit is one policy update."""
@@ -1015,6 +1055,10 @@ class ActorCriticRunConfig(_Section):
     critic: CriticSection = Field(default_factory=CriticSection)
     budget: BudgetSection
     exams: bool = True
+
+    @model_validator(mode="after")
+    def _shrink(self) -> "ActorCriticRunConfig":
+        return _shrink_budget(self)
 
 
 class PPORunConfig(_Section):
@@ -1034,6 +1078,10 @@ class PPORunConfig(_Section):
     ppo: PPOSection = Field(default_factory=PPOSection)
     budget: BudgetSection
     exams: bool = True
+
+    @model_validator(mode="after")
+    def _shrink(self) -> "PPORunConfig":
+        return _shrink_budget(self)
 
 
 RLRunConfig = ReinforceRunConfig | ActorCriticRunConfig | PPORunConfig
@@ -1212,7 +1260,8 @@ def resolved(config: RunConfig) -> dict[str, Any]:
     only when they are switched on (``DECAY_DEFAULTS``, ADR-103), a toy config's
     ``training.val_split`` only when it is ``balanced`` (ADR-104), and ``fitness.tracks``,
     ``environment.tracks`` or ``dagger.tracks`` only when a list of roads is given (ADR-106,
-    ADR-108), ``network.blind_inputs`` only when it names an input (ADR-111),
+    ADR-108), ``network.blind_inputs`` only when it names an input (ADR-111), ``policy.shrink``
+    only when it is set (ADR-133),
     ``dagger.expert`` only when a racing expert labels (ADR-112), ``fitness.starts`` only when
     fresh (ADR-123), and ``variation.mutation_relative`` only when above 0 (ADR-126), so a run
     without them stores the same config as before they existed.
@@ -1234,6 +1283,9 @@ def resolved(config: RunConfig) -> dict[str, Any]:
     dagger = data.get("dagger")
     if isinstance(dagger, dict) and dagger.get("expert") == "centre":
         del dagger["expert"]
+    policy = data.get("policy")
+    if isinstance(policy, dict) and policy.get("shrink", 0) is None:  # as before L10.1a
+        del policy["shrink"]
     training = data.get("training") if data.get("method") == "toy" else None
     if isinstance(training, dict) and training.get("val_split") == "random":
         del training["val_split"]
@@ -1375,6 +1427,15 @@ def _actor_settings(config: RLRunConfig) -> dict[str, Any]:
     optimizer."""
     net, policy = config.network, config.policy
     name, rate, settings = _optimizer_parts(config.optimizer)
+    shrink = None
+    if policy.shrink is not None:
+        shrink = NoiseShrink(
+            start=policy.shrink.start,
+            end=policy.shrink.end,
+            final_std=policy.shrink.final_std,
+            budget_env_steps=config.budget.env_steps,
+            budget_units=config.budget.units,
+        )
     return {
         "spec": NetworkSpec(
             layer_sizes=tuple(net.layer_sizes),
@@ -1391,6 +1452,7 @@ def _actor_settings(config: RLRunConfig) -> dict[str, Any]:
         "learning_rate": rate,
         "optimizer_settings": settings,
         "blind_inputs": net.blind_indices,
+        "shrink": shrink,
     }
 
 

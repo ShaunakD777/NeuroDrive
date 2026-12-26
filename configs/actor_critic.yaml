@@ -32,6 +32,8 @@ policy:                     # the spread sigma of a = mu + sigma * eps, one per 
   learn_std: true
   min_std: 0.05
   max_std: 1.0
+  shrink: null              # or {start: 0.5, end: 0.9, final_std: 0.01}: the ceiling on sigma falls from max_std at
+                            # half the budget to 0.01 at 90 %, so training ends as the exam drives (L10.1a, ADR-133)
 returns:
   gamma: 0.99               # the discount; at a timeout the critic's V(s_end) stands in for the rest
 optimizer:                  # the actor's step
