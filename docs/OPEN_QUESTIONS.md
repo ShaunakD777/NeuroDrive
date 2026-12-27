@@ -4,6 +4,22 @@ Questions that a finished phase's answers raised, kept for later. They are **not
 here is planned or scheduled, and `docs/LIMITATIONS_CHECKLIST.md` does not list them. If one is
 taken up, it becomes a task there (or a study) and its entry here gets a dated line that links to it.
 
+## From limitations phase 10 (reinforcement learning), 2026-12-27
+
+### Q10.1 — Does a stronger centring penalty pull the car steadily closer to the centre?
+- **Why it matters:** [S9d](studies/S9d.md)'s prediction B1 asked whether PPO's line moves
+  steadily toward the centreline as the centring penalty b grows (0.003, 0.01, 0.03). It could not
+  be judged: at b 0.03, 19 of 20 seeds never learned to finish, so they drove no lap whose distance
+  from the centre could be measured. Only seed 23 has all three (2.19, 0.59, 0.48 m, ρ −1).
+- **What we know:** between the two weaker strengths, b 0.003 drives further from the centre than
+  b 0.01 in 10 of the 11 seeds measured at both (median +1.19 m, post hoc). Learning gets harder
+  as b grows: 18, 16, 13 and 1 of 20 seeds learn to finish with no penalty and b 0.003, 0.01,
+  0.03 (B2).
+- **What it would take:** an arm at b 0.02, which most seeds probably still learn with, and an arm
+  whose centring penalty grows from 0 to 0.03 by 30 % of the budget, as limitation L10.2's crash
+  fine does (a small `reward.centre_growth` option). Both on seeds 10–29: 40 runs, about 2.5 h
+  with 11 at once.
+
 ## From limitations phase 7 (the genetic algorithm), 2026-12-25
 
 Phase 7 found that the GA's default mutation was far too gentle: nudging 5 % of the genes by

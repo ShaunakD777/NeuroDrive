@@ -4649,3 +4649,18 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   measured. A penalty that shapes the line also changes whether anything is learned.
 - Check: S10's default configs equal S9's apart from the tag, the expert's line equal to S9's;
   the analysis twice, byte-identical.
+
+### 2026-12-27 — Limitations phase 10 complete — reinforcement learning
+- What the phase did: eight tasks, ✅ 8. PPO on several roads was already cleared by S13 (L10.3).
+  The noise shrinks by the end of training (L10.1a, ADR-133). Every RL checkpoint gets a noisy
+  exam card and a replay with noise (L10.1b, ADR-134). Squashed noise keeps every action in
+  range (L10.6, ADR-135). A crash fine can grow from 0 (L10.2, ADR-136). A bonus pays for
+  finishing sooner (L10.4, ADR-137). PPO was tuned on ten roads (S9c, L10.5), and S9 was
+  repeated with 20 seeds and three centring strengths (S9d, L10.7). Study S9b holds four of
+  these as parts, each paired with S9's stored runs.
+- What I learned: in RL the reward and the noise are part of what the learner learns. Each fix
+  here worked on its own target and showed its own cost. The shrink matched the exam's driver to
+  the practised one, but one seed fell apart at a tiny σ. The growing fine ended standing still,
+  but two seeds got stuck crashing. The time bonus bought speed, but not a racing line. A strong
+  centring penalty stopped learning altogether. More seeds settled S9's narrow verdicts and PPO
+  against the GA. The validation roads are now too easy to tune PPO on.
