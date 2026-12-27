@@ -224,7 +224,7 @@ Proposed study: S10b.
 
 | ID | Task | Limitation it clears | From | Effect | Size | Status | Verified on / notes |
 |---|---|---|---|---|---|---|---|
-| L11.1 | Fine-tune without forgetting: several roads, or the expert's frames kept in training | Fine-tuning made driving on unseen roads worse in 20 of 20 runs | 11.2, 11.4, S10, FINAL | High | L | ☐ | Needs L5.1 |
+| L11.1 | Fine-tune without forgetting: several roads, or the expert's frames kept in training | Fine-tuning made driving on unseen roads worse in 20 of 20 runs | 11.2, 11.4, S10, FINAL | High | L | ◐ | Needs L5.1 (✅). Started 2026-12-27: ADR-140 (`ppo.keep_frames`), Study S10b part 1 |
 | L11.2 | Find why PPO keeps an imitation network but loses an evolved one; tune the second stage | Seen twice, never explained; no second stage was tuned | 11.3, 11.4, S10 | Medium | L | ☐ | Start with less noise (L10.1) |
 | L11.3 | Evolve-then-refine where PPO fails alone | PPO never failed in those tests, so evolution had nothing to rescue | 11.3, S10 | Medium | L | ☐ | Needs L5.1 |
 | L11.4 | Find why the expert is harder to copy than a network | Two possible causes were never separated | 11.1 | Medium | M | ☐ | |

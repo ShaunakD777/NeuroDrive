@@ -45,16 +45,31 @@ One update (:meth:`PPOLearner.train_unit`):
    ln sigma_max] (or the shrinking range of ``settings.shrink``, L10.1a) after every step;
 4. the critic takes 10.6's full-batch steps on the value targets;
 5. if any new number is not finite, neither network nor optimizer changes: ``diverged``.
+
+**Keeping the teacher's frames** (``settings.keep_frames``, limitation L11.1, ADR-140; off by
+default). Symbols: mu(o), the network's answer (steer, throttle) to an observation o; (o_d, y_d),
+a recorded frame of a dataset and its label; B, the frames per minibatch step; lambda >= 0, the
+weight. Each minibatch step also draws B frame numbers with replacement (generator "demos") and
+climbs L_clip + c_H H - lambda L_im, where L_im = (1 / 2B) sum_d sum_k (mu_k(o_d) - y_d,k)^2 is
+imitation's mean squared error over both actions (ADR-047). Its gradient is imitation's,
+backpropagated through the network, times -lambda; l and the critic are untouched. Example,
+lambda 1, B 2: labels (0.2, 1.0), (-0.1, 0.8), answers (0.3, 0.9), (-0.1, 0.6): L_im = 0.06 / 4 =
+0.015, and the climb pushes the second throttle answer by -2 (0.6 - 0.8) / 4 = +0.1, toward 0.8.
+With lambda 0 the steps are exactly PPO's. The update's mean L_im is ``keep_frames_loss``, and
+the run's budget reads the dataset's F frames once, in update 1 (imitation's rule).
 """
 
 import copy
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
+from neurodrive.core.losses import mse, mse_grad
+from neurodrive.core.nn.backward import backward
 from neurodrive.core.nn.blind import blind_first
+from neurodrive.core.nn.forward import forward
 from neurodrive.core.nn.network import Network
 from neurodrive.core.nn.spec import NetworkSpec
 from neurodrive.core.rng import Rng, child_rng
@@ -80,12 +95,27 @@ def _whole(value: object, name: str) -> None:
 
 
 @dataclass(frozen=True)
+class KeepFrames:
+    """The teacher's frames kept in the actor's loss (limitation L11.1, ADR-140): ``coef`` lambda,
+    the weight of the imitation loss, and ``batch_size`` B, the frames drawn per minibatch step."""
+
+    coef: float
+    batch_size: int = 256
+
+    def __post_init__(self) -> None:
+        if not (math.isfinite(self.coef) and self.coef >= 0.0):
+            raise ValueError(f"keep_frames coef must be >= 0 and finite, got {self.coef}")
+        _whole(self.batch_size, "keep_frames batch_size")
+
+
+@dataclass(frozen=True)
 class PPOSettings(ActorCriticSettings):
     """The actor-critic's settings, plus PPO's.
 
     ``gae_lambda``: lambda. ``clip_epsilon``: epsilon. ``epochs``: K, the passes over one rollout.
     ``minibatches``: M, the parts each pass is cut into (fewer when the rollout has fewer rows).
     ``entropy_coef``: c_H. ``normalize_advantages``: A_hat = (A - mean) / std over the rollout.
+    ``keep_frames``: None, or the teacher's frames kept in the actor's loss (L11.1, ADR-140).
     The actor's default eta is 3e-4: it now takes K x M steps per rollout, not 1. The critic
     keeps 10.6's settings and its ``critic_steps`` full-batch steps per rollout.
     """
@@ -97,6 +127,7 @@ class PPOSettings(ActorCriticSettings):
     minibatches: int = 32
     entropy_coef: float = 0.0
     normalize_advantages: bool = True
+    keep_frames: KeepFrames | None = None
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -110,6 +141,8 @@ class PPOSettings(ActorCriticSettings):
             raise ValueError(f"entropy_coef must be >= 0 and finite, got {self.entropy_coef}")
         if not isinstance(self.normalize_advantages, bool):
             raise ValueError("normalize_advantages must be true or false")
+        if self.keep_frames is not None and not isinstance(self.keep_frames, KeepFrames):
+            raise ValueError("keep_frames must be a KeepFrames or None")
 
 
 CORRIDOR_PPO_SETTINGS = PPOSettings(
@@ -228,6 +261,20 @@ def ppo_gradient(
     )
 
 
+def imitation_term(
+    network: Network, observations: ArrayLike, labels: ArrayLike
+) -> tuple[float, list[Array]]:
+    """L_im = (1 / 2B) sum (mu(o) - y)^2 of ``network`` on B frames, and its gradient as
+    [dW_1, db_1, dW_2, db_2, ...] (to descend), backpropagated as imitation does (ADR-047)."""
+    trace = forward(network, np.asarray(observations, dtype=np.float64))
+    y = np.asarray(labels, dtype=np.float64)
+    grads = backward(network, trace, mse_grad(trace.output, y))
+    out: list[Array] = []
+    for gw, gb in zip(grads.weights, grads.biases, strict=True):
+        out += [gw, gb]
+    return mse(trace.output, y), out
+
+
 class PPOLearner(ActorCriticLearner):
     """PPO as a learner (learner v1, resumable).
 
@@ -236,6 +283,10 @@ class PPOLearner(ActorCriticLearner):
     the unit, ADR-084; the critic that judged unit u in ``extra/critic/unit_<u>.npz``), plus the
     generator "minibatch" that shuffles the rows, so for the same seed the actor, the critic and
     the first rollout are the actor-critic's, bit for bit.
+
+    With ``settings.keep_frames``, ``demos`` = (observations (F, inputs), labels (F, actions)) are
+    the frames kept in the actor's loss, drawn by the generator "demos" (L11.1, ADR-140); without
+    it, ``demos`` must be None.
     """
 
     name = "ppo"
@@ -243,20 +294,48 @@ class PPOLearner(ActorCriticLearner):
     settings: PPOSettings
 
     def __init__(
-        self, settings: PPOSettings, env: RLEnv, rng: Rng, start: Network | None = None
+        self,
+        settings: PPOSettings,
+        env: RLEnv,
+        rng: Rng,
+        start: Network | None = None,
+        demos: tuple[ArrayLike, ArrayLike] | None = None,
     ) -> None:
         super().__init__(settings, env, rng, start)
         self.minibatch_rng = child_rng(rng, "minibatch")
+        self.demos: tuple[Array, Array] | None = None
+        if (settings.keep_frames is None) != (demos is None):
+            raise ValueError("keep_frames needs frames (demos), and frames need keep_frames")
+        if demos is not None:
+            x = np.asarray(demos[0], dtype=np.float64)
+            y = np.asarray(demos[1], dtype=np.float64)
+            spec = settings.spec
+            if x.ndim != 2 or x.shape[1] != spec.n_inputs or len(x) < 1:
+                raise ValueError(f"the kept frames need ({spec.n_inputs},) observations")
+            if y.shape != (len(x), spec.n_outputs):
+                raise ValueError(f"the kept frames need ({spec.n_outputs},) labels, one per frame")
+            self.demos = (x, y)
+            self.demos_rng = child_rng(rng, "demos")
+
+    def _kept(self, network: Network) -> tuple[float, list[Array]]:
+        """L_im on B frames drawn now, and lambda times its gradient (L11.1)."""
+        assert self.demos is not None and self.settings.keep_frames is not None
+        keep = self.settings.keep_frames
+        x, y = self.demos
+        idx = self.demos_rng.integers(0, len(x), size=keep.batch_size)
+        loss, grads = imitation_term(network, x[idx], y[idx])
+        return loss, [keep.coef * g for g in grads]
 
     def _epochs(
         self, policy: GaussianPolicy, rollout: Rollout, adv: Array
-    ) -> tuple[GaussianPolicy, list[float], bool, bool]:
-        """K epochs of minibatch steps: the trained policy, clip fractions, l clipped, failed."""
+    ) -> tuple[GaussianPolicy, list[float], bool, bool, list[float]]:
+        """K epochs of minibatch steps: the trained policy, clip fractions, l clipped, failed,
+        and the kept frames' losses L_im (empty without ``keep_frames``)."""
         st = self.settings
         low, high = self._log_std_range()  # the fixed range, or the shrink's (L10.1a)
         rows = rollout.n_rows
         parts = min(st.minibatches, rows)
-        current, fractions, std_clipped = policy, [], False
+        current, fractions, std_clipped, kept = policy, [], False, []
         for _ in range(st.epochs):
             order = self.minibatch_rng.permutation(rows)
             for idx in np.array_split(order, parts):
@@ -270,7 +349,12 @@ class PPOLearner(ActorCriticLearner):
                     st.entropy_coef,
                 )
                 fractions.append(step.surrogate.clip_fraction)
-                grads = blind_first(step.gradients.as_list(), st.blind_inputs)  # L2.1
+                climb = step.gradients.as_list()
+                if self.demos is not None:  # climb L_clip + c_H H - lambda L_im (L11.1)
+                    loss, pull = self._kept(current.network)
+                    kept.append(loss)
+                    climb = [c - p for c, p in zip(climb, pull, strict=False)] + climb[len(pull) :]
+                grads = blind_first(climb, st.blind_inputs)  # L2.1
                 if not st.learn_std:
                     grads[-1] = np.zeros_like(grads[-1])
                 new = self.optimizer.step(current.parameters(), [-g for g in grads])
@@ -278,9 +362,9 @@ class PPOLearner(ActorCriticLearner):
                 std_clipped |= bool(np.any((new[-1] < low) | (new[-1] > high)))
                 new[-1] = np.clip(new[-1], low, high)
                 if not _finite(new):
-                    return current, fractions, std_clipped, True
+                    return current, fractions, std_clipped, True, kept
                 current = current.with_parameters(new)
-        return current, fractions, std_clipped, False
+        return current, fractions, std_clipped, False, kept
 
     def train_unit(self) -> UnitResult:
         """Collect, estimate GAE advantages with the critic, K epochs of clipped steps, critic."""
@@ -302,7 +386,7 @@ class PPOLearner(ActorCriticLearner):
             st.entropy_coef,
         )
         saved = copy.deepcopy(self.optimizer), copy.deepcopy(self.critic_optimizer)
-        trained, fractions, std_clipped, failed = self._epochs(policy, rollout, used)
+        trained, fractions, std_clipped, failed, kept = self._epochs(policy, rollout, used)
         critic, losses = self._critic_steps(rollout.observations, targets)
         diverged = failed or not _finite(_parameters(critic))
         more: dict[str, float | int | None] = {
@@ -322,6 +406,8 @@ class PPOLearner(ActorCriticLearner):
             "ratio_min": None,
             "ratio_max": None,
         }
+        if self.demos is not None:  # only then, so old metrics lines keep their keys (L11.1)
+            more["keep_frames_loss"] = float(np.mean(kept)) if kept else None
         if diverged:
             self.optimizer, self.critic_optimizer = saved
             new = trained.parameters()
@@ -347,7 +433,7 @@ class PPOLearner(ActorCriticLearner):
                 ratio_min=float(end.ratios.min()),
                 ratio_max=float(end.ratios.max()),
             )
-        return self._unit_result(
+        result = self._unit_result(
             rollout,
             policy,
             improved,
@@ -358,14 +444,21 @@ class PPOLearner(ActorCriticLearner):
             more_metrics=more,
             arrays={"critic": {"theta": judge.flatten()}},
         )
+        if self.demos is not None and self.units == 1:  # the kept frames are read once (L11.1)
+            result = replace(result, demo_frames=len(self.demos[0]))
+        return result
 
     def state(self) -> LearnerState:
-        """The actor-critic's state plus the minibatch generator."""
+        """The actor-critic's state plus the minibatch generator (and the "demos" one, L11.1)."""
         state = super().state()
         state.info["minibatch_rng"] = generator_state(self.minibatch_rng)
+        if self.demos is not None:  # only then, so old state files stay as they were
+            state.info["demos_rng"] = generator_state(self.demos_rng)
         return state
 
     def restore(self, state: LearnerState) -> None:
         """Become exactly the learner that produced ``state``."""
         super().restore(state)
         set_generator_state(self.minibatch_rng, state.info["minibatch_rng"])
+        if self.demos is not None:
+            set_generator_state(self.demos_rng, state.info["demos_rng"])

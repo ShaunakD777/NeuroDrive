@@ -1,0 +1,1015 @@
+"""Study S10b: hybrids, continued (limitations Phase 11). One part per task; part 1 is L11.1.
+
+Run from the repository root:
+
+    uv run python scripts/study_s10b.py --dry-check                     # lambda 0 against S10
+    uv run python scripts/study_s10b.py --pilot --workers 11            # choose lambda (~30 min)
+    uv run python scripts/study_s10b.py --train --workers 11            # the 20 runs (~1.6 h)
+    uv run python scripts/study_s10b.py --validate --drive --workers 11 # their drives, analyse
+    uv run python scripts/study_s10b.py                                 # only analyse
+
+Design and predictions: limitation L11.1's Brief and docs/studies/S10b.md, written before any run.
+
+**Part 1: keeping generality while getting fast.** Two remedies for S10's imitation -> PPO, whose
+fastest checkpoint drove unseen roads worse than the network it was handed:
+
+* ``keep_frames``: each S10 ``imitation_ppo`` run's own stored config (its *twin*) with only
+  ``ppo.keep_frames`` added (ADR-140): the expert's frames imitation learned from stay in PPO's
+  actor loss with weight lambda, chosen by a pilot on seeds 40-42 (rule in S10b.md);
+* ``ten_roads``: S13's ten-road imitation run of seed k handed to PPO on the ten training roads
+  (S13's ten-road PPO config of seed k with seed k + 200, a ``pretrained`` section and the budget
+  10 M minus what imitation read).
+
+Seeds k = 20-29. Experience X = car-steps + demonstration frames over both stages, a distinct frame
+counted once (the kept frames are the ones imitation read). Three picks per run: S10's fastest-lap
+rule (on the ten roads: the training deal with its total time to the finish), the validation rule
+and the last checkpoint within 10 M. Q on the 40 test roads and the 23 circuits, as S11b and S13.
+
+Numbers go to docs/studies/S10b_results.json under the part's key.
+"""
+
+import os
+
+# One thread per process: the runs go side by side, one per core. Set before NumPy is imported.
+for _name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+    os.environ.setdefault(_name, "1")
+
+import argparse  # noqa: E402
+import copy  # noqa: E402
+import importlib.util  # noqa: E402
+import json  # noqa: E402
+import math  # noqa: E402
+from concurrent.futures import ProcessPoolExecutor, as_completed  # noqa: E402
+from contextlib import closing  # noqa: E402
+from dataclasses import replace  # noqa: E402
+from datetime import UTC, datetime  # noqa: E402
+from functools import cache  # noqa: E402
+from pathlib import Path  # noqa: E402
+from types import ModuleType  # noqa: E402
+from typing import Any  # noqa: E402
+
+import numpy as np  # noqa: E402
+
+from neurodrive.experiment import validate as val  # noqa: E402
+from neurodrive.experiment.compare import RunSeries, run_series, select_checkpoint  # noqa: E402
+from neurodrive.experiment.config import parse_config, resolved  # noqa: E402
+from neurodrive.experiment.db import DB_NAME, connect, run_folders, runs_of_study  # noqa: E402
+from neurodrive.experiment.exam import exam_track  # noqa: E402
+from neurodrive.experiment.reproduce import first_difference  # noqa: E402
+from neurodrive.experiment.runner import (  # noqa: E402
+    learner_from_config,
+    pin_pretrained,
+    resume,
+)
+from neurodrive.experiment.store import RunStore  # noqa: E402
+from neurodrive.experiment.teachers import checkpoint_sha256, network_teacher  # noqa: E402
+from neurodrive.learn.supervised.demos import DEFAULT_DATASETS_DIR, DemoDataset  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+RESULTS_FILE = ROOT / "docs" / "studies" / "S10b_results.json"
+S10_RESULTS = ROOT / "docs" / "studies" / "S10_results.json"
+S11B_RESULTS = ROOT / "docs" / "studies" / "S11b_results.json"
+S13_RESULTS = ROOT / "docs" / "studies" / "S13_results.json"
+CACHE = ".s10b_drives"  # under the runs folder
+KINDS = ("test", "circuits")
+
+STUDY = "S10b"
+PARTS = ("part1",)
+SEEDS = tuple(range(20, 30))  # S10's
+PILOT_SEEDS = (40, 41, 42)
+PILOT_LAMBDAS = (0.0, 0.1, 1.0, 10.0)
+PILOT_STEPS = 3_000_000
+PILOT_EPOCHS = 30  # imitation's first lap comes within them (checked)
+LAP_MARGIN_S = 0.5  # the pilot's eligibility, and F2
+BATCH = 256  # kept frames per minibatch step: imitation's batch size
+BUDGET = 10_000_000  # X, both stages, as S10
+SECOND_OFFSET = 200  # a second stage's seed is k + 200, as S10's imitation_ppo
+NO_LAP_S = 92.0  # S10's L when no drive finished
+NEVER_LOG = math.log10(10 * BUDGET)  # log10 X of a run that never laps: 8.0
+ARMS = ("keep_frames", "ten_roads")
+PICKS = ("fast", "valid", "last")
+# What a new config may change from its twin's (dotted keys); anything else is refused.
+ALLOWED = {
+    "keep_frames": frozenset({"tag", "ppo.keep_frames"}),
+    "ten_roads": frozenset({"tag", "seed", "pretrained", "budget.env_steps"}),
+}
+
+
+@cache
+def script(name: str) -> ModuleType:
+    """Another study script of this folder, loaded by path, once (scripts/ is not a package)."""
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name(f"{name}.py"))
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def s7() -> ModuleType:
+    return script("study_s7")
+
+
+def s10() -> ModuleType:
+    return script("study_s10")
+
+
+def s11() -> ModuleType:
+    return script("study_s11")
+
+
+def s11b() -> ModuleType:
+    return script("study_s11b")
+
+
+def s13() -> ModuleType:
+    return script("study_s13")
+
+
+# ── names and configs ───────────────────────────────────────────────────────────────────────
+
+
+def tag_of(arm: str, seed: int) -> str:
+    return f"s10b-{arm}-s{seed}"
+
+
+def lam_label(coef: float) -> str:
+    """lambda in a tag: 0.1 -> 0p1, 1.0 -> 1, 10.0 -> 10."""
+    return f"{coef:g}".replace(".", "p")
+
+
+def pilot_arm(coef: float) -> str:
+    return f"pilot_l{lam_label(coef)}"
+
+
+def study_runs(runs_dir: Path) -> dict[str, list[tuple[str, Path]]]:
+    """Every S10b run folder in ``runs_dir`` by tag: [(status, path), ...]."""
+    out: dict[str, list[tuple[str, Path]]] = {}
+    for path in run_folders(runs_dir):
+        meta = RunStore.open(path).read_meta()
+        if meta.get("study") == STUDY:
+            out.setdefault(meta["tag"], []).append((meta["status"], path))
+    return out
+
+
+def done(found: dict[str, list[tuple[str, Path]]], tag: str) -> Path | None:
+    """The completed run of ``tag``; SystemExit when there are several."""
+    runs = [p for s, p in found.get(tag, []) if s == "completed"]
+    if len(runs) > 1:
+        raise SystemExit(f"{tag}: {len(runs)} completed runs; keep one")
+    return runs[0] if runs else None
+
+
+def keep_frames_section(coef: float) -> dict[str, Any]:
+    return {"dataset": s10().DATASET, "sha256": None, "coef": coef, "batch_size": BATCH}
+
+
+def keep_frames_config(twin: dict[str, Any], seed: int, coef: float) -> dict[str, Any]:
+    """The twin's stored config with only the kept frames added (and the tag)."""
+    data = copy.deepcopy(twin)
+    data["tag"] = tag_of("keep_frames", seed)
+    data["ppo"]["keep_frames"] = keep_frames_section(coef)
+    return data
+
+
+def ten_roads_config(ppo: dict[str, Any], seed: int, first: str, spent: int) -> dict[str, Any]:
+    """S13's ten-road PPO config of seed k with seed k + 200, the tag, the pretrained imitation
+    run (its checkpoint chosen by the training-deal rule) and the budget it left."""
+    data = copy.deepcopy(ppo)
+    if data.get("seed") != seed or data.get("method") != "ppo":
+        raise ValueError(f"S13's ppo run of seed {seed} has config seed {data.get('seed')}")
+    data["seed"] = seed + SECOND_OFFSET
+    data["tag"] = tag_of("ten_roads", seed)
+    data["pretrained"] = {"run": first, "unit": None, "sha256": None}
+    data["budget"]["env_steps"] = BUDGET - spent
+    return data
+
+
+def check_config(arm: str, twin: dict[str, Any], mine: dict[str, Any]) -> None:
+    """Refuse a config that changes more than its arm may (S13's comparison of dotted keys)."""
+    extra = s13().changed_keys(twin, mine) - ALLOWED[arm]
+    if extra:
+        raise ValueError(f"the {arm} config changes more than it may: {sorted(extra)}")
+
+
+def pilot_imitation_config(seed: int) -> dict[str, Any]:
+    """S10's imitation config with seed k and 30 epochs."""
+    data = resolved(s10().study_config("imitation", seed))
+    data["tag"] = tag_of("pilot_imitation", seed)
+    data["training"]["epochs"] = PILOT_EPOCHS
+    return data
+
+
+def pilot_ppo_config(seed: int, first: str, spent: int, coef: float) -> dict[str, Any]:
+    """S10's imitation_ppo config of seed k from the pilot's imitation run, 3 M car-steps, with
+    the kept frames at ``coef``."""
+    data = resolved(s10().study_config("imitation_ppo", seed, first, spent))
+    data["tag"] = tag_of(pilot_arm(coef), seed)
+    data["budget"]["env_steps"] = PILOT_STEPS
+    data["ppo"]["keep_frames"] = keep_frames_section(coef)
+    return data
+
+
+def spent_of(first: Path) -> int:
+    """X a first stage had used when it handed its network over (S10's ``cost_of``)."""
+    return s10().cost_of(network_teacher(first).source)
+
+
+# ── training ────────────────────────────────────────────────────────────────────────────────
+
+
+def _train_job(job: tuple[str, str, str, dict[str, Any]]) -> str:
+    """Train one config, or finish its killed run exactly where it stopped (``nd resume``)."""
+    tag, sweep_id, folder, data = job
+    runs_dir = Path(folder)
+    unfinished = [p for s, p in study_runs(runs_dir).get(tag, []) if s != "completed"]
+    if unfinished:
+        store = RunStore.open(unfinished[0])
+        learner = learner_from_config(store.read_config(), runs_dir=runs_dir, run=store.path)
+        resume(learner, store)
+    else:
+        store = s13().train_from(data, runs_dir, {"sweep": sweep_id, "study": STUDY})
+    metrics = store.read_metrics()
+    last = metrics[-1]
+    return (
+        f"{tag}: {store.path.name}, {len(metrics)} units, E {last['env_steps_total']:,}, "
+        f"{last['wall_clock_s'] / 60:.1f} min training"
+    )
+
+
+def run_jobs(jobs: list[tuple[str, str, str, dict[str, Any]]], workers: int) -> None:
+    """Train ``jobs`` side by side; each depends only on its config, so the order changes no
+    number. A failed run is printed and the others go on."""
+    print(f"{datetime.now():%H:%M:%S} {len(jobs)} runs, {workers} workers", flush=True)
+    if not jobs:
+        return
+    failed = 0
+    with ProcessPoolExecutor(workers) as pool:
+        futures = {pool.submit(_train_job, job): job[0] for job in jobs}
+        for future in as_completed(futures):
+            if (error := future.exception()) is not None:
+                failed += 1
+                print(f"FAILED {futures[future]}: {error!r}", flush=True)
+            else:
+                print(f"{datetime.now():%H:%M:%S} {future.result()}", flush=True)
+    if failed:
+        raise SystemExit(f"{failed} runs failed; run the same command again to finish them")
+
+
+def twins(runs_dir: Path) -> tuple[dict[int, Path], dict[int, Path]]:
+    """S10's imitation_ppo runs (the twins) and imitation runs (their first stages), by seed."""
+    arms = s10().find_runs(runs_dir)["arms"]
+    return arms["imitation_ppo"], arms["imitation"]
+
+
+def stamp() -> str:
+    return f"{datetime.now(UTC):%Y%m%d-%H%M%S}"
+
+
+# ── the pilot ───────────────────────────────────────────────────────────────────────────────
+
+
+def check_handover(path: Path) -> int:
+    """The unit a pilot imitation run hands over; it must finish all 10 training starts with full
+    progress (T = G = 1), so 30 epochs choose what 300 would."""
+    source = network_teacher(path).source
+    point = next(p for p in s10().read_points(RunStore.open(path)) if p["unit"] == source["unit"])
+    if point["T"] < 1.0 or point["G"] < 1.0:
+        raise SystemExit(f"{path.name}: no first lap within {PILOT_EPOCHS} epochs")
+    return int(source["unit"])
+
+
+def pilot(runs_dir: Path, workers: int) -> None:
+    """Train the pilot's imitation runs, then its 12 PPO runs, then validate their fast picks."""
+    when = stamp()
+    found = study_runs(runs_dir)
+    jobs = [
+        (
+            tag_of("pilot_imitation", k),
+            f"{when}-s10b-pilot",
+            str(runs_dir),
+            pilot_imitation_config(k),
+        )
+        for k in PILOT_SEEDS
+        if done(found, tag_of("pilot_imitation", k)) is None
+    ]
+    run_jobs(jobs, workers)
+    found = study_runs(runs_dir)
+    jobs = []
+    for k in PILOT_SEEDS:
+        first = done(found, tag_of("pilot_imitation", k))
+        assert first is not None
+        check_handover(first)
+        for coef in PILOT_LAMBDAS:
+            if done(found, tag_of(pilot_arm(coef), k)) is None:
+                data = pilot_ppo_config(k, first.name, spent_of(first), coef)
+                jobs.append((data["tag"], f"{when}-s10b-pilot", str(runs_dir), data))
+    run_jobs(jobs, workers)
+    found = study_runs(runs_dir)
+    picks = []
+    for k in PILOT_SEEDS:
+        for coef in PILOT_LAMBDAS:
+            path = done(found, tag_of(pilot_arm(coef), k))
+            assert path is not None
+            first = RunStore.open(path).read_meta()["pretrained"]["run"]
+            points = read_points(RunStore.open(path), spent_of(runs_dir / first))
+            picks.append((str(path), s10().pick(points, "lap")["unit"]))
+    s11b()._run(picks, s11b()._validate_job, workers, "pilot fast picks on 8 validation roads")
+    print(json.dumps(pilot_result(runs_dir), indent=1))
+
+
+def pilot_result(runs_dir: Path) -> dict[str, Any]:
+    """Each pilot run's fast pick (lap L, validation V), each lambda's medians and the rule's
+    choice (S10b.md: eligible if its median L is at most 0.5 s above lambda 0's; the highest
+    median V; ties to the smaller lambda; none eligible: 0.1)."""
+    found = study_runs(runs_dir)
+    roads = val.validation_roads()
+    rows: dict[str, Any] = {}
+    for coef in PILOT_LAMBDAS:
+        per = []
+        for k in PILOT_SEEDS:
+            path = done(found, tag_of(pilot_arm(coef), k))
+            if path is None:
+                raise SystemExit(f"the pilot is not complete: {tag_of(pilot_arm(coef), k)}")
+            store = RunStore.open(path)
+            first = runs_dir / store.read_meta()["pretrained"]["run"]
+            fast = s10()._lap(s10().pick(read_points(store, spent_of(first)), "lap"))
+            record = store.load_selection("validation", fast["unit"])
+            if not val.is_current(record, roads):
+                raise SystemExit(f"{path.name} unit {fast['unit']} lacks validation; --pilot again")
+            v = float(record["summary"]["score"])  # type: ignore[index]
+            per.append(
+                {"seed": k, "run_id": path.name, "unit": fast["unit"], "L": fast["L"], "V": v}
+            )
+        rows[lam_label(coef)] = {
+            "coef": coef,
+            "runs": per,
+            "median_L": float(np.median([r["L"] for r in per])),
+            "median_V": float(np.median([r["V"] for r in per])),
+        }
+    bar = rows[lam_label(0.0)]["median_L"] + LAP_MARGIN_S
+    eligible = [c for c in PILOT_LAMBDAS[1:] if rows[lam_label(c)]["median_L"] <= bar]
+    # max() keeps the first of equal keys and the lambdas rise: a tie goes to the smaller one
+    chosen = max(eligible, key=lambda c: rows[lam_label(c)]["median_V"]) if eligible else 0.1
+    return {"lambdas": rows, "lap_bar_s": bar, "eligible": eligible, "chosen": chosen}
+
+
+# ── the main runs ───────────────────────────────────────────────────────────────────────────
+
+
+def main_configs(runs_dir: Path, coef: float) -> list[tuple[str, dict[str, Any]]]:
+    """(arm, config) of every new run, checked against its twin; ``keep_frames`` first."""
+    imitation_ppo, _ = twins(runs_dir)
+    multi = s13().find_runs(runs_dir)
+    out = []
+    for k in SEEDS:
+        twin = RunStore.open(imitation_ppo[k]).read_config()
+        data = keep_frames_config(twin, k, coef)
+        check_config("keep_frames", twin, data)
+        out.append(("keep_frames", data))
+    for k in SEEDS:
+        ppo = RunStore.open(multi["ppo"][k]).read_config()
+        first = multi["imitation"][k]
+        data = ten_roads_config(ppo, k, first.name, spent_of(first))
+        check_config("ten_roads", ppo, data)
+        out.append(("ten_roads", data))
+    return out
+
+
+def train(runs_dir: Path, workers: int) -> None:
+    """Make the missing runs (and finish killed ones) at the pilot's lambda."""
+    coef = pilot_result(runs_dir)["chosen"]
+    found, when = study_runs(runs_dir), stamp()
+    jobs = [
+        (data["tag"], f"{when}-s10b-{arm}", str(runs_dir), data)
+        for arm, data in main_configs(runs_dir, coef)
+        if done(found, data["tag"]) is None
+    ]
+    print(f"{datetime.now():%H:%M:%S} lambda {coef}", flush=True)
+    run_jobs(jobs, workers)
+
+
+def find_main(runs_dir: Path) -> dict[str, dict[int, Path]]:
+    """The 20 new runs {arm: {seed: path}}; SystemExit when one is missing or unfinished."""
+    found = study_runs(runs_dir)
+    out: dict[str, dict[int, Path]] = {arm: {} for arm in ARMS}
+    for arm in ARMS:
+        for k in SEEDS:
+            path = done(found, tag_of(arm, k))
+            if path is None:
+                raise SystemExit(f"missing or unfinished: {tag_of(arm, k)}; run --train")
+            out[arm][k] = path
+    return out
+
+
+# ── the dry check ───────────────────────────────────────────────────────────────────────────
+
+
+def dry_check(runs_dir: Path, updates: int = 3) -> dict[str, Any]:
+    """Before any run: ``keep_frames`` with lambda 0 for seed 20 against its twin, ``updates``
+    updates, every key the twin's metrics lines have; its checkpoint 0 is the twin's; the
+    ``ten_roads`` config of seed 20 pins S13's stored training-deal pick."""
+    k = SEEDS[0]
+    imitation_ppo, _ = twins(runs_dir)
+    store = RunStore.open(imitation_ppo[k])
+    twin = store.read_config()
+    data = keep_frames_config(twin, k, 0.0)
+    check_config("keep_frames", twin, data)
+    learner = learner_from_config(resolved(parse_config(data)), runs_dir=runs_dir)
+    same_start = learner.current_networks()[0].equals(store.load_checkpoint(0))
+    if not same_start:
+        raise SystemExit("keep_frames does not start from its twin's network")
+    for line in store.read_metrics()[:updates]:
+        got = learner.train_unit().metrics
+        got.pop("keep_frames_loss")
+        shared = {key: line[key] for key in got if key in line}
+        found = first_difference(shared, got)
+        if found is not None or set(got) - set(line):
+            raise SystemExit(f"update {line['unit']} differs from the twin: {found}")
+        print(f"update {line['unit']}: equal to the twin ({len(shared)} numbers)", flush=True)
+    multi = s13().find_runs(runs_dir)
+    ppo = RunStore.open(multi["ppo"][k]).read_config()
+    first = multi["imitation"][k]
+    ten = ten_roads_config(ppo, k, first.name, spent_of(first))
+    check_config("ten_roads", ppo, ten)
+    pinned, _ = pin_pretrained(parse_config(ten), runs_dir)
+    stored = s13_stored("imitation", k)["train"]["unit"]
+    assert pinned.pretrained is not None
+    if pinned.pretrained.unit != stored:
+        raise SystemExit(f"ten_roads pins unit {pinned.pretrained.unit}, S13's pick is {stored}")
+    out = {"updates_equal": updates, "same_start": True, "ten_roads_unit": stored}
+    print(f"dry check passed: {out}", flush=True)
+    return out
+
+
+# ── reading a run ───────────────────────────────────────────────────────────────────────────
+
+
+def shared_frames(store: RunStore) -> int:
+    """The frames in a run's own budget that its first stage had already read (counted once in
+    X): a ``keep_frames`` dataset that is the first stage's own; 0 otherwise."""
+    keep = (store.read_config().get("ppo") or {}).get("keep_frames")
+    source = store.read_meta().get("pretrained")
+    if keep is None or source is None:
+        return 0
+    first = RunStore.open(store.path.parent / source["run"]).read_config()
+    if (first.get("data") or {}).get("dataset") != keep["dataset"]:
+        return 0
+    return DemoDataset.load(DEFAULT_DATASETS_DIR / keep["dataset"]).n_frames
+
+
+def roads_time(store: RunStore, unit: int) -> float:
+    """The total time of the 10 training-deal drives to their finish; a drive that does not
+    finish counts its road's time limit. Example: 61.2 s and 58.0 s finished, 8 drives that
+    did not on 121 s roads: 61.2 + 58.0 + 8 x 121 = 1087.2 s."""
+    record = store.load_selection("training_roads", unit)
+    assert record is not None
+    return float(
+        sum(
+            e["time_s"] if e["completed"] else part["time_limit_s"]
+            for part in record["tracks"]
+            for e in part["episodes"]
+        )
+    )
+
+
+def read_points(store: RunStore, spent: int, roads: bool = False) -> list[dict[str, Any]]:
+    """S10's checkpoints of a run (``study_s10.read_points``) with X counting a distinct frame
+    once over both stages; ``roads``: also T, G and the total time on its training roads."""
+    shared = shared_frames(store)
+    series = run_series(store)
+    if series is None:
+        raise SystemExit(f"{store.path.name} has no exam card")
+    points: list[dict[str, Any]] = []
+    read = 0
+    for c in series.checkpoints:
+        x = spent + c.budget["env_steps"] + max(0, c.budget["demo_frames"] - shared)
+        if x > BUDGET:
+            break
+        read += c.training_steps
+        point = {
+            "unit": c.unit,
+            "X": x,
+            "T": c.exam["training_completion"],
+            "G": c.exam["training_progress"],
+            "L": store.load_exam(c.unit).training["median_best_lap_s"],
+            "P": c.exam["heldout_progress"],
+            "C": c.exam["heldout_completion"],
+            "S": read,
+            "wall_s": c.budget["wall_clock"],
+        }
+        if roads:
+            if c.roads_training is None:
+                raise SystemExit(f"{store.path.name} unit {c.unit} lacks its road drives")
+            t, g = c.roads_training
+            point |= {"T_roads": t, "G_roads": g, "time_roads": roads_time(store, c.unit)}
+        points.append(point)
+    return points
+
+
+def fast_pick(points: list[dict[str, Any]], roads: bool) -> dict[str, Any]:
+    """S10's fastest-lap rule; on the ten roads T, G and the total time of the training deal."""
+    if not roads:
+        return s10().pick(points, "lap")
+    return max(points, key=lambda p: (p["T_roads"], p["G_roads"], -p["time_roads"]))
+
+
+def within(store: RunStore, points: list[dict[str, Any]]) -> RunSeries:
+    """The run's series cut to the checkpoints read (those within 10 M)."""
+    series = run_series(store)
+    assert series is not None
+    kept = series.checkpoints[: len(points)]
+    if [c.unit for c in kept] != [p["unit"] for p in points]:
+        raise SystemExit(f"{store.path.name}: the exam cards and the points differ")
+    return replace(series, checkpoints=kept)
+
+
+def read_run(path: Path, roads: bool = False) -> dict[str, Any]:
+    """One second-stage run: its three picks with their exam numbers and V, what it was handed,
+    its first ten-road lap (``roads``) and its training time."""
+    store = RunStore.open(path)
+    source = store.read_meta()["pretrained"]
+    first = path.parent / source["run"]
+    spent = spent_of(first)
+    points = read_points(store, spent, roads)
+    try:
+        valid = select_checkpoint(within(store, points), "validation")
+    except ValueError:
+        raise SystemExit(f"{path.name} lacks validation drives; run --validate first") from None
+    v_of = {c.unit: c.validation for c in within(store, points).checkpoints}
+    by_unit = {p["unit"]: p for p in points}
+    chosen = {
+        "fast": fast_pick(points, roads)["unit"],
+        "valid": valid.unit,
+        "last": points[-1]["unit"],
+    }
+    picks = {name: {**s10()._lap(by_unit[u]), "V": v_of[u]} for name, u in chosen.items()}
+    x_lap = next((p["X"] for p in points if p["T_roads"] >= 1.0), math.inf) if roads else math.inf
+    return {
+        "run_id": path.name,
+        "own_seed": store.read_config()["seed"],
+        "handed": {"run_id": source["run"], "unit": int(source["unit"])},
+        "spent_before": spent,
+        "checkpoints": len(points),
+        "picks": picks,
+        "x_lap": x_lap,
+        "training_min": points[-1]["wall_s"] / 60,
+    }
+
+
+# ── validation and test drives ──────────────────────────────────────────────────────────────
+
+
+def validate(runs_dir: Path, workers: int) -> None:
+    """Every checkpoint within 10 M of the 20 new runs on the 8 validation roads, and the
+    ten-road runs' also on their 10 training roads, skipping what is done."""
+    roads = val.validation_roads()
+    one, ten = [], []
+    for arm, by in find_main(runs_dir).items():
+        for path in by.values():
+            store = RunStore.open(path)
+            spent = spent_of(path.parent / store.read_meta()["pretrained"]["run"])
+            for p in read_points(store, spent):
+                current = val.is_current(store.load_selection("validation", p["unit"]), roads)
+                if arm == "keep_frames" and not current:
+                    one.append((str(path), p["unit"]))
+                elif arm == "ten_roads":
+                    mine = val.run_training_roads(store.read_config(), store.read_meta())
+                    assert mine is not None
+                    deal = store.load_selection("training_roads", p["unit"])
+                    if not (current and val.is_current(deal, mine)):
+                        ten.append((str(path), p["unit"]))
+    s11b()._run(one, s11b()._validate_job, workers, "checkpoints on 8 validation roads")
+    s11b()._run(ten, s13()._validate_job, workers, "checkpoints on validation and training roads")
+
+
+def drive_file(runs_dir: Path, kind: str, run_id: str, unit: int) -> Path:
+    return runs_dir / CACHE / kind / f"{run_id}-u{unit}.json"
+
+
+def _drive_job(job: tuple[str, str, str, int]) -> str:
+    """Drive one network on every road of one kind and save what S11 keeps of each drive."""
+    folder, kind, run_id, unit = job
+    store = RunStore.open(Path(folder) / run_id)
+    policy_for = val.policy_of(store, unit)
+    roads = s11b().road_set(kind)
+    drives = {}
+    for track in roads.tracks:
+        part, _ = exam_track(track, policy_for, s11b().spec_on(kind, track))
+        drives[track.name] = [{k: e[k] for k in s11().KEPT} for e in part.episodes]
+    path = drive_file(Path(folder), kind, run_id, unit)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps({"roads": roads.sha256, "drives": drives}, sort_keys=True)
+    path.write_text(text + "\n", encoding="utf-8")
+    return path.name
+
+
+def own_drives(runs_dir: Path, kind: str, run_id: str, unit: int) -> dict[str, Any] | None:
+    path = drive_file(runs_dir, kind, run_id, unit)
+    if not path.is_file():
+        return None
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return data["drives"] if data["roads"] == s11b().road_set(kind).sha256 else None
+
+
+def stored_drives(runs_dir: Path, kind: str, run_id: str, unit: int) -> dict[str, Any] | None:
+    """A network's drives of one kind: S11b's or S13's (only read), else this study's own."""
+    for load in (s11b().load_drives, s13().load_drives, own_drives):
+        found = load(runs_dir, kind, run_id, unit)
+        if found is not None:
+            return found
+    return None
+
+
+def networks(runs_dir: Path) -> list[tuple[str, int]]:
+    """(run, unit) of every network part 1 scores: each new run's and each twin's three picks,
+    each handed-over network, and S13's ten-road PPO at its validation pick."""
+    imitation_ppo, _ = twins(runs_dir)
+    multi = s13().find_runs(runs_dir)
+    out: list[tuple[str, int]] = []
+    for arm, by in find_main(runs_dir).items():
+        for k, path in by.items():
+            r = read_run(path, roads=arm == "ten_roads")
+            out += [(path.name, r["picks"][p]["unit"]) for p in PICKS]
+            out.append((r["handed"]["run_id"], r["handed"]["unit"]))
+            if arm == "keep_frames":
+                t = read_run(imitation_ppo[k])
+                out += [(imitation_ppo[k].name, t["picks"][p]["unit"]) for p in PICKS]
+            else:
+                out.append((multi["ppo"][k].name, s13_stored("ppo", k)["valid"]["unit"]))
+    return list(dict.fromkeys(out))
+
+
+def drive(runs_dir: Path, workers: int, again: bool) -> None:
+    """Make the missing drives (``again``: all of this study's own), the circuits first."""
+    jobs = [
+        (str(runs_dir), kind, run_id, unit)
+        for kind in sorted(KINDS, key=lambda k: k != "circuits")
+        for run_id, unit in networks(runs_dir)
+        if (again and own_drives(runs_dir, kind, run_id, unit) is not None)
+        or stored_drives(runs_dir, kind, run_id, unit) is None
+    ]
+    s11b()._run(jobs, _drive_job, workers, "networks to drive (test roads, circuits)")
+
+
+# ── the scores ──────────────────────────────────────────────────────────────────────────────
+
+
+def score(runs_dir: Path, run_id: str, unit: int) -> tuple[dict[str, float], np.ndarray]:
+    """Q (all, gentle, tight), M and C of one network, and its test table (20, 2)."""
+    found = {k: stored_drives(runs_dir, k, run_id, unit) for k in KINDS}
+    for kind, drives in found.items():
+        if drives is None:
+            raise SystemExit(f"no {kind} drives for {run_id} unit {unit}; run --drive first")
+    return s13().test_scores(found["test"], found["circuits"])
+
+
+@cache
+def _stored(path: Path) -> dict[str, Any]:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def s13_stored(arm: str, seed: int) -> dict[str, Any]:
+    """S13's stored row of a ten-road run (its ``multi`` side)."""
+    rows = _stored(S13_RESULTS)["per_run"]
+    return next(r["multi"] for r in rows if r["arm"] == arm and r["seed"] == seed)
+
+
+def s11b_stored(arm: str, seed: int) -> dict[str, Any]:
+    rows = _stored(S11B_RESULTS)["per_run"]
+    return next(r for r in rows if r["arm"] == arm and r["seed"] == seed)
+
+
+def s10_points(arm: str, seed: int) -> list[dict[str, Any]]:
+    rows = _stored(S10_RESULTS)["per_seed"][arm]
+    return next(r["points"] for r in rows if r["seed"] == seed)
+
+
+def scored_run(runs_dir: Path, r: dict[str, Any]) -> tuple[dict[str, Any], dict[str, np.ndarray]]:
+    """A run's row with every pick's scores and its handed-over network's, and their tables."""
+    tables: dict[str, np.ndarray] = {}
+    for name in PICKS:
+        s, tables[name] = score(runs_dir, r["run_id"], r["picks"][name]["unit"])
+        r["picks"][name] |= s
+    s, tables["handed"] = score(runs_dir, r["handed"]["run_id"], r["handed"]["unit"])
+    r["handed"] |= s
+    for name in PICKS:
+        r["picks"][name]["dQ"] = r["picks"][name]["Q_test"] - r["handed"]["Q_test"]
+    return r, tables
+
+
+def contrast_q(a: np.ndarray, b: np.ndarray) -> dict[str, Any]:
+    """Paired Q difference a - b per band (S11's two intervals; ``sign`` +1, -1 or 0)."""
+    q = s11().quality
+    return {band: s11().contrast(q(a) - q(b), w) for band, w in s11().BANDS.items()}
+
+
+def paired_of(a: list[dict[str, Any]], b: list[dict[str, Any]], key: str) -> dict[str, Any]:
+    return s7().paired([x[key] for x in a], [y[key] for y in b], s11().BOOTSTRAP_SEED)
+
+
+def log_x(x: float) -> float:
+    return NEVER_LOG if math.isinf(x) else math.log10(x)
+
+
+def finite(x: float) -> float | None:
+    return None if math.isinf(x) else x
+
+
+def guards(
+    runs_dir: Path, rows: dict[str, list[dict[str, Any]]], twins_rows: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """Before any number is trusted (S10b.md's built-in checks, except the dry check, which is
+    its own command and recorded with the results)."""
+    imitation_ppo, _ = twins(runs_dir)
+    multi = s13().find_runs(runs_dir)
+    for k, kf, tw in zip(SEEDS, rows["keep_frames"], twins_rows, strict=True):
+        path, twin_path = runs_dir / kf["run_id"], imitation_ppo[k]
+        twin_cfg = RunStore.open(twin_path).read_config()
+        check_config("keep_frames", twin_cfg, RunStore.open(path).read_config())
+        if checkpoint_sha256(path, 0) != checkpoint_sha256(twin_path, 0):
+            raise SystemExit(f"keep_frames seed {k} does not start from its twin's network")
+        stored = s11b_stored("imitation_ppo", k)
+        if read_points(RunStore.open(twin_path), tw["spent_before"]) != s10_points(
+            "imitation_ppo", k
+        ):
+            raise SystemExit(f"seed {k}: the twin's checkpoints differ from S10's")
+        if (tw["picks"]["fast"]["unit"], tw["picks"]["valid"]["unit"]) != (
+            stored["train"]["unit"],
+            stored["valid"]["unit"],
+        ):
+            raise SystemExit(f"seed {k}: the twin's picks differ from S11b's")
+        if (tw["picks"]["fast"]["Q_test"], tw["picks"]["valid"]["Q_test"]) != (
+            stored["train"]["Q_test"],
+            stored["valid"]["Q_test"],
+        ):
+            raise SystemExit(f"seed {k}: the twin's test scores differ from S11b's")
+    for k, tr in zip(SEEDS, rows["ten_roads"], strict=True):
+        ppo_cfg = RunStore.open(multi["ppo"][k]).read_config()
+        check_config("ten_roads", ppo_cfg, RunStore.open(runs_dir / tr["run_id"]).read_config())
+        if tr["handed"] != {
+            **tr["handed"],
+            "run_id": multi["imitation"][k].name,
+            "unit": s13_stored("imitation", k)["train"]["unit"],
+        }:
+            raise SystemExit(f"ten_roads seed {k} did not start from S13's training-deal pick")
+    n = len(SEEDS)
+    return {
+        "keep_frames_configs_only_the_frames": n,
+        "keep_frames_start_equal": n,
+        "twins_equal_s10_and_s11b": n,
+        "ten_roads_configs_only_allowed": n,
+        "ten_roads_start_is_s13s_pick": n,
+    }
+
+
+def judge(stats: dict[str, Any]) -> dict[str, Any]:
+    """F1-F4 by the rules of S10b.md."""
+    f1 = stats["keep_frames"]["vs_twin"]["fast"]["Q"]["all"]
+    f2 = stats["keep_frames"]["vs_twin"]["fast"]["L"]
+    f3 = stats["ten_roads"]["dQ"]["fast"]["all"]
+    f4 = stats["ten_roads"]["log10_x_lap_vs_s13_ppo"]
+    return {
+        "F1": {"holds": f1["sign"] > 0, **f1},
+        "F2": {"holds": f2["ci"][1] < LAP_MARGIN_S, **f2},
+        "F3": {"holds": f3["sign"] >= 0, **f3},
+        "F4": {"holds": f4["ci"][1] < 0.0, **f4},
+    }
+
+
+def arm_stats(rows: list[dict[str, Any]], tables: list[dict[str, np.ndarray]]) -> dict[str, Any]:
+    """One arm: ΔQ per pick and band against the handed-over network, ΔC, the picks' medians."""
+    band = s11().band
+    stack = {k: np.stack([t[k] for t in tables]) for k in (*PICKS, "handed")}
+    return {
+        "dQ": {p: contrast_q(stack[p], stack["handed"]) for p in PICKS},
+        "dC": {
+            p: s7().paired(
+                [r["picks"][p]["Q_circuits"] for r in rows],
+                [r["handed"]["Q_circuits"] for r in rows],
+                s11().BOOTSTRAP_SEED,
+            )
+            for p in PICKS
+        },
+        "picks": {
+            p: {
+                key: band([r["picks"][p][key] for r in rows])
+                for key in ("unit", "X", "T", "L", "P", "V", "Q_test", "Q_circuits", "dQ")
+            }
+            for p in PICKS
+        },
+        "handed": {key: band([r["handed"][key] for r in rows]) for key in ("Q_test", "Q_circuits")},
+        "training_min": band([r["training_min"] for r in rows]),
+    }
+
+
+def pick_failure(rows: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
+    """The new run whose fast pick has the lowest ΔQ (ties: the lowest seed, keep_frames first)."""
+    order = {a: i for i, a in enumerate(ARMS)}
+    candidates = [(arm, k, r) for arm in ARMS for k, r in zip(SEEDS, rows[arm], strict=True)]
+    arm, k, r = min(candidates, key=lambda c: (c[2]["picks"]["fast"]["dQ"], c[1], order[c[0]]))
+    return {"arm": arm, "seed": k, "run": r}
+
+
+def failure(runs_dir: Path, rows: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
+    """S10b.md's failure: the road and start where the fast pick lost most against its
+    handed-over network, both replayed."""
+    f = pick_failure(rows)
+    r = f["run"]
+    unit, handed = r["picks"]["fast"]["unit"], r["handed"]
+    mine = stored_drives(runs_dir, "test", r["run_id"], unit)
+    theirs = stored_drives(runs_dir, "test", handed["run_id"], handed["unit"])
+    assert mine is not None and theirs is not None
+    roads = s11b().test_roads()
+    lost = [s11()._mean_progress(theirs[n]) - s11()._mean_progress(mine[n]) for n in roads.names]
+    road = int(np.argmax(lost))  # argmax keeps the first of equals
+    name = roads.names[road]
+    per_start = [
+        a["progress_frac"] - b["progress_frac"]
+        for a, b in zip(theirs[name], mine[name], strict=True)
+    ]
+    start = int(np.argmax(per_start))
+    track = roads.tracks[road]
+    return {
+        "arm": f["arm"],
+        "seed": f["seed"],
+        "run_id": r["run_id"],
+        "unit": unit,
+        "dQ": r["picks"]["fast"]["dQ"],
+        "road": name,
+        "road_lost": lost[road],
+        "start_index": start,
+        "start_lost": per_start[start],
+        "fast_replay": s11b().replay(runs_dir / r["run_id"], unit, track, start),
+        "handed_replay": s11b().replay(runs_dir / handed["run_id"], handed["unit"], track, start),
+    }
+
+
+def database_check(runs_dir: Path) -> dict[str, Any]:
+    """Does the SQLite mirror list exactly the S10b run folders?"""
+    ids = sorted(p.name for runs in study_runs(runs_dir).values() for _, p in runs)
+    with closing(connect(runs_dir / DB_NAME)) as db:
+        listed = sorted(runs_of_study(db, STUDY))
+    return {"listed": len(listed), "folders": len(ids), "same": listed == ids}
+
+
+def analyse(runs_dir: Path, dry: dict[str, Any] | None) -> dict[str, Any]:
+    """Part 1: read and score every run, check, judge F1-F4, replay the failure, and write the
+    part's key of the results file (the other parts' keys are kept)."""
+    imitation_ppo, _ = twins(runs_dir)
+    main = find_main(runs_dir)
+    rows: dict[str, list[dict[str, Any]]] = {}
+    tables: dict[str, list[dict[str, np.ndarray]]] = {}
+    for arm, by in main.items():
+        rows[arm], tables[arm] = [], []
+        for k in SEEDS:
+            row, t = scored_run(runs_dir, read_run(by[k], roads=arm == "ten_roads"))
+            rows[arm].append({"seed": k, **row})
+            tables[arm].append(t)
+    twin_rows, twin_tables = [], []
+    for k in SEEDS:
+        row, t = scored_run(runs_dir, read_run(imitation_ppo[k]))
+        twin_rows.append({"seed": k, **row})
+        twin_tables.append(t)
+    guard = guards(runs_dir, rows, twin_rows)
+    stats = {arm: arm_stats(rows[arm], tables[arm]) for arm in ARMS}
+    stats["twin"] = arm_stats(twin_rows, twin_tables)
+    kf = rows["keep_frames"]
+    stats["keep_frames"]["vs_twin"] = {
+        p: {
+            "Q": contrast_q(
+                np.stack([t[p] for t in tables["keep_frames"]]),
+                np.stack([t[p] for t in twin_tables]),
+            ),
+            "L": s7().paired(
+                [r["picks"][p]["L"] for r in kf],
+                [r["picks"][p]["L"] for r in twin_rows],
+                s11().BOOTSTRAP_SEED,
+            ),
+            "C": s7().paired(
+                [r["picks"][p]["Q_circuits"] for r in kf],
+                [r["picks"][p]["Q_circuits"] for r in twin_rows],
+                s11().BOOTSTRAP_SEED,
+            ),
+        }
+        for p in PICKS
+    }
+    multi = s13().find_runs(runs_dir)
+    s13_ppo = []
+    for k in SEEDS:
+        unit = s13_stored("ppo", k)["valid"]["unit"]
+        s, t = score(runs_dir, multi["ppo"][k].name, unit)
+        if s["Q_test"] != s13_stored("ppo", k)["Q_test"]:
+            raise SystemExit(f"S13's ppo seed {k}: the test score differs from S13's")
+        s13_ppo.append(t)
+    ten = rows["ten_roads"]
+    x_ten = [r["x_lap"] for r in ten]
+    x_s13 = [math.inf if (x := s13_stored("ppo", k)["x_lap"]) is None else x for k in SEEDS]
+    stats["ten_roads"] |= {
+        "laps": sum(not math.isinf(x) for x in x_ten),
+        "x_lap": [finite(x) for x in x_ten],
+        "x_lap_median": finite(s7().median_inf(x_ten)),
+        "s13_ppo_x_lap_median": finite(s7().median_inf(x_s13)),
+        "log10_x_lap_vs_s13_ppo": s7().unpaired(
+            [log_x(x) for x in x_ten], [log_x(x) for x in x_s13], s11().BOOTSTRAP_SEED
+        ),
+        "valid_vs_s13_ppo_valid": s11().contrast(
+            s11().quality(np.stack([t["valid"] for t in tables["ten_roads"]])),
+            s11().BANDS["all"],
+            s11().quality(np.stack(s13_ppo)),
+        ),
+    }
+    for r in ten:
+        r["x_lap"] = finite(r["x_lap"])
+    for group in (kf, twin_rows):
+        for r in group:
+            r["x_lap"] = None
+    made = {
+        "design": {
+            "seeds": list(SEEDS),
+            "budget_x": BUDGET,
+            "dataset": s10().DATASET,
+            "batch": BATCH,
+            "pilot_seeds": list(PILOT_SEEDS),
+            "pilot_steps": PILOT_STEPS,
+            "test_roads": len(s11b().test_roads().names),
+            "circuits": len(s11b().circuits().names),
+            "bootstrap": {"resamples": s11().RESAMPLES, "seed": s11().BOOTSTRAP_SEED},
+        },
+        "dry_check": dry,
+        "pilot": pilot_result(runs_dir),
+        "guards": guard,
+        "predictions": judge(stats),
+        "arms": stats,
+        "failure": failure(runs_dir, rows),
+        "per_run": {**rows, "twin": twin_rows},
+        "database": database_check(runs_dir),
+    }
+    old = json.loads(RESULTS_FILE.read_text(encoding="utf-8")) if RESULTS_FILE.is_file() else {}
+    if dry is None:
+        made["dry_check"] = (old.get("part1") or {}).get("dry_check")
+    data = {**old, "study": STUDY, "part1": made}
+    text = json.dumps(data, indent=1, sort_keys=True, allow_nan=False)
+    RESULTS_FILE.write_text(text + "\n", encoding="utf-8")
+    print_results(made)
+    return made
+
+
+def print_results(made: dict[str, Any]) -> None:
+    print(f"S10b part 1: written to {RESULTS_FILE.relative_to(ROOT).as_posix()}")
+    print(f"  pilot: lambda {made['pilot']['chosen']} (eligible {made['pilot']['eligible']})")
+    print(f"  guards: {made['guards']}  database: {made['database']}")
+    for name, p in made["predictions"].items():
+        ci = p.get("ci") or p.get("ci_seeds")
+        print(f"  {name}: {'HOLDS' if p['holds'] else 'does not hold'}  {p['estimate']:+.3f} {ci}")
+    for arm in (*ARMS, "twin"):
+        a = made["arms"][arm]
+        line = "  ".join(
+            f"{p} Q {a['picks'][p]['Q_test']['median']:.3f} dQ {a['dQ'][p]['all']['estimate']:+.3f}"
+            f" ({a['dQ'][p]['all']['sign']:+d}) L {a['picks'][p]['L']['median']:.2f}"
+            for p in PICKS
+        )
+        print(f"  {arm:11s} handed Q {a['handed']['Q_test']['median']:.3f}  {line}")
+    f = made["failure"]
+    print(f"  failure: {f['arm']} seed {f['seed']} dQ {f['dQ']:+.3f} on {f['road']}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--part", default="part1", choices=PARTS)
+    parser.add_argument("--dry-check", action="store_true", help="lambda 0 against S10's twin")
+    parser.add_argument("--pilot", action="store_true", help="train and validate the pilot")
+    parser.add_argument("--train", action="store_true", help="make the missing runs")
+    parser.add_argument("--validate", action="store_true", help="make the validation drives")
+    parser.add_argument("--drive", action="store_true", help="make the missing test drives")
+    parser.add_argument("--drive-again", action="store_true", help="make this study's drives again")
+    parser.add_argument("--skip-analysis", action="store_true", help="stop after the steps asked")
+    parser.add_argument("--workers", type=int, default=11, help="processes at once")
+    parser.add_argument("--runs-dir", default=str(ROOT / "runs"))
+    args = parser.parse_args()
+    runs_dir = Path(args.runs_dir)
+    dry = dry_check(runs_dir) if args.dry_check else None
+    if args.pilot:
+        pilot(runs_dir, args.workers)
+    if args.train:
+        train(runs_dir, args.workers)
+    if args.validate:
+        validate(runs_dir, args.workers)
+    if args.drive or args.drive_again:
+        drive(runs_dir, args.workers, args.drive_again)
+    if args.skip_analysis or (dry is not None and not (args.train or args.validate)):
+        if dry is not None:  # keep the dry check with the results
+            old = (
+                json.loads(RESULTS_FILE.read_text(encoding="utf-8"))
+                if RESULTS_FILE.is_file()
+                else {}
+            )
+            part = {**(old.get("part1") or {}), "dry_check": dry}
+            data = {**old, "study": STUDY, "part1": part}
+            text = json.dumps(data, indent=1, sort_keys=True, allow_nan=False)
+            RESULTS_FILE.write_text(text + "\n", encoding="utf-8")
+        return
+    analyse(runs_dir, dry)
+
+
+if __name__ == "__main__":
+    main()

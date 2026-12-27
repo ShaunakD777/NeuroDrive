@@ -76,6 +76,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
 from neurodrive.core.nn.dag import DagNetwork
 from neurodrive.core.nn.io import AnyNetwork, load_any_network
 from neurodrive.core.nn.network import Network
@@ -572,6 +574,29 @@ def pin_dataset(
     return pinned, DemoDataset.load(folder)
 
 
+def pin_keep_frames[C](
+    config: C, datasets_dir: str | Path = DEFAULT_DATASETS_DIR
+) -> tuple[C, tuple[np.ndarray, np.ndarray] | None]:
+    """For a PPO config with ``ppo.keep_frames`` (limitation L11.1, ADR-140): find its dataset as
+    :func:`pin_dataset` does (an id or ``<teacher>-<tag>``; its checksum must equal ``sha256``
+    when given), and return the config naming it exactly and its (observations, labels). Any
+    other config is returned unchanged, with None."""
+    if not isinstance(config, PPORunConfig) or config.ppo.keep_frames is None:
+        return config, None
+    keep = config.ppo.keep_frames
+    folder = find_dataset(datasets_dir, keep.dataset)
+    checksum = dataset_sha256(folder)
+    if keep.sha256 is not None and checksum != keep.sha256:
+        raise ValueError(
+            f"dataset {folder.name} has changed: its checksum is {checksum[:12]}..., the config "
+            f"expects {keep.sha256[:12]}...; a run must keep the same frames"
+        )
+    pinned_keep = keep.model_copy(update={"dataset": folder.name, "sha256": checksum})
+    ppo = config.ppo.model_copy(update={"keep_frames": pinned_keep})
+    dataset = DemoDataset.load(folder)
+    return config.model_copy(update={"ppo": ppo}), (dataset.observation, dataset.label)  # type: ignore[return-value]
+
+
 @dataclass(frozen=True)
 class PretrainedStart:
     """The network a run starts from and its ``meta.json`` entry: ``source`` as for a teacher
@@ -694,7 +719,8 @@ def learner_from_config(
 
     For a run folder's ``config.yaml`` this is the learner exactly as the run started, which is
     what :func:`resume` needs (it then restores the saved state into it). An imitation config's
-    dataset is looked up in ``datasets_dir`` (:func:`pin_dataset`), a GA or PPO config's pretrained
+    dataset is looked up in ``datasets_dir`` (:func:`pin_dataset`), as is a PPO config's kept frames
+    (:func:`pin_keep_frames`, L11.1), a GA or PPO config's pretrained
     run in ``runs_dir`` (:func:`pin_pretrained`), unless ``run``, the config's own run folder,
     holds a copy of the start network (limitation L11.6, ADR-138): ``nd resume`` passes it.
     """
@@ -715,7 +741,7 @@ def learner_from_config(
         track = load_tracks(config.fitness.roads, tracks_dir)
         return NeatLearner(to_neat_settings(config), track, make_rng(config.seed))
     if isinstance(config, ReinforceRunConfig | ActorCriticRunConfig | PPORunConfig):
-        return _rl_learner(config, tracks_dir, runs_dir, run)
+        return _rl_learner(config, tracks_dir, runs_dir, run, datasets_dir)
     if isinstance(config, ImitationRunConfig):
         _, dataset = pin_dataset(config, datasets_dir)
         return ImitationLearner(to_imitation_settings(config), dataset, make_rng(config.seed))
@@ -755,14 +781,19 @@ def rl_env(
 
 
 def _rl_learner(
-    config: RLRunConfig, tracks_dir: str | Path, runs_dir: str | Path, run: str | Path | None
+    config: RLRunConfig,
+    tracks_dir: str | Path,
+    runs_dir: str | Path,
+    run: str | Path | None,
+    datasets_dir: str | Path = DEFAULT_DATASETS_DIR,
 ) -> Learner:
     """REINFORCE, the actor-critic or PPO for ``config``, from ``make_rng(seed)``."""
     env, rng = rl_env(config, tracks_dir), make_rng(config.seed)
     if isinstance(config, PPORunConfig):
         _, start = pin_pretrained(config, runs_dir, run)
+        _, demos = pin_keep_frames(config, datasets_dir)
         network = None if start is None else start.network
-        return PPOLearner(to_ppo_settings(config), env, rng, network)
+        return PPOLearner(to_ppo_settings(config), env, rng, network, demos)
     if isinstance(config, ActorCriticRunConfig):
         return ActorCriticLearner(to_actor_critic_settings(config), env, rng)
     return ReinforceLearner(to_reinforce_settings(config), env, rng)
@@ -1036,12 +1067,15 @@ def _train_rl_run(
     extra_meta: dict | None,
     tracks_dir: str | Path,
     on_start: Callable[[RunStore], None] | None,
+    datasets_dir: str | Path = DEFAULT_DATASETS_DIR,
 ) -> RLRunResult:
     """The steps of every RL ``train_*_run``: the learner from ``make_rng(seed)``, the run folder
-    with the resolved config (``on_start(store)`` then), :func:`run` with the budget and exams."""
+    with the resolved config (``on_start(store)`` then), :func:`run` with the budget and exams.
+    A PPO config's kept frames are pinned in ``datasets_dir`` first (L11.1, ADR-140)."""
     config, extra_meta = _pin_start(config, runs_dir, extra_meta)
+    config, _ = pin_keep_frames(config, datasets_dir)
     data = resolved(config)
-    learner = learner_from_config(data, tracks_dir, runs_dir=runs_dir)
+    learner = learner_from_config(data, tracks_dir, datasets_dir, runs_dir=runs_dir)
     store = RunStore.create(runs_dir, learner.name, config.tag, data, extra_meta=extra_meta)
     keep_start_network(store, config, runs_dir)
     if on_start is not None:
@@ -1066,6 +1100,7 @@ def train_reinforce_run(
     extra_meta: dict | None = None,
     tracks_dir: str | Path = DEFAULT_TRACKS_DIR,
     on_start: Callable[[RunStore], None] | None = None,
+    datasets_dir: str | Path = DEFAULT_DATASETS_DIR,
 ) -> RLRunResult:
     """Train one REINFORCE run described by ``config`` under ``runs_dir`` (task 10.7b).
 
@@ -1073,7 +1108,7 @@ def train_reinforce_run(
     then :func:`run` with the budget and exams setting. One unit is one policy update; each adds
     a line to ``extra/episodes.jsonl``.
     """
-    return _train_rl_run(config, runs_dir, extra_meta, tracks_dir, on_start)
+    return _train_rl_run(config, runs_dir, extra_meta, tracks_dir, on_start, datasets_dir)
 
 
 def train_actor_critic_run(
@@ -1082,13 +1117,14 @@ def train_actor_critic_run(
     extra_meta: dict | None = None,
     tracks_dir: str | Path = DEFAULT_TRACKS_DIR,
     on_start: Callable[[RunStore], None] | None = None,
+    datasets_dir: str | Path = DEFAULT_DATASETS_DIR,
 ) -> RLRunResult:
     """Train one actor-critic run described by ``config`` under ``runs_dir`` (task 10.7b).
 
     As :func:`train_reinforce_run`; each update also saves the critic that judged it in
     ``extra/critic/unit_<u>.npz``.
     """
-    return _train_rl_run(config, runs_dir, extra_meta, tracks_dir, on_start)
+    return _train_rl_run(config, runs_dir, extra_meta, tracks_dir, on_start, datasets_dir)
 
 
 def train_ppo_run(
@@ -1097,12 +1133,13 @@ def train_ppo_run(
     extra_meta: dict | None = None,
     tracks_dir: str | Path = DEFAULT_TRACKS_DIR,
     on_start: Callable[[RunStore], None] | None = None,
+    datasets_dir: str | Path = DEFAULT_DATASETS_DIR,
 ) -> RLRunResult:
     """Train one PPO run described by ``config`` under ``runs_dir`` (task 10.7b).
 
     As :func:`train_actor_critic_run`.
     """
-    return _train_rl_run(config, runs_dir, extra_meta, tracks_dir, on_start)
+    return _train_rl_run(config, runs_dir, extra_meta, tracks_dir, on_start, datasets_dir)
 
 
 _RL_TRAINERS: dict[type, Callable[..., RLRunResult]] = {
@@ -1118,9 +1155,12 @@ def train_rl_run(
     extra_meta: dict | None = None,
     tracks_dir: str | Path = DEFAULT_TRACKS_DIR,
     on_start: Callable[[RunStore], None] | None = None,
+    datasets_dir: str | Path = DEFAULT_DATASETS_DIR,
 ) -> RLRunResult:
     """The ``train_*_run`` of ``config``'s RL method (for ``nd train`` and ``nd sweep``)."""
-    return _RL_TRAINERS[type(config)](config, runs_dir, extra_meta, tracks_dir, on_start)
+    return _RL_TRAINERS[type(config)](
+        config, runs_dir, extra_meta, tracks_dir, on_start, datasets_dir
+    )
 
 
 _SEED_PART = re.compile(r"^(\d+)(?:-(\d+))?$")
@@ -1179,6 +1219,7 @@ def sweep_seeds(
     sweep_id = f"{when:%Y%m%d-%H%M%S}-{label}-{config.tag}"
     if isinstance(config, ImitationRunConfig | DaggerRunConfig):
         config, _ = pin_dataset(config, datasets_dir)
+    config, _ = pin_keep_frames(config, datasets_dir)  # every seed keeps the same frames (L11.1)
     config, start_meta = _pin_start(config, runs_dir, None)
     results = []
     for seed in seeds:
@@ -1206,7 +1247,11 @@ def sweep_seeds(
         elif isinstance(one, NeatRunConfig):
             results.append(train_neat_run(one, runs_dir, extra_meta=meta, on_start=on_start))
         elif isinstance(one, ReinforceRunConfig | ActorCriticRunConfig | PPORunConfig):
-            results.append(train_rl_run(one, runs_dir, extra_meta=meta, on_start=on_start))
+            results.append(
+                train_rl_run(
+                    one, runs_dir, extra_meta=meta, on_start=on_start, datasets_dir=datasets_dir
+                )
+            )
         else:
             results.append(
                 train_random_search_run(one, runs_dir, extra_meta=meta, on_start=on_start)
