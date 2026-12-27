@@ -4,7 +4,7 @@ Limitation L10.5, limitations Phase 10. Script: `scripts/study_s9c.py`. Numbers:
 `S9c_results.json`. It follows [S13](S13.md), which trained PPO on the ten training roads with
 the settings of task 10.7, and [S9b](S9b.md), which tested four changes to PPO one at a time.
 
-> **Status:** predictions written 2026-12-26, before any S9c run. Results follow below them.
+> **Status:** predictions written 2026-12-26, before any S9c run. Results (2026-12-27) follow below them: the default stays.
 
 ## Why
 
@@ -64,3 +64,47 @@ about 5–6.5 h, then about 20 min of validation. The confirmation: 10 runs, abo
 **Commands.** `uv run python scripts/study_s9c.py --list` prints the settings;
 `uv run python scripts/study_s9c.py --tune --workers 11`, then
 `uv run python scripts/study_s9c.py --confirm --workers 11`; without options it only analyses.
+
+## Results (2026-12-27)
+
+The 55 tuning runs (11 settings × seeds 40–44) trained from 21:33 to 06:40 with 11 at once, about
+9 h. Every run had to wait for 11 others, so a run took 1 h 40 min to 2 h 10 min. Validating the
+550 examined checkpoints took 5 min. Of S9b's four changes, only the finishing bonus (R3) held its
+main prediction, so it is the only one in the tuning, as the eleventh setting `finish_bonus`
+(β 1 with γ 0.999). The analysis ran twice and gave the same bytes.
+
+| Setting | V of seeds 40–44 | V̄ (median) | mean |
+|---|---|---|---|
+| default | 1.000, 1.000, 1.000, 1.000, 1.000 | **1.000** | 1.000 |
+| lr_1e-4 (η 10⁻⁴) | 1.000, 1.000, 1.000, 1.000, 1.000 | 1.000 | 1.000 |
+| lr_1e-3 (η 10⁻³) | 0.455, 0.908, 1.000, 1.000, 0.730 | 0.908 | 0.819 |
+| min_std_01 (σ floor 0.1) | 1.000, 1.000, 1.000, 1.000, 1.000 | 1.000 | 1.000 |
+| entropy_0003 (c_H 0.003) | 0.479, 1.000, 1.000, 1.000, 1.000 | 1.000 | 0.896 |
+| lambda_09 (λ 0.9) | 0.955, 1.000, 1.000, 1.000, 0.821 | 1.000 | 0.955 |
+| lambda_099 (λ 0.99) | 1.000, 1.000, 1.000, 1.000, 0.908 | 1.000 | 0.982 |
+| clip_01 (ε 0.1) | 0.469, 1.000, 1.000, 1.000, 0.781 | 1.000 | 0.850 |
+| epochs_4 (4 epochs) | 1.000, 1.000, 1.000, 1.000, 1.000 | 1.000 | 1.000 |
+| critic_lr_1e-3 (critic η 10⁻³) | 0.392, 1.000, 1.000, 1.000, 1.000 | 1.000 | 0.878 |
+| finish_bonus (β 1, γ 0.999) | 1.000, 1.000, 1.000, 1.000, 1.000 | 1.000 | 1.000 |
+
+- **K1 fails: the default stays.** No setting's V̄ is above the default's, which is already the
+  highest possible score: all five default runs finish all 40 validation drives at their pick.
+  Ten of the eleven settings have V̄ 1.000. So no `configs/ppo_tuned.yaml` was written, and no
+  confirmation runs were trained.
+- **K2 and K3 were not tested**, as the rule says when the default wins.
+- **The validation roads cannot rank these settings: they sit at the ceiling.** The median of
+  five V cannot tell settings apart when most runs finish every road. What V does show lies in the
+  bad seeds: five settings have one or two seeds that never reach V 1 (η 10⁻³, c_H 0.003, λ 0.9,
+  ε 0.1, critic η 10⁻³). The default, η 10⁻⁴, 4 epochs, σ floor 0.1 and the finishing bonus have
+  none. With five seeds a setting can lose a seed by chance, so this is not evidence against those
+  five settings. But it is no evidence for them either.
+- **Post hoc: the σ floor of 0.1 is the default up to its pick.** Each min_std_01 run equals its
+  default twin number for number until its steering σ first falls below 0.1, at updates 166–207.
+  The default runs' picks come earlier (updates 34–138), so the two settings pick the same
+  network. A floor that only binds late cannot change a validation pick made early.
+
+**What it means.** On the ten training roads, PPO's textbook defaults are already as good as any
+single change tried here, by the measure the protocol fixed in advance. Tuning on these roads
+cannot help a method that already finishes all of them. A harder validation set, or a measure
+below the ceiling such as lap time, would be needed to rank the settings. That is a different
+study, not run here.

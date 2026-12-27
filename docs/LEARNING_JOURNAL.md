@@ -4622,3 +4622,17 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   about as fast, so paying for time has no reason to prefer a racing line.
 - Check: configs, equality with the twins until their first finish, the twin's noisy drives
   again, the database; the analysis twice, byte-identical; 5 new tests.
+
+### 2026-12-27 — Limitation L10.5 — Tune PPO and the critic
+- What I did: Study S9c trained PPO on the ten training roads with eleven settings, each changing
+  one thing from the default (η, σ floor, entropy, λ, ε, epochs, critic η, and S9b's finishing
+  bonus with γ 0.999), seeds 40–44, 10 M steps, 55 runs, and picked each run's network on the
+  validation roads, with a rule and predictions written first.
+- What I learned: the default stays, and not because it beat the others. All five default runs
+  finish every validation drive (V 1.000), and so does the median run of nine other settings. A
+  score at its ceiling cannot rank anything; only the bad seeds hint at a difference (η 10⁻³,
+  c_H 0.003, λ 0.9, ε 0.1 and critic η 10⁻³ each lose one or two seeds, the default none), and
+  five seeds are too few to call that. Choosing the measure is part of tuning: once the method
+  solves the validation set, the set has to get harder or the measure finer (lap time).
+- Check: every config against its twin, the σ-floor runs equal to the default until σ first
+  drops below 0.1; the analysis twice, byte-identical.
