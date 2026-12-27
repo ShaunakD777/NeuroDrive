@@ -4775,3 +4775,24 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   drives; the refusals; PPO from random weights earns exactly 0); the dry check (update 1 drives as
   its twin's, every return 0); every built-in check passed; a second analysis gave the same bytes;
   `nd db check` matches (1,792 runs); full Python suite 3,951 passed, 1 skipped.
+
+### 2026-12-28 — Limitation L11.4 — Why the expert is harder to copy than a network
+- What I did: Study S10b part 4 kept the expert's 39,338 recorded states and changed only who
+  labels them: the expert, the expert with a soft pedal (never full throttle or full brake), S10's
+  GA network of each seed, and that network with a sharp pedal (as often at full as the expert,
+  32 %). 40 clones of 100 epochs, seeds 20–29. For each labelling I measured the clones' unexplained
+  share U on held-back drives, and a label floor: how well the average of the 5 nearest training
+  frames answers, an estimate of what the 7 sensor numbers cannot tell.
+- What I learned: neither suspected cause explains the gap. A sharp pedal is not what makes the
+  expert hard: the sharpened GA network's clones still copy it to 0.08 %, against the expert's
+  7.7 %. Softening the expert even made its clones worse in relative terms (10.0 %), because U is a
+  share: the soft throttle varies 21 times less, and what is left is the part that follows the
+  expert's target speed. Hidden information is small: the floor is about 1 %. So most of what the
+  expert's clones miss could be learned from what they see, but is not, in 100 epochs of a
+  [7, 16, 16, 2] network. The GA teacher is easy because it *is* such a network; the expert's
+  curvature-ahead plan is not. A floor from nearest neighbours is a ceiling, not a floor: for the
+  GA teachers it read 0.3 % while their clones reached 0.01 %.
+- Check: every built-in check passed (the expert relabels its own states exactly; U recomputed
+  from stored networks equals the metrics; configs differ from S10's only as allowed; each seed's
+  clones held back the same drives; the database lists all 40); a second analysis gave the same
+  bytes; `nd db check` matches (1,832 runs); full Python suite 3,951 passed, 1 skipped.
