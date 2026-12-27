@@ -37,6 +37,7 @@ import yaml
 
 from neurodrive.experiment.baselines import ALL_BASELINES
 from neurodrive.experiment.store import NOISY_EXAMS
+from neurodrive.experiment.threads import threads_setting
 
 TIMING_KEYS: frozenset[str] = frozenset({"wall_clock_s", "drive_s"})
 """Keys that measure the clock, not the learning; they may differ between two identical runs.
@@ -360,6 +361,9 @@ class StoredRun:
     seed: int | None
     units: int
     status: str
+    threads: str | None = None
+    """The thread setting its ``meta.json`` records (limitation L12.9, ADR-143): ``"default"``,
+    a count such as ``"1"``, or None for a run made before the record existed."""
 
 
 BASELINE_METHODS: frozenset[str] = frozenset(ALL_BASELINES)
@@ -381,13 +385,29 @@ def study_arms(runs_dir: str | Path) -> dict[str, dict[str, list[StoredRun]]]:
         seed = config.get("seed")
         arm = _SEED_SUFFIX.sub("", meta["tag"])
         run = StoredRun(
-            folder, study, meta["method"], arm, seed, last_unit(folder), meta.get("status", "")
+            folder,
+            study,
+            meta["method"],
+            arm,
+            seed,
+            last_unit(folder),
+            meta.get("status", ""),
+            threads_setting(meta.get("threads")),
         )
         found.setdefault(study, {}).setdefault(f"{meta['method']}/{arm}", []).append(run)
     for arms in found.values():
         for runs in arms.values():
             runs.sort(key=lambda r: (r.seed is None, r.seed if r.seed is not None else 0, r.path))
     return found
+
+
+def retrain_threads(run: StoredRun, default_studies: frozenset[str]) -> str:
+    """The thread setting to make ``run`` again with: the one its ``meta.json`` records, or, for a
+    run made before that record (limitation L12.9), ``"default"`` when its study is one of
+    ``default_studies`` (those trained without a thread limit, task 12.6) and ``"1"`` otherwise."""
+    if run.threads is not None:
+        return run.threads
+    return "default" if run.study in default_studies else "1"
 
 
 def prefix_units(total: int, fraction: float = 0.25, minimum: int = 3) -> int:

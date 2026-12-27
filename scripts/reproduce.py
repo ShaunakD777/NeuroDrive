@@ -62,9 +62,11 @@ from neurodrive.experiment.reproduce import (
     first_difference,
     npz_difference,
     prefix_units,
+    retrain_threads,
     study_arms,
     without_timing,
 )
+from neurodrive.experiment.threads import THREAD_VARIABLES
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNS = ROOT / "runs"
@@ -127,7 +129,8 @@ ANALYSES: list[tuple[str, list[str], bool]] = [
 # The full-dataset diagnostics of imitation (grad_norm, the loss parts) are sums over ~30,000 frames
 # that OpenBLAS splits by thread, so they can differ in the last bit between the two settings while
 # every weight stays the same. Each arm is made again as it was made. Baselines (no such sums) are
-# made once, on one thread, and compared with every study's copy.
+# made once, on one thread, and compared with every study's copy. Since limitation L12.9 (ADR-143)
+# a run's meta.json records its threads, and that record wins; this list is for older runs.
 DEFAULT_THREADS = frozenset({"S4", "S5a", "S5c", "9A2-pilot", "9B4a-first"})
 
 # Drive caches made again by the analyses above: study -> cache folder in runs/.
@@ -137,12 +140,10 @@ CACHES = {"S5b": ".s5b", "S11": ".s11_drives", "S12": ".s12_drives"}
 # ── helpers ─────────────────────────────────────────────────────────────────────────────────
 
 
-THREAD_VARIABLES = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
-
-
 def thread_env(threads: str = "1") -> dict[str, str]:
-    """The environment for a child process: NumPy's matrix library (OpenBLAS) on one thread, or,
-    with ``threads="default"``, on as many as it picks by itself."""
+    """The environment for a child process: NumPy's matrix library (OpenBLAS) on ``threads``
+    threads (``"1"``, or another count a run recorded), or, with ``threads="default"``, on as
+    many as it picks by itself."""
     env = dict(os.environ)
     for name in THREAD_VARIABLES:
         if threads == "default":
@@ -478,8 +479,9 @@ def plan(fraction: float, only: set[str] | None = None) -> list[dict[str, Any]]:
             else:
                 k = prefix_units(run.units, fraction)
                 job["units"] = k
-                job["threads"] = "default" if study in DEFAULT_THREADS else "1"
-                job["key"] = run.path.name + ("@default" if study in DEFAULT_THREADS else "")
+                # the run's own record, or for older runs the list above (limitation L12.9)
+                job["threads"] = retrain_threads(run, DEFAULT_THREADS)
+                job["key"] = run.path.name + ("" if job["threads"] == "1" else f"@{job['threads']}")
                 flag = "--epochs" if run.method == "imitation" else "--units"
                 argv = [
                     *PY,

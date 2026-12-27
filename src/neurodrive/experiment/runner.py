@@ -119,6 +119,7 @@ from neurodrive.experiment.noisy_exam import checkpoint_std, run_noisy_exam, run
 from neurodrive.experiment.process import this_process
 from neurodrive.experiment.store import RunStore, _git_info
 from neurodrive.experiment.teachers import checkpoint_sha256, find_run, network_teacher
+from neurodrive.experiment.threads import this_threads
 from neurodrive.learn.base import Learner, Resumable
 from neurodrive.learn.evolution.es import ESLearner
 from neurodrive.learn.evolution.ga import GALearner
@@ -291,6 +292,9 @@ def resume(
         ended_at=None,
         resumed_at=[*meta["resumed_at"], datetime.now(UTC).isoformat(timespec="seconds")],
         process=this_process(),
+        # the threads of this resumption (limitation L12.9, ADR-143): one record per resumption
+        # since L12.9, so they match the last entries of resumed_at
+        threads_resumed=[*meta.get("threads_resumed", []), this_threads()],
     )
     budget = Budget(**meta["budget"])
     db = _mirror_of(store) if mirror else None

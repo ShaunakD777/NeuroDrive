@@ -4820,3 +4820,19 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   → 0.987 with stronger mutation), and PPO not at all, because its default already finishes every
   validation drive. A score at its ceiling cannot rank settings: the validation roads are now too
   easy to tune PPO on.
+
+### 2026-12-28 — Limitation L12.9 — Record the BLAS thread count in every run folder
+- What I did: every new run folder's `meta.json` now says how many threads NumPy's matrix library
+  used (`threads`, ADR-143): the three variables that set it, the processors, the library itself
+  read with `threadpoolctl`, and the count in use. A resumed run adds its own record. The
+  reproduction script now repeats a run with the setting its record names, and keeps its hand-made
+  list only for runs made before.
+- What I learned: a sum split between threads is added in a different order, and floating-point
+  addition is not associative, so the last bit moves. A 3-epoch imitation run on the default 12
+  threads, made again from its own record, was identical; made again on one thread it differed in
+  the last of 16 digits of one validation loss. Nothing a study reads changes, but a bit-for-bit
+  claim needs the setting written down where the run is, not in a script that knows the studies.
+  The library's record includes its file path, which can contain a user name, so it is left out.
+- Check: 10 new tests (the record, the setting from a record, resume, one thread against the
+  default in child processes, the retraining rule); the imitation check above; full Python suite
+  3,961 passed, 1 skipped.

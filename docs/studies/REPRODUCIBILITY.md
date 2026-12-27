@@ -68,6 +68,10 @@ Written before the checks (the Brief, decisions D1–D4):
   siblings), so they were made again that way. The S4, S5a and S5c scripts and the 9A.2 and 9B.4a
   pilot runs set no limit, so they were made again with the default thread count, and also once
   with one thread, for the record.
+
+  > **Follow-up (2026-12-28):** since limitation L12.9 (ADR-143) every new run folder records its
+  > threads in `meta.json`, and `scripts/reproduce.py` retrains a run with the setting its record
+  > names; the list above still serves the runs made before. This record's numbers are unchanged.
 - **Time:** about 7 hours of processor time for the retraining (70 runs, up to 11 at once; the
   first pass took 38 minutes), 136 minutes for the analyses one after another, and 15
   seconds for the inputs.
