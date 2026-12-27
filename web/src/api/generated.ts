@@ -1318,7 +1318,10 @@ export interface StartShift {
  * method. Since api v1.46 (limitation L8.3, ADR-130) ``group_by`` ``arm`` groups the runs of
  * a study by arm (``<study>/<method>/<tag without -s<seed>>``; other runs keep their sweep),
  * and ``reference`` names the group every difference is measured from (default: the first
- * learning group; an unknown one answers 400).
+ * learning group; an unknown one answers 400). Since api v1.49 (limitation L11.5, ADR-139)
+ * ``stages`` ``both`` (the default) adds a hybrid's first-stage cost to every budget of its
+ * second run (environment steps, demonstration frames, teacher queries, and the selection steps
+ * its rule read), ``second`` shows the run's own part alone, as before.
  */
 export interface MethodCompareRequest {
   budget: "env_steps" | "demo_frames" | "teacher_queries" | "wall_clock" | "unit";
@@ -1328,6 +1331,7 @@ export interface MethodCompareRequest {
   run_ids: string[];
   schedule: "all" | "equal";
   selection: "last" | "training" | "validation";
+  stages: "both" | "second";
 }
 
 /**
@@ -1346,6 +1350,7 @@ export interface MethodCompareResponse {
   schedule: "all" | "equal";
   selection: "last" | "training" | "validation";
   skipped: string[];
+  stages: "both" | "second";
 }
 /**
  * median(group) - median(reference) of the asked exam number, with its unpaired 95 %
@@ -1395,10 +1400,13 @@ export interface MethodCompareGroup {
  * last metrics line), ``checkpoint`` = at the checkpoint it reports; ``selection_steps`` = the
  * car-steps of the training-track exam drives the ``training`` rule read (every examined
  * checkpoint), null under the ``last`` rule and for a baseline; ``unspent`` = the currencies no
- * seed spent at all in its whole run.
+ * seed spent at all in its whole run. Since api v1.49 (limitation L11.5) ``first_stage`` is
+ * the first stage's own line (null when no seed has one); under ``stages`` ``both`` it is
+ * already included in ``run``, ``checkpoint`` and ``selection_steps``.
  */
 export interface BudgetTable {
   checkpoint: BudgetRow;
+  first_stage: FirstStageRow | null;
   run: BudgetRow;
   selection_steps: ExamStat | null;
   unspent: ("env_steps" | "demo_frames" | "teacher_queries" | "wall_clock" | "unit")[];
@@ -1421,6 +1429,20 @@ export interface ExamStat {
   median: number;
   q1: number;
   q3: number;
+}
+/**
+ * What a group's first stage had spent when it handed its networks over (api v1.49,
+ * limitation L11.5): median, Q1 and Q3 across the seeds (0 for a seed without one) of its
+ * environment steps, demonstration frames, teacher queries and the selection steps its rule
+ * read; ``runs`` = how many seeds have a first stage (a fine-tuned run's ``pretrained``, or a
+ * student whose dataset a trained network recorded).
+ */
+export interface FirstStageRow {
+  demo_frames: ExamStat;
+  env_steps: ExamStat;
+  runs: number;
+  selection_steps: ExamStat;
+  teacher_queries: ExamStat;
 }
 /**
  * The 95 % bootstrap interval of each exam number's median across a group's seeds.

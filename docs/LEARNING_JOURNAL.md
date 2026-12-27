@@ -4679,3 +4679,24 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Check: a real `nd train` of `configs/ppo_finetune.yaml` killed by its process id after 3 of
   8 updates, its imitation run moved out, `nd resume`: 0 differences in 37 files against the
   uninterrupted run; tests for both methods; full suite 3,821 passed.
+
+### 2026-12-27 — Limitation L11.5 — Compare methods counts both stages' cost
+- What I did: Compare methods now reads where a run's network came from: a fine-tuned run's
+  `meta.json` (`pretrained.cost`, `selection_steps`) or the trained network that recorded a
+  student's dataset. By default it adds that first stage's steps, frames and queries to every
+  budget of the second run, and its selection steps to S; a switch, "Second stage only", shows
+  the run's own part as before, and the budget table shows the first stage on its own line
+  (ADR-139, api v1.49). One rule decides whose cost counts (`distill.paying_teacher`), shared
+  with `total_experience`.
+- What I learned: a record can be complete and still understated by the tool that reads it: the
+  cost was in every hybrid's folder since task 11.2, but only S10's own script added it. Adding
+  at read time keeps the run's records as they are, so both views stay available. Two numbers
+  differ from S10 on purpose, and both come from what was recorded: the GA → PPO pin really read
+  all of S8a's 40 M-step checkpoints (S10 counted those within 10 M), and a student's teacher
+  that a script chose and then named carries no selection steps. And adding a first stage that
+  differs per seed can leave a group without any budget the seeds share (S10's students on
+  environment steps), which the existing "no curve" rule already covers.
+- Check: for all 40 S10 hybrid runs, Compare's environment steps plus frames equal S10's X at
+  every checkpoint S10 read (`tests/experiment/test_compare_s10.py`, 82 tests); runs without a
+  first stage compare exactly as before; the Compare browser tests (10) and web unit tests (422)
+  pass; full Python suite 3,916 passed, 1 skipped.

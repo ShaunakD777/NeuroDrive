@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-API_VERSION = "v1.48"
+API_VERSION = "v1.49"
 
 
 class WireModel(BaseModel):
@@ -1225,6 +1225,8 @@ CheckpointSelection = Literal["last", "training", "validation"]
 CheckpointSchedule = Literal["all", "equal"]
 # limitation L8.3, ADR-130, api v1.46: groups are sweeps, or a study's arms
 CompareGrouping = Literal["sweep", "arm"]
+# limitation L11.5, ADR-139, api v1.49: a hybrid's budgets count both stages, or the second alone
+CompareStages = Literal["both", "second"]
 
 
 class MethodCompareRequest(WireModel):
@@ -1238,7 +1240,10 @@ class MethodCompareRequest(WireModel):
     method. Since api v1.46 (limitation L8.3, ADR-130) ``group_by`` ``arm`` groups the runs of
     a study by arm (``<study>/<method>/<tag without -s<seed>>``; other runs keep their sweep),
     and ``reference`` names the group every difference is measured from (default: the first
-    learning group; an unknown one answers 400)."""
+    learning group; an unknown one answers 400). Since api v1.49 (limitation L11.5, ADR-139)
+    ``stages`` ``both`` (the default) adds a hybrid's first-stage cost to every budget of its
+    second run (environment steps, demonstration frames, teacher queries, and the selection steps
+    its rule read), ``second`` shows the run's own part alone, as before."""
 
     model_config = ConfigDict(json_schema_serialization_defaults_required=True, extra="forbid")
 
@@ -1249,6 +1254,7 @@ class MethodCompareRequest(WireModel):
     schedule: CheckpointSchedule = "all"
     group_by: CompareGrouping = "sweep"
     reference: str | None = None
+    stages: CompareStages = "both"
 
 
 class ExamStat(WireModel):
@@ -1308,17 +1314,34 @@ class BudgetRow(WireModel):
     unit: ExamStat
 
 
+class FirstStageRow(WireModel):
+    """What a group's first stage had spent when it handed its networks over (api v1.49,
+    limitation L11.5): median, Q1 and Q3 across the seeds (0 for a seed without one) of its
+    environment steps, demonstration frames, teacher queries and the selection steps its rule
+    read; ``runs`` = how many seeds have a first stage (a fine-tuned run's ``pretrained``, or a
+    student whose dataset a trained network recorded)."""
+
+    env_steps: ExamStat
+    demo_frames: ExamStat
+    teacher_queries: ExamStat
+    selection_steps: ExamStat
+    runs: int
+
+
 class BudgetTable(WireModel):
     """A group's budget table (api v1.28, task 8.2, ADR-070): ``run`` = each run's whole run (its
     last metrics line), ``checkpoint`` = at the checkpoint it reports; ``selection_steps`` = the
     car-steps of the training-track exam drives the ``training`` rule read (every examined
     checkpoint), null under the ``last`` rule and for a baseline; ``unspent`` = the currencies no
-    seed spent at all in its whole run."""
+    seed spent at all in its whole run. Since api v1.49 (limitation L11.5) ``first_stage`` is
+    the first stage's own line (null when no seed has one); under ``stages`` ``both`` it is
+    already included in ``run``, ``checkpoint`` and ``selection_steps``."""
 
     run: BudgetRow
     checkpoint: BudgetRow
     selection_steps: ExamStat | None
     unspent: list[BudgetCurrency]
+    first_stage: FirstStageRow | None
 
 
 class MethodCompareGroup(WireModel):
@@ -1397,6 +1420,7 @@ class MethodCompareResponse(WireModel):
     selection: CheckpointSelection
     schedule: CheckpointSchedule  # api v1.45
     group_by: CompareGrouping  # api v1.46
+    stages: CompareStages  # api v1.49
     reference: str | None  # the group the differences are measured from (null: no learner)
     differences: list[GroupDifference]  # every other group, in group order
     exam_version: int

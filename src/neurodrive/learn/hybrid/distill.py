@@ -85,19 +85,33 @@ def record_network(
     )
 
 
-def total_experience(dataset: DemoDataset) -> int:
-    """E + D + F: the car-steps and frames the teacher's training took plus the dataset's frames.
+def paying_teacher(meta: dict[str, Any]) -> dict[str, Any] | None:
+    """The ``params`` of a dataset's teacher whose training cost counts, from the dataset's
+    ``meta.json`` (``meta``); None for a teacher nobody trained (the scripted expert, a person).
 
-    For a teacher nobody trained (the scripted expert, a person) it is F alone. A trained network
-    whose drive was saved from the live view (teacher ``live``, limitation L1.8) carries its cost
-    too, and is charged like teacher ``network``. In a relabelled dataset (limitation L6.7) the
-    driver counts: its states are what the student learns from.
+    A trained network (teacher ``network``) counts, and so does a drive saved from the live view
+    whose driver carries a cost (teacher ``live``, limitation L1.8). In a relabelled dataset
+    (limitation L6.7) the driver counts: its states are what the student learns from. The params
+    hold ``cost`` (``env_steps``, ``demo_frames``, ``teacher_queries``) and, for a network chosen
+    by a rule, ``selection_steps``. Compare methods (limitation L11.5, ADR-139) reads them too.
     """
-    teacher = dataset.meta["teacher"]
+    teacher = meta["teacher"]
     if teacher["kind"] == RELABELLED_TEACHER:
         teacher = teacher["driver"]
     saved_live = teacher["kind"] == LIVE_TEACHER and "cost" in teacher["params"]
     if teacher["kind"] != TEACHER_KIND and not saved_live:
+        return None
+    return teacher["params"]
+
+
+def total_experience(dataset: DemoDataset) -> int:
+    """E + D + F: the car-steps and frames the teacher's training took plus the dataset's frames.
+
+    For a teacher nobody trained (the scripted expert, a person) it is F alone; which teachers
+    count is :func:`paying_teacher`'s rule.
+    """
+    params = paying_teacher(dataset.meta)
+    if params is None:
         return dataset.n_frames
-    cost = teacher["params"]["cost"]
+    cost = params["cost"]
     return int(cost["env_steps"] + cost["demo_frames"]) + dataset.n_frames

@@ -491,7 +491,7 @@ copies (elites) included; imitation D = F in unit 1, E = Q = 0; DAgger D = F in
 round 1 and E = Q = M_i, the frames collected in round i ≥ 2. Baselines spend nothing. Outside
 the ledger: learner set-up (outside the clock), the time to record a dataset, the expert's
 discarded labels on finished cars during DAgger collection, and the exams. The comparison adds the
-**selection steps** S: the training-track exam car-steps a checkpoint rule read (§7 `POST compare`); since limitation L5.2 (ADR-109) the validation-road drives for the rule `validation`, and the training-road drives for the training rule of a run on several roads.
+**selection steps** S: the training-track exam car-steps a checkpoint rule read (§7 `POST compare`); since limitation L5.2 (ADR-109) the validation-road drives for the rule `validation`, and the training-road drives for the training rule of a run on several roads; since limitation L11.5 (ADR-139) Compare methods adds a hybrid's first-stage cost (`pretrained.cost` and `selection_steps` in `meta.json`, or a student's teacher in its dataset) to its budgets and S, while its metrics lines keep its own part.
 
 ### 6.13 Run folder (run v1)
 *Version 0 (task 3.7, ADR-030): a strict subset (no `exams/`, `run_version: 0` in meta.json, `extra/dataset.npz` for toy runs), written by `experiment/store.py`.*
@@ -727,7 +727,7 @@ data/demos/<dataset_id>/
   `world_configs`); `--starts-from` drives each source episode on its own road.
 - Shown by the dataset inspector (task 6.2, ADR-045; dense coverage and the comparator, ADR-046): `GET datasets` and `GET datasets/{id}` (§7).
 
-## 7. Server API (api v1.48, ADR-134, ADR-132, ADR-130, ADR-129, ADR-127, ADR-125, ADR-118, ADR-115, ADR-114, ADR-112, ADR-110, ADR-109, ADR-108, ADR-105, ADR-089, ADR-086, ADR-085, ADR-081, ADR-080, ADR-074, ADR-070, ADR-069, ADR-068, ADR-060, ADR-059, ADR-058, ADR-057, ADR-056, ADR-051, ADR-016, ADR-018, ADR-019, ADR-023, ADR-024, ADR-025, ADR-026, ADR-027, ADR-028, ADR-031, ADR-033, ADR-035, ADR-041, ADR-042, ADR-045, ADR-046, ADR-047, ADR-048, ADR-049)
+## 7. Server API (api v1.49, ADR-139, ADR-134, ADR-132, ADR-130, ADR-129, ADR-127, ADR-125, ADR-118, ADR-115, ADR-114, ADR-112, ADR-110, ADR-109, ADR-108, ADR-105, ADR-089, ADR-086, ADR-085, ADR-081, ADR-080, ADR-074, ADR-070, ADR-069, ADR-068, ADR-060, ADR-059, ADR-058, ADR-057, ADR-056, ADR-051, ADR-016, ADR-018, ADR-019, ADR-023, ADR-024, ADR-025, ADR-026, ADR-027, ADR-028, ADR-031, ADR-033, ADR-035, ADR-041, ADR-042, ADR-045, ADR-046, ADR-047, ADR-048, ADR-049)
 
 REST (`/api/...`):
 - `GET health` → `{status: "ok", version}` (`version` is the NeuroDrive package version)
@@ -961,6 +961,15 @@ REST (`/api/...`):
   takes `noisy` (default false): for a REINFORCE, actor-critic or PPO run the replay is driven by
   the policy with its noise, exactly the noisy card's drives on that track, and Reset drives the
   same nudges again; another method's run answers `error`. The scenario echoes `checkpoint.noisy`.
+  *Limitation L11.5 (ADR-139, api v1.49):* the `POST /api/compare` body takes `stages`, `both`
+  (default) or `second`, and the answer echoes it. Under `both` a hybrid's first-stage cost (a
+  fine-tuned run's `meta.json` `pretrained.cost`, or the teacher's `cost` in a student's dataset,
+  read from the server's datasets folder) is added to every checkpoint's and the whole run's
+  environment steps, demonstration frames and teacher queries, and its `selection_steps` to the
+  selection steps; training time and units stay the run's own. `second` answers as before. Every
+  group's `budget` has `first_stage` (`env_steps`, `demo_frames`, `teacher_queries`,
+  `selection_steps`: median, Q1, Q3 over the seeds, 0 for a seed without one; `runs`: how many
+  have one), null when no seed has a first stage.
 
 WebSocket `/ws/live` (one independent session per connection):
 - `hello` is sent first, on connect: `{type: "hello", version, api}` (`api` is the message-contract

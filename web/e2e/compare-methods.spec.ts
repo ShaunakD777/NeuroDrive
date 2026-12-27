@@ -236,3 +236,33 @@ test("compare methods: a study by arm, with intervals and differences (limitatio
   expect(again.differences[0].estimate).toBeCloseTo(-d.estimate, 12);
   await expect(other.getByTestId("method-difference")).toHaveAttribute("data-reference", "true");
 });
+
+test("compare methods: a hybrid counts its first stage (limitation L11.5)", async ({ page }) => {
+  // global-setup.ts fine-tunes the "e2e" clone with 3 PPO updates (tag "e2efine").
+  const hybrid = await newest(page, "-ppo-e2efine");
+  await openMethods(page);
+  await tick(page, hybrid);
+  const row = page.locator(`[data-testid="budget-row"][data-group-id="${hybrid}"]`);
+  const first = page.locator(`[data-testid="budget-first-stage-row"][data-group-id="${hybrid}"]`);
+  await expect(row).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("method-loading")).toHaveCount(0);
+
+  // Both stages by default: the clone's frames are in the PPO run's budget, and on their own line.
+  const both = await (await page.request.post("/api/compare", { data: { run_ids: [hybrid] } })).json();
+  expect(both.stages).toBe("both");
+  const cost = both.groups[0].budget.first_stage;
+  expect(cost.runs).toBe(1);
+  expect(cost.demo_frames.median).toBeGreaterThan(0);
+  expect(both.groups[0].budget.run.demo_frames.median).toBe(cost.demo_frames.median);
+  await expect(row.locator('[data-currency="demo_frames"]')).toContainText(formatSpent(cost.demo_frames.median, "demo_frames"));
+  await expect(first).toContainText("first stage, included above");
+  await expect(first.locator('[data-currency="demo_frames"]')).toContainText(formatSpent(cost.demo_frames.median, "demo_frames"));
+  await expect(first.locator('[data-currency="wall_clock"]')).toHaveText("not recorded");
+  await expect(page.getByTestId("budget-table")).toContainText("a hybrid counts both stages");
+
+  // Second stage only: PPO read no frames; the first stage's line stays, not included.
+  await page.getByTestId("method-stages-second").click();
+  await expect(first).toContainText("first stage, not included");
+  await expect(row.locator('[data-currency="demo_frames"]')).toHaveText("none");
+  await expect(page.getByTestId("budget-table")).toContainText("a hybrid shows its second stage only");
+});
