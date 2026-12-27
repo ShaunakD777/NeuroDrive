@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import type { MethodCompareGroup, MethodCompareResponse, RunSummary } from "../../api/generated";
 import { fetchMethodCompare, fetchRuns } from "../../api/rest";
@@ -22,6 +22,7 @@ import {
   formatDifference,
   formatInterval,
   isArmGroup,
+  noisyNote,
   runsOfStudy,
   studiesOf,
   curveNote,
@@ -413,8 +414,8 @@ export function Compare({ headerExtra }: { headerExtra?: ReactNode }) {
                   </thead>
                   <tbody>
                     {[...learners, ...baselines].map((g) => (
+                      <Fragment key={g.group_id}>
                       <tr
-                        key={g.group_id}
                         data-testid="method-row"
                         data-group-id={g.group_id}
                         data-baseline={g.baseline || undefined}
@@ -458,6 +459,8 @@ export function Compare({ headerExtra }: { headerExtra?: ReactNode }) {
                         })}
                         <DifferenceCell data={data} groupId={g.group_id} />
                       </tr>
+                      <NoisyRow group={g} slot={groupSlots[g.group_id]} metric={data.metric} />
+                      </Fragment>
                     ))}
                   </tbody>
                 </table>
@@ -569,6 +572,52 @@ function DifferenceCell({ data, groupId }: { data: MethodCompareResponse; groupI
       {formatDifference(d)}
       <span className="mc-iqr">{d.clear ? "clear" : "not clear"}</span>
     </td>
+  );
+}
+
+/**
+ * An RL group's second row (limitation L10.1b, ADR-134): the same checkpoints driven by the
+ * policy with its own noise, from their noisy cards. No rule reads it; it says how many seeds have
+ * a card, and when none has, which command makes them.
+ */
+function NoisyRow({ group, slot, metric }: { group: MethodCompareGroup; slot: number | undefined; metric: string }) {
+  const note = noisyNote(group);
+  if (note === null) return null;
+  const table = group.noisy_table;
+  return (
+    <tr data-testid="method-noisy-row" data-group-id={group.group_id} className="mc-noisy-row" style={seriesStyle(slot)}>
+      <td>
+        <span className="mc-name" data-tip="The policy as it trained: the network's output plus its own noise, seeded (noisy_exams/ in the run folder). The rule chose the checkpoints by the exam's mean driver.">
+          ↳ with its noise
+        </span>
+      </td>
+      <td className="r num" data-testid="method-noisy-seeds">
+        {note}
+      </td>
+      <td className="r num">same</td>
+      {table === null ? (
+        <td colSpan={EXAM_METRICS.length + 1} className="mc-iqr" data-testid="method-noisy-missing">
+          no noisy card at these checkpoints: <code>nd exam --noisy --run runs/&lt;id&gt; --unit &lt;n&gt;</code>
+        </td>
+      ) : (
+        <>
+          {EXAM_METRICS.map((m) => {
+            const s = table[m.id];
+            return (
+              <td key={m.id} className="r num" data-metric={m.id} data-chosen={m.id === metric || undefined}>
+                {formatShare(s.median)}
+                {group.run_ids.length > 1 && (
+                  <span className="mc-iqr">
+                    [{formatShare(s.q1)}, {formatShare(s.q3)}]
+                  </span>
+                )}
+              </td>
+            );
+          })}
+          <td />
+        </>
+      )}
+    </tr>
   );
 }
 

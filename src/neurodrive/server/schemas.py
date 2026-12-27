@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-API_VERSION = "v1.47"
+API_VERSION = "v1.48"
 
 
 class WireModel(BaseModel):
@@ -82,10 +82,17 @@ class CommandModel(WireModel):
 
 
 class CheckpointRef(CommandModel):
-    """A saved network: checkpoint ``unit`` of run ``run`` (a run folder name)."""
+    """A saved network: checkpoint ``unit`` of run ``run`` (a run folder name).
+
+    ``noisy`` (api v1.48, limitation L10.1b, ADR-134), for a REINFORCE, actor-critic or PPO run:
+    replay the policy as it trained, every action the network's output plus its own noise
+    (sigma of metrics line max(1, unit), the nudges from the run's seed and the track,
+    ``experiment/noisy_exam.py``), exactly the drives of that checkpoint's noisy card
+    (``noisy_exams/unit_<n>.json``). Reset drives the same nudges again."""
 
     run: str
     unit: int = Field(ge=0)
+    noisy: bool = False
 
 
 class StartShift(CommandModel):
@@ -1179,7 +1186,10 @@ class DagCheckpointDiff(WireModel):
 
 
 class ExamCardResponse(WireModel):
-    """Answer to ``GET /api/runs/{id}/exams/{unit}``: the exam card as stored (exam v1, §6.14)."""
+    """Answer to ``GET /api/runs/{id}/exams/{unit}``: the exam card as stored (exam v1, §6.14).
+    Since api v1.48 (limitation L10.1b, ADR-134) also of ``GET /api/runs/{id}/noisy_exams/{unit}``:
+    an RL checkpoint's noisy card, an exam-v1 card whose ``policy.kind`` is ``noisy_checkpoint``
+    and whose ``policy.std`` is the sigma it drove with."""
 
     run_id: str
     unit: int
@@ -1343,6 +1353,11 @@ class MethodCompareGroup(WireModel):
     # 95 % bootstrap interval across the seeds
     study: str | None
     ci: ExamIntervals
+    # api v1.48 (limitation L10.1b, ADR-134): for each run, its unit in ``units`` when that
+    # checkpoint has a noisy card (an RL policy's exam driven with its noise), else null; and the
+    # noisy cards' table across those runs (null when none has one). No rule reads it.
+    noisy_units: list[int | None]
+    noisy_table: ExamTable | None
 
 
 class NativeGroup(WireModel):

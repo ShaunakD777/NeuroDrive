@@ -36,8 +36,8 @@ noise: V is then a forecast for a slightly different driver.
 """
 
 import math
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
 from typing import Any, Literal
 
 import numpy as np
@@ -85,16 +85,31 @@ def _direct_settings(config: Mapping[str, Any]) -> Mapping[str, Any] | None:
     return section if isinstance(section, Mapping) and "gamma" in section else None
 
 
-def run_feedback(config: Mapping[str, Any]) -> FeedbackSettings:
+def run_feedback(
+    config: Mapping[str, Any],
+    metrics: Sequence[Mapping[str, Any]] | None = None,
+    unit: int | None = None,
+) -> FeedbackSettings:
     """The reward and discount to show a run's checkpoints with: an RL run's own, else the
-    defaults. ``config`` is the run folder's config as read by ``RunStore.read_config``."""
+    defaults. ``config`` is the run folder's config as read by ``RunStore.read_config``.
+
+    A run whose crash fine grows (``reward.crash_growth``, limitation L10.2, ADR-136) is scored
+    with the fine of the update checkpoint ``unit`` drove (update max(1, unit), as its sigma),
+    read from its ``metrics`` lines; without them, with the full fine C.
+    """
     if config.get("method") not in RL_METHODS:
         return DEFAULT_FEEDBACK
     direct = _direct_settings(config)
     if direct is not None:
         return FeedbackSettings(REWARD_V1, float(direct["gamma"]), from_run=True)
     run = parse_config(dict(config))
-    return FeedbackSettings(to_reward_params(run), run.returns.gamma, from_run=True)
+    reward = to_reward_params(run)
+    if run.reward.crash_growth is not None and metrics is not None and unit is not None:
+        want = max(1, unit)
+        line = next((m for m in metrics if m.get("unit") == want), None)
+        if line is not None and "crash_penalty" in line:
+            reward = replace(reward, crash_penalty=float(line["crash_penalty"]))
+    return FeedbackSettings(reward, run.returns.gamma, from_run=True)
 
 
 def _critic_spec(config: Mapping[str, Any]) -> NetworkSpec:

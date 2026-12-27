@@ -172,6 +172,15 @@ configs and seeds and gave the same numbers, bit for bit ([REPRODUCIBILITY](REPR
 >
 > What stands: how a method searches shapes how general its networks are, and on roads a minimal network can drive, a growing one has nothing to add.
 
+> **Follow-up (2026-12-27):** limitations phase 10 tested the reinforcement-learning findings (the S9 row above and "PPO's cost is the least certain" below).
+>
+> - **PPO finds its first lap with far less experience than the GA** ([S9d](S9d.md)). With twenty seeds instead of ten, PPO needs about a seventh of the GA's environment steps; S9 could not settle this. S9's findings on centring and on the shorter horizon hold on twenty seeds too, and a stronger centring penalty makes learning to finish rarer.
+> - **The exam's driver can be made the practised driver, and standing still can be removed** ([S9b](S9b.md)). Shrinking the noise by the end of training makes the noise-free exam driver finish as often as the practice driver. A crash fine that starts at zero ends the standing-still trap, but some seeds then get stuck crashing instead.
+> - **Paying for time makes PPO faster, not a racing driver** ([S9b](S9b.md)). A bonus for finishing sooner shortens the lap in every finishing seed; one seed drove a racing line, and it was the slowest, because on this loop the inside line costs nothing.
+> - **PPO's textbook settings were not its handicap** ([S9c](S9c.md)). No single change beat them on the validation roads, which PPO already finishes.
+>
+> What stands: for reinforcement learning the reward and the noise decide what is learned, and fixing one trap can open another.
+
 ## The scorecard: one set of networks, every test
 
 S11 picked one network from every run of nine methods: seeds 20–29, at most 10 M experience, chosen on

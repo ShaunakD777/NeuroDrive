@@ -36,6 +36,7 @@ import numpy as np
 import yaml
 
 from neurodrive.experiment.baselines import ALL_BASELINES
+from neurodrive.experiment.store import NOISY_EXAMS
 
 TIMING_KEYS: frozenset[str] = frozenset({"wall_clock_s", "drive_s"})
 """Keys that measure the clock, not the learning; they may differ between two identical runs.
@@ -233,6 +234,10 @@ def compare_runs(stored: str | Path, again: str | Path) -> Comparison:
     3. ``extra/*.jsonl``: the lines with ``unit`` up to K (and the lines without a unit, all of
        them) must be equal, in order.
     4. ``extra/**/*.npz``: ``unit_<k>.npz`` files as in step 2, any other ``.npz`` by SHA-256.
+
+    ``noisy_exams/`` (limitation L10.1b, ADR-134) is compared like ``exams/``, but only for the
+    units the stored run has: runs trained before it have none, and ``nd exam --noisy`` may have
+    added only some.
     """
     stored, again = Path(stored), Path(again)
     k = last_unit(again)
@@ -256,6 +261,8 @@ def compare_runs(stored: str | Path, again: str | Path) -> Comparison:
 
     # 2. and 4. unit files: checkpoints, exams and per-unit arrays under extra/
     folders = ["checkpoints", "exams"]
+    if (stored / NOISY_EXAMS).is_dir():
+        folders.append(NOISY_EXAMS)
     for root in (stored / "extra", again / "extra"):
         if root.is_dir():
             folders += [
@@ -269,7 +276,7 @@ def compare_runs(stored: str | Path, again: str | Path) -> Comparison:
                 differ(file, unit, "missing in the run made again", "present", "<missing>")
                 continue
             if unit not in a_files:
-                if unit != k:
+                if unit != k and name != NOISY_EXAMS:
                     differ(file, unit, "missing in the stored run", "<missing>", "present")
                 continue
             a_path, b_path = a_files[unit], b_files[unit]
@@ -287,7 +294,7 @@ def compare_runs(stored: str | Path, again: str | Path) -> Comparison:
                 continue
             a_json = json.loads(a_path.read_text(encoding="utf-8"))
             b_json = json.loads(b_path.read_text(encoding="utf-8"))
-            if name == "exams":
+            if name in ("exams", NOISY_EXAMS):
                 for path in EXAM_IGNORED:
                     a_json, b_json = _drop_path(a_json, path), _drop_path(b_json, path)
             out.numbers += _leaves(a_json)

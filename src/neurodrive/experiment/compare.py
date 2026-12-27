@@ -73,7 +73,7 @@ from neurodrive.experiment.stats import (
     curve_bands,
     summarise,
 )
-from neurodrive.experiment.store import RunStore
+from neurodrive.experiment.store import NOISY_EXAMS, RunStore
 
 BUDGETS = ("env_steps", "demo_frames", "teacher_queries", "wall_clock", "unit")
 BUDGET_FIELDS = {
@@ -148,6 +148,9 @@ class Checkpoint:
     validation_steps: int = 0  # car-steps of those drives
     roads_training: tuple[float, float] | None = None  # (T, G) on a multi-road run's own roads
     roads_training_steps: int = 0
+    # limitation L10.1b, ADR-134: the noisy card's exam numbers (an RL run's checkpoint driven
+    # with its policy's noise), None without one; no selection rule reads them
+    noisy: dict[str, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -243,6 +246,11 @@ def run_series(
     meta, config, records = store.read_meta(), store.read_config(), store.read_metrics()
     by_unit = {int(r["unit"]): r for r in records}
     cards = {u: read(store.path / "exams" / f"unit_{u}.json") for u in units}
+    noisy = {  # an RL run's noisy cards (ADR-134), at examined units only
+        u: read(store.path / NOISY_EXAMS / f"unit_{u}.json").exam
+        for u in store.noisy_exam_units()
+        if u in cards
+    }
     versions = {c.exam_version for c in cards.values()}
     if len(versions) != 1:
         raise ValueError(f"run {store.path.name} has exam cards of versions {sorted(versions)}")
@@ -256,7 +264,13 @@ def run_series(
         checkpoints=tuple(
             _with_selection(
                 store,
-                Checkpoint(u, budget_at(by_unit, u), cards[u].exam, cards[u].training_steps),
+                Checkpoint(
+                    u,
+                    budget_at(by_unit, u),
+                    cards[u].exam,
+                    cards[u].training_steps,
+                    noisy=noisy.get(u),
+                ),
             )
             for u in units
         ),
@@ -557,6 +571,10 @@ class GroupComparison:
     chances: list[int] | None = None  # each run's number of candidates (limitation L8.2)
     study: str | None = None  # the study its runs share, else None (limitation L8.3)
     ci: dict[str, tuple[float, float]] | None = None  # 95 % interval of each median (L8.3)
+    # limitation L10.1b, ADR-134: per run, the chosen unit when it has a noisy card (else None),
+    # and every exam number of those noisy cards across the seeds (None when no run has one)
+    noisy_units: list[int | None] | None = None
+    noisy_table: dict[str, Summary] | None = None
 
 
 @dataclass(frozen=True)
@@ -594,6 +612,16 @@ class GroupDifference:
     low: float
     high: float
     clear: bool
+
+
+def noisy_table(chosen: Sequence[Checkpoint]) -> dict[str, Summary] | None:
+    """Every exam number of the noisy cards of the ``chosen`` checkpoints that have one, across
+    the seeds (ADR-134): the same checkpoints the rule picked from the mean cards, driven with
+    their noise. None when none of them has a noisy card."""
+    cards = [c.noisy for c in chosen if c.noisy is not None]
+    if not cards:
+        return None
+    return {k: summarise([card[k] for card in cards]) for k in EXAM_METRICS}
 
 
 def median_interval(values: Sequence[float]) -> tuple[float, float]:
@@ -673,6 +701,8 @@ def compare_series(
                 chances=[len(candidates(m, schedule)) for m in members],
                 study=studies.pop() if len(studies := {m.study for m in members}) == 1 else None,
                 ci={k: median_interval([c.exam[k] for c in chosen]) for k in EXAM_METRICS},
+                noisy_units=[c.unit if c.noisy is not None else None for c in chosen],
+                noisy_table=noisy_table(chosen),
             )
         )
         natives = [m.native for m in members]

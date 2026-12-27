@@ -4544,3 +4544,123 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   with flatter networks. Growth and tuning both ran into the same wall: the ten roads are easy
   enough that a network with no hidden neuron, or the default settings, already score at the top.
   A harder road set is what the next evolution questions need.
+
+### 2026-12-26 — Limitation L10.1a — Shrink the driver's noise to zero by the end of training
+- What I did: an option `policy.shrink` (ADR-133) lets the ceiling on the RL policy's σ fall from
+  1 at half the budget to 0.01 at 90 % of it, by the same factor for every equal step. σ stays
+  learned underneath. Study S9b part 1 trained S9's default PPO with it on seeds 10–19 and paired
+  each run with S9's stored run of the same seed. Every run was identical to its twin, update for
+  update, until the shrink began.
+- What I learned: annealing the noise makes the exam's driver the practised driver: at the end
+  both drivers finish the same share in all 10 seeds, where S9's default had 0.00 against 0.89.
+  The exam's score rose in 5 seeds, fell in 1 and could not move in 4, so the median gain is not
+  clear on 10 pairs. The surprise is the unseen tracks: the annealed checkpoints finish a median
+  75 % of the held-out exam drives, against 0 % without the shrink, though that was not predicted.
+  One run fell apart once σ dropped below about 0.013. A very small σ is not free: PPO's
+  probability ratios become very sensitive, which may be why.
+- Check: S1 and S3 hold, S2 does not; the twin check passes for all 10 seeds; analysis twice,
+  byte-identical; full suite 3,749 passed, 1 skipped; `final_report.py --check` and `nd db check`
+  pass.
+
+### 2026-12-26 — Limitation L10.1b — Report both drivers: a noisy exam card and a replay with noise
+- What I did: an RL checkpoint now has two exam cards (ADR-134). The usual one drives the mean
+  network; the new *noisy card* (`noisy_exams/`) drives the policy as it trained, a = clip(μ + σε),
+  with σ of the checkpoint's update and nudges from a generator fixed by the run's seed, the
+  checkpoint and the track. The runner writes it at every examined RL checkpoint, `nd exam --noisy`
+  adds it to old runs, Compare methods shows it as a labelled second row and the Timeline has a
+  "Driver: mean / with its noise" switch that also replays the policy with its noise.
+- What I learned: a random driver can still have an exact, checkable card if its randomness is
+  seeded; S9's own generator names made every stored S9 number a card, so the check could be
+  "equal to the last digit" instead of "about the same". Making the noisy driver a kind of
+  `MLPPolicy` meant every live view worked with it unchanged. And the two drivers really are
+  different drivers: S9's default seed 10 at its last checkpoint finishes 0 of 10 training starts
+  without noise and 10 of 10 with it.
+- Check: six S9 checkpoints reproduce S9's first repeat exactly and drive bit for bit as S9's
+  original code; an S9 run retrained for 6 units equals the stored one, mean cards byte-identical;
+  the replay with noise ends every car as its card says; full suite 3,763 passed, 1 skipped, 1
+  failed (a test that expected the old echo without `noisy`, updated; `--lf` passes); web 419 unit
+  tests, 27 browser tests.
+
+### 2026-12-26 — Limitation L10.6 — Try a driver whose random actions stay in range
+- What I did: `policy.squash` (ADR-135) moves PPO's random nudge before the network's tanh: the
+  draw is u = z + σε and the car drives tanh u, so no action is ever clipped. The log-probability
+  gets the change-of-variables term −ln(1 − tanh² u), checked against PyTorch. Study S9b part 2
+  ran it on S9's default, seeds 10–19, each paired with S9's stored run of the same seed.
+- What I learned: the twins clipped a real share of their draws (8.8 % in update 1, 13 % of the
+  throttle draws at the end), and squashing removed all of it, yet PPO did not learn to finish
+  sooner (log10 E_fin −0.01 [−1.05, +0.30]: Q1 fails) and laps just as fast (Q2 holds). The
+  noisy driver finished every start in 9 seeds against 4, but 10 pairs cannot call that clear.
+  The one seed that failed (19) failed by standing still, S9's trap, and two twins that were
+  trapped learned when squashed: the trap seems to depend on early luck more than on clipping.
+- Check: configs, first networks byte-identical to the twins', no action outside [−1, 1], the
+  twin's noisy drives again equal to S9's, the database; the analysis twice, byte-identical.
+
+### 2026-12-26 — Limitation L10.2 — A crash penalty that starts at 0 and grows
+- What I did: `reward.crash_growth` (ADR-136) sets the crash fine to C·min(1, p/p_g) before each
+  update, p the share of the budget used. Study S9b part 3 ran S9's default with p_g 0.3, seeds
+  10–19, beside S9's `default` (fine 5 from the start) and `no_crash_penalty` (no fine), with
+  predictions written first.
+- What I learned: update 1 (fine 0) equalled the no-fine run's update 1 in every number, a clean
+  check that the fine changes the scoring and not the driving. The standing-still trap vanished:
+  no seed stood still in more than 4.5 % of its updates, and S9's example seed 12 learned. But two
+  seeds (11, 14) got going and then got stuck crashing, with σ on its floor, so "every seed learns
+  to finish" (W4) failed, and by the rule written first the explanation counts as refuted for
+  this schedule. Predictions written first can fail for a reason the prediction did not foresee;
+  the post hoc reading has to stay labelled as such.
+- Check: configs, update 1 against both twins, the twin's noisy drives again, the database; the
+  analysis twice, byte-identical; 17 new tests.
+
+### 2026-12-26 — Limitation L10.4 — Reward time instead of centreline progress
+- What I did: `reward.finish_bonus` (ADR-137) adds β·k·n·L·(1 − t/T) in the step a car finishes.
+  Study S9b part 4 ran it with β 1 on S9's γ 0.999 config, seeds 10–19, each paired with S9's
+  stored γ 0.999 run, with predictions written first.
+- What I learned: a reward that changes only at the finish gives an exact check for free: every
+  run equalled its twin until the twin first finished, and the two runs that never finished
+  equalled their twins all the way. The bonus bought speed (−1.21 s a lap, faster in 8 of 8
+  seeds, R3 holds) but not a racing line: one seed drove wide, inside, wide, and it was the
+  slowest (R4 fails); the cut did not change clearly (R5 fails). On this loop the inside line is
+  about as fast, so paying for time has no reason to prefer a racing line.
+- Check: configs, equality with the twins until their first finish, the twin's noisy drives
+  again, the database; the analysis twice, byte-identical; 5 new tests.
+
+### 2026-12-27 — Limitation L10.5 — Tune PPO and the critic
+- What I did: Study S9c trained PPO on the ten training roads with eleven settings, each changing
+  one thing from the default (η, σ floor, entropy, λ, ε, epochs, critic η, and S9b's finishing
+  bonus with γ 0.999), seeds 40–44, 10 M steps, 55 runs, and picked each run's network on the
+  validation roads, with a rule and predictions written first.
+- What I learned: the default stays, and not because it beat the others. All five default runs
+  finish every validation drive (V 1.000), and so does the median run of nine other settings. A
+  score at its ceiling cannot rank anything; only the bad seeds hint at a difference (η 10⁻³,
+  c_H 0.003, λ 0.9, ε 0.1 and critic η 10⁻³ each lose one to three seeds, the default none), and
+  five seeds are too few to call that. Choosing the measure is part of tuning: once the method
+  solves the validation set, the set has to get harder or the measure finer (lap time).
+- Check: every config against its twin, the σ-floor runs equal to the default until σ first
+  drops below 0.1; the analysis twice, byte-identical.
+
+### 2026-12-27 — Limitation L10.7 — More seeds and more centring strengths for S9
+- What I did: Study S9d trained 60 PPO runs on `train_loop_01` (S9's `centring` and `gamma_095`
+  on seeds 20–29, centring strengths 0.003 and 0.03 on seeds 10–29), reused S10's PPO runs as
+  S9's default for seeds 20–29 and the GA of S7 and S8a, and judged S9's W2, R2, Y1 and L1 on 20
+  seeds, plus two new predictions about the strength, written first.
+- What I learned: doubling the seeds settled all four. W2 and R2 went from 5 pairs to 13, Y1's
+  interval moved clear of 0, and L1, PPO's first lap against the GA's, went from unsettled to a
+  factor of about 7 in PPO's favour. A stronger penalty is not "more of the same": at b 0.03 only
+  1 seed of 20 learned to finish, so the prediction about the line (B1) could not even be
+  measured. A penalty that shapes the line also changes whether anything is learned.
+- Check: S10's default configs equal S9's apart from the tag, the expert's line equal to S9's;
+  the analysis twice, byte-identical.
+
+### 2026-12-27 — Limitations phase 10 complete — reinforcement learning
+- What the phase did: eight tasks, ✅ 8. PPO on several roads was already cleared by S13 (L10.3).
+  The noise shrinks by the end of training (L10.1a, ADR-133). Every RL checkpoint gets a noisy
+  exam card and a replay with noise (L10.1b, ADR-134). Squashed noise keeps every action in
+  range (L10.6, ADR-135). A crash fine can grow from 0 (L10.2, ADR-136). A bonus pays for
+  finishing sooner (L10.4, ADR-137). PPO was tuned on ten roads (S9c, L10.5), and S9 was
+  repeated with 20 seeds and three centring strengths (S9d, L10.7). Study S9b holds four of
+  these as parts, each paired with S9's stored runs.
+- What I learned: in RL the reward and the noise are part of what the learner learns. Each fix
+  here worked on its own target and showed its own cost. The shrink matched the exam's driver to
+  the practised one, but one seed fell apart at a tiny σ. The growing fine ended standing still,
+  but two seeds got stuck crashing. The time bonus bought speed, but not a racing line. A strong
+  centring penalty stopped learning altogether. More seeds settled S9's narrow verdicts and PPO
+  against the GA. The validation roads are now too easy to tune PPO on.

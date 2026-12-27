@@ -101,6 +101,29 @@ def test_rows_keep_the_drawn_action_and_its_log_prob() -> None:
     np.testing.assert_array_equal(ro.actions, means + 1.0 * eps[t, ro.episode])
 
 
+def test_squashed_rows_keep_the_draws_and_the_world_gets_their_tanh() -> None:
+    """L10.6: the rows keep u = z + sigma * eps (the same eps), the corridor moves by tanh(u)."""
+    plain = corridor_policy(1, std=1.0)
+    policy = GaussianPolicy(plain.network, plain.log_std, squash=True)
+    starts = EVAL_STARTS[:5]
+    ro = collect(policy, CorridorEnv(5, starts=starts), make_rng(0))
+    np.testing.assert_allclose(
+        ro.log_probs, policy.log_prob(ro.observations, ro.actions), rtol=0, atol=1e-12
+    )
+    eps = make_rng(0).standard_normal((ro.lengths.max(), 5, 1))
+    t = np.arange(ro.n_rows) - np.repeat(ro.first_rows, ro.lengths)
+    _, trace = policy.mean(ro.observations)
+    np.testing.assert_array_equal(ro.actions, trace.weighted_sums[-1] + 1.0 * eps[t, ro.episode])
+    assert (np.abs(ro.actions) > 1.0).any()  # draws beyond 1 ...
+    seen: list[np.ndarray] = []
+    env = CorridorEnv(5, starts=starts)
+    step = env.step
+    env.step = lambda a, rng=None: (seen.append(np.asarray(a)), step(a, rng))[1]  # type: ignore[method-assign]
+    collect(policy, env, make_rng(0))
+    world_actions = np.concatenate(seen)
+    assert np.all(np.abs(world_actions) <= 1.0)  # ... but the world never gets one
+
+
 def test_collect_is_seeded_and_draws_every_cars_action_every_step() -> None:
     policy = corridor_policy(0)
     a = collect(policy, CorridorEnv(6), make_rng(1), make_rng(2))

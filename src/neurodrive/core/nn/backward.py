@@ -109,12 +109,20 @@ class NetworkGradients:
         return np.concatenate(parts)
 
 
-def backward(network: Network, trace: ForwardTrace, grad_output: ArrayLike) -> NetworkGradients:
+def backward(
+    network: Network, trace: ForwardTrace, grad_output: ArrayLike, grad_is_sum: bool = False
+) -> NetworkGradients:
     """Backpropagate ``grad_output`` (G_L = ∂L/∂output) through ``network``.
 
     ``trace`` must be ``forward(network, observations)`` for the network's *current* weights; it
     is not recomputed. ``grad_output`` has the shape of ``trace.output``: (n_outputs,) for one
     example or (N, n_outputs) for a batch, usually ``mse_grad`` or ``huber_grad`` of the output.
+
+    ``grad_is_sum`` (limitation L10.6, ADR-135): ``grad_output`` is already ∂L/∂Z_L, the error
+    signal Δ_L of the output layer's weighted sums, so step 1's f_L'(Z_L) is skipped for that
+    layer. A squashed Gaussian policy needs this: its loss depends on Z_L directly, and dividing
+    by f'(Z_L) = 1 − tanh² would fail where the output is exactly ±1. Off by default.
+
     Raises ``ValueError`` if the trace does not fit the network or ``grad_output`` has the wrong
     shape.
     """
@@ -145,7 +153,10 @@ def backward(network: Network, trace: ForwardTrace, grad_output: ArrayLike) -> N
     grad_b: list[NDArray[np.float64]] = [np.empty(0)] * n
     deltas: list[NDArray[np.float64]] = [np.empty(0)] * n
     for layer in reversed(range(n)):
-        delta = g * get_derivative(spec.activation_name(layer))(sums[layer])  # Δ = G ⊙ f'(Z)
+        if grad_is_sum and layer == n - 1:
+            delta = g  # already Δ_L = ∂L/∂Z_L (L10.6)
+        else:
+            delta = g * get_derivative(spec.activation_name(layer))(sums[layer])  # Δ = G ⊙ f'(Z)
         grad_w[layer] = delta.T @ acts[layer]  # Δ^T A_{l-1}: summed over examples
         grad_b[layer] = delta.sum(axis=0)
         deltas[layer] = delta[0] if single else delta

@@ -42,7 +42,7 @@ One update (:meth:`PPOLearner.train_unit`):
 2. the critic guesses V(s_t) and V(s_end); GAE advantages; value targets A + V; A_hat;
 3. K epochs: shuffle the rows (generator "minibatch"), cut them into M minibatches, and for each
    one step the optimizer with -(grad L_clip + c_H grad H); l is kept in [ln sigma_min,
-   ln sigma_max] after every step;
+   ln sigma_max] (or the shrinking range of ``settings.shrink``, L10.1a) after every step;
 4. the critic takes 10.6's full-batch steps on the value targets;
 5. if any new number is not finite, neither network nor optimizer changes: ``diverged``.
 """
@@ -253,7 +253,7 @@ class PPOLearner(ActorCriticLearner):
     ) -> tuple[GaussianPolicy, list[float], bool, bool]:
         """K epochs of minibatch steps: the trained policy, clip fractions, l clipped, failed."""
         st = self.settings
-        low, high = math.log(st.min_std), math.log(st.max_std)
+        low, high = self._log_std_range()  # the fixed range, or the shrink's (L10.1a)
         rows = rollout.n_rows
         parts = min(st.minibatches, rows)
         current, fractions, std_clipped = policy, [], False

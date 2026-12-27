@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { fetchExamCard } from "../../api/rest";
+import { fetchExamCard, fetchNoisyExamCard } from "../../api/rest";
 import { Chip, Stat } from "../../components/ui/controls";
 import { formatNumber } from "./charts";
 import { countOf, percent } from "./runSummary";
@@ -44,24 +44,33 @@ export interface ExamCardData {
   training: ExamAggregate;
   heldout: ExamAggregate;
   env_steps: number;
+  /** What was examined; a noisy card (limitation L10.1b) has kind "noisy_checkpoint" and its sigma. */
+  policy?: { kind?: string; std?: number[] };
 }
 
-/** The card of `unit` of `runId` (null while loading, or when `unit` is null), never another run's. */
-export function useExamCard(runId: string | null, unit: number | null): { card: ExamCardData | null; error: string | null } {
+/**
+ * The card of `unit` of `runId` (null while loading, or when `unit` is null), never another run's;
+ * with `noisy` the checkpoint's noisy card (limitation L10.1b, ADR-134), whose absence is an error.
+ */
+export function useExamCard(
+  runId: string | null,
+  unit: number | null,
+  noisy = false,
+): { card: ExamCardData | null; error: string | null } {
   const [answer, setAnswer] = useState<{ key: string; card: ExamCardData } | null>(null);
   const [error, setError] = useState<{ key: string; message: string } | null>(null);
-  const key = `${runId}/${unit}`;
+  const key = `${runId}/${unit}/${noisy}`;
   useEffect(() => {
     if (runId === null || unit === null) return;
     let live = true;
-    const k = `${runId}/${unit}`;
-    fetchExamCard(runId, unit)
+    const k = `${runId}/${unit}/${noisy}`;
+    (noisy ? fetchNoisyExamCard : fetchExamCard)(runId, unit)
       .then((a) => live && setAnswer({ key: k, card: a.card as unknown as ExamCardData }))
       .catch((e: Error) => live && setError({ key: k, message: e.message }));
     return () => {
       live = false;
     };
-  }, [runId, unit]);
+  }, [runId, unit, noisy]);
   return {
     card: answer !== null && answer.key === key && unit !== null ? answer.card : null,
     error: error !== null && error.key === key ? error.message : null,
@@ -88,8 +97,16 @@ function Meter({ rate, episodes }: { rate: number; episodes: number }) {
  */
 export function ExamCard({ card, subject, track }: { card: ExamCardData; subject: string; track: string }) {
   const h = card.heldout;
+  const std = card.policy?.kind === "noisy_checkpoint" ? card.policy.std : undefined;
   return (
-    <div className="exam" data-testid="exam-card">
+    <div className="exam" data-testid="exam-card" data-noisy={std !== undefined || undefined}>
+      {std !== undefined && (
+        <p className="hint" data-testid="exam-noisy-label">
+          <Chip kind="accent">with its noise</Chip> The policy as it trained: every action is the network&apos;s output
+          plus its own noise, σ steer {formatNumber(std[0])}, throttle {formatNumber(std[1])}, seeded, so the card
+          repeats exactly. Every selection rule reads the mean driver&apos;s card, the Driving Exam itself.
+        </p>
+      )}
       <div className="exam-split">
         <div className="exam-block">
           <span className="eyebrow">Training track</span>

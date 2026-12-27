@@ -9,7 +9,7 @@ weights with hand-written optimizers (core/optim). PyTorch computes the same gra
 *automatic differentiation* (it records the forward pass and applies the chain rule itself) and has
 its own SGD, Momentum, RMSprop and Adam. If both agree on many random cases, our maths and our
 conventions (MSE without a 1/2, Huber with one, PyTorch-style momentum, epsilon after the square
-root) are right. Seven groups of checks:
+root) are right. Eight groups of checks:
 
 1. Gradients: every hidden activation x every output activation x three losses x two batch shapes
    (96 random networks): the loss, the output, dL/dW, dL/db and dL/d(inputs).
@@ -30,10 +30,16 @@ root) are right. Seven groups of checks:
 6. Decay (L4.2, ADR-103): the rate halving every h steps against torch.optim.lr_scheduler's
    ExponentialLR with gamma = 2^(-1/h), for every optimizer; weight decay against SGD's
    weight_decay (the same as ours for plain SGD) and AdamW; both together.
-7. Negative controls: deliberately wrong versions must FAIL their check, or the check could not
+7. The RL policy (limitation L10.6, ADR-135): log pi of the Gaussian policy
+   (learn/rl/gaussian_policy.py) and the gradient of sum_n w_n log pi(a_n | s_n) over every weight,
+   bias and log sigma, plain (Normal(mu, sigma)) and squashed (PyTorch's
+   TransformedDistribution(Normal(z, sigma), TanhTransform), the change-of-variables density), for
+   random driving and corridor networks, against autograd.
+8. Negative controls: deliberately wrong versions must FAIL their check, or the check could not
    see a mistake: Adam without bias correction and RMSProp with epsilon inside the square root
-   (group 2), minibatches fed to PyTorch in another order (group 4), and Adam's weight decay
-   applied to the new instead of the old weights (group 6).
+   (group 2), minibatches fed to PyTorch in another order (group 4), Adam's weight decay
+   applied to the new instead of the old weights (group 6), and the squashed log pi without its
+   tanh correction (group 7).
 
 Pass rule (NumPy's allclose): |ours - torch| <= ATOL + RTOL * |torch| for every number, in
 float64 (about 16 significant digits), so only rounding differences are allowed. The exit code is
@@ -67,6 +73,7 @@ from neurodrive.core.rng import child_rng, make_rng
 from neurodrive.explain.contributions import layer_contributions
 from neurodrive.explain.dag import dag_sensitivity
 from neurodrive.explain.sensitivity import sensitivity
+from neurodrive.learn.rl.gaussian_policy import GaussianPolicy, log_one_minus_tanh_squared
 from neurodrive.learn.supervised.train_toy import ToyConfig, ToyLearner
 
 RTOL = 1e-10  # allowed gap relative to PyTorch's number
@@ -672,7 +679,69 @@ def decay_checks() -> list[Check]:
     return checks
 
 
-# --- 7. Negative controls -------------------------------------------------------------------
+# --- 7. The RL policy's log-probability and its gradient (L10.6) ---------------------------
+
+POLICY_CASES = 4  # random networks per (shape, squash)
+POLICY_BATCH = 12
+POLICY_SHAPES = ((7, 16, 16, 2), (1, 4, 1))  # the driving network and the corridor's
+
+
+def torch_log_probs(
+    policy: GaussianPolicy, obs: np.ndarray, draws: np.ndarray
+) -> tuple[torch.Tensor, torch.nn.Sequential, torch.Tensor]:
+    """log pi per row by torch.distributions, with autograd on every weight and on log sigma."""
+    model = torch_model(policy.network)
+    body = torch.nn.Sequential(*list(model)[:-1])  # everything but the output tanh: z
+    log_std = torch.tensor(policy.log_std, requires_grad=True)
+    z = body(torch.from_numpy(obs))
+    u = torch.from_numpy(draws)
+    if policy.squash:
+        tanh = torch.distributions.transforms.TanhTransform(cache_size=1)
+        dist = torch.distributions.TransformedDistribution(
+            torch.distributions.Normal(z, log_std.exp()), [tanh]
+        )
+        log_probs = dist.log_prob(tanh(u)).sum(-1)  # the cached inverse: atanh is u exactly
+    else:
+        log_probs = torch.distributions.Normal(torch.tanh(z), log_std.exp()).log_prob(u).sum(-1)
+    return log_probs, model, log_std
+
+
+def policy_case(policy: GaussianPolicy, obs: np.ndarray, rng) -> tuple[float, bool]:
+    """Ours against PyTorch: log pi of drawn actions and the w-weighted gradient."""
+    draws = policy.sample(obs, rng).draws
+    weights = rng.normal(size=len(obs))
+    ours = policy.log_prob(obs, draws)
+    grads = policy.log_prob_gradient(obs, draws, weights)
+    log_probs, model, log_std = torch_log_probs(policy, obs, draws)
+    (torch.from_numpy(weights) * log_probs).sum().backward()
+    pairs = [(ours, to_numpy(log_probs))]
+    for gw, gb, layer in zip(
+        grads.network.weights, grads.network.biases, linear_layers(model), strict=True
+    ):
+        pairs += [(gw, to_numpy(layer.weight.grad)), (gb, to_numpy(layer.bias.grad))]
+    pairs.append((grads.log_std, to_numpy(log_std.grad)))
+    return compare(pairs)
+
+
+def policy_checks() -> list[Check]:
+    """Group 7: plain and squashed, each shape, POLICY_CASES random networks and sigmas."""
+    rng = make_rng(SEED)
+    checks = []
+    for squash in (False, True):
+        for sizes in POLICY_SHAPES:
+            for k in range(POLICY_CASES):
+                label = f"{'squashed' if squash else 'plain':<8} {list(sizes)} case {k}"
+                r = child_rng(rng, label)
+                spec = NetworkSpec(layer_sizes=sizes)
+                log_std = r.uniform(-2.0, 0.5, size=spec.n_outputs)
+                policy = GaussianPolicy(init_network(spec, r), log_std, squash=squash)
+                obs = r.uniform(-1.5, 1.5, size=(POLICY_BATCH, spec.n_inputs))
+                diff, ok = policy_case(policy, obs, r)
+                checks.append(Check("policy", label, diff, ok))
+    return checks
+
+
+# --- 8. Negative controls -------------------------------------------------------------------
 
 
 class AdamWithoutBiasCorrection(Adam):
@@ -730,6 +799,15 @@ def control_checks() -> list[Check]:
     wrong = AdamDecayOnNewWeights(Adam(0.01, **adam), None, 0.1)
     diff, ok = decay_step_case(wrong, "adam", 0.01, adam, None, 0.1, child_rng(rng, label))
     checks.append(Check("controls", label, diff, ok))
+    # L10.6: the policy check must see the squash's change-of-variables correction.
+    label = "squashed log pi without its tanh correction"
+    r = child_rng(rng, label)
+    policy = GaussianPolicy(init_network(NetworkSpec(), r), [-0.5, -1.0], squash=True)
+    obs = r.uniform(-1.0, 1.0, size=(POLICY_BATCH, 7))
+    draws = policy.sample(obs, r).draws
+    wrong = policy.log_prob(obs, draws) + log_one_minus_tanh_squared(draws).sum(axis=1)
+    diff, ok = compare([(wrong, to_numpy(torch_log_probs(policy, obs, draws)[0]))])
+    checks.append(Check("controls", label, diff, ok))
     return checks
 
 
@@ -745,6 +823,7 @@ def run_all() -> list[Check]:
         + minibatch_checks()
         + explanation_checks()
         + decay_checks()
+        + policy_checks()
         + control_checks()
     )
 

@@ -357,7 +357,7 @@ def test_a_checkpoint_replay_over_the_live_socket(runs):
     store = run_of(runs, "random_search")
     with TestClient(create_app(runs_dir=runs)) as client:
         with client.websocket_connect("/ws/live") as ws:
-            assert json.loads(ws.receive_text())["api"] == "v1.47"
+            assert json.loads(ws.receive_text())["api"] == "v1.48"
             ws.send_text(
                 json.dumps(
                     {
@@ -370,6 +370,7 @@ def test_a_checkpoint_replay_over_the_live_socket(runs):
             )
             scenario = json.loads(ws.receive_text())
             assert scenario["policy"] == "checkpoint" and scenario["n_cars"] == 10
-            assert scenario["checkpoint"] == {"run": store.path.name, "unit": 0}
+            # api v1.48 (L10.1b): a request without "noisy" is a plain replay, echoed as noisy false
+            assert scenario["checkpoint"] == {"run": store.path.name, "unit": 0, "noisy": False}
             assert json.loads(ws.receive_text())["type"] == "network"
             assert len(json.loads(ws.receive_text())["cars"]["x"]) == 10

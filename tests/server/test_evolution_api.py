@@ -98,7 +98,7 @@ def test_refusals(client, runs):
 
 
 def test_api_version():
-    assert API_VERSION == "v1.47"
+    assert API_VERSION == "v1.48"
 
 
 # ── one start at a time (task 7.7 follow-up, ADR-059, api v1.24) ─────────────────────────────

@@ -37,6 +37,31 @@ One update (:meth:`ReinforceLearner.train_unit`):
 4. without ``learn_std`` the l part is zeroed; the optimizer steps with -g_hat; l is kept in
    [ln sigma_min, ln sigma_max] (reported when that bites);
 5. a step that is not finite is not taken: the unit reports ``diverged``.
+
+**Shrinking the noise** (limitation L10.1a, ADR-133; off unless ``settings.shrink`` is set).
+Symbols: p, the share of the budget used before this update (environment steps / the budget's
+environment steps, or updates / the budget's units, the larger when both are given); p1 and p2,
+where the shrink starts and ends; sigma_end, the final width. The ceiling is
+c(p) = sigma_max while p <= p1, sigma_max * (sigma_end / sigma_max) ** ((p - p1) / (p2 - p1))
+between p1 and p2, and sigma_end from p2 on; the floor is min(sigma_min, c(p)). Example with
+sigma_max 1, sigma_end 0.01, p1 0.5, p2 0.9: c(0.7) = 0.01 ** 0.5 = 0.1 (floor 0.05) and
+c(0.8) = 0.01 ** 0.75 = 0.0316 (floor 0.0316). l is clipped into [ln floor, ln ceiling] before
+the update's rollout and after every step (:func:`std_range`). Up to p1 the range is the fixed
+[sigma_min, sigma_max], so a run is the same as without the option, bit for bit.
+
+**Squashed noise** (limitation L10.6, ADR-135; off unless ``settings.squash`` is set). The policy
+draws u = z + sigma * eps before the network's tanh and drives a = tanh(u), so no action is ever
+clipped (``gaussian_policy.py``). The rollout keeps the draws u, so every step above is unchanged;
+the metrics line gains ``saturated_share``, the share of drawn numbers whose tanh is exactly +-1
+in floating point (an action the world drives at its limit).
+
+**A growing crash fine** (limitation L10.2, ADR-136; off unless ``settings.crash_growth`` is set).
+Symbols: C, the reward's crash penalty (5 in reward v1); p_g, the share of the budget by which
+the fine is complete; p, as for the shrink. Before each update's rollout the world's fine is set
+to C(p) = C * min(1, p / p_g). Example with C = 5, p_g = 0.3 and a 10 M step budget: the first
+update (p = 0) drives with no fine, an update starting after 1.5 M steps (p = 0.15) with 2.5, and
+every update from 3 M steps on with 5. The metrics line gains ``crash_penalty``, the fine that
+update drove with.
 """
 
 import math
@@ -66,6 +91,101 @@ _STATUS_NAMES = {s: s.name.lower() for s in Status if s != Status.RUNNING}
 
 
 @dataclass(frozen=True)
+class NoiseShrink:
+    """How the allowed sigma shrinks over the budget (limitation L10.1a, ADR-133).
+
+    ``start`` p1 and ``end`` p2: shares of the budget, 0 <= p1 < p2 <= 1. ``final_std``:
+    sigma_end, the ceiling from p2 on. ``budget_env_steps`` and ``budget_units``: the run's
+    budget limits that p is measured against (at least one; the larger share counts).
+    """
+
+    start: float = 0.5
+    end: float = 0.9
+    final_std: float = 0.01
+    budget_env_steps: int | None = None
+    budget_units: int | None = None
+
+    def __post_init__(self) -> None:
+        if not 0.0 <= self.start < self.end <= 1.0:
+            raise ValueError(f"need 0 <= start < end <= 1, got {self.start}, {self.end}")
+        if not (math.isfinite(self.final_std) and self.final_std > 0.0):
+            raise ValueError(f"final_std must be positive and finite, got {self.final_std}")
+        limits = (self.budget_env_steps, self.budget_units)
+        if all(v is None for v in limits) or any(v is not None and v < 1 for v in limits):
+            raise ValueError(
+                "shrinking the noise needs a budget of environment steps or units (>= 1), got "
+                f"{self.budget_env_steps}, {self.budget_units}"
+            )
+
+    def progress(self, env_steps: int, units: int) -> float:
+        """p: the share of the budget used after ``env_steps`` steps in ``units`` updates."""
+        return budget_progress(env_steps, units, self.budget_env_steps, self.budget_units)
+
+
+def budget_progress(
+    env_steps: int, units: int, budget_env_steps: int | None, budget_units: int | None
+) -> float:
+    """p: the share of the budget used, the larger of steps / budget steps and units / budget
+    units (only the limits that are given count)."""
+    shares = []
+    if budget_env_steps is not None:
+        shares.append(env_steps / budget_env_steps)
+    if budget_units is not None:
+        shares.append(units / budget_units)
+    return max(shares)
+
+
+@dataclass(frozen=True)
+class CrashGrowth:
+    """A crash fine that grows from 0 over the first part of the budget (limitation L10.2,
+    ADR-136).
+
+    ``share`` p_g: the share of the budget by which the fine reaches the reward's own C
+    (0 < p_g <= 1). ``budget_env_steps`` and ``budget_units``: the run's budget limits that p is
+    measured against (at least one; the larger share counts). The fine of an update that starts
+    at share p is C(p) = C * min(1, p / p_g).
+    """
+
+    share: float = 0.3
+    budget_env_steps: int | None = None
+    budget_units: int | None = None
+
+    def __post_init__(self) -> None:
+        if not (math.isfinite(self.share) and 0.0 < self.share <= 1.0):
+            raise ValueError(f"crash_growth must lie in (0, 1], got {self.share}")
+        limits = (self.budget_env_steps, self.budget_units)
+        if all(v is None for v in limits) or any(v is not None and v < 1 for v in limits):
+            raise ValueError(
+                "a growing crash fine needs a budget of environment steps or units (>= 1), got "
+                f"{self.budget_env_steps}, {self.budget_units}"
+            )
+
+    def penalty(self, full: float, env_steps: int, units: int) -> float:
+        """C(p) = C * min(1, p / p_g) after ``env_steps`` steps in ``units`` updates."""
+        p = budget_progress(env_steps, units, self.budget_env_steps, self.budget_units)
+        return full * min(1.0, p / self.share)
+
+
+def std_range(
+    min_std: float, max_std: float, shrink: NoiseShrink | None, progress: float
+) -> tuple[float, float]:
+    """The (floor, ceiling) sigma is kept in at budget share ``progress``.
+
+    Without ``shrink``, or while p <= p1, it is the fixed (sigma_min, sigma_max). Then the
+    ceiling c(p) falls geometrically to sigma_end at p2 and stays there; the floor is
+    min(sigma_min, c(p)).
+    """
+    if shrink is None or progress <= shrink.start:
+        return min_std, max_std
+    if progress >= shrink.end:
+        ceiling = shrink.final_std
+    else:
+        fraction = (progress - shrink.start) / (shrink.end - shrink.start)
+        ceiling = max_std * (shrink.final_std / max_std) ** fraction
+    return min(min_std, ceiling), ceiling
+
+
+@dataclass(frozen=True)
 class ReinforceSettings:
     """What one REINFORCE update is.
 
@@ -73,11 +193,14 @@ class ReinforceSettings:
     it starts. ``gamma``: the discount. ``initial_std``: sigma at the start, one value for every
     action. ``learn_std``: whether l is learned; ``min_std`` / ``max_std``: the range sigma is kept
     in. ``optimizer``, ``learning_rate``, ``optimizer_settings``: a ``core.optim`` optimizer.
-    ``weighting``: ``reward_to_go`` (G_t) or ``episode`` (G_0 for every step). ``blind_inputs``:
+    ``weighting``: ``reward_to_go`` (G_t) or ``episode`` (G_0 for every step). ``shrink``: how
+    the allowed sigma shrinks toward the end of the budget (None: never; L10.1a). ``blind_inputs``:
     inputs (counted from 0) the mean network must not see; their first-layer weights start at 0
     and get gradient 0 at every step (limitation L2.1, ADR-111; the critic still sees every
-    input). The defaults are the track's of the Brief; the corridor's are
-    :data:`CORRIDOR_SETTINGS`.
+    input). ``squash``: the noise goes in before the output tanh, so actions stay in range
+    (limitation L10.6, ADR-135; needs a tanh output layer). ``crash_growth``: the world's crash
+    fine grows from 0 over the first part of the budget (None: never; L10.2, ADR-136). The
+    defaults are the track's of the Brief; the corridor's are :data:`CORRIDOR_SETTINGS`.
     """
 
     spec: NetworkSpec = field(default_factory=NetworkSpec)
@@ -92,9 +215,18 @@ class ReinforceSettings:
     optimizer_settings: dict[str, float] = field(default_factory=dict)
     weighting: str = "reward_to_go"
     blind_inputs: tuple[int, ...] = ()
+    shrink: NoiseShrink | None = None
+    squash: bool = False
+    crash_growth: CrashGrowth | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "blind_inputs", check_blind(self.spec, self.blind_inputs))
+        if not isinstance(self.squash, bool):
+            raise ValueError(f"squash must be true or false, got {self.squash!r}")
+        if self.squash and self.spec.output_activation != "tanh":
+            raise ValueError(
+                "squash needs a tanh output layer, got " + repr(self.spec.output_activation)
+            )
         if not 0.0 <= self.gamma <= 1.0:
             raise ValueError(f"gamma must lie in [0, 1], got {self.gamma}")
         if not isinstance(self.learn_std, bool):
@@ -107,6 +239,10 @@ class ReinforceSettings:
         if self.weighting not in WEIGHTINGS:
             raise ValueError(
                 f"unknown weighting {self.weighting!r}; valid: {', '.join(WEIGHTINGS)}"
+            )
+        if self.shrink is not None and self.shrink.final_std > self.max_std:
+            raise ValueError(
+                f"shrink.final_std {self.shrink.final_std} is above max_std {self.max_std}"
             )
         object.__setattr__(self, "optimizer_settings", dict(self.optimizer_settings))
         make_optimizer(self.optimizer, self.learning_rate, self.optimizer_settings)  # validates
@@ -138,6 +274,11 @@ def policy_gradient(
     """g_hat = (1 / M) sum G * grad log pi(a | s) over every row of ``rollout``."""
     weights = reinforce_weights(rollout, gamma, weighting)
     return policy.log_prob_gradient(rollout.observations, rollout.actions, weights)
+
+
+def saturated_share(draws: Array) -> float:
+    """The share of squashed draws u whose action tanh(u) is exactly +-1 in floating point."""
+    return float(np.mean(np.abs(np.tanh(draws)) == 1.0)) if draws.size else 0.0
 
 
 def _flat(arrays: list[Array]) -> Array:
@@ -209,12 +350,19 @@ class ReinforceLearner:
                 f"{env.n_observations} -> {env.n_actions}"
             )
         self.settings, self.env = settings, env
+        self.crash_full = None  # C, the fine a growing fine grows to (L10.2)
+        if settings.crash_growth is not None:
+            if not hasattr(env, "set_crash_penalty"):
+                raise ValueError("a growing crash fine needs a world with a crash fine")
+            self.crash_full = float(env.reward.crash_penalty)  # type: ignore[attr-defined]
         if start is not None and start.spec != spec:
             raise ValueError(f"the starting network is {start.spec}, the policy needs {spec}")
         if start is None:
             start = init_network(spec, child_rng(rng, "init"), settings.init_scheme)
         network = blinded(start, settings.blind_inputs)  # zeroed after the same draw (L2.1)
-        self.policy = GaussianPolicy(network, math.log(settings.initial_std))
+        self.policy = GaussianPolicy(
+            network, math.log(settings.initial_std), squash=settings.squash
+        )
         self.action_rng = child_rng(rng, "actions")
         self.start_rng = child_rng(rng, "starts")
         self.step_rng = child_rng(rng, "noise")
@@ -225,6 +373,8 @@ class ReinforceLearner:
         self.best_return: float | None = None
         self.best_unit = 0
         self.units = 0
+        self.env_steps = 0  # driven before the current update; p of the shrink (L10.1a, L10.2)
+        self.std_bounds = (settings.min_std, settings.max_std)  # this update's (floor, ceiling)
 
     def train_unit(self) -> UnitResult:
         """Collect a rollout, estimate g_hat, step theta up it, report."""
@@ -239,11 +389,31 @@ class ReinforceLearner:
 
     # ----- the pieces of one update, shared with the actor-critic (10.6) ----------------------
 
+    def _log_std_range(self) -> tuple[float, float]:
+        """(ln floor, ln ceiling) of the current update."""
+        return math.log(self.std_bounds[0]), math.log(self.std_bounds[1])
+
     def _collect(self) -> tuple[Rollout, GaussianPolicy, bool]:
-        """Count the unit, drive one rollout, remember its mean network, note a new best."""
+        """Count the unit, drive one rollout, remember its mean network, note a new best.
+
+        With ``shrink`` the update's sigma range is set first from the budget used so far, and
+        the policy's l is clipped into it, so the rollout is driven with an allowed sigma.
+        """
+        st = self.settings
+        if st.shrink is not None:
+            p = st.shrink.progress(self.env_steps, self.units)
+            self.std_bounds = std_range(st.min_std, st.max_std, st.shrink, p)
+            low, high = self._log_std_range()
+            params = list(self.policy.parameters())
+            params[-1] = np.clip(params[-1], low, high)
+            self.policy = self.policy.with_parameters(params)
+        if st.crash_growth is not None:
+            fine = st.crash_growth.penalty(self.crash_full, self.env_steps, self.units)
+            self.env.set_crash_penalty(fine)  # type: ignore[attr-defined]
         self.units += 1
         policy = self.policy
         rollout = collect(policy, self.env, self.action_rng, self.start_rng, self.step_rng)
+        self.env_steps += rollout.n_rows
         self.scored = policy.network.flatten()
         mean_return = float(rollout.returns.mean())
         improved = self.best_return is None or mean_return > self.best_return
@@ -266,7 +436,7 @@ class ReinforceLearner:
         new = blind_first(
             self.optimizer.step(policy.parameters(), [-g for g in grads]), st.blind_inputs
         )
-        low, high = math.log(st.min_std), math.log(st.max_std)
+        low, high = self._log_std_range()
         std_clipped = bool(np.any((new[-1] < low) | (new[-1] > high)))
         new[-1] = np.clip(new[-1], low, high)
         return grads, new, std_clipped
@@ -313,6 +483,12 @@ class ReinforceLearner:
             "theta_norm": float(np.linalg.norm(self.policy.flatten())),
             **(more_metrics or {}),
         }
+        if st.shrink is not None:
+            metrics["std_range"] = list(self.std_bounds)  # [floor, ceiling] (L10.1a)
+        if st.crash_growth is not None:  # the fine this update drove with (L10.2)
+            metrics["crash_penalty"] = float(self.env.reward.crash_penalty)  # type: ignore
+        if st.squash:  # only then, so old metrics lines keep their keys (L10.6)
+            metrics["saturated_share"] = saturated_share(rollout.actions)
         line = {
             "returns": rollout.returns.tolist(),
             "lengths": rollout.lengths.tolist(),
@@ -327,6 +503,10 @@ class ReinforceLearner:
             arrays=arrays or {},
         )
 
+    def _tracks_progress(self) -> bool:
+        """Whether the update needs the budget used so far (a shrink or a growing fine)."""
+        return self.settings.shrink is not None or self.settings.crash_growth is not None
+
     def current_networks(self) -> list[Network]:
         """The mean network that drove the last rollout (the starting one before unit 1)."""
         return [Network.unflatten(self.settings.spec, self.scored)]
@@ -336,29 +516,33 @@ class ReinforceLearner:
         arrays: dict[str, np.ndarray] = {"theta": self.policy.flatten(), "scored": self.scored}
         opt_arrays, opt_info = optimizer_state(self.optimizer, "opt", "optimizer")
         arrays.update(opt_arrays)
-        return LearnerState(
-            arrays=arrays,
-            info={
-                "units": self.units,
-                "best_return": self.best_return,
-                "best_unit": self.best_unit,
-                **opt_info,
-                "action_rng": generator_state(self.action_rng),
-                "start_rng": generator_state(self.start_rng),
-                "step_rng": generator_state(self.step_rng),
-            },
-        )
+        info = {
+            "units": self.units,
+            "best_return": self.best_return,
+            "best_unit": self.best_unit,
+            **opt_info,
+            "action_rng": generator_state(self.action_rng),
+            "start_rng": generator_state(self.start_rng),
+            "step_rng": generator_state(self.step_rng),
+        }
+        if self._tracks_progress():  # only then, so old state files stay as they were
+            info["env_steps"] = self.env_steps
+        return LearnerState(arrays=arrays, info=info)
 
     def restore(self, state: LearnerState) -> None:
         """Become exactly the learner that produced ``state``."""
         arrays, info = state.arrays, state.info
         self.policy = GaussianPolicy.unflatten(
-            self.settings.spec, np.array(arrays["theta"], dtype=np.float64)
+            self.settings.spec,
+            np.array(arrays["theta"], dtype=np.float64),
+            squash=self.settings.squash,
         )
         self.scored = np.array(arrays["scored"], dtype=np.float64)
         restore_optimizer(self.optimizer, arrays, info, "opt", "optimizer")
         self.units, self.best_return = info["units"], info["best_return"]
         self.best_unit = info["best_unit"]
+        if self._tracks_progress():
+            self.env_steps = info["env_steps"]
         set_generator_state(self.action_rng, info["action_rng"])
         set_generator_state(self.start_rng, info["start_rng"])
         set_generator_state(self.step_rng, info["step_rng"])

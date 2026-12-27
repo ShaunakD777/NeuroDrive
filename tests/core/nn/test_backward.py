@@ -306,3 +306,37 @@ def test_trace_from_a_different_network_shape_is_refused():
     deeper = random_network(NetworkSpec((2, 2, 2, 1)), 0)
     with pytest.raises(ValueError, match="layers"):
         backward(net, forward(deeper, [1.0, 2.0]), [1.0])
+
+
+@pytest.mark.parametrize("output", ["tanh", "sigmoid", "linear"])
+def test_grad_is_sum_skips_only_the_output_derivative(output):
+    """L10.6: G given as dL/dZ_L gives the same gradients as dL/dA_L = G / f'(Z_L)."""
+    rng = make_rng(31)
+    spec = NetworkSpec(layer_sizes=(3, 5, 2), output_activation=output)
+    net = Network(
+        spec,
+        [rng.normal(size=(5, 3)), rng.normal(size=(2, 5))],
+        [rng.normal(size=5), rng.normal(size=2)],
+    )
+    x = rng.normal(size=(4, 3))
+    trace = forward(net, x)
+    g_sum = rng.normal(size=(4, 2))
+    from neurodrive.core.activations import get_derivative
+
+    slope = get_derivative(output)(trace.weighted_sums[-1])
+    via_output = backward(net, trace, g_sum / slope)
+    via_sum = backward(net, trace, g_sum, grad_is_sum=True)
+    np.testing.assert_allclose(via_sum.flatten(), via_output.flatten(), rtol=1e-10, atol=1e-12)
+    np.testing.assert_allclose(via_sum.inputs, via_output.inputs, rtol=1e-10, atol=1e-12)
+    np.testing.assert_array_equal(via_sum.deltas[-1], g_sum)
+
+
+def test_grad_is_sum_works_where_the_output_saturates():
+    """A tanh output of exactly 1.0 has slope 0; the sum's gradient still flows."""
+    spec = NetworkSpec(layer_sizes=(1, 1))
+    net = Network(spec, [np.array([[40.0]])], [np.array([0.0])])
+    trace = forward(net, np.array([[1.0]]))
+    assert trace.output[0, 0] == 1.0
+    grads = backward(net, trace, np.array([[2.0]]), grad_is_sum=True)
+    assert grads.weights[0][0, 0] == 2.0 and grads.biases[0][0] == 2.0
+    assert backward(net, trace, np.array([[2.0]])).weights[0][0, 0] == 0.0

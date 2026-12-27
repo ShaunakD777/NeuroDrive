@@ -55,6 +55,13 @@ road's length, with its offset and turn, against that road's time limit, and is 
 run's formula on that road. The colours stay the training ranks, and ``trained_road`` names the
 road the start was trained on. Car i still drives exactly as network i would alone there.
 
+Replaying with noise (limitation L10.1b, ADR-134, api v1.48). ``checkpoint.noisy`` replays an RL
+checkpoint as its policy trained: every action is the network's output plus sigma times a seeded
+draw, clipped to [-1, 1] (``experiment/noisy_exam.py``: sigma of metrics line max(1, unit), one
+generator per track from the run's seed). The session asks for every car's action at every step,
+as the exam does, so the draws line up with the noisy card's and every car ends as that card
+says. Reset builds the generator again, so it drives the same nudges again.
+
 Rewards, values and returns (task 10.8, ADR-086, api v1.33). Every step of every driver is scored
 with the step reward of ``env/feedback.py``, and the trail points carry it. A replayed
 reinforcement-learning checkpoint uses its run's own reward and discount; an actor-critic or PPO
@@ -106,6 +113,12 @@ from neurodrive.env.sensors import RAY_ANGLES, RAY_RANGE, edge_grid, observe
 from neurodrive.env.track import Track
 from neurodrive.env.world import Status, World, WorldConfig
 from neurodrive.experiment.exam import EXAM_V1, shifted_starts
+from neurodrive.experiment.noisy_exam import (
+    NOISY_METHODS,
+    checkpoint_std,
+    noisy_driver_for,
+    run_squashes,
+)
 from neurodrive.experiment.rl_view import (
     DEFAULT_FEEDBACK,
     FeedbackSettings,
@@ -387,6 +400,8 @@ class LiveSession:
         self._trail_full = True  # send the whole trail with the next frame (new car or new drive)
         self._feedback = DEFAULT_FEEDBACK  # the step reward and discount of the loaded drive
         self._critic: Network | None = None  # the replayed checkpoint's critic, if it has one
+        # a replay with noise (ADR-134): the network, sigma, the run's seed and the unit
+        self._noisy: tuple[Network, list[float], int, int, bool] | None = None
         self._returns: tuple[int, int, ReturnTrace] | None = None  # (car, end step, its returns)
 
     # ── incoming messages ───────────────────────────────────────────────────────────────────
@@ -515,6 +530,7 @@ class LiveSession:
             except KeyError:
                 return [ErrorMessage(message=f"unknown track {command.track!r}")]
         replayed: AnyNetwork | None = None
+        noisy: tuple[Network, list[float], int, int, bool] | None = None
         feedback, critic = DEFAULT_FEEDBACK, None
         laps = WorldConfig.for_track(track).target_laps
         if command.start_shift is not None and command.policy not in (
@@ -529,6 +545,7 @@ class LiveSession:
             # Checked before anything changes: a refused checkpoint keeps the old scenario.
             try:
                 replayed = self._checkpoint_network(command)
+                noisy = self._checkpoint_noise(command, replayed)
                 feedback, critic = self._checkpoint_feedback(command)
             except ValueError as error:
                 return [ErrorMessage(message=str(error))]
@@ -538,6 +555,7 @@ class LiveSession:
             laps = EXAM_V1.target_laps
         self._scenario = command
         self._feedback, self._critic = feedback, critic
+        self._noisy = noisy
         self._race = None if race is None else race[0]
         if self._race is not None:
             laps = self._race.target_laps  # the GA's own lap count, as it scored the drives
@@ -565,6 +583,9 @@ class LiveSession:
             # it. The scenario says network_kind "dag"; a dag_network message, DAG traces and DAG
             # explanations take the place of the layered ones (api v1.31, task 9B.5).
             self._policy = DagPolicy(replayed)
+        elif noisy is not None:
+            # The policy with its noise (ADR-134); _reset_world gives it a fresh generator.
+            self._policy = noisy_driver_for(*noisy[:4], track.name, noisy[4])
         elif replayed is not None:
             # One network for every car, as one batch: exactly how the exam drove it.
             self._policy = MLPPolicy(replayed)
@@ -641,6 +662,11 @@ class LiveSession:
                 EXAM_V1,
             )
             self._world.reset(s0=s0, lateral=lateral, heading_offset=heading)
+            if self._noisy is not None:  # the same nudges again, from the first step (ADR-134)
+                network, std, seed, unit, squash = self._noisy
+                self._policy = noisy_driver_for(
+                    network, std, seed, unit, self._world.track.name, squash
+                )
         elif scenario.seed is None:
             self._world.reset(n=scenario.n_cars)
         else:
@@ -782,6 +808,28 @@ class LiveSession:
             )
         return network
 
+    def _checkpoint_noise(
+        self, command: LoadScenario, network: AnyNetwork
+    ) -> tuple[Network, list[float], int, int, bool] | None:
+        """For ``checkpoint.noisy``: the network, its sigma, the run's seed, the unit of the
+        noisy replay (ADR-134) and whether the run's noise was squashed (ADR-135); None for a
+        plain replay. ``ValueError`` (in plain words) when the
+        run is not an RL run. Called after ``_checkpoint_network`` accepted the checkpoint."""
+        ref = command.checkpoint
+        assert ref is not None and self.runs is not None
+        if not ref.noisy:
+            return None
+        store = self.runs.store(ref.run)
+        method = store.read_meta().get("method")
+        if method not in NOISY_METHODS or not isinstance(network, Network):
+            raise ValueError(
+                f"only a reinforcement-learning run ({', '.join(NOISY_METHODS)}) has a policy "
+                f"with noise to replay; {ref.run!r} is a {method} run"
+            )
+        std = checkpoint_std(store.read_metrics(), ref.unit)
+        config = store.read_config()
+        return network, std, int(config["seed"]), ref.unit, run_squashes(config)
+
     def _checkpoint_feedback(
         self, command: LoadScenario
     ) -> tuple[FeedbackSettings, Network | None]:
@@ -789,7 +837,9 @@ class LiveSession:
         that judged it (None without one). Called after ``_checkpoint_network`` accepted it."""
         assert command.checkpoint is not None and self.runs is not None
         store = self.runs.store(command.checkpoint.run)
-        return run_feedback(store.read_config()), checkpoint_critic(store, command.checkpoint.unit)
+        unit = command.checkpoint.unit
+        feedback = run_feedback(store.read_config(), store.read_metrics(), unit)
+        return feedback, checkpoint_critic(store, unit)
 
     def _observe(self) -> np.ndarray:
         """The (N, 7) observation of every car now (computed once per step)."""
@@ -1166,10 +1216,13 @@ class LiveSession:
         if name == "checkpoint":
             assert self.runs is not None and scenario.checkpoint is not None
             ref = scenario.checkpoint
-            return {
+            out = {
                 "driver": name,
                 **network_teacher(self.runs.store(ref.run).path, ref.unit).source,
             }
+            if self._noisy is not None:  # driven with the policy's noise (ADR-134)
+                out["noisy"] = {"std": list(self._noisy[1]), "seed": self._noisy[2]}
+            return out
         if name == "random_networks":
             assert isinstance(policy, PopulationPolicy)
             return {

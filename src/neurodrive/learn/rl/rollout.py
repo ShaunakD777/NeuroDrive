@@ -29,7 +29,7 @@ the ledger of ARCHITECTURE §6.12).
 """
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Protocol
 
 import numpy as np
@@ -210,6 +210,10 @@ class TrackEnv:
         self._ready = True
         return self.observe()
 
+    def set_crash_penalty(self, penalty: float) -> None:
+        """Use the crash fine C = ``penalty`` from the next step on (a growing fine, L10.2)."""
+        self.reward = replace(self.reward, crash_penalty=float(penalty))
+
     def observe(self) -> Array:
         """The 7 observations of every car, (N, 7).
 
@@ -279,6 +283,16 @@ class MultiTrackEnv:
             for road, cars in zip(roads, self.cars_of, strict=True)
         ]
 
+    @property
+    def reward(self) -> RewardParams:
+        """The step reward every road uses (the same on every road)."""
+        return self.envs[0].reward
+
+    def set_crash_penalty(self, penalty: float) -> None:
+        """Use the crash fine C = ``penalty`` on every road from the next step on (L10.2)."""
+        for env in self.envs:
+            env.set_crash_penalty(penalty)
+
     def _gather(self, parts: Sequence[np.ndarray], fill: np.ndarray) -> np.ndarray:
         """Put each road's per-car values into ``fill`` at its cars' places."""
         for cars, values in zip(self.cars_of, parts, strict=True):
@@ -336,7 +350,8 @@ class MultiTrackEnv:
 class Rollout:
     """One batch of episodes, one per car, rows car by car and in time order within a car.
 
-    Per row (R rows): ``observations`` (R, D), ``actions`` (R, A) as drawn, ``log_probs`` (R,)
+    Per row (R rows): ``observations`` (R, D), ``actions`` (R, A) as drawn (for a squashed
+    policy the draws u before the tanh, L10.6; the world drove tanh(u)), ``log_probs`` (R,)
     log pi(a | s) under the policy that drove, ``rewards``, ``terminated``, ``truncated`` (R,),
     ``episode`` (R,) the car. Per episode (M = N): ``returns`` (the undiscounted sum of its
     rewards), ``lengths`` (its rows), ``status`` (how it ended, the world's ``Status``) and
@@ -399,7 +414,7 @@ def collect(
         sample = policy.sample(obs, action_rng)
         feedback = env.step(sample.actions, step_rng)
         keep["obs"].append(obs[run])
-        keep["act"].append(sample.actions[run])
+        keep["act"].append(sample.draws[run])  # what log pi belongs to (u when squashed, L10.6)
         keep["logp"].append(sample.log_probs[run])
         keep["rew"].append(feedback.reward[run])
         keep["term"].append(feedback.terminated[run])

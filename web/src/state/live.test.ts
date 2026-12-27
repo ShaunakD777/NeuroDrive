@@ -249,7 +249,7 @@ describe("live store: commands", () => {
     // Task 6.5, ADR-048: the shift moves the exam starts, so only those two drivers use it.
     const { loadScenario } = useLive.getState();
     const shift = { lateral_m: -3, heading_rad: 0.2618 };
-    const checkpoint = { run: "r", unit: 2 };
+    const checkpoint = { run: "r", unit: 2, noisy: false };
     loadScenario({ track: "train_loop_01", policy: "checkpoint", checkpoint, start_shift: shift });
     expect(sent.at(-1)).toMatchObject({ policy: "checkpoint", checkpoint, start_shift: shift });
     loadScenario({ policy: "expert" });
@@ -431,7 +431,7 @@ describe("live store: neuron settings survive a reconnect", () => {
 });
 
 describe("live store: replaying a checkpoint (task 5.9)", () => {
-  const ref = { run: "20261102-151223-random_search-default", unit: 20 };
+  const ref = { run: "20261102-151223-random_search-default", unit: 20, noisy: false };
 
   it("sends the checkpoint with the checkpoint driver, and keeps it when the track changes", () => {
     const { loadScenario } = useLive.getState();

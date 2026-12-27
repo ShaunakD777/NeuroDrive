@@ -106,7 +106,7 @@ export function scenarioFor(stop: TourStop, run: RunSummary | null): ScenarioReq
       return { ...base, policy: "expert", n_cars: 10 };
     case "replay":
       if (run === null || run.last_unit === null) return null;
-      return { ...base, policy: "checkpoint", n_cars: 10, checkpoint: { run: run.run_id, unit: run.last_unit } };
+      return { ...base, policy: "checkpoint", n_cars: 10, checkpoint: { run: run.run_id, unit: run.last_unit, noisy: false } };
     case "race":
       if (run === null || run.last_unit === null) return null;
       return {
@@ -126,6 +126,7 @@ export function isLoaded(scenario: ScenarioMessage | null, request: ScenarioRequ
         scenario.track === request.track &&
         scenario.checkpoint?.run === request.checkpoint?.run &&
         scenario.checkpoint?.unit === request.checkpoint?.unit &&
+        scenario.checkpoint?.noisy === request.checkpoint?.noisy &&
         scenario.start_shift === null
       );
     case "population":

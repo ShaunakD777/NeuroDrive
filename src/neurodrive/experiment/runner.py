@@ -28,6 +28,12 @@ to stop* (docs/ARCHITECTURE.md §6.12). Each unit, in this order:
 The last completed unit always gets a checkpoint (and an exam). Exam time and the mirror's
 time are measured separately and kept out of the training clock and the budget.
 
+**Noisy cards** (limitation L10.1b, ADR-134): a REINFORCE, actor-critic or PPO run also takes the
+exam with its policy's noise at every examined checkpoint (``experiment/noisy_exam.py``) and
+saves it as ``noisy_exams/unit_<n>.json``. Checkpoint u drives with the sigma of metrics line
+max(1, u), so checkpoint 0's noisy card is taken right after line 1 is written. Its time counts
+as exam time. The mean card is taken exactly as before.
+
 **Resuming** (:func:`resume`): the saved state says which unit U it belongs to; everything later
 (metrics lines, extra lines, checkpoints, exam cards) is cut away, the learner is restored,
 random generators included, and the loop continues with unit U + 1. Because the state is saved
@@ -104,6 +110,7 @@ from neurodrive.experiment.config import (
 )
 from neurodrive.experiment.db import DB_NAME, Mirror
 from neurodrive.experiment.exam import DEFAULT_TRACKS_DIR, ExamResult, run_exam
+from neurodrive.experiment.noisy_exam import checkpoint_std, run_noisy_exam, run_squashes
 from neurodrive.experiment.process import this_process
 from neurodrive.experiment.store import RunStore, _git_info
 from neurodrive.experiment.teachers import checkpoint_sha256, find_run, network_teacher
@@ -328,6 +335,12 @@ def _loop(
     mirror_here = 0.0  # database seconds in this session (also kept out, ADR-038)
     saved: list[int] = []  # checkpoints and exam cards saved since the mirror last copied
     cards: list[tuple[int, ExamResult]] = []
+    # An RL policy also has a noisy driver (limitation L10.1b, ADR-134); its card needs the run's
+    # seed and the sigma of metrics line max(1, u), kept here as the lines are written.
+    seed = store.read_config().get("seed") if isinstance(learner, ReinforceLearner) else None
+    noisy = exams and seed is not None
+    squash = noisy and run_squashes(store.read_config())  # its noisy cards squash too (ADR-135)
+    stds: dict[int, list[float]] = {}
 
     def mirror(record: dict[str, Any] | None) -> None:
         nonlocal mirror_here
@@ -341,6 +354,24 @@ def _loop(
     def wall_clock() -> float:
         return clock_offset + time.perf_counter() - started - exam_here - mirror_here
 
+    def noisy_card(at: int, network: AnyNetwork) -> None:
+        """The noisy card of checkpoint ``at``, once its sigma is known (ADR-134)."""
+        nonlocal exam_here
+        if not noisy or not isinstance(network, Network) or not drives(network):
+            return
+        line = max(1, at)
+        if line not in stds:
+            try:
+                stds[line] = checkpoint_std(store.read_metrics(), at)
+            except ValueError:
+                return  # metrics line 1 is not written yet: checkpoint 0 waits for it
+        t0 = time.perf_counter()
+        card = run_noisy_exam(
+            network, stds[line], int(seed), at, store.path.name, tracks_dir, squash=squash
+        )
+        store.save_noisy_exam(at, card)
+        exam_here += time.perf_counter() - t0
+
     def checkpoint(at: int) -> None:
         nonlocal exam_here
         network = learner.current_networks()[0]
@@ -353,6 +384,8 @@ def _loop(
             store.save_exam(at, card)
             cards.append((at, card))
             exam_here += time.perf_counter() - t0
+            if at > 0:
+                noisy_card(at, network)
 
     state_interval = getattr(learner, "state_interval_s", 0.0)
     state_at, state_time = unit, time.perf_counter()  # the unit and moment of the last save
@@ -392,6 +425,10 @@ def _loop(
             record = {"unit": unit, **totals, "wall_clock_s": recorded}
             record = {**record, **result.metrics, "diverged": result.diverged}
             store.append_metrics(record)
+            if noisy and "std" in record:
+                stds[unit] = [float(x) for x in record["std"]]
+                if unit == 1 and 0 in store.exam_units() and 0 not in store.noisy_exam_units():
+                    noisy_card(0, store.load_checkpoint(0))  # now checkpoint 0's sigma is known
             for name, line in result.extra.items():
                 store.append_extra_line(name, {"unit": unit, **line})
             for name, arrays in result.arrays.items():
