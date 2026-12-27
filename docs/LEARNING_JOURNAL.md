@@ -4811,3 +4811,12 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   the expert is hard to copy. A sparse reward showed where a head start pays (the evolved driver
   lets PPO hear the reward at once) and where it does not (it still did not beat evolution alone).
   A network teacher is easy to copy because it has its student's own shape.
+
+### 2026-12-28 — Limitation L12.3 — Tune the GA and PPO for generality
+- What I did: nothing new was built or run. The row asked for the GA and PPO to be tuned with
+  settings chosen on validation roads. Studies S6e (GA) and S9c (PPO) already did exactly that, so
+  the row was recorded as cleared by later work, with their numbers checked against the studies.
+- What I learned: tuning on the right roads changed the GA a great deal (Q on the test roads 0.802
+  → 0.987 with stronger mutation), and PPO not at all, because its default already finishes every
+  validation drive. A score at its ceiling cannot rank settings: the validation roads are now too
+  easy to tune PPO on.

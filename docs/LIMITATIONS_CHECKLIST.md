@@ -48,7 +48,7 @@ Three project commands carry this out (`.claude/commands/`):
 | 9 Advanced evolution | 7 | 1 | ✅ 6 · ◑ 1 · tag `limitations-phase-9` |
 | 10 Reinforcement learning | 8 | 5 | ✅ 8 (L10.3 by S13) · tag `limitations-phase-10` |
 | 11 Hybrids | 6 | 1 | ✅ 6 · tag `limitations-phase-11` |
-| 12 Final study | 13 | 3 | ☐ |
+| 12 Final study | 14 | 3 | ◐ |
 | Visual redesign | 5 | 0 | ☐ |
 
 **Three limitations matter most, because they sit under almost every study:**
@@ -243,7 +243,7 @@ here: 12.x is added to their "From" instead.
 |---|---|---|---|---|---|---|---|
 | L12.1 | Study S11c: train on several roads, test on freshly drawn ones | S11's order of methods rests on learners trained on one loop; its 40 roads are no longer unseen | 12.1, S11, FINAL | High | L | ☐ | Needs L5.1, L5.2; a new road seed; predictions written first |
 | L12.2 | Study S12b: train under change (a little sensor noise, a slightly different car each drive) | No learner ever practised with change, so S12 measured what transfers by accident; "sturdier is more general" (H5) is a link, not a cause | 12.2, S12, FINAL | High | L | ☐ | A training option for `env/disturb.py` (ADR); run with L12.1 to test H5 as a cause |
-| L12.3 | Tune the GA and PPO for generality, choosing their settings on validation roads | Every method ran with one setting, chosen on the training loop or in a small pilot | S11, FINAL | High | L | ☐ | Needs L5.1, L5.2; held-out roads stay untouched |
+| L12.3 | Tune the GA and PPO for generality, choosing their settings on validation roads | Every method ran with one setting, chosen on the training loop or in a small pilot | S11, FINAL | High | L | ✅ | Already cleared by later work, recorded 2026-12-28 (D0 A). Both tuned on the ten training roads and chosen by V on the validation roads. GA: Study S6e (L7.4, `45fa30b`), p 0.05, σ 0.4 (`configs/ga_tuned.yaml`), Q on the 40 test roads 0.802 → 0.987 at 40 M (+0.186 [+0.137, +0.229]). PPO: Study S9c (L10.5, `810e5d9`), the default stays, already at V 1.000. Also ES (S8f, L9.3) and NEAT (S8e, L9.2). Whether the methods' order changes with the tuned settings is L12.1 (S11c) |
 | L12.4 | More seeds where S11's and S12's verdicts are narrow | DAgger over the neuron on tight roads and the GA's fastest network (H3) are near-ties among about 30 comparisons; S12 counts only 6 ES and 7 REINFORCE and actor-critic networks, and H2 missed by a hair | 12.1, 12.2, S11, S12, FINAL | Medium | L | ☐ | Fresh seeds; reported beside the old verdicts, which stay |
 | L12.5 | Find why some drivers do better on right-hand roads | Imitation's fastest network, and imitation then GA, drive better on right-turning roads although the loop turns left | 12.1, S11 | Medium | M | ☐ | Works on existing runs; post hoc |
 | L12.6 | Apply S12's changes together, and at other sizes | Changes were tested one at a time, at sizes chosen in a pilot, and the robustness score R depends on them | 12.2, S12 | Medium | M | ☐ | Nothing trained; drives only |
@@ -254,6 +254,7 @@ here: 12.x is added to their "From" instead.
 | L12.11 | Final report check: counts too, and each number at its place | Counts such as "79 of 90" are checked by hand; a decimal is matched by value, so an unrelated second 0.56 passes | 12.5 | Low | S | ☐ | |
 | L12.12 | Tour: check its numbers against the study reports, and warn before it replaces what is loaded | The stop text's numbers are hand copies no test checks; only stop 1 says it replaces the loaded drivers and the neuron's settings | 12.4 | Low | S | ☐ | Could reuse `final_report.py`'s quote check |
 | L12.13 | Live view: the network drawer under half busy, and evenly spaced frames | 57 % busy against an aim of 50 %; about twice a second a frame takes 62 ms instead of 31, from Windows' 15.6 ms clock | 12.3 | Low | M | ☐ | A finer server tick once overloaded two open sessions: test with two |
+| L12.14 | Bring the limitation phases' studies into `scripts/reproduce.py` | `reproduce.py` knows only S1–S12; none of the ~30 limitation studies (S1c to S13) is analysed or retrained again there | phase 12 re-check | Low | L | ☐ | Added 2026-12-28 (D11 A); done with L12.10 |
 
 ### Visual redesign
 
