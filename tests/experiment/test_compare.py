@@ -21,7 +21,9 @@ from neurodrive.experiment.compare import (
     candidates,
     card_numbers,
     compare_series,
+    counted,
     equal_schedule,
+    first_stage,
     median_interval,
     native_bands,
     run_series,
@@ -780,3 +782,168 @@ def test_far_apart_groups_differ_clearly():
     b = [study_run(f"b{k}", "ga", f"y-s{k}", "S", 0.2 + 0.01 * k, "B") for k in range(10)]
     (d,) = compare_series([*a, *b], "heldout_progress", "unit", "last").differences
     assert d.clear and d.high < 0
+
+
+# ── both stages of a hybrid (limitation L11.5, ADR-139) ─────────────────────────────────────
+
+# The Brief's worked example (S10, imitation -> PPO, seed 20): the first stage read 39,338
+# frames and its rule read 898,875 selection steps; PPO's unit 1 drove 4,472 car-steps.
+PRETRAINED = {
+    "run": "20261216-061912-imitation-s10-imitation-s20",
+    "unit": 3,
+    "method": "imitation",
+    "seed": 20,
+    "chosen_by": "training",
+    "cost": {"env_steps": 0, "demo_frames": 39338, "teacher_queries": 0},
+    "selection_steps": 898875,
+    "sha256": "0" * 64,
+}
+
+
+def hybrid_run(tmp_path: Path, extra: dict, config: dict | None = None, tag: str = "h") -> RunStore:
+    """A two-checkpoint PPO run (units 0 and 1, 4,472 car-steps in unit 1) with ``extra`` in its
+    ``meta.json``; its exam cards read 100 and 200 training-track steps."""
+    store = make_run(
+        tmp_path,
+        "ppo",
+        tag,
+        [line(1, 4472, 0, 0, 2.5, mean_return=1.0)],
+        {0: card(train_steps=(100,)), 1: card(train_steps=(200,), heldout_progress=0.5)},
+        config=config,
+    )
+    store.update_meta(**extra)
+    return store
+
+
+def dataset_folder(root: Path, name: str, teacher: dict) -> Path:
+    """A dataset folder holding only the ``meta.json`` a comparison reads."""
+    folder = root / name
+    folder.mkdir(parents=True)
+    (folder / "meta.json").write_text(json.dumps({"teacher": teacher}), encoding="utf-8")
+    return folder
+
+
+def test_the_worked_example_counts_both_stages(tmp_path):
+    s = run_series(hybrid_run(tmp_path, {"pretrained": PRETRAINED}))
+    assert s is not None and s.first_stage is not None
+    assert s.first_stage.kind == "pretrained" and s.first_stage.selection_steps == 898875
+    both = counted(s)
+    assert [c.budget["env_steps"] + c.budget["demo_frames"] for c in both.checkpoints] == [
+        39338,
+        43810,  # 4,472 + 39,338, S10's X at unit 1
+    ]
+    assert both.run_total()["demo_frames"] == 39338 and both.run_total()["env_steps"] == 4472
+    # training time and the unit stay the run's own
+    assert both.run_total()["wall_clock"] == 2.5 and both.run_total()["unit"] == 1
+    assert selection_steps(both, "training") == 898875 + 300
+    assert selection_steps(both, "last") == 0
+    # the run's own part is untouched
+    assert [c.budget["demo_frames"] for c in s.checkpoints] == [0, 0]
+    assert selection_steps(s, "training") == 300
+
+
+def test_compare_counts_both_stages_by_default_and_the_second_on_request(tmp_path):
+    s = run_series(hybrid_run(tmp_path, {"pretrained": PRETRAINED}))
+    assert s is not None
+    both = compare_series([s], "heldout_progress", "demo_frames", "training")
+    second = compare_series([s], "heldout_progress", "demo_frames", "training", stages="second")
+    assert both.stages == "both" and second.stages == "second"
+    (b,), (o,) = both.groups, second.groups
+    assert b.curve is not None and b.curve.x == [39338.0]
+    assert o.curve is not None and o.curve.x == [0.0]
+    assert b.budget is not None and o.budget is not None
+    assert (
+        b.budget.run["demo_frames"] == summarise([39338]) and "demo_frames" not in b.budget.unspent
+    )
+    assert o.budget.run["demo_frames"] == summarise([0]) and "demo_frames" in o.budget.unspent
+    assert b.budget.selection_steps == summarise([899175])
+    assert o.budget.selection_steps == summarise([300])
+    # the first stage's own line is there in both modes
+    for table in (b.budget, o.budget):
+        assert table.first_stage_runs == 1 and table.first_stage is not None
+        assert table.first_stage["demo_frames"] == summarise([39338])
+        assert table.first_stage["selection_steps"] == summarise([898875])
+    assert b.table == o.table  # the exam numbers do not depend on what is counted
+    with pytest.raises(ValueError, match="unknown stages"):
+        compare_series([s], "heldout_progress", "env_steps", "last", stages="first")
+
+
+def test_a_run_without_a_first_stage_is_compared_as_before(folders):
+    runs = all_series(folders, "rs", "neuron", "ga")
+    assert all(r.first_stage is None and counted(r) is r for r in runs)
+    both = compare_series(runs, "heldout_progress", "env_steps", "training")
+    second = compare_series(runs, "heldout_progress", "env_steps", "training", stages="second")
+    for a, b in zip(both.groups, second.groups, strict=True):
+        assert (a.curve, a.table, a.budget, a.final_budget) == (
+            b.curve,
+            b.table,
+            b.budget,
+            b.final_budget,
+        )
+        assert a.budget is not None and a.budget.first_stage is None
+        assert a.budget.first_stage_runs == 0
+
+
+def test_a_student_gets_its_teachers_cost_from_its_dataset(tmp_path):
+    demos = tmp_path / "demos"
+    params = {
+        "run": "ga-run",
+        "unit": 17,
+        "method": "ga",
+        "chosen_by": "unit",
+        "cost": {"env_steps": 8102874, "demo_frames": 0, "teacher_queries": 0},
+        "selection_steps": 0,
+    }
+    dataset_folder(demos, "d-network", {"kind": "network", "params": params})
+    student = make_run(
+        tmp_path / "runs",
+        "imitation",
+        "student",
+        [line(1, 0, 45160, 0, 1.0, val_loss=0.1)],
+        {0: card(), 1: card()},
+        config={"data": {"dataset": "d-network"}},
+    )
+    s = run_series(student, datasets_dir=demos)
+    assert s is not None and s.first_stage is not None
+    assert (s.first_stage.kind, s.first_stage.unit, s.first_stage.run) == ("teacher", 17, "ga-run")
+    budgets = [c.budget for c in counted(s).checkpoints]
+    assert [b["env_steps"] + b["demo_frames"] for b in budgets] == [8102874, 8148034]  # S10's X
+    # without the datasets folder, or with the dataset gone, the student has no first stage
+    assert run_series(student).first_stage is None  # type: ignore[union-attr]
+    assert run_series(student, datasets_dir=tmp_path / "none").first_stage is None  # type: ignore[union-attr]
+
+
+@pytest.mark.parametrize(
+    ("teacher", "counts"),
+    [
+        ({"kind": "expert", "params": {}}, False),  # nobody trained the scripted expert
+        ({"kind": "keyboard", "params": {}}, False),  # nor a person
+        ({"kind": "live", "params": {"driver": "neuron"}}, False),  # a live drive without a cost
+        ({"kind": "live", "params": {"cost": {"env_steps": 5, "demo_frames": 1}}}, True),
+        (
+            {
+                "kind": "relabelled",
+                "driver": {"kind": "network", "params": {"cost": {"env_steps": 7}}},
+                "labeller": {"kind": "expert"},
+            },
+            True,  # a relabelled dataset counts its driver, as total_experience does
+        ),
+    ],
+)
+def test_which_teachers_cost_counts(tmp_path, teacher, counts):
+    demos = tmp_path / "demos"
+    dataset_folder(demos, "d", teacher)
+    found = first_stage({"dataset": {"id": "d"}}, {}, demos)
+    assert (found is not None) == counts
+    if found is not None:
+        assert found.kind == "teacher" and found.selection_steps == 0
+        assert set(found.cost) == {"env_steps", "demo_frames", "teacher_queries"}
+
+
+def test_a_pretrained_entry_comes_before_any_dataset(tmp_path):
+    demos = tmp_path / "demos"
+    dataset_folder(demos, "d", {"kind": "network", "params": {"cost": {"env_steps": 1}}})
+    found = first_stage({"pretrained": PRETRAINED, "dataset": {"id": "d"}}, {}, demos)
+    assert found is not None and found.kind == "pretrained"
+    assert first_stage({}, {}, demos) is None
+    assert first_stage({"pretrained": {"run": "x"}}, {}, demos) is None  # no cost recorded

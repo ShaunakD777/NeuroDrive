@@ -25,6 +25,9 @@ import {
   nativeTitle,
   SCHEDULES,
   SELECTIONS,
+  STAGES,
+  firstStageCells,
+  firstStageLabel,
   selectionCell,
   selectionPhrase,
   selectionStepsNote,
@@ -76,6 +79,7 @@ function group(extra: Partial<MethodCompareGroup>): MethodCompareGroup {
       checkpoint: { env_steps: stat, demo_frames: stat, teacher_queries: stat, wall_clock: stat, unit: stat },
       selection_steps: null,
       unspent: [],
+      first_stage: null,
     },
     curve_x: [0, 1],
     curve_median: [0, 0],
@@ -219,6 +223,7 @@ describe("the budget table (task 8.2)", () => {
     checkpoint: { ...row(200, 50.1), env_steps: stat(100) },
     selection_steps: stat(950, 500, 1_280_000),
     unspent: ["demo_frames", "teacher_queries"],
+    first_stage: null,
   };
 
   it("shows the whole run's median and IQR, and the checkpoint's median where it differs", () => {
@@ -243,6 +248,44 @@ describe("the budget table (task 8.2)", () => {
     expect(formatSpent(164255.5, "env_steps")).toBe("164 k");
     expect(selectionCell(table, 3)).toEqual({ main: "950", iqr: "[500, 1.28 M]", at: null });
     expect(selectionCell({ ...table, selection_steps: null }, 3)).toBeNull();
+  });
+});
+
+describe("a hybrid's first stage (limitation L11.5)", () => {
+  const stat = (median: number, q1 = median, q3 = median) => ({ median, q1, q3 });
+  const zero = { env_steps: stat(0), demo_frames: stat(0), teacher_queries: stat(0), wall_clock: stat(0), unit: stat(0) };
+  // S10's imitation -> PPO: the first stage read 39,338 frames, its rule 898,875 selection steps
+  const table: BudgetTable = {
+    run: zero,
+    checkpoint: zero,
+    selection_steps: null,
+    unspent: [],
+    first_stage: {
+      env_steps: stat(0),
+      demo_frames: stat(39_338),
+      teacher_queries: stat(0),
+      selection_steps: stat(898_875, 800_000, 950_000),
+      runs: 10,
+    },
+  };
+
+  it("offers both stages first, the second alone on request", () => {
+    expect(STAGES.map((s) => s.id)).toEqual(["both", "second"]);
+  });
+
+  it("gives the first stage's cells, none where it spent nothing, and no time", () => {
+    const cells = firstStageCells(table, 10)!;
+    expect(cells.demo_frames).toEqual({ main: "39.3 k", iqr: "[39.3 k, 39.3 k]", at: null });
+    expect(cells.env_steps.main).toBe("none");
+    expect(cells.selection_steps).toEqual({ main: "899 k", iqr: "[800 k, 950 k]", at: null });
+    expect(cells.wall_clock).toBeUndefined();
+    expect(firstStageCells({ ...table, first_stage: null }, 10)).toBeNull();
+  });
+
+  it("says whether the line is in the totals and how many seeds have one", () => {
+    expect(firstStageLabel(table, 10, "both")).toBe("first stage, included above");
+    expect(firstStageLabel(table, 10, "second")).toBe("first stage, not included");
+    expect(firstStageLabel(table, 12, "both")).toBe("first stage, included above, 10 of 12 seeds");
   });
 });
 

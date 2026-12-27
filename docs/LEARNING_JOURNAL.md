@@ -4664,3 +4664,150 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   but two seeds got stuck crashing. The time bonus bought speed, but not a racing line. A strong
   centring penalty stopped learning altogether. More seeds settled S9's narrow verdicts and PPO
   against the GA. The validation roads are now too easy to tune PPO on.
+
+### 2026-12-27 — Limitation L11.6 — Keep the starting network inside the fine-tuned run
+- What I did: a GA or PPO run that starts from another run's network now copies that checkpoint
+  file, byte for byte, into its own folder as `pretrained.npz` (ADR-138). `nd resume` builds the
+  learner from the copy after checking its checksum against the one the config already pinned,
+  so the first run may be deleted or moved. Runs without the copy resume from the first run as
+  before.
+- What I learned: a run folder is only a master record if it holds what it needs, not just a
+  pointer. Copying the *bytes* rather than re-saving the network means the copy inherits the
+  checksum the config already records, so no new field and no version change were needed. The
+  check "killed, first run moved away, resumed, equal to an uninterrupted run" is the same
+  file-by-file comparison the reproducibility record uses.
+- Check: a real `nd train` of `configs/ppo_finetune.yaml` killed by its process id after 3 of
+  8 updates, its imitation run moved out, `nd resume`: 0 differences in 37 files against the
+  uninterrupted run; tests for both methods; full suite 3,821 passed.
+
+### 2026-12-27 — Limitation L11.5 — Compare methods counts both stages' cost
+- What I did: Compare methods now reads where a run's network came from: a fine-tuned run's
+  `meta.json` (`pretrained.cost`, `selection_steps`) or the trained network that recorded a
+  student's dataset. By default it adds that first stage's steps, frames and queries to every
+  budget of the second run, and its selection steps to S; a switch, "Second stage only", shows
+  the run's own part as before, and the budget table shows the first stage on its own line
+  (ADR-139, api v1.49). One rule decides whose cost counts (`distill.paying_teacher`), shared
+  with `total_experience`.
+- What I learned: a record can be complete and still understated by the tool that reads it: the
+  cost was in every hybrid's folder since task 11.2, but only S10's own script added it. Adding
+  at read time keeps the run's records as they are, so both views stay available. Two numbers
+  differ from S10 on purpose, and both come from what was recorded: the GA → PPO pin really read
+  all of S8a's 40 M-step checkpoints (S10 counted those within 10 M), and a student's teacher
+  that a script chose and then named carries no selection steps. And adding a first stage that
+  differs per seed can leave a group without any budget the seeds share (S10's students on
+  environment steps), which the existing "no curve" rule already covers.
+- Check: for all 40 S10 hybrid runs, Compare's environment steps plus frames equal S10's X at
+  every checkpoint S10 read (`tests/experiment/test_compare_s10.py`, 82 tests); runs without a
+  first stage compare exactly as before; the Compare browser tests (10) and web unit tests (422)
+  pass; full Python suite 3,916 passed, 1 skipped.
+
+### 2026-12-27 — Limitation L11.1 — Fine-tune without forgetting: rehearsal or broader practice
+- What I did: PPO can now keep the expert's frames in its loss while it fine-tunes
+  (`ppo.keep_frames`, ADR-140): at every minibatch step it also draws 256 frames of a pinned
+  dataset and pulls the actor toward the expert's answers with weight λ, off by default and
+  identical to plain PPO at λ 0. Study S10b part 1 tried the two textbook cures for S10's
+  imitation → PPO forgetting on seeds 20–29 at 10 M: rehearsal (S10's own runs again with the
+  frames kept, λ 0.1 from a pilot) and broader practice (S13's ten-road imitation networks handed
+  to PPO on the ten training roads).
+- What I learned: broader practice cured it outright. On ten roads PPO's fastest checkpoint
+  finished every test road in every seed (Q 0.700 → 1.000, circuits 0.329 → 0.935) at a lap as
+  fast as the one-road run's, and its fastest and last checkpoints were the same network in 9 of
+  10 seeds: when the reward pays for many roads, getting faster and getting more general point the
+  same way. Rehearsal did not, at the weight the pilot allowed: a pull weak enough to cost at most
+  0.5 s of lap (λ 0.1) left the fast pick as forgetful as before, and the pulls that held the
+  validation roads (λ 1, 10) cost about 2 s. On one road the two goals still pull apart, and the
+  frames only decide where along that line the run ends. The pilot's rule had to fall back, which
+  a rule written first is for. Two smaller lessons: the validation pick cannot choose among
+  networks that all score V 1.00, so it takes the earliest and the weakest; and a script that
+  loads another script by path must hand its worker pool a function of its own, or pickling
+  fails after hours of training.
+- Check: λ 0 repeats S10's seed-20 twin in all 35 numbers of each of its first 3 updates; every
+  built-in check of S10b passed; a second analysis gave the same bytes; `nd db check` matches;
+  12 new unit tests (the worked example, finite differences, λ 0 equals plain PPO, resume);
+  full Python suite 3,928 passed, 1 skipped.
+
+### 2026-12-28 — Limitation L11.2 — Why PPO loses an evolved driver, and a gentler second stage
+- What I did: PPO can now let its critic learn alone for its first k updates while the actor and
+  its spread wait (`ppo.critic_warmup`, ADR-141), off by default and identical to plain PPO at 0.
+  Study S10b part 2 tested three suspects for why PPO keeps an imitation network but loses an
+  evolved one, on S10's 20 hand-overs, seeds 20–29. First without training anything, it measured
+  how each hand-over drives under practice noise and how often it survives random weight changes
+  the size of PPO's first steps. Then it trained both PPO hybrids again with less noise (σ₀ 0.1)
+  or a critic warmed up for 5 updates (40 runs).
+- What I learned: none of the three suspects explains it, and that is the useful part. At PPO's
+  noise σ 0.5 neither kind of hand-over finishes a single start, so practice noise hits both alike;
+  a random step of PPO's size breaks both about equally (68 % and 79 % of the starts); PPO steps
+  both as far; and a critic that has watched the evolved driver for five updates does not stop the
+  loss, which in the replayed seed came within three actor updates. What differs must be the
+  *direction* PPO's gradient takes from crashed practice drives, which this study did not measure.
+  Less noise was worse, not gentler: it made both hybrids reach a 30 s lap more than ten times
+  later. The warmed-up critic was a small gain for GA → PPO on the validation roads (V̄ 0.679 →
+  0.739), enough for S9c's tuning rule, so it ships as `configs/ppo_evolved_tuned.yaml`, but not a
+  cure and not a clear gain on the test roads. A study whose three predictions all fail still
+  narrows the question. Two smaller lessons: a long run that shares the machine with others runs
+  slower than its twin did alone (34 against 27 min a run), so a time estimate should be scaled by
+  the load; and another session working in the same folder means the full suite should run in a
+  clean worktree of the commit, not on a tree holding someone else's half-finished code.
+- Check: the dry check (k 0 repeats S10's GA → PPO seed-20 twin for 3 updates; with k 5 update 1's
+  rollout and critic equal the twin's and the actor is unchanged for 5 updates); the noisy drives
+  repeat part 1's stored noisy card in all 10 episodes; every built-in check of part 2 passed; a
+  second analysis gave the same bytes; `nd db check` matches; 12 new unit tests; full Python suite
+  3,857 passed, 84 skipped in a clean worktree of the study-script commit, and the 115 tests in the
+  three files that need `runs/` or `data/` passed with them linked.
+
+### 2026-12-28 — Limitation L11.3 — Evolve, then refine, where PPO fails alone
+- What I did: the RL reward can now pay only for finishing (`reward.finish_only`, ADR-142): a car
+  finishing at t s earns B·(1 − t/T) in that step and every other step earns 0, crashes too. Study
+  S10b part 3 trained PPO from random weights and S10's GA → PPO again under it (γ 0.999, seeds
+  20–29, 20 runs paired with S10's), the hybrid with the noise and warm-up that L11.2 measured an
+  evolved driver needs to be paid at all (σ₀ 0.1, 5 critic-only updates).
+- What I learned: a sparse reward is where a head start pays, but not by itself. All 10 hybrids
+  learned from finishes and 8 of 10 ended clearly faster than the network they were handed
+  (−3.6 s); the 2 that did not were the hand-overs that crash every practice drive even at σ 0.1,
+  so their reward never spoke, exactly as L11.2's noise drives predicted. PPO alone was weaker than
+  "fails by construction" assumed: in 1 seed of 10 a near-random network reached the line now and
+  then, and from there PPO learned a faster lap than any hybrid. In another, the network drifted,
+  unpaid, through a version that finished the exam: with every reward 0 PPO's pushes favour no
+  action, yet they still move the weights. The hybrid was not clearly faster than evolution alone
+  at the same budget (−0.7 s, interval across 0). Evolve-then-refine helps the second stage start,
+  not the final lap, and it needs the handed-over driver to survive the second stage's noise.
+- Check: 9 new unit tests (the worked example 50.9 at 60 s; only finishing steps pay in real
+  drives; the refusals; PPO from random weights earns exactly 0); the dry check (update 1 drives as
+  its twin's, every return 0); every built-in check passed; a second analysis gave the same bytes;
+  `nd db check` matches (1,792 runs); full Python suite 3,951 passed, 1 skipped.
+
+### 2026-12-28 — Limitation L11.4 — Why the expert is harder to copy than a network
+- What I did: Study S10b part 4 kept the expert's 39,338 recorded states and changed only who
+  labels them: the expert, the expert with a soft pedal (never full throttle or full brake), S10's
+  GA network of each seed, and that network with a sharp pedal (as often at full as the expert,
+  32 %). 40 clones of 100 epochs, seeds 20–29. For each labelling I measured the clones' unexplained
+  share U on held-back drives, and a label floor: how well the average of the 5 nearest training
+  frames answers, an estimate of what the 7 sensor numbers cannot tell.
+- What I learned: neither suspected cause explains the gap. A sharp pedal is not what makes the
+  expert hard: the sharpened GA network's clones still copy it to 0.08 %, against the expert's
+  7.7 %. Softening the expert even made its clones worse in relative terms (10.0 %), because U is a
+  share: the soft throttle varies 21 times less, and what is left is the part that follows the
+  expert's target speed. Hidden information is small: the floor is about 1 %. So most of what the
+  expert's clones miss could be learned from what they see, but is not, in 100 epochs of a
+  [7, 16, 16, 2] network. The GA teacher is easy because it *is* such a network; the expert's
+  curvature-ahead plan is not. A floor from nearest neighbours is a ceiling, not a floor: for the
+  GA teachers it read 0.3 % while their clones reached 0.01 %.
+- Check: every built-in check passed (the expert relabels its own states exactly; U recomputed
+  from stored networks equals the metrics; configs differ from S10's only as allowed; each seed's
+  clones held back the same drives; the database lists all 40); a second analysis gave the same
+  bytes; `nd db check` matches (1,832 runs); full Python suite 3,951 passed, 1 skipped.
+
+### 2026-12-28 — Limitations phase 11 complete — hybrids
+- What the phase did: six tasks, ✅ 6. A fine-tuned run keeps the network it started from
+  (L11.6, ADR-138), and Compare methods counts both stages of a hybrid (L11.5, ADR-139). Study
+  S10b, in four parts paired with S10's runs, tested two cures for forgetting (L11.1, ADR-140),
+  three suspects for why PPO loses an evolved driver and a gentler second stage (L11.2, ADR-141),
+  evolve-then-refine under a reward paid only for finishing (L11.3, ADR-142), and the two
+  suspected reasons the expert is harder to copy (L11.4).
+- What I learned: a second stage keeps what its feedback asks about. Asking about ten roads
+  instead of one was a full cure; rehearsing the teacher's frames was not, at any weight that left
+  the lap fast. Ruling suspects out is progress too: noise, a knife-edge and a fresh critic do not
+  explain why PPO loses evolved skill, and a sharp pedal and hidden information do not explain why
+  the expert is hard to copy. A sparse reward showed where a head start pays (the evolved driver
+  lets PPO hear the reward at once) and where it does not (it still did not beat evolution alone).
+  A network teacher is easy to copy because it has its student's own shape.

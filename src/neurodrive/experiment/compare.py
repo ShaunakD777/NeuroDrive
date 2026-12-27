@@ -56,6 +56,19 @@ then, and summarises the seeds of each group (a sweep, or a single run):
   from the reference in the asked number: median(group) - median(reference), with the unpaired
   interval of ``stats.bootstrap_median_difference``; it is *clear* when the interval excludes 0.
   Example: seeds 0.7, 0.8, 0.9 against 0.6, 0.7, 0.8 give +0.10.
+* **Both stages of a hybrid** (limitation L11.5, ADR-139). A run whose network came from a first
+  stage keeps only its own part in its metrics lines (ADR-089): a fine-tuned GA or PPO run
+  (``meta.json``'s ``pretrained``) and a student whose dataset a trained network recorded (the
+  dataset's teacher, ``distill.paying_teacher``). Under ``stages="both"`` (the default) the first
+  stage's cost c, what it had spent when it handed its network over, is added to every
+  checkpoint's and to the whole run's budget: B(u) = c + b(u) for environment steps, demonstration
+  frames and teacher queries (training time and the unit stay the run's own: the first stage's
+  time is not recorded with the run), and the first stage's selection steps S_first, the exam
+  drives its rule read to choose the network, to S. Example (Study S10, imitation -> PPO, seed
+  20): c = 39,338 frames; PPO's unit 1 drove 4,472 car-steps, so B = 4,472 + 39,338 = 43,810, S10's
+  X; S = 313,547 + 898,875 = 1,212,422. ``stages="second"`` shows the run's own part, as before;
+  a run without a first stage is the same either way. The budget table shows the first stage's
+  cost on its own line in both modes.
 """
 
 import json
@@ -74,6 +87,8 @@ from neurodrive.experiment.stats import (
     summarise,
 )
 from neurodrive.experiment.store import NOISY_EXAMS, RunStore
+from neurodrive.learn.hybrid.distill import paying_teacher
+from neurodrive.learn.supervised.demos import META_FILE
 
 BUDGETS = ("env_steps", "demo_frames", "teacher_queries", "wall_clock", "unit")
 BUDGET_FIELDS = {
@@ -93,6 +108,8 @@ SELECTIONS = ("last", "training", "validation")
 SCHEDULES = ("all", "equal")  # limitation L8.2, ADR-129
 EQUAL_CHANCES = 10
 GROUPINGS = ("sweep", "arm")  # limitation L8.3, ADR-130
+STAGES = ("both", "second")  # limitation L11.5, ADR-139
+FIRST_STAGE_COSTS = ("env_steps", "demo_frames", "teacher_queries")  # what a first stage records
 INTERVAL_SEED = 2026  # the studies' bootstrap seed
 # Made only when named: two_neurons, the braking driver of study S1c (ADR-100), and the racing
 # experts (ADR-112).
@@ -166,6 +183,65 @@ class NativeSeries:
 
 
 @dataclass(frozen=True)
+class FirstStage:
+    """What a hybrid's first stage had spent when it handed its network over (limitation L11.5):
+    ``kind`` "pretrained" (a fine-tuned run's ``meta.json``) or "teacher" (a student's dataset),
+    the run and unit it came from, its method, its ``cost`` in ``FIRST_STAGE_COSTS`` and the
+    selection steps its rule read (0 when a unit was named)."""
+
+    kind: str
+    run: str | None
+    unit: int | None
+    method: str | None
+    cost: dict[str, float]
+    selection_steps: int
+
+
+def _first_stage(kind: str, source: dict[str, Any]) -> FirstStage | None:
+    cost = source.get("cost")
+    if not isinstance(cost, dict):
+        return None
+    unit = source.get("unit")
+    return FirstStage(
+        kind=kind,
+        run=source.get("run"),
+        unit=int(unit) if isinstance(unit, int) else None,
+        method=source.get("method"),
+        cost={k: float(cost.get(k) or 0.0) for k in FIRST_STAGE_COSTS},
+        selection_steps=int(source.get("selection_steps") or 0),
+    )
+
+
+def first_stage(
+    meta: dict[str, Any], config: dict[str, Any], datasets_dir: str | Path | None
+) -> FirstStage | None:
+    """The first stage of a run (limitation L11.5), from JSON files only, or None:
+
+    1. ``meta.json``'s ``pretrained`` with a ``cost`` (a GA or PPO run fine-tuned from another
+       run's network, ADR-089);
+    2. otherwise, when the run learned from a dataset (``meta.json``'s ``dataset.id``, else the
+       config's ``data.dataset``) and ``datasets_dir`` holds it, that dataset's ``meta.json``
+       teacher when ``distill.paying_teacher`` says its cost counts (a trained network, ADR-088);
+    3. otherwise none: a run from random weights, a scripted expert's or a person's dataset, or a
+       dataset that is not in ``datasets_dir``."""
+    if isinstance(meta.get("pretrained"), dict):
+        return _first_stage("pretrained", meta["pretrained"])
+    if datasets_dir is None:
+        return None
+    dataset, data = meta.get("dataset"), config.get("data")
+    name = dataset.get("id") if isinstance(dataset, dict) else None
+    if name is None and isinstance(data, dict):
+        name = data.get("dataset")
+    if not isinstance(name, str) or not name:
+        return None
+    path = Path(datasets_dir) / name / META_FILE
+    if not path.is_file():
+        return None
+    params = paying_teacher(json.loads(path.read_text(encoding="utf-8")))
+    return None if params is None else _first_stage("teacher", params)
+
+
+@dataclass(frozen=True)
 class RunSeries:
     """Everything the comparison needs from one run folder."""
 
@@ -180,6 +256,8 @@ class RunSeries:
     several_roads: bool = False  # trained on a list of roads (limitation L5.1a, ADR-106)
     study: str | None = None  # meta.json's study (limitation L8.3)
     tag: str = ""
+    first_stage: FirstStage | None = None  # limitation L11.5, ADR-139
+    first_selection: int = 0  # S_first, added to the selection steps once counted (``counted``)
 
     def final_budget(self, budget: str) -> float:
         return self.checkpoints[-1].budget[budget]
@@ -237,9 +315,13 @@ def native_series(
 
 
 def run_series(
-    store: RunStore, read: Callable[[Path], CardNumbers] = read_card
+    store: RunStore,
+    read: Callable[[Path], CardNumbers] = read_card,
+    datasets_dir: str | Path | None = None,
 ) -> RunSeries | None:
-    """The examined checkpoints of the run in ``store`` (None when it has no exam card)."""
+    """The examined checkpoints of the run in ``store`` (None when it has no exam card), with
+    their own budgets, and its first stage (``first_stage``; a student's teacher only when
+    ``datasets_dir`` holds its dataset)."""
     units = store.exam_units()
     if not units:
         return None
@@ -279,6 +361,26 @@ def run_series(
         several_roads=trained_on_several_roads(config, meta),
         study=meta.get("study"),
         tag=str(meta.get("tag") or ""),
+        first_stage=first_stage(meta, config, datasets_dir),
+    )
+
+
+def counted(series: RunSeries) -> RunSeries:
+    """``series`` with its first stage's cost added (limitation L11.5): c to every checkpoint's
+    and the whole run's environment steps, demonstration frames and teacher queries, and S_first
+    kept for the selection steps; ``series`` itself when it has no first stage."""
+    first = series.first_stage
+    if first is None:
+        return series
+
+    def plus(budget: dict[str, float]) -> dict[str, float]:
+        return {k: v + first.cost.get(k, 0.0) for k, v in budget.items()}
+
+    return replace(
+        series,
+        checkpoints=tuple(replace(c, budget=plus(c.budget)) for c in series.checkpoints),
+        total=None if series.total is None else plus(series.total),
+        first_selection=first.selection_steps,
     )
 
 
@@ -514,22 +616,26 @@ class BudgetTable:
     checkpoint: dict[str, Summary]
     selection_steps: Summary | None
     unspent: list[str]  # currencies no seed spent at all in its whole run (shown as "none")
+    # limitation L11.5: the first stage's cost per FIRST_STAGE_COSTS currency and its selection
+    # steps ("selection_steps"), 0 for a seed without one; None when no seed has one
+    first_stage: dict[str, Summary] | None = None
+    first_stage_runs: int = 0  # how many seeds have a first stage
 
 
 def selection_steps(series: RunSeries, rule: str, schedule: str = "all") -> int:
     """S: the car-steps of the drives ``rule`` read to pick the checkpoint, over every candidate
     of ``schedule`` (it compares them all): the training-track exam drives for ``training`` (the
     training-road drives for a run on several roads), the validation drives for ``validation``,
-    0 for ``last``."""
+    0 for ``last``. Once ``counted``, the first stage's S_first is added (limitation L11.5)."""
     if rule == "last":
         return 0
     pool = candidates(series, schedule)
     if rule == "training":
         if series.several_roads:
-            return sum(c.roads_training_steps for c in pool)
-        return sum(c.training_steps for c in pool)
+            return series.first_selection + sum(c.roads_training_steps for c in pool)
+        return series.first_selection + sum(c.training_steps for c in pool)
     if rule == "validation":
-        return sum(c.validation_steps for c in pool)
+        return series.first_selection + sum(c.validation_steps for c in pool)
     raise ValueError(f"unknown selection {rule!r}; valid: {', '.join(SELECTIONS)}")
 
 
@@ -545,11 +651,25 @@ def budget_table(
     sel = None
     if rule != "last" and not baseline:
         sel = summarise([selection_steps(m, rule, schedule) for m in members])
+    firsts = [m.first_stage for m in members]
+    first = None
+    if any(f is not None for f in firsts):
+        spent = [
+            {**dict.fromkeys(FIRST_STAGE_COSTS, 0.0), "selection_steps": 0.0}
+            if f is None
+            else {**f.cost, "selection_steps": float(f.selection_steps)}
+            for f in firsts
+        ]
+        first = {
+            k: summarise([s[k] for s in spent]) for k in (*FIRST_STAGE_COSTS, "selection_steps")
+        }
     return BudgetTable(
         run={b: summarise([t[b] for t in totals]) for b in BUDGETS},
         checkpoint={b: summarise([c.budget[b] for c in chosen]) for b in BUDGETS},
         selection_steps=sel,
         unspent=[b for b in BUDGETS if all(t[b] == 0 for t in totals)],
+        first_stage=first,
+        first_stage_runs=sum(f is not None for f in firsts),
     )
 
 
@@ -600,6 +720,7 @@ class Comparison:
     group_by: str = "sweep"  # limitation L8.3
     reference: str | None = None  # the group the differences are measured from
     differences: list["GroupDifference"] | None = None
+    stages: str = "both"  # limitation L11.5: both stages' cost counted, or the second alone
 
 
 @dataclass(frozen=True)
@@ -644,13 +765,15 @@ def compare_series(
     schedule: str = "all",
     group_by: str = "sweep",
     reference: str | None = None,
+    stages: str = "both",
 ) -> Comparison:
     """Group ``series`` (by sweep, or by study arm, in order of first appearance; each group's
     runs in seed order) and build the
     table at each run's ``selection`` checkpoint among the candidates of ``schedule``, with every
     median's interval and every group's difference from ``reference`` (default: the first
     learning group), the exam curves on ``budget`` for ``metric`` (every examined checkpoint) and
-    the native panels."""
+    the native panels. ``stages`` "both" counts a hybrid's first stage in every budget
+    (``counted``), "second" its own part alone."""
     if metric not in EXAM_METRICS:
         raise ValueError(f"unknown exam metric {metric!r}; valid: {', '.join(EXAM_METRICS)}")
     if budget not in BUDGETS:
@@ -661,8 +784,12 @@ def compare_series(
         raise ValueError(f"unknown schedule {schedule!r}; valid: {', '.join(SCHEDULES)}")
     if group_by not in GROUPINGS:
         raise ValueError(f"unknown grouping {group_by!r}; valid: {', '.join(GROUPINGS)}")
+    if stages not in STAGES:
+        raise ValueError(f"unknown stages {stages!r}; valid: {', '.join(STAGES)}")
     if not series:
         raise ValueError("no run with an exam card to compare")
+    if stages == "both":
+        series = [counted(s) for s in series]
     versions = {s.exam_version for s in series}
     if len(versions) != 1:
         raise ValueError(
@@ -741,4 +868,5 @@ def compare_series(
         group_by,
         ref,
         differences,
+        stages,
     )

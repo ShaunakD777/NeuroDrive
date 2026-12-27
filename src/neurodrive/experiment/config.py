@@ -86,7 +86,8 @@ task 10.9, ADR-087, ``centre_penalty`` b, default 0; so a reward-shaping study i
 change; since limitation L10.2, ADR-136, ``crash_growth``: null, or the share p_g of the budget by
 which the crash fine grows from 0 to C; it needs a budget of units or environment steps; since
 limitation L10.4, ADR-137, ``finish_bonus`` beta, default 0: a bonus beta * k * n * L * (1 - t / T)
-in the step a car finishes),
+in the step a car finishes; since limitation L11.3, ADR-142, ``finish_only``, default false: only
+that bonus is paid, with C and b 0),
 ``policy`` (``initial_std``, ``learn_std``, ``min_std``, ``max_std``, and since
 limitation L10.1a, ADR-133, ``shrink``: null, or ``start``, ``end`` and ``final_std`` of a ceiling
 on sigma that shrinks over the budget; it needs a budget of units or environment steps; since
@@ -96,8 +97,11 @@ actions stay in range; it needs a tanh output layer),
 (default Adam at the learner's rate), ``budget`` (``--units`` overrides ``budget.units``: one unit
 is one policy update) and ``exams``. The actor-critic and PPO add ``critic`` (its network,
 ``steps`` K and its own ``optimizer``), PPO adds ``ppo`` (``gae_lambda``, ``clip_epsilon``,
-``epochs``, ``minibatches``, ``entropy_coef``, ``normalize_advantages``). Every default is the
-learner's own, which the 10.5-10.7 checks ran.
+``epochs``, ``minibatches``, ``entropy_coef``, ``normalize_advantages``, and since limitation
+L11.1, ADR-140, ``keep_frames``: null, or ``dataset``, ``sha256``, ``coef`` lambda and
+``batch_size`` B of a teacher's frames kept in the actor's loss; the runner pins the dataset as
+imitation's; and since limitation L11.2, ADR-141, ``critic_warmup`` k: the first k updates train
+only the critic). Every default is the learner's own, which the 10.5-10.7 checks ran.
 
 The learners keep their own plain settings (``learn/`` does not use Pydantic); this module
 converts between the file and them. Every list of valid names comes from the module that owns it.
@@ -138,7 +142,7 @@ from neurodrive.learn.evolution.neat.speciation import SpeciationSettings
 from neurodrive.learn.evolution.neat.variation import MutationSettings
 from neurodrive.learn.evolution.random_search import FITNESS_FORMULAS, RandomSearchSettings
 from neurodrive.learn.rl.actor_critic import ActorCriticSettings
-from neurodrive.learn.rl.ppo import PPOSettings
+from neurodrive.learn.rl.ppo import KeepFrames, PPOSettings
 from neurodrive.learn.rl.reinforce import (
     WEIGHTINGS,
     CrashGrowth,
@@ -912,13 +916,29 @@ class RewardSection(_Section):
     p_g (limitation L10.2, ADR-136): the crash fine grows as C * min(1, p / p_g) with the budget
     share p; null, the default, keeps it at C from the start. ``finish_bonus`` beta (limitation
     L10.4, ADR-137): beta * k * n * L * (1 - t / T) in the step a car finishes; 0, the default, is
-    reward v1."""
+    reward v1. ``finish_only`` (limitation L11.3, ADR-142): only that bonus is paid, every other
+    step 0; it needs ``finish_bonus`` above 0, ``crash_penalty`` and ``centre_penalty`` 0 and no
+    ``crash_growth``; false, the default, is reward v1."""
 
     progress_scale: Annotated[float, Field(gt=0.0)] = REWARD_V1.progress_scale
     crash_penalty: Annotated[float, Field(ge=0.0)] = REWARD_V1.crash_penalty
     centre_penalty: Annotated[float, Field(ge=0.0)] = REWARD_V1.centre_penalty
     crash_growth: Annotated[float, Field(gt=0.0, le=1.0)] | None = None
     finish_bonus: Annotated[float, Field(ge=0.0)] = REWARD_V1.finish_bonus
+    finish_only: bool = False
+
+    @model_validator(mode="after")
+    def _finish_only(self) -> "RewardSection":
+        if self.finish_only:
+            if not self.finish_bonus > 0.0:
+                raise ValueError("reward.finish_only needs reward.finish_bonus above 0")
+            if self.crash_penalty != 0.0 or self.centre_penalty != 0.0:
+                raise ValueError(
+                    "reward.finish_only needs reward.crash_penalty and reward.centre_penalty 0"
+                )
+            if self.crash_growth is not None:
+                raise ValueError("reward.finish_only pays no crash fine to grow (crash_growth)")
+        return self
 
 
 _SHRINK = NoiseShrink(budget_units=1)  # the shrink's defaults (the budget comes from the run)
@@ -1038,9 +1058,23 @@ class CriticSection(NetworkSection):
         return v
 
 
+class KeepFramesSection(_Section):
+    """The teacher's frames PPO keeps in its actor's loss (limitation L11.1, ADR-140): the
+    ``dataset`` (an id or a ``<teacher>-<tag>`` selector, pinned with its ``sha256`` by the runner,
+    as imitation's), the weight ``coef`` lambda of its imitation loss and the frames drawn per
+    minibatch step, ``batch_size`` B."""
+
+    dataset: Name
+    sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] | None = None
+    coef: Annotated[float, Field(ge=0.0)]
+    batch_size: Annotated[StrictInt, Field(ge=1)] = 256
+
+
 class PPOSection(_Section):
     """PPO's own settings: GAE's lambda, the clip epsilon, K epochs of M minibatches, the
-    entropy coefficient c_H and whether the advantages are normalised per rollout."""
+    entropy coefficient c_H, whether the advantages are normalised per rollout, the teacher's
+    frames kept in the loss (``keep_frames``, default null; L11.1, ADR-140) and the updates in
+    which only the critic learns (``critic_warmup`` k, default 0; L11.2, ADR-141)."""
 
     gae_lambda: Annotated[float, Field(ge=0.0, le=1.0)] = _PPO.gae_lambda
     clip_epsilon: Annotated[float, Field(gt=0.0)] = _PPO.clip_epsilon
@@ -1048,6 +1082,8 @@ class PPOSection(_Section):
     minibatches: Annotated[StrictInt, Field(ge=1)] = _PPO.minibatches
     entropy_coef: Annotated[float, Field(ge=0.0)] = _PPO.entropy_coef
     normalize_advantages: bool = _PPO.normalize_advantages
+    keep_frames: KeepFramesSection | None = None
+    critic_warmup: Annotated[StrictInt, Field(ge=0)] = _PPO.critic_warmup
 
 
 def _actor_optimizer(learning_rate: float):
@@ -1298,7 +1334,8 @@ def resolved(config: RunConfig) -> dict[str, Any]:
     ADR-108), ``network.blind_inputs`` only when it names an input (ADR-111), ``policy.shrink``
     only when it is set (ADR-133), ``policy.squash`` only when true (ADR-135),
     ``reward.crash_growth`` only when it is set (ADR-136), ``reward.finish_bonus`` only when above
-    0 (ADR-137),
+    0 (ADR-137), ``reward.finish_only`` only when true (ADR-142), ``ppo.keep_frames`` only when
+    it is set (ADR-140), ``ppo.critic_warmup`` only when above 0 (ADR-141),
     ``dagger.expert`` only when a racing expert labels (ADR-112), ``fitness.starts`` only when
     fresh (ADR-123), and ``variation.mutation_relative`` only when above 0 (ADR-126), so a run
     without them stores the same config as before they existed.
@@ -1325,11 +1362,18 @@ def resolved(config: RunConfig) -> dict[str, Any]:
         del policy["shrink"]
     if isinstance(policy, dict) and policy.get("squash") is False:  # as before L10.6
         del policy["squash"]
+    ppo = data.get("ppo")
+    if isinstance(ppo, dict) and ppo.get("keep_frames", 0) is None:  # as before L11.1
+        del ppo["keep_frames"]
+    if isinstance(ppo, dict) and ppo.get("critic_warmup") == 0:  # as before L11.2
+        del ppo["critic_warmup"]
     reward = data.get("reward")
     if isinstance(reward, dict) and reward.get("crash_growth", 0) is None:  # as before L10.2
         del reward["crash_growth"]
     if isinstance(reward, dict) and reward.get("finish_bonus") == 0.0:  # as before L10.4
         del reward["finish_bonus"]
+    if isinstance(reward, dict) and reward.get("finish_only") is False:  # as before L11.3
+        del reward["finish_only"]
     training = data.get("training") if data.get("method") == "toy" else None
     if isinstance(training, dict) and training.get("val_split") == "random":
         del training["val_split"]
@@ -1540,6 +1584,7 @@ def to_actor_critic_settings(config: ActorCriticRunConfig) -> ActorCriticSetting
 def to_ppo_settings(config: PPORunConfig) -> PPOSettings:
     """The learner's ``PPOSettings`` for this config (task 10.7b)."""
     ppo = config.ppo
+    keep = ppo.keep_frames
     return PPOSettings(
         **_actor_settings(config),
         **_critic_settings(config),
@@ -1549,14 +1594,20 @@ def to_ppo_settings(config: PPORunConfig) -> PPOSettings:
         minibatches=ppo.minibatches,
         entropy_coef=ppo.entropy_coef,
         normalize_advantages=ppo.normalize_advantages,
+        keep_frames=None if keep is None else KeepFrames(keep.coef, keep.batch_size),
+        critic_warmup=ppo.critic_warmup,
     )
 
 
 def to_reward_params(config: RLRunConfig) -> RewardParams:
-    """The step reward's k, C and b of an RL config."""
+    """The step reward's k, C, b, beta and finish-only switch of an RL config."""
     reward = config.reward
     return RewardParams(
-        reward.progress_scale, reward.crash_penalty, reward.centre_penalty, reward.finish_bonus
+        progress_scale=reward.progress_scale,
+        crash_penalty=reward.crash_penalty,
+        centre_penalty=reward.centre_penalty,
+        finish_bonus=reward.finish_bonus,
+        finish_only=reward.finish_only,
     )
 
 

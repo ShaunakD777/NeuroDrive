@@ -22,6 +22,17 @@ export type Budget = MethodCompareRequest["budget"];
 export type Selection = MethodCompareRequest["selection"];
 export type Schedule = MethodCompareRequest["schedule"];
 export type Grouping = MethodCompareRequest["group_by"];
+export type Stages = MethodCompareRequest["stages"];
+
+/** Whose cost a hybrid's budgets count (limitation L11.5, ADR-139, api v1.49). */
+export const STAGES: { id: Stages; label: string; hint: string }[] = [
+  {
+    id: "both",
+    label: "Both stages",
+    hint: "A hybrid's budgets include what its first stage spent before handing its network over: the run it was fine-tuned from, or the trained network that taught a student",
+  },
+  { id: "second", label: "Second stage only", hint: "Each run's own part, as its metrics lines record it" },
+];
 
 /** How the ticked runs are grouped (limitation L8.3, ADR-130, api v1.46). */
 export const GROUPINGS: { id: Grouping; label: string; hint: string }[] = [
@@ -292,7 +303,7 @@ export function curveNote(group: MethodCompareGroup, budget: Budget): string | n
   if (group.flat)
     return `${name} spends no ${currency}: its whole curve is one point at 0 (its final score). Try another currency.`;
   if (group.curve_x.length === 0)
-    return `${name}: its runs were examined at too few checkpoints to share a budget, so it has a table row but no curve.`;
+    return `${name}: its runs never stood at one shared budget (examined at too few checkpoints, or hybrids whose first stages cost different amounts), so it has a table row but no curve.`;
   return null;
 }
 
@@ -374,6 +385,34 @@ export function budgetCell(table: BudgetTable, currency: Budget, seeds: number):
     ...cellOf(run, currency, seeds),
     at: at === run.median ? null : `at checkpoint ${formatSpent(at, currency)}`,
   };
+}
+
+/** The first stage's currencies (limitation L11.5): the run records no time for it. */
+export const FIRST_STAGE_CURRENCIES = ["env_steps", "demo_frames", "teacher_queries"] as const;
+
+/**
+ * The cells of a group's first-stage line in the budget table (limitation L11.5), by currency
+ * plus `selection_steps`; null when no seed has a first stage. Training time and units are not
+ * first-stage costs the run records, so they have no cell.
+ */
+export function firstStageCells(table: BudgetTable, seeds: number): Record<string, BudgetCell> | null {
+  const first = table.first_stage;
+  if (!first) return null;
+  const cells: Record<string, BudgetCell> = {};
+  for (const c of FIRST_STAGE_CURRENCIES) {
+    const s = first[c];
+    cells[c] = s.median === 0 && s.q3 === 0 ? { main: "none", iqr: null, at: null } : { ...cellOf(s, c, seeds), at: null };
+  }
+  const sel = first.selection_steps;
+  cells.selection_steps = sel.median === 0 && sel.q3 === 0 ? { main: "0", iqr: null, at: null } : { ...cellOf(sel, "env_steps", seeds), at: null };
+  return cells;
+}
+
+/** The first-stage line's label: whether it is in the totals above, and how many seeds have one. */
+export function firstStageLabel(table: BudgetTable, seeds: number, stages: Stages): string {
+  const runs = table.first_stage?.runs ?? 0;
+  const some = runs < seeds ? `, ${runs} of ${seeds} seeds` : "";
+  return `first stage, ${stages === "both" ? "included above" : "not included"}${some}`;
 }
 
 /** The selection-steps cell, or null when nothing was chosen (the last rule, a baseline). */

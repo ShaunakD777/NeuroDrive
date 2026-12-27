@@ -186,6 +186,22 @@ function configOnTestDataset(method: string): string {
   return path;
 }
 
+// A hybrid for Compare methods' first stage (limitation L11.5, about 20 s): 3 PPO updates of
+// configs/ppo_finetune.yaml from the "e2e" clone above, so its meta.json holds the clone's cost.
+export const E2E_FINETUNE_TAG = "e2efine";
+
+function hasCompletedFinetune(): boolean {
+  if (!existsSync(runsDir)) return false;
+  return readdirSync(runsDir)
+    .filter((name) => name.endsWith(`-ppo-${E2E_FINETUNE_TAG}`))
+    .some((name) => {
+      const meta = join(runsDir, name, "meta.json");
+      if (!existsSync(meta)) return false;
+      const m = JSON.parse(readFileSync(meta, "utf8"));
+      return m.status === "completed" && m.pretrained?.method === "imitation";
+    });
+}
+
 // A tiny study for Compare methods' study grouping (limitation L8.3): two random-search arms,
 // tags e2estudya and e2estudyb, seeds 0-1, 2 units each, all four runs tagged with study E2E.
 export const E2E_STUDY = "E2E";
@@ -273,6 +289,16 @@ export default function globalSetup(): void {
     execFileSync(
       "uv",
       ["run", "python", "-m", "neurodrive", "train", "--config", configOnTestDataset(method), ...length, "--tag", E2E_TEACHER_TAG],
+      { cwd: repoRoot, stdio: "inherit" },
+    );
+  }
+  if (!hasCompletedFinetune()) {
+    execFileSync(
+      "uv",
+      [
+        "run", "python", "-m", "neurodrive", "train", "--config", "configs/ppo_finetune.yaml",
+        "--pretrained", `imitation-${E2E_TEACHER_TAG}`, "--units", "3", "--tag", E2E_FINETUNE_TAG,
+      ],
       { cwd: repoRoot, stdio: "inherit" },
     );
   }

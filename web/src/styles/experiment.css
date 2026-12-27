@@ -1830,6 +1830,18 @@
   color: var(--text-3);
 }
 
+/* A hybrid's first stage under its group (limitation L11.5): a quieter line of its own. */
+.mc-first-stage td {
+  color: var(--text-2);
+  font-size: 0.9em;
+  border-top: none;
+}
+
+.mc-first-stage-name {
+  padding-left: 28px;
+  font-style: italic;
+}
+
 .mc-swatch-ref {
   display: inline-block;
   width: 14px;

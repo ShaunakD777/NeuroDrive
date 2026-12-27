@@ -78,8 +78,8 @@ _UNITS_HELP = (
     "actor_critic and ppo: policy updates) or dagger.rounds (dagger configs)."
 )
 _DATASETS_HELP = (
-    "Folder of demonstration datasets for imitation and DAgger (default: data/demos/); "
-    "DAgger also saves the frames it collected there."
+    "Folder of demonstration datasets for imitation, DAgger and PPO's kept frames (default: "
+    "data/demos/); DAgger also saves the frames it collected there."
 )
 
 
@@ -224,7 +224,9 @@ def train(
         typer.echo(_best_line(evolved))
         return
     if isinstance(run_config, RLRunConfig):
-        learned = train_rl_run(run_config, runs_dir, meta, on_start=_announce)
+        learned = train_rl_run(
+            run_config, runs_dir, meta, on_start=_announce, datasets_dir=demos
+        )  # a PPO run's kept frames (ppo.keep_frames, L11.1)
         typer.echo(f"status: {learned.status} after {learned.units_done} updates")
         typer.echo(_return_line(learned.best_return, learned.best_unit))
         return
@@ -272,8 +274,8 @@ def resume(
     demos = _datasets_dir(datasets_dir)
     try:
         store = RunStore.open(run)
-        learner = learner_from_config(
-            store.read_config(), datasets_dir=demos, runs_dir=store.path.parent
+        learner = learner_from_config(  # a fine-tuned run reads its own start network (ADR-138)
+            store.read_config(), datasets_dir=demos, runs_dir=store.path.parent, run=store.path
         )
         units_before = len(store.read_metrics())
         status = resume_run(learner, store)

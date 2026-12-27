@@ -14,6 +14,7 @@ import {
   MAX_COMPARE_RUNS,
   SCHEDULES,
   SELECTIONS,
+  STAGES,
   armKey,
   armName,
   budgetCell,
@@ -27,6 +28,8 @@ import {
   studiesOf,
   curveNote,
   defaultBaselines,
+  firstStageCells,
+  firstStageLabel,
   formatBudget,
   formatShare,
   isBaseline,
@@ -42,6 +45,7 @@ import {
   type Grouping,
   type Schedule,
   type Selection,
+  type Stages,
 } from "./compareMethods";
 import { ExamStrip } from "./ExamStrip";
 import { MethodChart, type ChartSeries } from "./MethodChart";
@@ -76,6 +80,7 @@ export function Compare({ headerExtra }: { headerExtra?: ReactNode }) {
   const [selection, setSelection] = useState<Selection>("last");
   const [schedule, setSchedule] = useState<Schedule>("all");
   const [groupBy, setGroupBy] = useState<Grouping>("sweep");
+  const [stages, setStages] = useState<Stages>("both");
   const [reference, setReference] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [data, setData] = useState<MethodCompareResponse | null>(null);
@@ -169,7 +174,7 @@ export function Compare({ headerExtra }: { headerExtra?: ReactNode }) {
     }
     let live = true;
     setLoading(true);
-    fetchMethodCompare({ run_ids: ids, metric, budget, selection, schedule, group_by: groupBy, reference })
+    fetchMethodCompare({ run_ids: ids, metric, budget, selection, schedule, group_by: groupBy, reference, stages })
       .then((answer) => {
         if (!live) return;
         setData(answer);
@@ -184,7 +189,7 @@ export function Compare({ headerExtra }: { headerExtra?: ReactNode }) {
     return () => {
       live = false;
     };
-  }, [selected, metric, budget, selection, schedule, groupBy, reference]);
+  }, [selected, metric, budget, selection, schedule, groupBy, reference, stages]);
 
   // A reference belongs to one set of groups: forget it when the groups change.
   useEffect(() => setReference(null), [selected, groupBy]);
@@ -330,6 +335,14 @@ export function Compare({ headerExtra }: { headerExtra?: ReactNode }) {
                 />
               </Field>
             )}
+            <Field label="Budgets: a hybrid's cost">
+              <Segmented
+                label="A hybrid's cost"
+                value={stages}
+                onChange={setStages}
+                options={STAGES.map((s) => ({ id: s.id, label: s.label, hint: s.hint, testId: `method-stages-${s.id}` }))}
+              />
+            </Field>
             <Field label="Chart: exam number">
               <Select
                 label="Exam number"
@@ -643,6 +656,9 @@ function BudgetTableView({
         <caption>
           Budget: what each method spent, median [Q1 to Q3] across the seeds for the whole run
           {selectionStepsNote(data.selection)}
+          {data.stages === "both"
+            ? "; a hybrid counts both stages: its first stage's steps, frames, queries and selection steps are added (its training time is not recorded)"
+            : "; a hybrid shows its second stage only"}
         </caption>
         <thead>
           <tr>
@@ -663,9 +679,10 @@ function BudgetTableView({
           {groups.map((g) => {
             const seeds = g.run_ids.length;
             const selection = selectionCell(g.budget, seeds);
+            const first = firstStageCells(g.budget, seeds);
             return (
+              <Fragment key={g.group_id}>
               <tr
-                key={g.group_id}
                 data-testid="budget-row"
                 data-group-id={g.group_id}
                 data-baseline={g.baseline || undefined}
@@ -692,6 +709,27 @@ function BudgetTableView({
                     </td>
                   ))}
               </tr>
+              {first && (
+                <tr
+                  className="mc-first-stage"
+                  data-testid="budget-first-stage-row"
+                  data-group-id={g.group_id}
+                  data-included={data.stages === "both" || undefined}
+                >
+                  <td className="mc-first-stage-name">{firstStageLabel(g.budget, seeds, data.stages)}</td>
+                  {BUDGET_COLUMNS.map((c) =>
+                    first[c.id] ? (
+                      <BudgetTd key={c.id} cell={first[c.id]} currency={c.id} />
+                    ) : (
+                      <td key={c.id} className="r num mc-none" data-currency={c.id}>
+                        {c.id === "wall_clock" ? "not recorded" : "—"}
+                      </td>
+                    ),
+                  )}
+                  {choosing && <BudgetTd cell={first.selection_steps} currency="selection_steps" />}
+                </tr>
+              )}
+              </Fragment>
             );
           })}
         </tbody>

@@ -18,6 +18,9 @@ A run folder is the master record of a run (ADR-007). Version 1 (task 5.5) adds 
       noisy_exams/       unit_<n>.json: for an RL run, the same exam driven with the policy's
                          noise (limitation L10.1b, ADR-134; ``experiment/noisy_exam.py``)
       state/             latest.npz: the learner's state after the latest unit, for resuming
+      pretrained.npz     (a GA or PPO run that starts from a pretrained network only) the exact
+                         bytes of the checkpoint file it started from, so ``nd resume`` needs
+                         no other run folder (limitation L11.6, ADR-138)
       validation/        unit_<n>.json: the checkpoint's drives on the validation roads and
                          its score V, written by ``nd validate`` after training (limitation
                          L5.2, ADR-109; ``experiment/validate.py``)
@@ -63,6 +66,7 @@ STATUSES = ("running", "completed", "diverged", "failed")
 SELECTION_KINDS = ("validation", "training_roads")
 NOISY_EXAMS = "noisy_exams"  # limitation L10.1b, ADR-134: an RL checkpoint's noisy cards
 STOP_FILE = "stop_requested"  # task 5.8, ADR-041: another process asks a run to stop
+START_NETWORK = "pretrained.npz"  # limitation L11.6, ADR-138: the network a fine-tuned run began as
 _NAME_CHARS = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")
 
 
@@ -239,6 +243,14 @@ class RunStore:
         units = sorted(set(self.checkpoint_units()) | {unit})
         self._write_json("checkpoints/index.json", {"units": units})
 
+    def save_start_network(self, source: str | Path) -> None:
+        """Copy the network file ``source`` a run starts from into the folder as pretrained.npz,
+        byte for byte, so its SHA-256 checksum is the source's (limitation L11.6, ADR-138). It is
+        written under a temporary name and renamed, so a kill never leaves half a copy."""
+        tmp = self.path / "pretrained.tmp.npz"
+        tmp.write_bytes(Path(source).read_bytes())
+        _replace(tmp, self.path / START_NETWORK)
+
     def save_exam(self, unit: int, result: ExamResult) -> None:
         """Save a checkpoint's exam card as exams/unit_<unit>.json."""
         result.save(self.path / "exams" / f"unit_{unit}.json")
@@ -350,6 +362,12 @@ class RunStore:
     def read_metrics(self) -> list[dict[str, Any]]:
         lines = (self.path / "metrics.jsonl").read_text(encoding="utf-8").splitlines()
         return [json.loads(line) for line in lines if line.strip()]
+
+    def start_network_file(self) -> Path | None:
+        """The run's copy of the network it started from (pretrained.npz), or None: a run that
+        starts from random weights, or one made before limitation L11.6."""
+        path = self.path / START_NETWORK
+        return path if path.is_file() else None
 
     def checkpoint_units(self) -> list[int]:
         index = _read_json(self.path / "checkpoints/index.json")

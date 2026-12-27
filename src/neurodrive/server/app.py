@@ -79,8 +79,11 @@ def create_app(
     """
     app = FastAPI(title="NeuroDrive", version=__version__)
     tracks = TrackLibrary(DEFAULT_TRACKS_DIR if tracks_dir is None else tracks_dir)
-    runs = RunLibrary(DEFAULT_RUNS_DIR if runs_dir is None else runs_dir)
     datasets = DatasetLibrary(DEFAULT_DATASETS_DIR if datasets_dir is None else datasets_dir)
+    # Compare methods reads a student's teacher cost from its dataset (limitation L11.5)
+    runs = RunLibrary(
+        DEFAULT_RUNS_DIR if runs_dir is None else runs_dir, datasets_dir=datasets.datasets_dir
+    )
     if launcher is None:
         configs = DEFAULT_CONFIGS_DIR if configs_dir is None else configs_dir
         launcher = Launcher(runs.runs_dir, configs, datasets_dir=datasets.datasets_dir)
@@ -156,6 +159,7 @@ def create_app(
                 request.schedule,
                 request.group_by,
                 request.reference,
+                request.stages,
             )
         except KeyError as error:
             raise missing(f"run {error.args[0]!r}") from None

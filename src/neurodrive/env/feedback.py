@@ -46,6 +46,16 @@ Example on ``train_loop_01`` (n = 2, 2L = 1,462 m, T = 92 s) with beta = 1: B = 
 146.2; finishing at 60 s gives 146.2 * (1 - 60 / 92) = 50.9, at 58 s 54.0. Two seconds sooner
 earn 3.2 more.
 
+**The finish-only reward** (limitation L11.3, ADR-142). Off by default. With ``finish_only`` the
+first three terms are dropped and only the finishing bonus is paid:
+
+    r_t = beta * k * n * L * (1 - t / T) * finished_t
+
+so every step of a drive pays 0 except the step a car finishes, the reward a racer really has: the
+lap time. k is then only the bonus's unit (k * n * L = 146.2 on ``train_loop_01``); C and b must be
+0 and beta above 0. Example with beta = 1: a car finishing at 60 s earns 50.9 in that step and 0 in
+every other; a car that crashes earns 0 in every step, as does one that times out.
+
 **How the episode ended.** Reinforcement learning has to know whether more reward was still
 possible when a car stopped:
 
@@ -80,12 +90,15 @@ class RewardParams:
     ``centre_penalty`` is b, subtracted every step per metre from the centreline (must be >= 0;
     0, the default, is reward v1); ``finish_bonus`` is beta, the finishing bonus beta * k * n * L
     * (1 - t / T) in the step a car finishes (must be >= 0; 0, the default, is reward v1).
+    ``finish_only`` (limitation L11.3, ADR-142): pay only the finishing bonus, no progress reward;
+    then C and b must be 0 and beta above 0 (default False, reward v1).
     """
 
     progress_scale: float = 0.1
     crash_penalty: float = 5.0
     centre_penalty: float = 0.0
     finish_bonus: float = 0.0
+    finish_only: bool = False
 
     def __post_init__(self) -> None:
         if not self.progress_scale > 0.0:
@@ -96,6 +109,11 @@ class RewardParams:
             raise ValueError("centre_penalty must not be negative")
         if not self.finish_bonus >= 0.0:
             raise ValueError("finish_bonus must not be negative")
+        if self.finish_only:
+            if not self.finish_bonus > 0.0:
+                raise ValueError("finish_only needs a finish_bonus above 0")
+            if self.crash_penalty != 0.0 or self.centre_penalty != 0.0:
+                raise ValueError("finish_only needs crash_penalty and centre_penalty 0")
 
 
 REWARD_V1 = RewardParams()
@@ -125,7 +143,8 @@ def step_feedback(
     1. a car *ended now* if it was running before the step and is not running after it;
     2. reward = k * ds for every car (ds is 0 for cars that were not running), minus C for each
        car that ended now with status crashed, minus b * |e| for each car that was running, plus
-       the finishing bonus for each car that ended now with status finished;
+       the finishing bonus for each car that ended now with status finished; with
+       ``finish_only`` only that bonus, every other step 0;
     3. terminated = ended now with status crashed, finished or stalled; truncated = ended now with
        status timeout.
     """
@@ -135,8 +154,11 @@ def step_feedback(
     ended = before & ~world.running
     status = world.status
     crashed = ended & (status == Status.CRASHED)
-    reward = np.where(before, params.progress_scale * world.last_ds, 0.0)
-    reward = reward - params.crash_penalty * crashed
+    if params.finish_only:  # the lap time alone (ADR-142): no progress, no fines
+        reward = np.zeros(world.n)
+    else:
+        reward = np.where(before, params.progress_scale * world.last_ds, 0.0)
+        reward = reward - params.crash_penalty * crashed
     if params.centre_penalty > 0.0:
         off_centre = np.where(before, np.abs(world.lateral_offset), 0.0)
         reward = reward - params.centre_penalty * off_centre

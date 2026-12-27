@@ -58,6 +58,7 @@ from neurodrive.server.schemas import (
     ExamIntervals,
     ExamStat,
     ExamTable,
+    FirstStageRow,
     GenerationStarts,
     GroupDifference,
     MethodCompareGroup,
@@ -96,14 +97,22 @@ def _stat(summary: Summary) -> ExamStat:
 
 
 def _budget_table(table: CompareBudgetTable | None) -> BudgetTable:
-    """The wire form of a group's budget table (task 8.2), rounded like the rest."""
+    """The wire form of a group's budget table (task 8.2), rounded like the rest; since
+    limitation L11.5 with its first stage's line."""
     assert table is not None  # compare_series always fills it
-    sel = table.selection_steps
+    sel, first = table.selection_steps, table.first_stage
     return BudgetTable(
         run=BudgetRow(**{k: _stat(v) for k, v in table.run.items()}),
         checkpoint=BudgetRow(**{k: _stat(v) for k, v in table.checkpoint.items()}),
         selection_steps=None if sel is None else _stat(sel),
         unspent=table.unspent,  # type: ignore[arg-type]
+        first_stage=(
+            None
+            if first is None
+            else FirstStageRow(
+                **{k: _stat(v) for k, v in first.items()}, runs=table.first_stage_runs
+            )
+        ),
     )
 
 
@@ -204,8 +213,13 @@ def _file_key(path: str) -> FileKey | None:
 class RunLibrary:
     """Read-only access to the run folders in ``runs_dir`` (it may not exist yet)."""
 
-    def __init__(self, runs_dir: Path, roads_dir: Path = TRACKS_DIR) -> None:
+    def __init__(
+        self, runs_dir: Path, roads_dir: Path = TRACKS_DIR, datasets_dir: Path | None = None
+    ) -> None:
         self.runs_dir = Path(runs_dir)
+        # Where a student's dataset, and so its teacher's cost, is found (limitation L11.5);
+        # None: a student is compared without its teacher's cost.
+        self.datasets_dir = None if datasets_dir is None else Path(datasets_dir)
         # Where a run's training roads are found: the folder training read them from (ADR-110).
         self.roads_dir = Path(roads_dir)
         self._roads: dict[str, Track] = {}
@@ -743,6 +757,7 @@ class RunLibrary:
         schedule: str = "all",
         group_by: str = "sweep",
         reference: str | None = None,
+        stages: str = "both",
     ) -> MethodCompareResponse:
         """Runs of any method side by side on the Driving Exam (task 8.1, ADR-069): the table at
         each run's ``selection`` checkpoint, the step-hold curves of ``metric`` on ``budget`` and
@@ -753,14 +768,16 @@ class RunLibrary:
             raise ValueError("no runs asked for")
         series, skipped = [], []
         for run_id in dict.fromkeys(run_ids):  # keep the order, drop repeats
-            s = run_series(self.store(run_id), read=self._card)
+            s = run_series(self.store(run_id), read=self._card, datasets_dir=self.datasets_dir)
             if s is None:
                 skipped.append(run_id)
             else:
                 series.append(s)
         if not series:
             raise ValueError("none of these runs has an exam card (toy runs take no exam)")
-        result = compare_series(series, metric, budget, selection, schedule, group_by, reference)
+        result = compare_series(
+            series, metric, budget, selection, schedule, group_by, reference, stages
+        )
 
         groups = []
         for g in result.groups:
@@ -827,6 +844,7 @@ class RunLibrary:
             selection=result.selection,  # type: ignore[arg-type]
             schedule=result.schedule,  # type: ignore[arg-type]
             group_by=result.group_by,  # type: ignore[arg-type]
+            stages=result.stages,  # type: ignore[arg-type]
             reference=result.reference,
             differences=[
                 GroupDifference(
