@@ -4700,3 +4700,28 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   every checkpoint S10 read (`tests/experiment/test_compare_s10.py`, 82 tests); runs without a
   first stage compare exactly as before; the Compare browser tests (10) and web unit tests (422)
   pass; full Python suite 3,916 passed, 1 skipped.
+
+### 2026-12-27 — Limitation L11.1 — Fine-tune without forgetting: rehearsal or broader practice
+- What I did: PPO can now keep the expert's frames in its loss while it fine-tunes
+  (`ppo.keep_frames`, ADR-140): at every minibatch step it also draws 256 frames of a pinned
+  dataset and pulls the actor toward the expert's answers with weight λ, off by default and
+  identical to plain PPO at λ 0. Study S10b part 1 tried the two textbook cures for S10's
+  imitation → PPO forgetting on seeds 20–29 at 10 M: rehearsal (S10's own runs again with the
+  frames kept, λ 0.1 from a pilot) and broader practice (S13's ten-road imitation networks handed
+  to PPO on the ten training roads).
+- What I learned: broader practice cured it outright. On ten roads PPO's fastest checkpoint
+  finished every test road in every seed (Q 0.700 → 1.000, circuits 0.329 → 0.935) at a lap as
+  fast as the one-road run's, and its fastest and last checkpoints were the same network in 9 of
+  10 seeds: when the reward pays for many roads, getting faster and getting more general point the
+  same way. Rehearsal did not, at the weight the pilot allowed: a pull weak enough to cost at most
+  0.5 s of lap (λ 0.1) left the fast pick as forgetful as before, and the pulls that held the
+  validation roads (λ 1, 10) cost about 2 s. On one road the two goals still pull apart, and the
+  frames only decide where along that line the run ends. The pilot's rule had to fall back, which
+  a rule written first is for. Two smaller lessons: the validation pick cannot choose among
+  networks that all score V 1.00, so it takes the earliest and the weakest; and a script that
+  loads another script by path must hand its worker pool a function of its own, or pickling
+  fails after hours of training.
+- Check: λ 0 repeats S10's seed-20 twin in all 35 numbers of each of its first 3 updates; every
+  built-in check of S10b passed; a second analysis gave the same bytes; `nd db check` matches;
+  12 new unit tests (the worked example, finite differences, λ 0 equals plain PPO, resume);
+  full Python suite 3,928 passed, 1 skipped.
