@@ -8,8 +8,8 @@ Nothing is trained or driven. The script reads ``docs/studies/S*_results.json`` 
   side by side in one table, because they come from the same networks (ADR-096 D3);
 * the **cost table**: the experience each method needed for its first working driver, one block per
   study, each with its seeds and budget. Rows of different studies are never ranked;
-* the **quotes**: every other decimal number in ``FINAL.md``, each with the study report sentence it
-  was taken from.
+* the **quotes**: every other decimal number and every count ("79 of 90") in ``FINAL.md``, each with
+  the study report sentence it was taken from and its place in ``FINAL.md`` (limitation L12.11).
 
 Every table number is written to ``docs/studies/FINAL_numbers.json`` with the file and key path it
 was read from. ``FINAL.md`` holds the two tables between marker comments; ``--write-tables`` puts
@@ -128,57 +128,108 @@ COST_BLOCKS: tuple[dict[str, Any], ...] = (
     },
 )  # fmt: skip
 
-# Every other decimal number of FINAL.md (prose and small tables), with the study report that
-# states it and the exact words there. ``--check`` and the tests require each excerpt to be in its
-# study report and each value to be in FINAL.md.
-QUOTES: tuple[tuple[str, str, str], ...] = (
-    ("2,000", "S2a", "1 brain in 2,000 finished the loop"),
-    ("1,000", "S2b", "1,000 times weaker at the first of 5 layers"),
-    ("0.813", "S4", "median curve peaked at 0.813, against 0.354 for all ten"),
-    ("0.354", "S4", "median curve peaked at 0.813, against 0.354 for all ten"),
-    ("0.10", "S5a", "collapsed to about 0.10 median progress"),
-    ("0.234", "S5a", "below the hand-wired neuron's 0.234"),
-    ("0.70", "S5b", "finish a median **0.70** of the recoverable shifted starts"),
-    ("0.119", "S5c", "A wide clone scores 0.119 or 0.753"),
-    ("0.753", "S5c", "A wide clone scores 0.119 or 0.753"),
-    ("2.1", "S6", "2.1 s per lap"),
-    ("39,338", "S7", "median X_lap: imitation 39,338"),
-    ("6.65", "S7", "GA 6.65 M"),
-    ("0.0059", "S7", "Ratios 0.0059 (1/169)"),
-    ("0.73", "S7", "d steer / d ray is +0.73 for the −30° ray but −0.56 for the −60° ray"),
-    ("0.56", "S7", "d steer / d ray is +0.73 for the −30° ray but −0.56 for the −60° ray"),
-    ("0.29", "S7", "Their largest |steer| is **0.29**"),
-    ("0.40", "S7", "For imitation by a wide margin (+0.40)"),
-    ("0.09", "S7", "small but clear (+0.09)"),
-    ("4.26", "S8a", "after a median of 4.26 M steps"),
-    ("1.76", "S8a", "1.76 times as many"),
-    ("0.254", "S8a", "held-out P 0.254 against 0.147"),
-    ("0.147", "S8a", "held-out P 0.254 against 0.147"),
-    ("5.8", "S8b", "5.8× fewer"),
-    ("0.11", "S8b", "every arm ends at P ≈ 0.11"),
-    ("1.8", "S9", "about 1.8 m closer to the middle"),
-    ("6.9", "S9", "It expects 6.9 more reward on the last step before the crash."),
-    ("28.0", "S10", "PPO is faster still (28.0 against 29.6 s)"),
-    ("32.0", "S10", "The scripted expert laps in 32.0 s"),
-    ("0.72", "S10", "handed networks with a median P of 0.72 and ended near the 0.13"),
-    ("0.13", "S10", "handed networks with a median P of 0.72 and ended near the 0.13"),
-    ("22.5", "S11", "Training went down to 22.5 m."),
-    ("1.00", "S11", "| new roads, familiar bends | **1.00** | 0.94 |"),
-    ("0.33", "S11", "| 0.60 to 0.74 | 0.33 to 0.56 | 0.94 |"),
-    ("0.56", "S11", "| 0.60 to 0.74 | 0.33 to 0.56 | 0.94 |"),
-    ("0.46", "S11", "| new roads, sharper bends | **0.46** |"),
-    ("1.2", "S11", "The wall 1.2 m away on the far-right ray (−60°) has a sensitivity of 0.02"),
-    ("0.02", "S11", "The wall 1.2 m away on the far-right ray (−60°) has a sensitivity of 0.02"),
-    ("0.02", "S12", "The GA's takes off 0.02."),
-    ("0.20", "S12", "imitation network takes 0.20 off the throttle"),
-    ("0.30", "S12", "| **1.00** [1.00, 1.00] | 0.62 [0.56, 0.77] | 1.00 [0.84, 1.00] | 0.30 |"),
-    ("0.01", "S12", "| 0.76 [0.60, 0.86] | 1.00 [1.00, 1.00] | 0.01 |"),
-    ("0.07", "S12", "| **0.97** [0.83, 1.00] | 0.63 [0.21, 1.00] | 0.07 |"),
-    ("0.48", "S12", "(rank correlation +0.48)"),
+# Every other number of FINAL.md's prose and small tables: each decimal and each count ("79 of 90",
+# "79 networks"), with the study report that states it, the exact words there, and its place: a few
+# words of FINAL.md around it (spaces and line breaks counted as one space). A value that stands in
+# two places has two entries. ``--check`` and the tests require each excerpt to be in its study
+# report, each place to occur exactly once in FINAL.md, and every number of FINAL.md's prose to lie
+# inside a place registered for it (limitation L12.11).
+QUOTES: tuple[tuple[str, str, str, str], ...] = (
+    ("79 of 90", "S12", "the 79 of 90 networks that finish all 10 starts",
+     "nearly every trained network looked the same: 79 of 90 finished"),
+    ("39,338", "S7", "median X_lap: imitation 39,338", "Imitation needed 39,338 frames"),
+    ("6.65", "S7", "GA 6.65 M", "The GA needed a median 6.65 M car-steps"),
+    ("2,000", "S2a", "1 brain in 2,000 finished the loop", "1 in 2,000 finishes."),
+    ("22.5", "S11", "Training went down to 22.5 m.", "against the training loop's 22.5 m."),
+    ("0.20", "S12", "imitation network takes 0.20 off the throttle",
+     "too fast: 0.20 and 0.30 against 0.01 to 0.07 for the rest"),
+    ("0.30", "S12", "| **1.00** [1.00, 1.00] | 0.62 [0.56, 0.77] | 1.00 [0.84, 1.00] | 0.30 |",
+     "too fast: 0.20 and 0.30 against 0.01 to 0.07 for the rest"),
+    ("0.01", "S12", "| 0.76 [0.60, 0.86] | 1.00 [1.00, 1.00] | 0.01 |",
+     "too fast: 0.20 and 0.30 against 0.01 to 0.07 for the rest"),
+    ("0.07", "S12", "| **0.97** [0.83, 1.00] | 0.63 [0.21, 1.00] | 0.07 |",
+     "too fast: 0.20 and 0.30 against 0.01 to 0.07 for the rest"),
+    ("32.0", "S10", "The scripted expert laps in 32.0 s", "the scripted expert, laps in 32.0 s"),
+    ("39,338", "S7", "median X_lap: imitation 39,338",
+     "39,338 frames against 6.65 M car-steps is a ratio of 0.0059 (1/169)"),
+    ("6.65", "S7", "GA 6.65 M",
+     "39,338 frames against 6.65 M car-steps is a ratio of 0.0059 (1/169)"),
+    ("0.0059", "S7", "Ratios 0.0059 (1/169)",
+     "39,338 frames against 6.65 M car-steps is a ratio of 0.0059 (1/169)"),
+    ("5.8", "S8b", "5.8× fewer", "NEAT laps 5.8× sooner than the GA, and"),
+    ("1.76", "S8a", "1.76 times as many", "ES needs 1.76 times the GA's steps"),
+    ("6.65", "S7", "GA 6.65 M", "The GA's 6.65 M and 4.26 M are both right."),
+    ("4.26", "S8a", "after a median of 4.26 M steps", "The GA's 6.65 M and 4.26 M are both right."),
+    ("1.00", "S11", "| new roads, familiar bends | **1.00** | 0.94 |",
+     "It drove new roads best: 1.00 on familiar bends, 0.46 on sharper ones"),
+    ("0.46", "S11", "| new roads, sharper bends | **0.46** |",
+     "It drove new roads best: 1.00 on familiar bends, 0.46 on sharper ones"),
+    ("0.10", "S5a", "collapsed to about 0.10 median progress",
+     "fell to about 0.10, below the hand-wired neuron's 0.234."),
+    ("0.234", "S5a", "below the hand-wired neuron's 0.234",
+     "fell to about 0.10, below the hand-wired neuron's 0.234."),
+    ("0.70", "S5b", "finish a median **0.70** of the recoverable shifted starts",
+     "finished only 0.70 of starts the expert recovers from"),
+    ("0.73", "S7", "d steer / d ray is +0.73 for the −30° ray but −0.56 for the −60° ray",
+     "Two ray sensitivities, +0.73 and −0.56, mostly cancelled."),
+    ("0.56", "S7", "d steer / d ray is +0.73 for the −30° ray but −0.56 for the −60° ray",
+     "Two ray sensitivities, +0.73 and −0.56, mostly cancelled."),
+    ("0.29", "S7", "Their largest |steer| is **0.29**",
+     "The dataset's largest steering was 0.29, so"),
+    ("5.8", "S8b", "5.8× fewer",
+     "started from the minimal network and laps 5.8× sooner than the GA"),
+    ("0.254", "S8a", "held-out P 0.254 against 0.147",
+     "held-out progress 0.254 against 0.147 for the GA"),
+    ("0.147", "S8a", "held-out P 0.254 against 0.147",
+     "held-out progress 0.254 against 0.147 for the GA"),
+    ("2.1", "S6", "2.1 s per lap", "Its advantage over random search was 2.1 s per lap"),
+    ("0.02", "S11", "The wall 1.2 m away on the far-right ray (−60°) has a sensitivity of 0.02",
+     "with a sensitivity of 0.02 for a wall 1.2 m away."),
+    ("1.2", "S11", "The wall 1.2 m away on the far-right ray (−60°) has a sensitivity of 0.02",
+     "with a sensitivity of 0.02 for a wall 1.2 m away."),
+    ("0.02", "S12", "The GA's takes off 0.02.",
+     "The GA's networks take only 0.02 off the throttle"),
+    ("0.11", "S8b", "every arm ends at P ≈ 0.11",
+     "Every arm ends at held-out progress of about 0.11, whatever its size"),
+    ("28.0", "S10", "PPO is faster still (28.0 against 29.6 s)",
+     "the fastest training laps in S10, 28.0 s,"),
+    ("1.8", "S9", "about 1.8 m closer to the middle",
+     "moved the car about 1.8 m closer to the middle"),
+    ("6.9", "S9", "It expects 6.9 more reward on the last step before the crash.",
+     "the critic expected 6.9 more reward on the last step"),
+    ("0.33", "S11", "| 0.60 to 0.74 | 0.33 to 0.56 | 0.94 |",
+     "the weakest group: 0.33 to 0.56 on familiar bends"),
+    ("0.56", "S11", "| 0.60 to 0.74 | 0.33 to 0.56 | 0.94 |",
+     "the weakest group: 0.33 to 0.56 on familiar bends"),
+    ("20 of 20", "S10", "made it worse on unseen tracks in 20 of 20 runs",
+     "made it worse on unseen tracks in 20 of 20 runs"),
+    ("0.72", "S10", "handed networks with a median P of 0.72 and ended near the 0.13",
+     "from a median of 0.72 to near the 0.13"),
+    ("0.13", "S10", "handed networks with a median P of 0.72 and ended near the 0.13",
+     "from a median of 0.72 to near the 0.13"),
+    ("0.119", "S5c", "A wide clone scores 0.119 or 0.753", "One wide clone scores 0.119 or 0.753"),
+    ("0.753", "S5c", "A wide clone scores 0.119 or 0.753", "One wide clone scores 0.119 or 0.753"),
+    ("0.40", "S7", "For imitation by a wide margin (+0.40)",
+     "Stopping at the first lap gained +0.40 for imitation and +0.09 for the GA"),
+    ("0.09", "S7", "small but clear (+0.09)",
+     "Stopping at the first lap gained +0.40 for imitation and +0.09 for the GA"),
+    ("0.48", "S12", "(rank correlation +0.48)", "rank correlation +0.48 ([S12](S12.md))"),
+    ("79 networks", "S12", "the 79 of 90 networks that finish all 10 starts",
+     "It is a correlation over 79 networks"),
+    ("1,000", "S2b", "1,000 times weaker at the first of 5 layers",
+     "weakens the learning signal 1,000 times"),
+    ("0.813", "S4", "median curve peaked at 0.813, against 0.354 for all ten",
+     "a median peak of 0.813 against 0.354"),
+    ("0.354", "S4", "median curve peaked at 0.813, against 0.354 for all ten",
+     "a median peak of 0.813 against 0.354"),
 )  # fmt: skip
-# Decimal numbers in FINAL.md that are not measurements: the task's own number.
+# Numbers in FINAL.md that are not measurements: the task's own number.
 NOT_MEASUREMENTS = ("12.5",)
 DECIMAL = re.compile(r"\d+(?:,\d{3})+|\d+\.\d+")
+# The numbers the check reads (limitation L12.11): counts "N of M" and "N seeds", "N runs", "N
+# networks" outside an "N of M", then decimals and numbers with thousands commas, as DECIMAL.
+COUNT = r"\d+(?:,\d{3})* of \d+(?:,\d{3})*|(?<!of )\b\d+ (?:seeds|runs|networks)\b"
+NUMBER = re.compile(COUNT + "|" + DECIMAL.pattern)
 
 
 # ── reading ─────────────────────────────────────────────────────────────────────────────────────
@@ -260,7 +311,9 @@ def build(results: dict[str, Any]) -> dict[str, Any]:
             "networks_from": read(results, S12, "design.networks_from"),
         },
         "cost": cost_table(results),
-        "quotes": [{"value": v, "study": s, "excerpt": e} for v, s, e in QUOTES],
+        "quotes": [
+            {"value": v, "study": s, "excerpt": e, "place": place} for v, s, e, place in QUOTES
+        ],
     }
 
 
@@ -355,7 +408,8 @@ def with_tables(text: str, made: dict[str, Any]) -> str:
 
 def problems(text: str, made: dict[str, Any], studies_dir: Path = STUDIES_DIR) -> list[str]:
     """Every way the report's text disagrees with the numbers: a table that differs from the
-    rendered one, a quote missing from its study report or from the report, a dead link."""
+    rendered one, a quote missing from its study report, a number of the report's prose not at a
+    place registered for it (limitation L12.11), a dead link."""
     found = []
     for name, render in TABLES.items():
         if table_in_report(text, name) != render(made):
@@ -364,17 +418,60 @@ def problems(text: str, made: dict[str, Any], studies_dir: Path = STUDIES_DIR) -
         source = (studies_dir / f"{quote['study']}.md").read_text(encoding="utf-8")
         if quote["excerpt"] not in source:
             found.append(f"{quote['study']}.md does not say: {quote['excerpt']!r}")
-        if quote["value"] not in quote["excerpt"]:
+        if not all(n in quote["excerpt"] for n in numbers_in(quote["value"])):
             found.append(f"the excerpt for {quote['value']!r} does not hold it")
-        if quote["value"] not in text:
-            found.append(f"FINAL.md does not quote {quote['value']!r}")
-    prose = re.sub(r"<!-- final_report:(\w+) -->.*?<!-- /final_report:\1 -->", "", text, flags=re.S)
-    quoted = {quote["value"] for quote in made["quotes"]} | set(NOT_MEASUREMENTS)
-    for token in sorted(set(DECIMAL.findall(prose)) - quoted):
-        found.append(f"FINAL.md quotes {token} without a registered source")
+    found += misplaced(prose_of(text), made["quotes"])
     for target in re.findall(r"\]\(([^)#\s]+)(?:#[^)]*)?\)", text):
         if "://" not in target and not exists_exactly(studies_dir, target):
             found.append(f"dead link: {target}")
+    return found
+
+
+def prose_of(text: str) -> str:
+    """The report without its two generated tables, every run of spaces and line breaks made one
+    space, so a place can be quoted across FINAL.md's line wrapping."""
+    text = re.sub(r"<!-- final_report:(\w+) -->.*?<!-- /final_report:\1 -->", "", text, flags=re.S)
+    return re.sub(r"\s+", " ", text)
+
+
+def numbers_in(value: str) -> list[str]:
+    """The plain numbers of a quoted value: "0.56" -> ["0.56"], "79 of 90" -> ["79", "90"]."""
+    return re.findall(r"\d+(?:[.,]\d+)*", value)
+
+
+def misplaced(prose: str, quotes: list[dict[str, Any]]) -> list[str]:
+    """Every number of ``prose`` that lies inside no place registered for its value, and every
+    registered place that is not in ``prose`` exactly once or does not hold its value.
+
+    A number is a match of NUMBER (a count or a decimal). It is covered when some quote of the same
+    value names a place that occurs once in ``prose`` and spans it. Example: "0.56" is registered
+    for "Two ray sensitivities, +0.73 and −0.56, mostly cancelled." A sentence elsewhere that
+    says "0.56 of the starts" lies inside no place for 0.56, so it is reported, although 0.56 is
+    registered; "78 of 90" where "79 of 90" was registered has no quote at all."""
+    found: list[str] = []
+    covered: dict[str, list[tuple[int, int]]] = {}
+    for quote in quotes:
+        value, place = quote["value"], quote["place"]
+        count = prose.count(place)
+        if count != 1:
+            found.append(f"FINAL.md has the place of {value!r} {count} times: {place!r}")
+            continue
+        if value not in {m.group() for m in NUMBER.finditer(place)}:
+            found.append(f"the place of {value!r} does not hold it: {place!r}")
+            continue
+        start = prose.index(place)
+        covered.setdefault(value, []).append((start, start + len(place)))
+    for match in NUMBER.finditer(prose):
+        value = match.group()
+        if value in NOT_MEASUREMENTS:
+            continue
+        spans = covered.get(value, [])
+        if not any(a <= match.start() and match.end() <= b for a, b in spans):
+            where = prose[max(0, match.start() - 40) : match.end() + 40]
+            if not spans and value not in {q["value"] for q in quotes}:
+                found.append(f"FINAL.md quotes {value} without a registered source: {where!r}")
+            else:
+                found.append(f"FINAL.md quotes {value} at a place not registered for it: {where!r}")
     return found
 
 

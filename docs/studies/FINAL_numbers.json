@@ -281,219 +281,304 @@
  ],
  "quotes": [
   {
-   "excerpt": "1 brain in 2,000 finished the loop",
-   "study": "S2a",
-   "value": "2,000"
-  },
-  {
-   "excerpt": "1,000 times weaker at the first of 5 layers",
-   "study": "S2b",
-   "value": "1,000"
-  },
-  {
-   "excerpt": "median curve peaked at 0.813, against 0.354 for all ten",
-   "study": "S4",
-   "value": "0.813"
-  },
-  {
-   "excerpt": "median curve peaked at 0.813, against 0.354 for all ten",
-   "study": "S4",
-   "value": "0.354"
-  },
-  {
-   "excerpt": "collapsed to about 0.10 median progress",
-   "study": "S5a",
-   "value": "0.10"
-  },
-  {
-   "excerpt": "below the hand-wired neuron's 0.234",
-   "study": "S5a",
-   "value": "0.234"
-  },
-  {
-   "excerpt": "finish a median **0.70** of the recoverable shifted starts",
-   "study": "S5b",
-   "value": "0.70"
-  },
-  {
-   "excerpt": "A wide clone scores 0.119 or 0.753",
-   "study": "S5c",
-   "value": "0.119"
-  },
-  {
-   "excerpt": "A wide clone scores 0.119 or 0.753",
-   "study": "S5c",
-   "value": "0.753"
-  },
-  {
-   "excerpt": "2.1 s per lap",
-   "study": "S6",
-   "value": "2.1"
+   "excerpt": "the 79 of 90 networks that finish all 10 starts",
+   "place": "nearly every trained network looked the same: 79 of 90 finished",
+   "study": "S12",
+   "value": "79 of 90"
   },
   {
    "excerpt": "median X_lap: imitation 39,338",
+   "place": "Imitation needed 39,338 frames",
    "study": "S7",
    "value": "39,338"
   },
   {
    "excerpt": "GA 6.65 M",
+   "place": "The GA needed a median 6.65 M car-steps",
    "study": "S7",
    "value": "6.65"
   },
   {
-   "excerpt": "Ratios 0.0059 (1/169)",
-   "study": "S7",
-   "value": "0.0059"
-  },
-  {
-   "excerpt": "d steer / d ray is +0.73 for the −30° ray but −0.56 for the −60° ray",
-   "study": "S7",
-   "value": "0.73"
-  },
-  {
-   "excerpt": "d steer / d ray is +0.73 for the −30° ray but −0.56 for the −60° ray",
-   "study": "S7",
-   "value": "0.56"
-  },
-  {
-   "excerpt": "Their largest |steer| is **0.29**",
-   "study": "S7",
-   "value": "0.29"
-  },
-  {
-   "excerpt": "For imitation by a wide margin (+0.40)",
-   "study": "S7",
-   "value": "0.40"
-  },
-  {
-   "excerpt": "small but clear (+0.09)",
-   "study": "S7",
-   "value": "0.09"
-  },
-  {
-   "excerpt": "after a median of 4.26 M steps",
-   "study": "S8a",
-   "value": "4.26"
-  },
-  {
-   "excerpt": "1.76 times as many",
-   "study": "S8a",
-   "value": "1.76"
-  },
-  {
-   "excerpt": "held-out P 0.254 against 0.147",
-   "study": "S8a",
-   "value": "0.254"
-  },
-  {
-   "excerpt": "held-out P 0.254 against 0.147",
-   "study": "S8a",
-   "value": "0.147"
-  },
-  {
-   "excerpt": "5.8× fewer",
-   "study": "S8b",
-   "value": "5.8"
-  },
-  {
-   "excerpt": "every arm ends at P ≈ 0.11",
-   "study": "S8b",
-   "value": "0.11"
-  },
-  {
-   "excerpt": "about 1.8 m closer to the middle",
-   "study": "S9",
-   "value": "1.8"
-  },
-  {
-   "excerpt": "It expects 6.9 more reward on the last step before the crash.",
-   "study": "S9",
-   "value": "6.9"
-  },
-  {
-   "excerpt": "PPO is faster still (28.0 against 29.6 s)",
-   "study": "S10",
-   "value": "28.0"
-  },
-  {
-   "excerpt": "The scripted expert laps in 32.0 s",
-   "study": "S10",
-   "value": "32.0"
-  },
-  {
-   "excerpt": "handed networks with a median P of 0.72 and ended near the 0.13",
-   "study": "S10",
-   "value": "0.72"
-  },
-  {
-   "excerpt": "handed networks with a median P of 0.72 and ended near the 0.13",
-   "study": "S10",
-   "value": "0.13"
+   "excerpt": "1 brain in 2,000 finished the loop",
+   "place": "1 in 2,000 finishes.",
+   "study": "S2a",
+   "value": "2,000"
   },
   {
    "excerpt": "Training went down to 22.5 m.",
+   "place": "against the training loop's 22.5 m.",
    "study": "S11",
    "value": "22.5"
   },
   {
-   "excerpt": "| new roads, familiar bends | **1.00** | 0.94 |",
-   "study": "S11",
-   "value": "1.00"
-  },
-  {
-   "excerpt": "| 0.60 to 0.74 | 0.33 to 0.56 | 0.94 |",
-   "study": "S11",
-   "value": "0.33"
-  },
-  {
-   "excerpt": "| 0.60 to 0.74 | 0.33 to 0.56 | 0.94 |",
-   "study": "S11",
-   "value": "0.56"
-  },
-  {
-   "excerpt": "| new roads, sharper bends | **0.46** |",
-   "study": "S11",
-   "value": "0.46"
-  },
-  {
-   "excerpt": "The wall 1.2 m away on the far-right ray (−60°) has a sensitivity of 0.02",
-   "study": "S11",
-   "value": "1.2"
-  },
-  {
-   "excerpt": "The wall 1.2 m away on the far-right ray (−60°) has a sensitivity of 0.02",
-   "study": "S11",
-   "value": "0.02"
-  },
-  {
-   "excerpt": "The GA's takes off 0.02.",
-   "study": "S12",
-   "value": "0.02"
-  },
-  {
    "excerpt": "imitation network takes 0.20 off the throttle",
+   "place": "too fast: 0.20 and 0.30 against 0.01 to 0.07 for the rest",
    "study": "S12",
    "value": "0.20"
   },
   {
    "excerpt": "| **1.00** [1.00, 1.00] | 0.62 [0.56, 0.77] | 1.00 [0.84, 1.00] | 0.30 |",
+   "place": "too fast: 0.20 and 0.30 against 0.01 to 0.07 for the rest",
    "study": "S12",
    "value": "0.30"
   },
   {
    "excerpt": "| 0.76 [0.60, 0.86] | 1.00 [1.00, 1.00] | 0.01 |",
+   "place": "too fast: 0.20 and 0.30 against 0.01 to 0.07 for the rest",
    "study": "S12",
    "value": "0.01"
   },
   {
    "excerpt": "| **0.97** [0.83, 1.00] | 0.63 [0.21, 1.00] | 0.07 |",
+   "place": "too fast: 0.20 and 0.30 against 0.01 to 0.07 for the rest",
    "study": "S12",
    "value": "0.07"
   },
   {
+   "excerpt": "The scripted expert laps in 32.0 s",
+   "place": "the scripted expert, laps in 32.0 s",
+   "study": "S10",
+   "value": "32.0"
+  },
+  {
+   "excerpt": "median X_lap: imitation 39,338",
+   "place": "39,338 frames against 6.65 M car-steps is a ratio of 0.0059 (1/169)",
+   "study": "S7",
+   "value": "39,338"
+  },
+  {
+   "excerpt": "GA 6.65 M",
+   "place": "39,338 frames against 6.65 M car-steps is a ratio of 0.0059 (1/169)",
+   "study": "S7",
+   "value": "6.65"
+  },
+  {
+   "excerpt": "Ratios 0.0059 (1/169)",
+   "place": "39,338 frames against 6.65 M car-steps is a ratio of 0.0059 (1/169)",
+   "study": "S7",
+   "value": "0.0059"
+  },
+  {
+   "excerpt": "5.8× fewer",
+   "place": "NEAT laps 5.8× sooner than the GA, and",
+   "study": "S8b",
+   "value": "5.8"
+  },
+  {
+   "excerpt": "1.76 times as many",
+   "place": "ES needs 1.76 times the GA's steps",
+   "study": "S8a",
+   "value": "1.76"
+  },
+  {
+   "excerpt": "GA 6.65 M",
+   "place": "The GA's 6.65 M and 4.26 M are both right.",
+   "study": "S7",
+   "value": "6.65"
+  },
+  {
+   "excerpt": "after a median of 4.26 M steps",
+   "place": "The GA's 6.65 M and 4.26 M are both right.",
+   "study": "S8a",
+   "value": "4.26"
+  },
+  {
+   "excerpt": "| new roads, familiar bends | **1.00** | 0.94 |",
+   "place": "It drove new roads best: 1.00 on familiar bends, 0.46 on sharper ones",
+   "study": "S11",
+   "value": "1.00"
+  },
+  {
+   "excerpt": "| new roads, sharper bends | **0.46** |",
+   "place": "It drove new roads best: 1.00 on familiar bends, 0.46 on sharper ones",
+   "study": "S11",
+   "value": "0.46"
+  },
+  {
+   "excerpt": "collapsed to about 0.10 median progress",
+   "place": "fell to about 0.10, below the hand-wired neuron's 0.234.",
+   "study": "S5a",
+   "value": "0.10"
+  },
+  {
+   "excerpt": "below the hand-wired neuron's 0.234",
+   "place": "fell to about 0.10, below the hand-wired neuron's 0.234.",
+   "study": "S5a",
+   "value": "0.234"
+  },
+  {
+   "excerpt": "finish a median **0.70** of the recoverable shifted starts",
+   "place": "finished only 0.70 of starts the expert recovers from",
+   "study": "S5b",
+   "value": "0.70"
+  },
+  {
+   "excerpt": "d steer / d ray is +0.73 for the −30° ray but −0.56 for the −60° ray",
+   "place": "Two ray sensitivities, +0.73 and −0.56, mostly cancelled.",
+   "study": "S7",
+   "value": "0.73"
+  },
+  {
+   "excerpt": "d steer / d ray is +0.73 for the −30° ray but −0.56 for the −60° ray",
+   "place": "Two ray sensitivities, +0.73 and −0.56, mostly cancelled.",
+   "study": "S7",
+   "value": "0.56"
+  },
+  {
+   "excerpt": "Their largest |steer| is **0.29**",
+   "place": "The dataset's largest steering was 0.29, so",
+   "study": "S7",
+   "value": "0.29"
+  },
+  {
+   "excerpt": "5.8× fewer",
+   "place": "started from the minimal network and laps 5.8× sooner than the GA",
+   "study": "S8b",
+   "value": "5.8"
+  },
+  {
+   "excerpt": "held-out P 0.254 against 0.147",
+   "place": "held-out progress 0.254 against 0.147 for the GA",
+   "study": "S8a",
+   "value": "0.254"
+  },
+  {
+   "excerpt": "held-out P 0.254 against 0.147",
+   "place": "held-out progress 0.254 against 0.147 for the GA",
+   "study": "S8a",
+   "value": "0.147"
+  },
+  {
+   "excerpt": "2.1 s per lap",
+   "place": "Its advantage over random search was 2.1 s per lap",
+   "study": "S6",
+   "value": "2.1"
+  },
+  {
+   "excerpt": "The wall 1.2 m away on the far-right ray (−60°) has a sensitivity of 0.02",
+   "place": "with a sensitivity of 0.02 for a wall 1.2 m away.",
+   "study": "S11",
+   "value": "0.02"
+  },
+  {
+   "excerpt": "The wall 1.2 m away on the far-right ray (−60°) has a sensitivity of 0.02",
+   "place": "with a sensitivity of 0.02 for a wall 1.2 m away.",
+   "study": "S11",
+   "value": "1.2"
+  },
+  {
+   "excerpt": "The GA's takes off 0.02.",
+   "place": "The GA's networks take only 0.02 off the throttle",
+   "study": "S12",
+   "value": "0.02"
+  },
+  {
+   "excerpt": "every arm ends at P ≈ 0.11",
+   "place": "Every arm ends at held-out progress of about 0.11, whatever its size",
+   "study": "S8b",
+   "value": "0.11"
+  },
+  {
+   "excerpt": "PPO is faster still (28.0 against 29.6 s)",
+   "place": "the fastest training laps in S10, 28.0 s,",
+   "study": "S10",
+   "value": "28.0"
+  },
+  {
+   "excerpt": "about 1.8 m closer to the middle",
+   "place": "moved the car about 1.8 m closer to the middle",
+   "study": "S9",
+   "value": "1.8"
+  },
+  {
+   "excerpt": "It expects 6.9 more reward on the last step before the crash.",
+   "place": "the critic expected 6.9 more reward on the last step",
+   "study": "S9",
+   "value": "6.9"
+  },
+  {
+   "excerpt": "| 0.60 to 0.74 | 0.33 to 0.56 | 0.94 |",
+   "place": "the weakest group: 0.33 to 0.56 on familiar bends",
+   "study": "S11",
+   "value": "0.33"
+  },
+  {
+   "excerpt": "| 0.60 to 0.74 | 0.33 to 0.56 | 0.94 |",
+   "place": "the weakest group: 0.33 to 0.56 on familiar bends",
+   "study": "S11",
+   "value": "0.56"
+  },
+  {
+   "excerpt": "made it worse on unseen tracks in 20 of 20 runs",
+   "place": "made it worse on unseen tracks in 20 of 20 runs",
+   "study": "S10",
+   "value": "20 of 20"
+  },
+  {
+   "excerpt": "handed networks with a median P of 0.72 and ended near the 0.13",
+   "place": "from a median of 0.72 to near the 0.13",
+   "study": "S10",
+   "value": "0.72"
+  },
+  {
+   "excerpt": "handed networks with a median P of 0.72 and ended near the 0.13",
+   "place": "from a median of 0.72 to near the 0.13",
+   "study": "S10",
+   "value": "0.13"
+  },
+  {
+   "excerpt": "A wide clone scores 0.119 or 0.753",
+   "place": "One wide clone scores 0.119 or 0.753",
+   "study": "S5c",
+   "value": "0.119"
+  },
+  {
+   "excerpt": "A wide clone scores 0.119 or 0.753",
+   "place": "One wide clone scores 0.119 or 0.753",
+   "study": "S5c",
+   "value": "0.753"
+  },
+  {
+   "excerpt": "For imitation by a wide margin (+0.40)",
+   "place": "Stopping at the first lap gained +0.40 for imitation and +0.09 for the GA",
+   "study": "S7",
+   "value": "0.40"
+  },
+  {
+   "excerpt": "small but clear (+0.09)",
+   "place": "Stopping at the first lap gained +0.40 for imitation and +0.09 for the GA",
+   "study": "S7",
+   "value": "0.09"
+  },
+  {
    "excerpt": "(rank correlation +0.48)",
+   "place": "rank correlation +0.48 ([S12](S12.md))",
    "study": "S12",
    "value": "0.48"
+  },
+  {
+   "excerpt": "the 79 of 90 networks that finish all 10 starts",
+   "place": "It is a correlation over 79 networks",
+   "study": "S12",
+   "value": "79 networks"
+  },
+  {
+   "excerpt": "1,000 times weaker at the first of 5 layers",
+   "place": "weakens the learning signal 1,000 times",
+   "study": "S2b",
+   "value": "1,000"
+  },
+  {
+   "excerpt": "median curve peaked at 0.813, against 0.354 for all ten",
+   "place": "a median peak of 0.813 against 0.354",
+   "study": "S4",
+   "value": "0.813"
+  },
+  {
+   "excerpt": "median curve peaked at 0.813, against 0.354 for all ten",
+   "place": "a median peak of 0.813 against 0.354",
+   "study": "S4",
+   "value": "0.354"
   }
  ],
  "scorecard": {

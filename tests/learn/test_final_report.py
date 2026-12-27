@@ -169,12 +169,13 @@ def test_a_changed_table_number_is_caught(final, made, report):
 
 def test_an_unsourced_number_is_caught(final, made, report):
     found = final.problems(report + "\nA new result of 0.4242.\n", made)
-    assert "FINAL.md quotes 0.4242 without a registered source" in found
+    assert any(p.startswith("FINAL.md quotes 0.4242 without a registered source") for p in found)
 
 
 def test_a_quote_its_study_does_not_say_is_caught(final, made, report):
     wrong = copy.deepcopy(made)
-    wrong["quotes"][0]["excerpt"] = wrong["quotes"][0]["excerpt"].replace("2,000", "3,000")
+    quote = next(q for q in wrong["quotes"] if q["value"] == "2,000")
+    quote["excerpt"] = quote["excerpt"].replace("2,000", "3,000")
     found = final.problems(report, wrong)
     assert any("does not say" in p for p in found)
 
@@ -187,11 +188,56 @@ def test_a_dead_link_is_caught(final, made, report):
     assert not final.exists_exactly(STUDIES, "../experiment_protocol.md")
 
 
-def test_every_quote_is_in_its_study_and_in_the_report(made, report):
+def test_every_quote_is_in_its_study_and_at_its_place_in_the_report(final, made, report):
+    prose = final.prose_of(report)
     for quote in made["quotes"]:
         study = (STUDIES / f"{quote['study']}.md").read_text(encoding="utf-8")
         assert quote["excerpt"] in study, quote
-        assert quote["value"] in quote["excerpt"] and quote["value"] in report, quote
+        assert all(n in quote["excerpt"] for n in final.numbers_in(quote["value"])), quote
+        assert prose.count(quote["place"]) == 1 and quote["value"] in quote["place"], quote
+
+
+# ── counts, and each number at its place (limitation L12.11) ───────────────────────────────────
+
+
+def test_numbers_are_counts_and_decimals(final):
+    found = [m.group() for m in final.NUMBER.finditer(
+        "79 of 90 finished; over 79 networks in 20 of 20 runs; 10 seeds, 0.56 and 39,338 frames"
+    )]  # fmt: skip
+    assert found == ["79 of 90", "79 networks", "20 of 20", "10 seeds", "0.56", "39,338"]
+    assert final.numbers_in("79 of 90") == ["79", "90"] and final.numbers_in("0.56") == ["0.56"]
+
+
+def test_a_changed_count_is_caught(final, made, report):
+    changed = report.replace("79 of 90 finished", "78 of 90 finished", 1)
+    assert changed != report
+    found = final.problems(changed, made)
+    assert any(p.startswith("FINAL.md quotes 78 of 90 without a registered source") for p in found)
+    assert any("place of '79 of 90' 0 times" in p for p in found)
+
+
+def test_a_registered_value_in_another_sentence_is_caught(final, made, report):
+    found = final.problems(report + "\nAnother study finished 0.56 of the starts.\n", made)
+    assert any(p.startswith("FINAL.md quotes 0.56 at a place not registered for it") for p in found)
+    assert len(found) == 1  # both registered 0.56s are still at their places
+
+
+def test_a_place_must_be_in_the_report_once_and_hold_its_value(final, made, report):
+    twice = report + "\nAgain: Imitation needed 39,338 frames\n"
+    assert any("place of '39,338' 2 times" in p for p in final.problems(twice, made))
+    wrong = copy.deepcopy(made)
+    quote = next(q for q in wrong["quotes"] if q["value"] == "1.76")
+    quote["place"] = "the GA's steps"
+    found = final.problems(report, wrong)
+    assert "the place of '1.76' does not hold it: \"the GA's steps\"" in found
+    assert any(p.startswith("FINAL.md quotes 1.76 at a place not registered for it") for p in found)
+
+
+def test_a_place_reads_across_line_breaks(final):
+    assert (
+        final.prose_of("ES needs 1.76\n   times the GA's steps")
+        == "ES needs 1.76 times the GA's steps"
+    )
 
 
 def test_check_command_passes(final):

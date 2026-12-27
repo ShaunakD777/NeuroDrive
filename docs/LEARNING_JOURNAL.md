@@ -4836,3 +4836,19 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Check: 10 new tests (the record, the setting from a record, resume, one thread against the
   default in child processes, the retraining rule); the imitation check above; full Python suite
   3,961 passed, 1 skipped.
+
+### 2026-12-28 — Limitation L12.11 — Final report check: counts too, and each number at its place
+- What I did: every number in the final report's prose now has a registered place. Each quote
+  in `final_report.py` names its value, the study sentence it comes from, and a few words of
+  FINAL.md around it. The check reads the prose with line breaks made spaces, finds every decimal
+  and every count ("79 of 90", "79 networks"), and asks whether a place registered for that value
+  covers it. A value used in two sentences, such as 0.56 (once from S7, once from S11), has two
+  entries.
+- What I learned: checking a value only by whether it exists anywhere is weak. 0.56 registered
+  once let any later 0.56 pass. Tying each number to its place turns the check into a map of the
+  report: each number in the report points to the sentence in a study it came from. Counts needed
+  one twist: "79 networks" in FINAL.md comes from S12's "the 79 of 90 networks", so for counts the
+  study's words must hold each number, not the same phrase.
+- Check: planted errors each caught exactly as intended (a changed count, a second 0.56, a place
+  given twice, a place without its number); today's FINAL.md passes; 6 new tests; full Python suite
+  3,966 passed, 1 skipped.
