@@ -58,6 +58,9 @@ ppo:
   minibatches: 32           # ... each cut into M shuffled minibatches
   entropy_coef: 0.0         # c_H: a bonus for spread; 0.01 inflated sigma without gain in the 10.7 pilot
   normalize_advantages: true
+  critic_warmup: 0          # k: the first k updates teach only the critic (the actor and its sigma wait), so the
+                            # first pushes on a network that already drives come from a critic that has watched it
+                            # (L11.2, ADR-141; Study S10b part 2 tried k = 5)
 budget:
   units: 300                # 300 updates of 20 cars: 20 min per seed in the 10.7 check (5 at once)
   env_steps: null

@@ -99,7 +99,8 @@ is one policy update) and ``exams``. The actor-critic and PPO add ``critic`` (it
 ``epochs``, ``minibatches``, ``entropy_coef``, ``normalize_advantages``, and since limitation
 L11.1, ADR-140, ``keep_frames``: null, or ``dataset``, ``sha256``, ``coef`` lambda and
 ``batch_size`` B of a teacher's frames kept in the actor's loss; the runner pins the dataset as
-imitation's). Every default is the learner's own, which the 10.5-10.7 checks ran.
+imitation's; and since limitation L11.2, ADR-141, ``critic_warmup`` k: the first k updates train
+only the critic). Every default is the learner's own, which the 10.5-10.7 checks ran.
 
 The learners keep their own plain settings (``learn/`` does not use Pydantic); this module
 converts between the file and them. Every list of valid names comes from the module that owns it.
@@ -1054,8 +1055,9 @@ class KeepFramesSection(_Section):
 
 class PPOSection(_Section):
     """PPO's own settings: GAE's lambda, the clip epsilon, K epochs of M minibatches, the
-    entropy coefficient c_H, whether the advantages are normalised per rollout, and the teacher's
-    frames kept in the loss (``keep_frames``, default null; L11.1, ADR-140)."""
+    entropy coefficient c_H, whether the advantages are normalised per rollout, the teacher's
+    frames kept in the loss (``keep_frames``, default null; L11.1, ADR-140) and the updates in
+    which only the critic learns (``critic_warmup`` k, default 0; L11.2, ADR-141)."""
 
     gae_lambda: Annotated[float, Field(ge=0.0, le=1.0)] = _PPO.gae_lambda
     clip_epsilon: Annotated[float, Field(gt=0.0)] = _PPO.clip_epsilon
@@ -1064,6 +1066,7 @@ class PPOSection(_Section):
     entropy_coef: Annotated[float, Field(ge=0.0)] = _PPO.entropy_coef
     normalize_advantages: bool = _PPO.normalize_advantages
     keep_frames: KeepFramesSection | None = None
+    critic_warmup: Annotated[StrictInt, Field(ge=0)] = _PPO.critic_warmup
 
 
 def _actor_optimizer(learning_rate: float):
@@ -1314,7 +1317,8 @@ def resolved(config: RunConfig) -> dict[str, Any]:
     ADR-108), ``network.blind_inputs`` only when it names an input (ADR-111), ``policy.shrink``
     only when it is set (ADR-133), ``policy.squash`` only when true (ADR-135),
     ``reward.crash_growth`` only when it is set (ADR-136), ``reward.finish_bonus`` only when above
-    0 (ADR-137), ``ppo.keep_frames`` only when it is set (ADR-140),
+    0 (ADR-137), ``ppo.keep_frames`` only when it is set (ADR-140), ``ppo.critic_warmup`` only
+    when above 0 (ADR-141),
     ``dagger.expert`` only when a racing expert labels (ADR-112), ``fitness.starts`` only when
     fresh (ADR-123), and ``variation.mutation_relative`` only when above 0 (ADR-126), so a run
     without them stores the same config as before they existed.
@@ -1344,6 +1348,8 @@ def resolved(config: RunConfig) -> dict[str, Any]:
     ppo = data.get("ppo")
     if isinstance(ppo, dict) and ppo.get("keep_frames", 0) is None:  # as before L11.1
         del ppo["keep_frames"]
+    if isinstance(ppo, dict) and ppo.get("critic_warmup") == 0:  # as before L11.2
+        del ppo["critic_warmup"]
     reward = data.get("reward")
     if isinstance(reward, dict) and reward.get("crash_growth", 0) is None:  # as before L10.2
         del reward["crash_growth"]
@@ -1570,6 +1576,7 @@ def to_ppo_settings(config: PPORunConfig) -> PPOSettings:
         entropy_coef=ppo.entropy_coef,
         normalize_advantages=ppo.normalize_advantages,
         keep_frames=None if keep is None else KeepFrames(keep.coef, keep.batch_size),
+        critic_warmup=ppo.critic_warmup,
     )
 
 

@@ -57,6 +57,15 @@ lambda 1, B 2: labels (0.2, 1.0), (-0.1, 0.8), answers (0.3, 0.9), (-0.1, 0.6): 
 0.015, and the climb pushes the second throttle answer by -2 (0.6 - 0.8) / 4 = +0.1, toward 0.8.
 With lambda 0 the steps are exactly PPO's. The update's mean L_im is ``keep_frames_loss``, and
 the run's budget reads the dataset's F frames once, in update 1 (imitation's rule).
+
+**A critic warm-up** (``settings.critic_warmup`` k, limitation L11.2, ADR-141; 0 = off). In updates
+1 to k the cars drive and the critic learns from their returns, but the actor is frozen: step 3
+is skipped, so the network, l and the actor's optimizer keep their values and the generator
+"minibatch" is not used. From update k + 1 PPO runs as above, judged by a critic that has watched
+the network drive. Why: a fresh critic's guesses V decide which actions count as better than
+expected. Example: two equally good actions with real returns 40 and 10, a fresh critic guessing
+-3 and +5, give A = 43 and 5, normalised +1 and -1: a push for no reason; a critic that guesses
+about 40 and 10 gives A near 0 for both. The warm-up updates drive, so they count in the budget.
 """
 
 import copy
@@ -116,6 +125,7 @@ class PPOSettings(ActorCriticSettings):
     ``minibatches``: M, the parts each pass is cut into (fewer when the rollout has fewer rows).
     ``entropy_coef``: c_H. ``normalize_advantages``: A_hat = (A - mean) / std over the rollout.
     ``keep_frames``: None, or the teacher's frames kept in the actor's loss (L11.1, ADR-140).
+    ``critic_warmup``: k, the first updates in which only the critic learns (L11.2, ADR-141).
     The actor's default eta is 3e-4: it now takes K x M steps per rollout, not 1. The critic
     keeps 10.6's settings and its ``critic_steps`` full-batch steps per rollout.
     """
@@ -128,6 +138,7 @@ class PPOSettings(ActorCriticSettings):
     entropy_coef: float = 0.0
     normalize_advantages: bool = True
     keep_frames: KeepFrames | None = None
+    critic_warmup: int = 0
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -143,6 +154,12 @@ class PPOSettings(ActorCriticSettings):
             raise ValueError("normalize_advantages must be true or false")
         if self.keep_frames is not None and not isinstance(self.keep_frames, KeepFrames):
             raise ValueError("keep_frames must be a KeepFrames or None")
+        if (
+            isinstance(self.critic_warmup, bool)
+            or not isinstance(self.critic_warmup, int)
+            or self.critic_warmup < 0
+        ):
+            raise ValueError(f"critic_warmup must be a whole number >= 0, got {self.critic_warmup}")
 
 
 CORRIDOR_PPO_SETTINGS = PPOSettings(
@@ -367,9 +384,11 @@ class PPOLearner(ActorCriticLearner):
         return current, fractions, std_clipped, False, kept
 
     def train_unit(self) -> UnitResult:
-        """Collect, estimate GAE advantages with the critic, K epochs of clipped steps, critic."""
+        """Collect, estimate GAE advantages with the critic, K epochs of clipped steps (none while
+        the critic warms up, L11.2), critic."""
         st = self.settings
         rollout, policy, improved = self._collect()
+        frozen = self.units <= st.critic_warmup  # _collect counted this update: u = 1, 2, ...
         judge = self.critic
         values = critic_values(judge, rollout.observations)
         final_values = critic_values(judge, rollout.final_observations)
@@ -386,7 +405,10 @@ class PPOLearner(ActorCriticLearner):
             st.entropy_coef,
         )
         saved = copy.deepcopy(self.optimizer), copy.deepcopy(self.critic_optimizer)
-        trained, fractions, std_clipped, failed, kept = self._epochs(policy, rollout, used)
+        if frozen:  # only the critic learns: the actor, l and its optimizer stay (ADR-141)
+            trained, fractions, std_clipped, failed, kept = policy, [], False, False, []
+        else:
+            trained, fractions, std_clipped, failed, kept = self._epochs(policy, rollout, used)
         critic, losses = self._critic_steps(rollout.observations, targets)
         diverged = failed or not _finite(_parameters(critic))
         more: dict[str, float | int | None] = {
@@ -408,6 +430,8 @@ class PPOLearner(ActorCriticLearner):
         }
         if self.demos is not None:  # only then, so old metrics lines keep their keys (L11.1)
             more["keep_frames_loss"] = float(np.mean(kept)) if kept else None
+        if st.critic_warmup > 0:  # only then, so old metrics lines keep their keys (L11.2)
+            more["actor_frozen"] = frozen
         if diverged:
             self.optimizer, self.critic_optimizer = saved
             new = trained.parameters()

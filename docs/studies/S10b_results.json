@@ -3988,5 +3988,15 @@
    }
   }
  },
+ "part2": {
+  "dry_check": {
+   "actor_moves_at": 6,
+   "actor_unchanged_updates": 5,
+   "k0_updates_equal": 3,
+   "low_noise_start_equal": true,
+   "twin": "20261216-070235-ppo-s10-ga_ppo-s20",
+   "update1_rollout_and_critic_equal": true
+  }
+ },
  "study": "S10b"
 }

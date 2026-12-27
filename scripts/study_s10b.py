@@ -1,4 +1,5 @@
-"""Study S10b: hybrids, continued (limitations Phase 11). One part per task; part 1 is L11.1.
+"""Study S10b: hybrids, continued (limitations Phase 11). One part per task: part 1 is L11.1,
+part 2 is L11.2.
 
 Run from the repository root:
 
@@ -7,6 +8,11 @@ Run from the repository root:
     uv run python scripts/study_s10b.py --train --workers 11            # the 20 runs (~1.6 h)
     uv run python scripts/study_s10b.py --validate --drive --workers 11 # their drives, analyse
     uv run python scripts/study_s10b.py                                 # only analyse
+
+    uv run python scripts/study_s10b.py --part part2 --dry-check        # warm-up against S10
+    uv run python scripts/study_s10b.py --part part2 --explain          # part A (~15 min)
+    uv run python scripts/study_s10b.py --part part2 --train            # the 40 runs (~1.5 h)
+    uv run python scripts/study_s10b.py --part part2 --validate --drive # their drives, analyse
 
 Design and predictions: limitation L11.1's Brief and docs/studies/S10b.md, written before any run.
 
@@ -24,6 +30,16 @@ Seeds k = 20-29. Experience X = car-steps + demonstration frames over both stage
 counted once (the kept frames are the ones imitation read). Three picks per run: S10's fastest-lap
 rule (on the ten roads: the training deal with its total time to the finish), the validation rule
 and the last checkpoint within 10 M. Q on the 40 test roads and the 23 circuits, as S11b and S13.
+
+**Part 2: why PPO loses an evolved driver, and a gentler second stage** (L11.2's Brief). Part A,
+nothing trained: S10's 20 PPO-hybrid hand-overs (imitation -> PPO and GA -> PPO, seeds 20-29)
+driven on the training loop's 10 exam starts with practice noise sigma 0.5, 0.2 and 0.1 (5
+repeats, S9's noise streams of the twin's seed at unit 0), and moved by 0.5 r, r and 2 r in 20
+random directions, r being the median relative change of PPO's first 10 updates in S10's runs.
+Part B: for both hybrids, ``low_noise`` (sigma_0 0.1) and ``warm_critic`` (``ppo.critic_warmup``
+5, ADR-141), each the twin's stored config with only that changed; 40 runs. S10's measures (lost
+every start first, PPO's own steps to a 30 s lap, the fast lap), V at the validation pick for
+the tuning (S9c's rule), Q at both picks *(descriptive)*.
 
 Numbers go to docs/studies/S10b_results.json under the part's key.
 """
@@ -50,11 +66,21 @@ from typing import Any  # noqa: E402
 
 import numpy as np  # noqa: E402
 
+from neurodrive.core.nn.network import Network  # noqa: E402
+from neurodrive.core.rng import child_rng, make_rng  # noqa: E402
+from neurodrive.env.policies import MLPPolicy  # noqa: E402
+from neurodrive.env.track import Track  # noqa: E402
 from neurodrive.experiment import validate as val  # noqa: E402
 from neurodrive.experiment.compare import RunSeries, run_series, select_checkpoint  # noqa: E402
 from neurodrive.experiment.config import parse_config, resolved  # noqa: E402
 from neurodrive.experiment.db import DB_NAME, connect, run_folders, runs_of_study  # noqa: E402
-from neurodrive.experiment.exam import exam_track  # noqa: E402
+from neurodrive.experiment.exam import (  # noqa: E402
+    DEFAULT_TRACKS_DIR,
+    EXAM_V1,
+    TRAINING_TRACK,
+    exam_track,
+)
+from neurodrive.experiment.noisy_exam import NoisyDriver, noise_rng  # noqa: E402
 from neurodrive.experiment.reproduce import first_difference  # noqa: E402
 from neurodrive.experiment.runner import (  # noqa: E402
     learner_from_config,
@@ -74,7 +100,7 @@ CACHE = ".s10b_drives"  # under the runs folder
 KINDS = ("test", "circuits")
 
 STUDY = "S10b"
-PARTS = ("part1",)
+PARTS = ("part1", "part2")
 SEEDS = tuple(range(20, 30))  # S10's
 PILOT_SEEDS = (40, 41, 42)
 PILOT_LAMBDAS = (0.0, 0.1, 1.0, 10.0)
@@ -854,11 +880,23 @@ def failure(runs_dir: Path, rows: dict[str, list[dict[str, Any]]]) -> dict[str, 
     }
 
 
-def database_check(runs_dir: Path) -> dict[str, Any]:
-    """Does the SQLite mirror list exactly the S10b run folders?"""
-    ids = sorted(p.name for runs in study_runs(runs_dir).values() for _, p in runs)
+PART1_TAGS = ("s10b-keep_frames-", "s10b-ten_roads-", "s10b-pilot_")
+PART2_TAGS = ("s10b-imitation_ppo-", "s10b-ga_ppo-")
+
+
+def in_part(run_id: str, tags: tuple[str, ...]) -> bool:
+    """Whether a run belongs to a part: its id ends in ``<method>-<tag>``."""
+    return any(f"-{t}" in run_id for t in tags)
+
+
+def database_check(runs_dir: Path, tags: tuple[str, ...] = PART1_TAGS) -> dict[str, Any]:
+    """Does the SQLite mirror list exactly the S10b run folders of one part (``tags``: its tag
+    prefixes, so that a later part's runs change none of an earlier part's numbers)?"""
+    ids = sorted(
+        p.name for runs in study_runs(runs_dir).values() for _, p in runs if in_part(p.name, tags)
+    )
     with closing(connect(runs_dir / DB_NAME)) as db:
-        listed = sorted(runs_of_study(db, STUDY))
+        listed = sorted(i for i in runs_of_study(db, STUDY) if in_part(i, tags))
     return {"listed": len(listed), "folders": len(ids), "same": listed == ids}
 
 
@@ -983,11 +1021,834 @@ def print_results(made: dict[str, Any]) -> None:
     print(f"  failure: {f['arm']} seed {f['seed']} dQ {f['dQ']:+.3f} on {f['road']}")
 
 
+# ════════════════════════════════════════════════════════════════════════════════════════════
+# Part 2 (limitation L11.2): why PPO loses an evolved driver, and a gentler second stage
+# ════════════════════════════════════════════════════════════════════════════════════════════
+
+HYBRIDS2 = ("imitation_ppo", "ga_ppo")  # S10's two PPO hybrids
+ARMS2 = ("low_noise", "warm_critic")  # the order is the tie order of the tuning
+LOW_STD = 0.1  # sigma_0 of low_noise (S10: 0.5)
+WARMUP = 5  # k of warm_critic (ADR-141)
+SIGMAS = (0.5, 0.2, 0.1)  # part A's practice noise
+REPEATS = 5  # seeded repeats of each noisy drive (S9's streams 0-4)
+SIZES = (0.5, 1.0, 2.0)  # part A's step sizes, in units of r
+DIRECTIONS = 20  # random directions per network and size
+STEP_UNIT = 10  # r compares checkpoint 0 with this update's (or the last stored before it)
+DIRECTION_SEED = 2026
+TUNE_MARGIN = 0.03  # S9c's (and S8f's) margin over the default
+FEW_LOST = 5  # N3, N4: at most this many GA -> PPO seeds lose every start first
+TRACE_UNITS = 10  # part A's trace: updates 1-10 of each twin
+ALLOWED2 = {
+    "low_noise": frozenset({"tag", "policy.initial_std"}),
+    "warm_critic": frozenset({"tag", "ppo.critic_warmup"}),
+}
+TUNED_FILE = {"imitation_ppo": "ppo_finetune", "ga_ppo": "ppo_evolved"}  # shipped -> _tuned
+
+
+def tag2(hybrid: str, arm: str, seed: int) -> str:
+    return tag_of(f"{hybrid}-{arm}", seed)
+
+
+def twins2(runs_dir: Path) -> dict[str, dict[int, Path]]:
+    """S10's imitation_ppo and ga_ppo runs by seed: the twins of part 2."""
+    arms = s10().find_runs(runs_dir)["arms"]
+    return {h: arms[h] for h in HYBRIDS2}
+
+
+def arm_config(twin: dict[str, Any], hybrid: str, arm: str, seed: int) -> dict[str, Any]:
+    """The twin's stored config with only the arm's change (and the tag)."""
+    data = copy.deepcopy(twin)
+    data["tag"] = tag2(hybrid, arm, seed)
+    if arm == "low_noise":
+        data["policy"]["initial_std"] = LOW_STD
+    elif arm == "warm_critic":
+        data["ppo"]["critic_warmup"] = WARMUP
+    else:
+        raise ValueError(f"unknown arm {arm!r}")
+    return data
+
+
+def check_config2(arm: str, twin: dict[str, Any], mine: dict[str, Any]) -> None:
+    extra = s13().changed_keys(twin, mine) - ALLOWED2[arm]
+    if extra:
+        raise ValueError(f"the {arm} config changes more than it may: {sorted(extra)}")
+
+
+def spent_meta(store: RunStore) -> int:
+    """X the first stage had used when it handed over (S10's ``cost_of`` of ``pretrained``)."""
+    return s10().cost_of(store.read_meta()["pretrained"])
+
+
+def main_configs2(runs_dir: Path) -> list[tuple[str, str, dict[str, Any]]]:
+    """(hybrid, arm, config) of the 40 runs, checked; imitation -> PPO first (its runs are the
+    longest)."""
+    found = twins2(runs_dir)
+    out = []
+    for hybrid in HYBRIDS2:
+        for arm in ARMS2:
+            for k in SEEDS:
+                twin = RunStore.open(found[hybrid][k]).read_config()
+                data = arm_config(twin, hybrid, arm, k)
+                check_config2(arm, twin, data)
+                out.append((hybrid, arm, data))
+    return out
+
+
+def train2(runs_dir: Path, workers: int) -> None:
+    found, when = study_runs(runs_dir), stamp()
+    jobs = [
+        (data["tag"], f"{when}-s10b-{hybrid}-{arm}", str(runs_dir), data)
+        for hybrid, arm, data in main_configs2(runs_dir)
+        if done(found, data["tag"]) is None
+    ]
+    run_jobs(jobs, workers)
+
+
+def find_main2(runs_dir: Path) -> dict[str, dict[str, dict[int, Path]]]:
+    """The 40 runs {hybrid: {arm: {seed: path}}}; SystemExit when one is missing."""
+    found = study_runs(runs_dir)
+    out: dict[str, dict[str, dict[int, Path]]] = {}
+    for hybrid in HYBRIDS2:
+        out[hybrid] = {}
+        for arm in ARMS2:
+            out[hybrid][arm] = {}
+            for k in SEEDS:
+                path = done(found, tag2(hybrid, arm, k))
+                if path is None:
+                    raise SystemExit(f"missing or unfinished: {tag2(hybrid, arm, k)}; --train")
+                out[hybrid][arm][k] = path
+    return out
+
+
+# ── part 2's dry check ──────────────────────────────────────────────────────────────────────
+
+ROLLOUT_KEYS = (  # numbers of update 1 that depend only on its rollout and the fresh critic
+    "mean_return",
+    "median_return",
+    "min_return",
+    "max_return",
+    "mean_discounted_return",
+    "mean_length",
+    "crashed_share",
+    "finished_share",
+    "stalled_share",
+    "timeout_share",
+    "std",
+    "value_loss",
+    "explained_variance",
+    "mean_value",
+    "mean_target",
+    "mean_advantage",
+    "advantage_std",
+    "bootstrapped",
+)
+
+
+def dry_check2(runs_dir: Path, updates: int = 3) -> dict[str, Any]:
+    """Before any run, against GA -> PPO seed 20's twin: the learner with ``critic_warmup`` 0
+    repeats the twin for ``updates`` updates; with 5, update 1's rollout and the critic after it
+    are the twin's and the actor stays unchanged for 5 updates, then moves; ``low_noise`` starts
+    from the twin's network with sigma 0.1."""
+    k = SEEDS[0]
+    store = RunStore.open(twins2(runs_dir)["ga_ppo"][k])
+    twin = store.read_config()
+    lines = store.read_metrics()
+    zero = copy.deepcopy(twin)
+    zero["tag"] = tag2("ga_ppo", "warm_critic", k)
+    zero["ppo"]["critic_warmup"] = 0
+    learner = learner_from_config(resolved(parse_config(zero)), runs_dir=runs_dir)
+    for line in lines[:updates]:
+        got = learner.train_unit().metrics
+        found = first_difference({key: line[key] for key in got if key in line}, got)
+        if found is not None or set(got) - set(line):
+            raise SystemExit(f"k 0, update {line['unit']} differs from the twin: {found}")
+    data = arm_config(twin, "ga_ppo", "warm_critic", k)
+    check_config2("warm_critic", twin, data)
+    warm = learner_from_config(resolved(parse_config(data)), runs_dir=runs_dir)
+    start = warm.policy.flatten()
+    if not warm.current_networks()[0].equals(store.load_checkpoint(0)):
+        raise SystemExit("warm_critic does not start from its twin's network")
+    first = warm.train_unit().metrics
+    for key in ROLLOUT_KEYS:
+        if first[key] != lines[0][key]:
+            raise SystemExit(f"warm_critic update 1: {key} {first[key]} != {lines[0][key]}")
+    judged = np.load(store.path / "extra" / "critic" / "unit_2.npz")["theta"]
+    if not np.array_equal(warm.critic.flatten(), judged):
+        raise SystemExit("warm_critic's critic after update 1 is not the twin's")
+    frozen = [first["actor_frozen"]]
+    for _ in range(WARMUP - 1):
+        frozen.append(warm.train_unit().metrics["actor_frozen"])
+        if not np.array_equal(warm.policy.flatten(), start):
+            raise SystemExit("the actor moved during the warm-up")
+    moved = warm.train_unit().metrics
+    if (
+        frozen != [True] * WARMUP
+        or moved["actor_frozen"]
+        or np.array_equal(warm.policy.flatten(), start)
+    ):
+        raise SystemExit(f"the warm-up did not end after update {WARMUP}: {frozen}")
+    low = arm_config(twin, "ga_ppo", "low_noise", k)
+    check_config2("low_noise", twin, low)
+    quiet = learner_from_config(resolved(parse_config(low)), runs_dir=runs_dir)
+    if not quiet.current_networks()[0].equals(store.load_checkpoint(0)):
+        raise SystemExit("low_noise does not start from its twin's network")
+    if not np.allclose(quiet.policy.std, LOW_STD, rtol=0.0, atol=1e-15):
+        raise SystemExit(f"low_noise starts with sigma {quiet.policy.std}")
+    out = {
+        "twin": store.path.name,
+        "k0_updates_equal": updates,
+        "update1_rollout_and_critic_equal": True,
+        "actor_unchanged_updates": WARMUP,
+        "actor_moves_at": WARMUP + 1,
+        "low_noise_start_equal": True,
+    }
+    print(f"part 2 dry check passed: {out}", flush=True)
+    return out
+
+
+# ── part A: noise, flatness and the trace (nothing trained) ─────────────────────────────────
+
+
+def explain_file(runs_dir: Path, name: str) -> Path:
+    return runs_dir / CACHE / "part2" / f"{name}.json"
+
+
+def _write(path: Path, data: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, sort_keys=True, allow_nan=False) + "\n", encoding="utf-8")
+
+
+def training_track() -> Track:
+    return Track.from_json(Path(DEFAULT_TRACKS_DIR) / f"{TRAINING_TRACK}.json")
+
+
+def _summary(part: Any) -> dict[str, Any]:
+    """T (share of the 10 starts finished) and G (median progress) of one drive of the loop."""
+    return {
+        "T": float(part.aggregate["completion_rate"]),
+        "G": float(part.aggregate["progress_frac_median"]),
+    }
+
+
+def noisy_name(run_id: str, sigma: float, repeat: int) -> str:
+    return f"noisy/{run_id}-s{lam_label(sigma)}-r{repeat}"
+
+
+def _noisy_job(job: tuple[str, str, float, int]) -> str:
+    """The hand-over (checkpoint 0 of the twin) on the loop's 10 starts, every action
+    clip(mu + sigma eps), eps from S9's stream of the twin's seed at unit 0, ``repeat``."""
+    folder, run_id, sigma, repeat = job
+    store = RunStore.open(Path(folder) / run_id)
+    network = store.load_checkpoint(0)
+    assert isinstance(network, Network)
+    seed = store.read_config()["seed"]
+    track = training_track()
+
+    def driver(world: Any) -> NoisyDriver:
+        return NoisyDriver(network, [sigma, sigma], noise_rng(seed, 0, repeat, track.name))
+
+    part, _ = exam_track(track, driver, EXAM_V1)
+    name = noisy_name(run_id, sigma, repeat)
+    _write(explain_file(Path(folder), name), {**_summary(part), "episodes": part.episodes})
+    return name
+
+
+def step_name(run_id: str, size: float, direction: int) -> str:
+    return f"step/{run_id}-x{lam_label(size)}-d{direction}"
+
+
+def direction_of(hybrid: str, seed: int, j: int, n: int) -> np.ndarray:
+    """Random direction j (length 1) of one hand-over: the same for every size."""
+    rng = child_rng(make_rng(DIRECTION_SEED), f"s10b-part2-direction-{hybrid}-s{seed}-{j}")
+    d = rng.standard_normal(n)
+    return d / float(np.linalg.norm(d))
+
+
+def _step_job(job: tuple[str, str, str, int, float, int, float]) -> str:
+    """The hand-over moved by size x r x |theta| along direction j, driven without noise."""
+    folder, run_id, hybrid, seed, size, j, r = job
+    network = RunStore.open(Path(folder) / run_id).load_checkpoint(0)
+    assert isinstance(network, Network)
+    theta = network.flatten()
+    d = direction_of(hybrid, seed, j, len(theta))
+    moved = Network.unflatten(network.spec, theta + size * r * float(np.linalg.norm(theta)) * d)
+    part, _ = exam_track(training_track(), lambda world: MLPPolicy(moved), EXAM_V1)
+    name = step_name(run_id, size, j)
+    _write(explain_file(Path(folder), name), {**_summary(part), "r": r, "size": size})
+    return name
+
+
+def relative_step(path: Path) -> dict[str, Any]:
+    """r = |theta_u - theta_0| / |theta_0| of a twin, u its stored checkpoint at update 10 (or
+    the last stored before it). Example: |theta_0| 20 and a change of size 1 give r 0.05."""
+    store = RunStore.open(path)
+    unit = max(u for u in store.checkpoint_units() if u <= STEP_UNIT)
+    a, b = store.load_checkpoint(0).flatten(), store.load_checkpoint(unit).flatten()
+    return {
+        "unit": unit,
+        "norm0": float(np.linalg.norm(a)),
+        "change": float(np.linalg.norm(b - a)),
+        "r": float(np.linalg.norm(b - a) / np.linalg.norm(a)),
+    }
+
+
+def common_r(runs_dir: Path) -> float:
+    found = twins2(runs_dir)
+    return float(np.median([relative_step(found[h][k])["r"] for h in HYBRIDS2 for k in SEEDS]))
+
+
+def noisy_card_check(runs_dir: Path) -> dict[str, Any]:
+    """Part A's sigma 0.5, repeat 0 drive of imitation -> PPO seed 20's hand-over must equal the
+    stored noisy card of checkpoint 0 of S10b part 1's keep_frames seed 20: the same network,
+    the same seed (k + 200) and sigma 0.5, so the same drives (ADR-134)."""
+    k = SEEDS[0]
+    twin = twins2(runs_dir)["imitation_ppo"][k]
+    kept = find_main(runs_dir)["keep_frames"][k]
+    if checkpoint_sha256(twin, 0) != checkpoint_sha256(kept, 0):
+        raise SystemExit("keep_frames seed 20 does not start from the twin's network")
+    if RunStore.open(twin).read_config()["seed"] != RunStore.open(kept).read_config()["seed"]:
+        raise SystemExit("keep_frames seed 20 and its twin have different seeds")
+    card = json.loads((kept / "noisy_exams" / "unit_0.json").read_text(encoding="utf-8"))
+    if card["policy"]["std"] != [0.5, 0.5]:
+        raise SystemExit(f"the stored card drove with sigma {card['policy']['std']}")
+    stored = next(p for p in card["tracks"] if p["track"] == TRAINING_TRACK)["episodes"]
+    mine = json.loads(
+        explain_file(runs_dir, noisy_name(twin.name, 0.5, 0)).read_text(encoding="utf-8")
+    )["episodes"]
+    if mine != stored:
+        raise SystemExit("part A's noisy drive differs from the stored noisy card")
+    return {"card": f"{kept.name}/noisy_exams/unit_0.json", "episodes_equal": len(stored)}
+
+
+def explain(runs_dir: Path, workers: int) -> None:
+    """Part A's drives (only the missing ones), then the noisy-card check."""
+    found = twins2(runs_dir)
+    r = common_r(runs_dir)
+    noisy, steps = [], []
+    for hybrid in HYBRIDS2:
+        for k in SEEDS:
+            run_id = found[hybrid][k].name
+            for sigma in SIGMAS:
+                for repeat in range(REPEATS):
+                    if not explain_file(runs_dir, noisy_name(run_id, sigma, repeat)).is_file():
+                        noisy.append((str(runs_dir), run_id, sigma, repeat))
+            for size in SIZES:
+                for j in range(DIRECTIONS):
+                    path = explain_file(runs_dir, step_name(run_id, size, j))
+                    if not path.is_file() or json.loads(path.read_text())["r"] != r:
+                        steps.append((str(runs_dir), run_id, hybrid, k, size, j, r))
+    s11b()._run(noisy, _noisy_job, workers, "noisy drives of the hand-overs")
+    s11b()._run(steps, _step_job, workers, "moved hand-overs")
+    print(f"noisy card check: {noisy_card_check(runs_dir)}", flush=True)
+
+
+def _read(runs_dir: Path, name: str) -> dict[str, Any]:
+    path = explain_file(runs_dir, name)
+    if not path.is_file():
+        raise SystemExit(f"{path.name} is missing; run --part part2 --explain")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def trace(path: Path) -> dict[str, Any]:
+    """Updates 1-10 of a twin: the share of practice cars that finished, sigma, and the exam's
+    T at the checkpoints stored up to update 10 *(descriptive)*."""
+    store = RunStore.open(path)
+    lines = [m for m in store.read_metrics() if m["unit"] <= TRACE_UNITS]
+    points = read_points(store, spent_meta(store))
+    return {
+        "finished_share": [m["finished_share"] for m in lines],
+        "std": [m["std"] for m in lines],
+        "exam_T": {str(p["unit"]): p["T"] for p in points if p["unit"] <= TRACE_UNITS},
+    }
+
+
+def part_a(runs_dir: Path) -> dict[str, Any]:
+    """Part A's numbers per hand-over and N1, N2 (unpaired, imitation against GA)."""
+    found = twins2(runs_dir)
+    r = common_r(runs_dir)
+    per: dict[str, list[dict[str, Any]]] = {}
+    for hybrid in HYBRIDS2:
+        per[hybrid] = []
+        for k in SEEDS:
+            run_id = found[hybrid][k].name
+            noisy = {
+                lam_label(s): [_read(runs_dir, noisy_name(run_id, s, i)) for i in range(REPEATS)]
+                for s in SIGMAS
+            }
+            base = s10_points(hybrid, k)[0]  # checkpoint 0: the hand-over, without noise
+            moved = {}
+            for size in SIZES:
+                drives = [_read(runs_dir, step_name(run_id, size, j)) for j in range(DIRECTIONS)]
+                if any(d["r"] != r for d in drives):
+                    raise SystemExit(f"{run_id}: a moved drive used another r; --explain again")
+                moved[lam_label(size)] = {
+                    "T": float(np.mean([d["T"] for d in drives])),
+                    "dT": float(np.mean([base["T"] - d["T"] for d in drives])),
+                    "all_lost": sum(d["T"] == 0.0 for d in drives),
+                }
+            per[hybrid].append(
+                {
+                    "seed": k,
+                    "run_id": run_id,
+                    "T0": base["T"],
+                    "T_sigma": {s: float(np.mean([d["T"] for d in v])) for s, v in noisy.items()},
+                    "G_sigma": {s: float(np.mean([d["G"] for d in v])) for s, v in noisy.items()},
+                    "step": relative_step(found[hybrid][k]),
+                    "moved": moved,
+                    "trace": trace(found[hybrid][k]),
+                }
+            )
+    band = s11().band
+    seed = s11().BOOTSTRAP_SEED
+    imi, ga = per["imitation_ppo"], per["ga_ppo"]
+    n1 = s7().unpaired([x["T_sigma"]["0p5"] for x in imi], [x["T_sigma"]["0p5"] for x in ga], seed)
+    n2 = s7().unpaired(
+        [x["moved"]["1"]["dT"] for x in ga], [x["moved"]["1"]["dT"] for x in imi], seed
+    )
+    summary = {
+        hybrid: {
+            "T_sigma": {
+                lam_label(s): band([x["T_sigma"][lam_label(s)] for x in per[hybrid]])
+                for s in SIGMAS
+            },
+            "dT": {
+                lam_label(z): band([x["moved"][lam_label(z)]["dT"] for x in per[hybrid]])
+                for z in SIZES
+            },
+            "own_r": band([x["step"]["r"] for x in per[hybrid]]),
+            "norm0": band([x["step"]["norm0"] for x in per[hybrid]]),
+            "change": band([x["step"]["change"] for x in per[hybrid]]),
+            "first_update_finished": band([x["trace"]["finished_share"][0] for x in per[hybrid]]),
+        }
+        for hybrid in HYBRIDS2
+    }
+    return {
+        "r": r,
+        "per_network": per,
+        "summary": summary,
+        "N1": {"holds": n1["ci"][0] > 0.0, **n1},
+        "N2": {"holds": n2["ci"][0] > 0.0, **n2},
+        "noisy_card": noisy_card_check(runs_dir),
+    }
+
+
+# ── part B: reading, validating and driving the runs ────────────────────────────────────────
+
+
+def read_run2(path: Path) -> dict[str, Any]:
+    """One second-stage run: S10's measures (lost every start first, own X30), its fast and
+    validation picks with V, and the lowest T before its 30 s lap (the failure rule)."""
+    store = RunStore.open(path)
+    spent = spent_meta(store)
+    points = read_points(store, spent)
+    try:
+        valid = select_checkpoint(within(store, points), "validation")
+    except ValueError:
+        raise SystemExit(f"{path.name} lacks validation drives; run --validate first") from None
+    v_of = {c.unit: c.validation for c in within(store, points).checkpoints}
+    by_unit = {p["unit"]: p for p in points}
+    chosen = {"fast": s10().pick(points, "lap")["unit"], "valid": valid.unit}
+    picks = {name: {**s10()._lap(by_unit[u]), "V": v_of[u]} for name, u in chosen.items()}
+    at = s10().x30(points)
+    before = [p for p in points if p["X"] <= at]
+    low = min(p["T"] for p in before)
+    lowest = next(p for p in before if p["T"] == low)
+    source = store.read_meta()["pretrained"]
+    return {
+        "run_id": path.name,
+        "own_seed": store.read_config()["seed"],
+        "handed": {"run_id": source["run"], "unit": int(source["unit"])},
+        "spent_before": spent,
+        "checkpoints": len(points),
+        "picks": picks,
+        "x30": finite(at),
+        "own_x30": finite(at - spent),
+        "log10_own_x30": log_x(at - spent),
+        "lost_all": low == 0.0,
+        "lowest_T": {"T": low, "unit": lowest["unit"], "X": lowest["X"]},
+        "training_min": points[-1]["wall_s"] / 60,
+    }
+
+
+def validate2(runs_dir: Path, workers: int) -> None:
+    roads = val.validation_roads()
+    jobs = []
+    for by_arm in find_main2(runs_dir).values():
+        for by in by_arm.values():
+            for path in by.values():
+                store = RunStore.open(path)
+                for p in read_points(store, spent_meta(store)):
+                    if not val.is_current(store.load_selection("validation", p["unit"]), roads):
+                        jobs.append((str(path), p["unit"]))
+    s11b()._run(jobs, _validate_one, workers, "checkpoints on 8 validation roads")
+
+
+def networks2(runs_dir: Path) -> list[tuple[str, int]]:
+    """(run, unit) of the fast and validation picks of the 40 runs and of the 20 twins."""
+    out: list[tuple[str, int]] = []
+    found = twins2(runs_dir)
+    for hybrid, by_arm in find_main2(runs_dir).items():
+        for by in by_arm.values():
+            for path in by.values():
+                r = read_run2(path)
+                out += [(path.name, r["picks"][p]["unit"]) for p in ("fast", "valid")]
+        for k in SEEDS:
+            r = read_run2(found[hybrid][k])
+            out += [(found[hybrid][k].name, r["picks"][p]["unit"]) for p in ("fast", "valid")]
+    return list(dict.fromkeys(out))
+
+
+def drive2(runs_dir: Path, workers: int, again: bool) -> None:
+    jobs = [
+        (str(runs_dir), kind, run_id, unit)
+        for kind in sorted(KINDS, key=lambda k: k != "circuits")
+        for run_id, unit in networks2(runs_dir)
+        if (again and own_drives(runs_dir, kind, run_id, unit) is not None)
+        or stored_drives(runs_dir, kind, run_id, unit) is None
+    ]
+    s11b()._run(jobs, _drive_job, workers, "networks to drive (test roads, circuits)")
+
+
+# ── part B: the analysis ────────────────────────────────────────────────────────────────────
+
+
+def scored2(runs_dir: Path, r: dict[str, Any]) -> tuple[dict[str, Any], dict[str, np.ndarray]]:
+    tables: dict[str, np.ndarray] = {}
+    for name in ("fast", "valid"):
+        s, tables[name] = score(runs_dir, r["run_id"], r["picks"][name]["unit"])
+        r["picks"][name] |= s
+    return r, tables
+
+
+def guards2(
+    runs_dir: Path,
+    rows: dict[str, dict[str, list[dict[str, Any]]]],
+    twin_rows: dict[str, list[dict[str, Any]]],
+) -> dict[str, Any]:
+    """Before any number is trusted: every config differs from its twin's only in its arm's
+    key, every run starts from its twin's network, and the twins give S10's stored checkpoints
+    and post hoc numbers and S11b's stored picks and test scores."""
+    found = twins2(runs_dir)
+    post = _stored(S10_RESULTS)["post_hoc"]
+    for hybrid in HYBRIDS2:
+        own = []
+        for i, k in enumerate(SEEDS):
+            tw = twin_rows[hybrid][i]
+            twin_path = found[hybrid][k]
+            twin_cfg = RunStore.open(twin_path).read_config()
+            for arm in ARMS2:
+                mine = runs_dir / rows[hybrid][arm][i]["run_id"]
+                check_config2(arm, twin_cfg, RunStore.open(mine).read_config())
+                if checkpoint_sha256(mine, 0) != checkpoint_sha256(twin_path, 0):
+                    raise SystemExit(f"{hybrid} {arm} seed {k} does not start from its twin")
+            store = RunStore.open(twin_path)
+            if read_points(store, tw["spent_before"]) != s10_points(hybrid, k):
+                raise SystemExit(f"{hybrid} seed {k}: the twin's checkpoints differ from S10's")
+            stored = s11b_stored(hybrid, k)
+            picks = (tw["picks"]["fast"]["unit"], tw["picks"]["valid"]["unit"])
+            if picks != (stored["train"]["unit"], stored["valid"]["unit"]):
+                raise SystemExit(f"{hybrid} seed {k}: the twin's picks differ from S11b's")
+            scores = (tw["picks"]["fast"]["Q_test"], tw["picks"]["valid"]["Q_test"])
+            if scores != (stored["train"]["Q_test"], stored["valid"]["Q_test"]):
+                raise SystemExit(f"{hybrid} seed {k}: the twin's test scores differ from S11b's")
+            own.append(math.inf if tw["own_x30"] is None else tw["own_x30"])
+        if own != post[hybrid]["own_x30"]["per_seed"]:
+            raise SystemExit(f"{hybrid}: the twins' own X30 differ from S10's")
+        if sum(r["lost_all"] for r in twin_rows[hybrid]) != post[hybrid]["lost_all"]:
+            raise SystemExit(f"{hybrid}: the twins' 'lost every start' differ from S10's")
+    n = len(SEEDS) * len(HYBRIDS2)
+    return {
+        "configs_only_the_arm": n * len(ARMS2),
+        "start_equal": n * len(ARMS2),
+        "twins_equal_s10_and_s11b": n,
+    }
+
+
+def _own(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    values = [math.inf if r["own_x30"] is None else r["own_x30"] for r in rows]
+    return {
+        "median": finite(s7().median_inf(values)),
+        "reached": sum(r["own_x30"] is not None for r in rows),
+    }
+
+
+def _picks(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    band = s11().band
+    return {
+        pick: {
+            key: band([r["picks"][pick][key] for r in rows])
+            for key in ("unit", "X", "T", "L", "V", "Q_test", "Q_circuits")
+        }
+        for pick in ("fast", "valid")
+    }
+
+
+def twin_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "lost_all": sum(r["lost_all"] for r in rows),
+        "own_x30": _own(rows),
+        "V_bar": float(np.median([r["picks"]["valid"]["V"] for r in rows])),
+        **_picks(rows),
+    }
+
+
+def compare_arm(
+    rows: list[dict[str, Any]],
+    twin_rows: list[dict[str, Any]],
+    tables: list[dict[str, np.ndarray]],
+    twin_tables: list[dict[str, np.ndarray]],
+) -> dict[str, Any]:
+    """One arm of one hybrid against its twins, paired by seed."""
+    seed = s11().BOOTSTRAP_SEED
+    out = twin_summary(rows)
+    out["log10_own_x30_vs_twin"] = s7().paired(
+        [r["log10_own_x30"] for r in rows], [r["log10_own_x30"] for r in twin_rows], seed
+    )
+    out["training_min"] = s11().band([r["training_min"] for r in rows])
+    for pick in ("fast", "valid"):
+        out[pick]["L_vs_twin"] = s7().paired(
+            [r["picks"][pick]["L"] for r in rows],
+            [r["picks"][pick]["L"] for r in twin_rows],
+            seed,
+        )
+        out[pick]["Q_vs_twin"] = contrast_q(
+            np.stack([t[pick] for t in tables]), np.stack([t[pick] for t in twin_tables])
+        )
+    return out
+
+
+def tuning(stats: dict[str, Any]) -> dict[str, Any]:
+    """S9c's rule per hybrid: the arm with the highest V-bar, if at least 0.03 above the twin's;
+    ties to the earlier arm; else the default stays. Example: twin 0.87, arms 0.88 and 0.91: only
+    0.91 passes 0.90, so warm_critic wins."""
+    out = {}
+    for hybrid in HYBRIDS2:
+        bars = {arm: stats[hybrid][arm]["V_bar"] for arm in ARMS2}
+        best = max(ARMS2, key=lambda a: bars[a])  # max keeps the first of equals
+        bar = stats[hybrid]["twin"]["V_bar"] + TUNE_MARGIN
+        out[hybrid] = {
+            "twin_V_bar": stats[hybrid]["twin"]["V_bar"],
+            "arms_V_bar": bars,
+            "bar": bar,
+            "winner": best if bars[best] >= bar else "default",
+        }
+    return out
+
+
+def judge2(a: dict[str, Any], stats: dict[str, Any]) -> dict[str, Any]:
+    """N1-N5 and E1-E3 by the rules of S10b.md part 2."""
+    out: dict[str, Any] = {"N1": a["N1"], "N2": a["N2"]}
+    for name, arm in (("N3", "low_noise"), ("N4", "warm_critic")):
+        s = stats["ga_ppo"][arm]
+        x = s["log10_own_x30_vs_twin"]
+        few = s["lost_all"] <= FEW_LOST
+        out[name] = {
+            "holds": few and x["ci"][1] < 0.0,
+            "lost_all": s["lost_all"],
+            "few_lost": few,
+            "own_x30_faster": x["ci"][1] < 0.0,
+            **x,
+        }
+    n5 = {arm: stats["imitation_ppo"][arm]["fast"]["L_vs_twin"] for arm in ARMS2}
+    out["N5"] = {"holds": all(v["ci"][0] <= 0.0 for v in n5.values()), **n5}
+    out["E1"] = {"supported": out["N1"]["holds"] and out["N3"]["holds"], "test": "N1 and N3"}
+    out["E2"] = {"supported": out["N2"]["holds"], "test": "N2"}
+    out["E3"] = {"supported": out["N4"]["holds"], "test": "N4"}
+    return out
+
+
+def pick_failure2(rows: dict[str, dict[str, list[dict[str, Any]]]]) -> dict[str, Any]:
+    """The new GA -> PPO run with the lowest T at or before its 30 s lap (ties: the earliest X
+    with that T, the lowest seed, low_noise first)."""
+    order = {a: i for i, a in enumerate(ARMS2)}
+    candidates = [
+        (arm, k, r) for arm in ARMS2 for k, r in zip(SEEDS, rows["ga_ppo"][arm], strict=True)
+    ]
+    arm, k, r = min(
+        candidates,
+        key=lambda c: (c[2]["lowest_T"]["T"], c[2]["lowest_T"]["X"], c[1], order[c[0]]),
+    )
+    return {"arm": arm, "seed": k, "run": r}
+
+
+def failure2(runs_dir: Path, rows: dict[str, dict[str, list[dict[str, Any]]]]) -> dict[str, Any]:
+    """The failure of S10b.md part 2: the start of the training loop whose drive got least far
+    at the run's lowest-T checkpoint, that checkpoint and the hand-over replayed from it."""
+    f = pick_failure2(rows)
+    r = f["run"]
+    unit = r["lowest_T"]["unit"]
+    path = runs_dir / r["run_id"]
+    card = RunStore.open(path).load_exam(unit)
+    part = next(p for p in card.tracks if p.track == TRAINING_TRACK)
+    start = min(range(len(part.episodes)), key=lambda i: part.episodes[i]["progress_frac"])
+    track = training_track()
+    return {
+        "arm": f["arm"],
+        "seed": f["seed"],
+        "run_id": r["run_id"],
+        "unit": unit,
+        "T": r["lowest_T"]["T"],
+        "X": r["lowest_T"]["X"],
+        "start_index": start,
+        "lowest_replay": s11b().replay(path, unit, track, start),
+        "handed_replay": s11b().replay(path, 0, track, start),
+    }
+
+
+def write_tuned(tune: dict[str, Any]) -> list[str]:
+    """For a winning arm, the shipped config with that one change, as S9c and S8f did."""
+    written = []
+    for hybrid, t in tune.items():
+        if t["winner"] == "default":
+            continue
+        shipped = ROOT / "configs" / f"{TUNED_FILE[hybrid]}.yaml"
+        text = shipped.read_text(encoding="utf-8")
+        old, new = {
+            "low_noise": ("  initial_std: 0.5 ", f"  initial_std: {LOW_STD} "),
+            "warm_critic": ("  critic_warmup: 0 ", f"  critic_warmup: {WARMUP} "),
+        }[t["winner"]]
+        if text.count(old) != 1:
+            raise SystemExit(f"{shipped.name}: cannot find {old.strip()!r}")
+        head = (
+            f"# Tuned by Study S10b part 2 (limitation L11.2): {shipped.name} with only the "
+            f"{t['winner']} change; median V {t['arms_V_bar'][t['winner']]:.3f} against the "
+            f"default's {t['twin_V_bar']:.3f}.\n"
+        )
+        out = ROOT / "configs" / f"{TUNED_FILE[hybrid]}_tuned.yaml"
+        out.write_text(head + text.replace(old, new), encoding="utf-8", newline="\n")
+        written.append(out.name)
+    return written
+
+
+def analyse2(runs_dir: Path, dry: dict[str, Any] | None) -> dict[str, Any]:
+    """Part 2: part A's numbers, every run read and checked, N1-N5, E1-E3, the tuning, the
+    failure; written under the key ``part2`` (the other parts' keys are kept)."""
+    a = part_a(runs_dir)
+    found = twins2(runs_dir)
+    main = find_main2(runs_dir)
+    rows: dict[str, dict[str, list[dict[str, Any]]]] = {}
+    tables: dict[str, dict[str, list[dict[str, np.ndarray]]]] = {}
+    twin_rows: dict[str, list[dict[str, Any]]] = {}
+    twin_tables: dict[str, list[dict[str, np.ndarray]]] = {}
+    for hybrid in HYBRIDS2:
+        rows[hybrid], tables[hybrid] = {}, {}
+        for arm in ARMS2:
+            rows[hybrid][arm], tables[hybrid][arm] = [], []
+            for k in SEEDS:
+                row, t = scored2(runs_dir, read_run2(main[hybrid][arm][k]))
+                rows[hybrid][arm].append({"seed": k, **row})
+                tables[hybrid][arm].append(t)
+        twin_rows[hybrid], twin_tables[hybrid] = [], []
+        for k in SEEDS:
+            row, t = scored2(runs_dir, read_run2(found[hybrid][k]))
+            twin_rows[hybrid].append({"seed": k, **row})
+            twin_tables[hybrid].append(t)
+    guard = guards2(runs_dir, rows, twin_rows)
+    stats: dict[str, Any] = {}
+    for hybrid in HYBRIDS2:
+        stats[hybrid] = {"twin": twin_summary(twin_rows[hybrid])}
+        for arm in ARMS2:
+            stats[hybrid][arm] = compare_arm(
+                rows[hybrid][arm], twin_rows[hybrid], tables[hybrid][arm], twin_tables[hybrid]
+            )
+    tune = tuning(stats)
+    made = {
+        "design": {
+            "seeds": list(SEEDS),
+            "budget_x": BUDGET,
+            "low_std": LOW_STD,
+            "warmup": WARMUP,
+            "sigmas": list(SIGMAS),
+            "repeats": REPEATS,
+            "sizes": list(SIZES),
+            "directions": DIRECTIONS,
+            "step_unit": STEP_UNIT,
+            "tune_margin": TUNE_MARGIN,
+            "bootstrap": {"resamples": s11().RESAMPLES, "seed": s11().BOOTSTRAP_SEED},
+        },
+        "dry_check": dry,
+        "guards": guard,
+        "part_a": a,
+        "predictions": judge2(a, stats),
+        "arms": stats,
+        "tuning": tune,
+        "tuned_configs": write_tuned(tune),
+        "failure": failure2(runs_dir, rows),
+        "per_run": {h: {**rows[h], "twin": twin_rows[h]} for h in HYBRIDS2},
+        "database": database_check(runs_dir, PART2_TAGS),
+    }
+    old = json.loads(RESULTS_FILE.read_text(encoding="utf-8")) if RESULTS_FILE.is_file() else {}
+    if dry is None:
+        made["dry_check"] = (old.get("part2") or {}).get("dry_check")
+    data = {**old, "study": STUDY, "part2": made}
+    text = json.dumps(data, indent=1, sort_keys=True, allow_nan=False)
+    RESULTS_FILE.write_text(text + "\n", encoding="utf-8")
+    print_results2(made)
+    return made
+
+
+def print_results2(made: dict[str, Any]) -> None:
+    print(f"S10b part 2: written to {RESULTS_FILE.relative_to(ROOT).as_posix()}")
+    print(f"  guards: {made['guards']}  database: {made['database']}")
+    a = made["part_a"]
+    print(f"  r {a['r']:.4f}  noisy card: {a['noisy_card']}")
+    for hybrid, s in a["summary"].items():
+        t = "  ".join(f"T_{k} {v['median']:.2f}" for k, v in s["T_sigma"].items())
+        d = "  ".join(f"dT_{k} {v['median']:.2f}" for k, v in s["dT"].items())
+        print(f"  {hybrid:13s} {t}  {d}  |theta| {s['norm0']['median']:.1f}")
+    for name, p in made["predictions"].items():
+        if name.startswith("E"):
+            print(f"  {name}: {'SUPPORTED' if p['supported'] else 'not supported'} ({p['test']})")
+        else:
+            est = p.get("estimate")
+            more = f"{est:+.3f} {p.get('ci')}" if est is not None else ""
+            print(f"  {name}: {'HOLDS' if p['holds'] else 'does not hold'}  {more}")
+    for hybrid in HYBRIDS2:
+        for arm in ("twin", *ARMS2):
+            s = made["arms"][hybrid][arm]
+            print(
+                f"  {hybrid:13s} {arm:11s} lost {s['lost_all']:2d}  own X30 "
+                f"{s['own_x30']['median']}  L {s['fast']['L']['median']:.2f}  "
+                f"V {s['V_bar']:.3f}  Q fast {s['fast']['Q_test']['median']:.3f} "
+                f"valid {s['valid']['Q_test']['median']:.3f}"
+            )
+        print(f"  tuned {hybrid}: {made['tuning'][hybrid]['winner']}")
+    f = made["failure"]
+    print(f"  failure: {f['arm']} seed {f['seed']} unit {f['unit']} T {f['T']}")
+
+
+def save_dry(dry: dict[str, Any], part: str) -> None:
+    """Keep a dry check with the results without analysing."""
+    old = json.loads(RESULTS_FILE.read_text(encoding="utf-8")) if RESULTS_FILE.is_file() else {}
+    data = {**old, "study": STUDY, part: {**(old.get(part) or {}), "dry_check": dry}}
+    text = json.dumps(data, indent=1, sort_keys=True, allow_nan=False)
+    RESULTS_FILE.write_text(text + "\n", encoding="utf-8")
+
+
+def main2(args: argparse.Namespace, runs_dir: Path) -> None:
+    """Part 2's commands, in order: dry check, part A, training, validation, drives, analysis."""
+    dry = dry_check2(runs_dir) if args.dry_check else None
+    if args.explain:
+        explain(runs_dir, args.workers)
+    if args.train:
+        train2(runs_dir, args.workers)
+    if args.validate:
+        validate2(runs_dir, args.workers)
+    if args.drive or args.drive_again:
+        drive2(runs_dir, args.workers, args.drive_again)
+    if args.skip_analysis or (dry is not None and not (args.train or args.validate)):
+        if dry is not None:
+            save_dry(dry, "part2")
+        return
+    analyse2(runs_dir, dry)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--part", default="part1", choices=PARTS)
     parser.add_argument("--dry-check", action="store_true", help="lambda 0 against S10's twin")
     parser.add_argument("--pilot", action="store_true", help="train and validate the pilot")
+    parser.add_argument("--explain", action="store_true", help="part 2's part A drives")
     parser.add_argument("--train", action="store_true", help="make the missing runs")
     parser.add_argument("--validate", action="store_true", help="make the validation drives")
     parser.add_argument("--drive", action="store_true", help="make the missing test drives")
@@ -997,6 +1858,9 @@ def main() -> None:
     parser.add_argument("--runs-dir", default=str(ROOT / "runs"))
     args = parser.parse_args()
     runs_dir = Path(args.runs_dir)
+    if args.part == "part2":
+        main2(args, runs_dir)
+        return
     dry = dry_check(runs_dir) if args.dry_check else None
     if args.pilot:
         pilot(runs_dir, args.workers)
