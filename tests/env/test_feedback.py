@@ -372,3 +372,51 @@ def test_the_bonus_is_paid_once_in_the_finishing_step_of_a_real_drive(loop):
         t = (step + 1) / 30.0
         expected = 0.5 * 0.1 * 2 * loop.length * (1 - t / 92.0)
         assert gap[step, car] == pytest.approx(expected, rel=1e-12)
+
+
+# ── the finish-only reward (limitation L11.3, ADR-142) ──────────────────────────────────────
+
+FINISH_ONLY = RewardParams(crash_penalty=0.0, finish_bonus=1.0, finish_only=True)
+
+
+def test_finish_only_on_the_briefs_worked_example():
+    # finishing at 60 s pays 146.2 * (1 - 60/92) = 50.9 and nothing else; a crash pays 0
+    paid = step_feedback(_finishing_world(60.0), [True], FINISH_ONLY).reward[0]
+    assert paid == pytest.approx(146.2 * (1 - 60 / 92), abs=1e-12) and round(paid, 1) == 50.9
+    assert step_feedback(_finishing_world(60.0, False), [True], FINISH_ONLY).reward[0] == 0.0
+
+
+def test_finish_only_pays_nothing_but_the_finish_in_real_drives(loop):
+    """The expert's exam drives (all finish) and a crashing drive: every reward is 0 except each
+    finishing car's last step, which is the bonus of its finishing time."""
+    world = World(loop, WorldConfig.for_track(loop))
+    s0, lateral = exam_starts(loop.length)
+    world.reset(s0=s0[:3], lateral=lateral[:3])
+    expert = ScriptedExpert(world)
+    rewards = []
+    while not world.done:
+        steer, throttle = expert.label().T
+        rewards.append(step_with_feedback(world, steer, throttle, FINISH_ONLY).reward)
+    rewards = np.array(rewards)
+    assert (world.status == Status.FINISHED).all()
+    paid = np.argwhere(rewards != 0)
+    assert sorted(car for _, car in paid) == [0, 1, 2]  # once per car
+    for step, car in paid:
+        t = (step + 1) / 30.0
+        assert rewards[step, car] == pytest.approx(0.1 * 2 * loop.length * (1 - t / 92.0))
+    crash = World(loop, WorldConfig.for_track(loop))
+    crash.reset(s0=[0.0], lateral=[0.0])
+    r = []
+    while not crash.done:  # full lock and full throttle: off the road within seconds
+        r.append(step_with_feedback(crash, 1.0, 1.0, FINISH_ONLY).reward)
+    assert crash.status[0] == Status.CRASHED and len(r) > 10 and (np.array(r) == 0.0).all()
+
+
+def test_finish_only_settings_are_checked():
+    assert REWARD_V1.finish_only is False
+    with pytest.raises(ValueError, match="finish_bonus"):
+        RewardParams(crash_penalty=0.0, finish_only=True)
+    with pytest.raises(ValueError, match="crash_penalty"):
+        RewardParams(finish_bonus=1.0, finish_only=True)  # C = 5 left on
+    with pytest.raises(ValueError, match="centre_penalty"):
+        RewardParams(crash_penalty=0.0, centre_penalty=0.1, finish_bonus=1.0, finish_only=True)

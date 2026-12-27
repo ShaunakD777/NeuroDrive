@@ -86,7 +86,8 @@ task 10.9, ADR-087, ``centre_penalty`` b, default 0; so a reward-shaping study i
 change; since limitation L10.2, ADR-136, ``crash_growth``: null, or the share p_g of the budget by
 which the crash fine grows from 0 to C; it needs a budget of units or environment steps; since
 limitation L10.4, ADR-137, ``finish_bonus`` beta, default 0: a bonus beta * k * n * L * (1 - t / T)
-in the step a car finishes),
+in the step a car finishes; since limitation L11.3, ADR-142, ``finish_only``, default false: only
+that bonus is paid, with C and b 0),
 ``policy`` (``initial_std``, ``learn_std``, ``min_std``, ``max_std``, and since
 limitation L10.1a, ADR-133, ``shrink``: null, or ``start``, ``end`` and ``final_std`` of a ceiling
 on sigma that shrinks over the budget; it needs a budget of units or environment steps; since
@@ -915,13 +916,29 @@ class RewardSection(_Section):
     p_g (limitation L10.2, ADR-136): the crash fine grows as C * min(1, p / p_g) with the budget
     share p; null, the default, keeps it at C from the start. ``finish_bonus`` beta (limitation
     L10.4, ADR-137): beta * k * n * L * (1 - t / T) in the step a car finishes; 0, the default, is
-    reward v1."""
+    reward v1. ``finish_only`` (limitation L11.3, ADR-142): only that bonus is paid, every other
+    step 0; it needs ``finish_bonus`` above 0, ``crash_penalty`` and ``centre_penalty`` 0 and no
+    ``crash_growth``; false, the default, is reward v1."""
 
     progress_scale: Annotated[float, Field(gt=0.0)] = REWARD_V1.progress_scale
     crash_penalty: Annotated[float, Field(ge=0.0)] = REWARD_V1.crash_penalty
     centre_penalty: Annotated[float, Field(ge=0.0)] = REWARD_V1.centre_penalty
     crash_growth: Annotated[float, Field(gt=0.0, le=1.0)] | None = None
     finish_bonus: Annotated[float, Field(ge=0.0)] = REWARD_V1.finish_bonus
+    finish_only: bool = False
+
+    @model_validator(mode="after")
+    def _finish_only(self) -> "RewardSection":
+        if self.finish_only:
+            if not self.finish_bonus > 0.0:
+                raise ValueError("reward.finish_only needs reward.finish_bonus above 0")
+            if self.crash_penalty != 0.0 or self.centre_penalty != 0.0:
+                raise ValueError(
+                    "reward.finish_only needs reward.crash_penalty and reward.centre_penalty 0"
+                )
+            if self.crash_growth is not None:
+                raise ValueError("reward.finish_only pays no crash fine to grow (crash_growth)")
+        return self
 
 
 _SHRINK = NoiseShrink(budget_units=1)  # the shrink's defaults (the budget comes from the run)
@@ -1317,8 +1334,8 @@ def resolved(config: RunConfig) -> dict[str, Any]:
     ADR-108), ``network.blind_inputs`` only when it names an input (ADR-111), ``policy.shrink``
     only when it is set (ADR-133), ``policy.squash`` only when true (ADR-135),
     ``reward.crash_growth`` only when it is set (ADR-136), ``reward.finish_bonus`` only when above
-    0 (ADR-137), ``ppo.keep_frames`` only when it is set (ADR-140), ``ppo.critic_warmup`` only
-    when above 0 (ADR-141),
+    0 (ADR-137), ``reward.finish_only`` only when true (ADR-142), ``ppo.keep_frames`` only when
+    it is set (ADR-140), ``ppo.critic_warmup`` only when above 0 (ADR-141),
     ``dagger.expert`` only when a racing expert labels (ADR-112), ``fitness.starts`` only when
     fresh (ADR-123), and ``variation.mutation_relative`` only when above 0 (ADR-126), so a run
     without them stores the same config as before they existed.
@@ -1355,6 +1372,8 @@ def resolved(config: RunConfig) -> dict[str, Any]:
         del reward["crash_growth"]
     if isinstance(reward, dict) and reward.get("finish_bonus") == 0.0:  # as before L10.4
         del reward["finish_bonus"]
+    if isinstance(reward, dict) and reward.get("finish_only") is False:  # as before L11.3
+        del reward["finish_only"]
     training = data.get("training") if data.get("method") == "toy" else None
     if isinstance(training, dict) and training.get("val_split") == "random":
         del training["val_split"]
@@ -1581,10 +1600,14 @@ def to_ppo_settings(config: PPORunConfig) -> PPOSettings:
 
 
 def to_reward_params(config: RLRunConfig) -> RewardParams:
-    """The step reward's k, C and b of an RL config."""
+    """The step reward's k, C, b, beta and finish-only switch of an RL config."""
     reward = config.reward
     return RewardParams(
-        reward.progress_scale, reward.crash_penalty, reward.centre_penalty, reward.finish_bonus
+        progress_scale=reward.progress_scale,
+        crash_penalty=reward.crash_penalty,
+        centre_penalty=reward.centre_penalty,
+        finish_bonus=reward.finish_bonus,
+        finish_only=reward.finish_only,
     )
 
 
