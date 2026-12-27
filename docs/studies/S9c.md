@@ -94,8 +94,8 @@ main prediction, so it is the only one in the tuning, as the eleventh setting `f
 - **K2 and K3 were not tested**, as the rule says when the default wins.
 - **The validation roads cannot rank these settings: they sit at the ceiling.** The median of
   five V cannot tell settings apart when most runs finish every road. What V does show lies in the
-  bad seeds: five settings have one or two seeds that never reach V 1 (η 10⁻³, c_H 0.003, λ 0.9,
-  ε 0.1, critic η 10⁻³). The default, η 10⁻⁴, 4 epochs, σ floor 0.1 and the finishing bonus have
+  bad seeds: five settings have one to three seeds that never reach V 1 (η 10⁻³ three, c_H 0.003,
+  λ 0.9, ε 0.1 and critic η 10⁻³ one or two). The default, η 10⁻⁴, 4 epochs, σ floor 0.1 and the finishing bonus have
   none. With five seeds a setting can lose a seed by chance, so this is not evidence against those
   five settings. But it is no evidence for them either.
 - **Post hoc: the σ floor of 0.1 is the default up to its pick.** Each min_std_01 run equals its

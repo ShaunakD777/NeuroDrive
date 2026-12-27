@@ -35,6 +35,7 @@ import argparse  # noqa: E402
 import importlib.util  # noqa: E402
 import json  # noqa: E402
 import math  # noqa: E402
+import sys  # noqa: E402
 from concurrent.futures import ProcessPoolExecutor, as_completed  # noqa: E402
 from datetime import UTC, datetime  # noqa: E402
 from functools import cache  # noqa: E402
@@ -84,9 +85,14 @@ PREDICTIONS = {
 
 @cache
 def script(name: str) -> ModuleType:
+    """Another study script of this folder, loaded once by path and registered under its own
+    name, so worker processes can unpickle its functions (S9's noisy drive job)."""
+    if name in sys.modules:
+        return sys.modules[name]
     spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name(f"{name}.py"))
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
     spec.loader.exec_module(module)
     return module
 
@@ -266,6 +272,13 @@ def strength_rules(rows: dict[str, list[dict]]) -> dict[str, Any]:
     }
 
 
+def summary(rows: list[dict]) -> dict[str, Any]:
+    """S9's ``arm_summary`` without the exams' wall clock: S9's stored rows leave it out."""
+    out = s9().arm_summary([{**r, "exam_wall_clock_s": 0.0} for r in rows])
+    del out["exam_wall_clock_s"]
+    return out
+
+
 def analyse(runs_dir: Path, workers: int) -> dict[str, Any]:
     s7 = script("study_s7")
     budget = s9().BUDGET_STEPS
@@ -326,8 +339,8 @@ def analyse(runs_dir: Path, workers: int) -> dict[str, Any]:
         "hypotheses": {**judged(rows, ga), **strength_rules(rows)},
         "seeds_20_29": judged(late, ga[len(OLD_SEEDS) :]),
         "s9_on_seeds_10_19": {k: stored["hypotheses"][k] for k in ("W2", "R2", "Y1", "L1")},
-        "arms": {a: s9().arm_summary(group) for a, group in rows.items()},
-        "ga_at_10M": s9().arm_summary(ga),
+        "arms": {a: summary(group) for a, group in rows.items()},
+        "ga_at_10M": summary(ga),
         "per_seed": {
             a: [{k: v for k, v in r.items() if k not in hidden} for r in group]
             for a, group in fresh.items()

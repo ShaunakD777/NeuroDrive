@@ -4631,8 +4631,21 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - What I learned: the default stays, and not because it beat the others. All five default runs
   finish every validation drive (V 1.000), and so does the median run of nine other settings. A
   score at its ceiling cannot rank anything; only the bad seeds hint at a difference (η 10⁻³,
-  c_H 0.003, λ 0.9, ε 0.1 and critic η 10⁻³ each lose one or two seeds, the default none), and
+  c_H 0.003, λ 0.9, ε 0.1 and critic η 10⁻³ each lose one to three seeds, the default none), and
   five seeds are too few to call that. Choosing the measure is part of tuning: once the method
   solves the validation set, the set has to get harder or the measure finer (lap time).
 - Check: every config against its twin, the σ-floor runs equal to the default until σ first
   drops below 0.1; the analysis twice, byte-identical.
+
+### 2026-12-27 — Limitation L10.7 — More seeds and more centring strengths for S9
+- What I did: Study S9d trained 60 PPO runs on `train_loop_01` (S9's `centring` and `gamma_095`
+  on seeds 20–29, centring strengths 0.003 and 0.03 on seeds 10–29), reused S10's PPO runs as
+  S9's default for seeds 20–29 and the GA of S7 and S8a, and judged S9's W2, R2, Y1 and L1 on 20
+  seeds, plus two new predictions about the strength, written first.
+- What I learned: doubling the seeds settled all four. W2 and R2 went from 5 pairs to 13, Y1's
+  interval moved clear of 0, and L1, PPO's first lap against the GA's, went from unsettled to a
+  factor of about 7 in PPO's favour. A stronger penalty is not "more of the same": at b 0.03 only
+  1 seed of 20 learned to finish, so the prediction about the line (B1) could not even be
+  measured. A penalty that shapes the line also changes whether anything is learned.
+- Check: S10's default configs equal S9's apart from the tag, the expert's line equal to S9's;
+  the analysis twice, byte-identical.
