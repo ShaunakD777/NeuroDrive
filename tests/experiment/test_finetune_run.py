@@ -1,6 +1,8 @@
 """Tests for GA and PPO runs that start from a pretrained run (task 11.2, ADR-089): finding and
-pinning the run, what the run folder records, exact resume, refusals and the command line."""
+pinning the run, what the run folder records, exact resume, refusals and the command line; since
+limitation L11.6 (ADR-138) the run's own copy of its start network, which resume reads."""
 
+import hashlib
 import json
 import shutil
 from datetime import UTC, datetime
@@ -14,6 +16,7 @@ from typer.testing import CliRunner
 from neurodrive.cli import app
 from neurodrive.core.nn.dag import DagNetwork
 from neurodrive.core.nn.init import init_network
+from neurodrive.core.nn.io import save_any_network
 from neurodrive.core.nn.spec import NetworkSpec
 from neurodrive.core.rng import make_rng
 from neurodrive.experiment.baselines import hand_neuron_network, load_hand_neuron
@@ -23,6 +26,7 @@ from neurodrive.experiment.config import (
     parse_config,
     resolved,
 )
+from neurodrive.experiment.reproduce import compare_runs
 from neurodrive.experiment.runner import (
     learner_from_config,
     pin_pretrained,
@@ -228,6 +232,110 @@ def test_a_sweep_pins_the_start_once(runs):
     first = [r.store.load_unit_arrays("generations", 1)["genomes"] for r in results]
     assert np.array_equal(first[0][0], first[1][0])  # the same network ...
     assert not np.array_equal(first[0][1:], first[1][1:])  # ... and each seed's own copies
+    copies = [r.store.start_network_file().read_bytes() for r in results]  # L11.6: each its own
+    assert copies[0] == copies[1]
+
+
+# ── the start network's own copy (limitation L11.6, ADR-138) ───────────────────────────────
+
+
+def killed_run(method: str, runs_dir: Path, monkeypatch) -> Path:
+    """A 4-unit fine-tuned run in ``runs_dir`` whose process dies in unit 3, left as a killed
+    process leaves it (status "running", no end time; the runner itself would write "failed")."""
+    cls, original = CLASSES[method], CLASSES[method].train_unit
+
+    def dies_in_unit_3(self):
+        if self.units == 2:
+            raise RuntimeError("the process died")
+        return original(self)
+
+    monkeypatch.setattr(cls, "train_unit", dies_in_unit_3)
+    with pytest.raises(RuntimeError):
+        train(small(method, units=4), runs_dir)
+    monkeypatch.undo()
+    (folder,) = runs_dir.glob(f"*-{method}-tuned")
+    RunStore.open(folder).update_meta(status="running", ended_at=None)
+    return folder
+
+
+def assert_same_run(reference: RunStore, folder: Path) -> None:
+    """``folder`` equals the uninterrupted ``reference`` file by file (``compare_runs``: metrics
+    without clocks, checkpoints by SHA-256, cards, extra files), over all 4 units."""
+    comparison = compare_runs(reference.path, folder)
+    assert comparison.same, [d.describe() for d in comparison.differences]
+    assert comparison.units == 4 and len(RunStore.open(folder).read_metrics()) == 4
+    assert RunStore.open(folder).read_meta()["status"] == "completed"
+    for unit in reference.checkpoint_units():
+        assert checkpoint_sha256(folder, unit) == checkpoint_sha256(reference.path, unit)
+
+
+@pytest.mark.parametrize("method", ["ga", "ppo"])
+def test_a_run_keeps_a_copy_of_its_start_network(runs, method):
+    store = train(small(method, units=1), runs)
+    pinned = store.read_config()["pretrained"]
+    source = find_run(runs, "imitation-first") / "checkpoints" / f"unit_{pinned['unit']}.npz"
+    copy = store.start_network_file()
+    assert copy == store.path / "pretrained.npz"
+    assert copy.read_bytes() == source.read_bytes()  # byte for byte, so the same checksum
+    assert hashlib.sha256(copy.read_bytes()).hexdigest() == pinned["sha256"]
+    assert not (store.path / "pretrained.tmp.npz").exists()
+
+
+def test_a_run_from_random_weights_keeps_no_copy(tmp_path):
+    data = {"method": "ppo", "tag": "plain", "budget": {"units": 1}, "exams": False}
+    store = train_rl_run(parse_config({**data, **SMALL["ppo"]}), tmp_path).store
+    assert store.start_network_file() is None
+    assert not list(store.path.glob("pretrained*"))
+
+
+@pytest.mark.parametrize("method", ["ga", "ppo"])
+def test_the_learner_is_built_from_the_copy_when_the_first_run_is_gone(runs, tmp_path, method):
+    store = train(small(method, units=1), runs)
+    shutil.move(find_run(runs, "imitation-first"), tmp_path / "elsewhere")
+    with pytest.raises(FileNotFoundError, match="no run"):  # without the run folder: as before
+        learner_from_config(store.read_config(), runs_dir=runs)
+    learner = learner_from_config(store.read_config(), runs_dir=runs, run=store.path)
+    assert isinstance(learner, CLASSES[method])
+    assert learner.current_networks()[0].equals(DRIVER)
+
+
+def test_a_changed_copy_is_refused(runs):
+    store = train(small("ppo", units=1), runs)
+    other = init_network(NetworkSpec(layer_sizes=(7, 2)), make_rng(1))
+    save_any_network(other, store.path / "pretrained.npz")
+    with pytest.raises(ValueError, match="copy of the start network in run .* has changed"):
+        learner_from_config(store.read_config(), runs_dir=runs, run=store.path)
+    answer = runner.invoke(app, ["resume", "--run", str(store.path)])
+    assert answer.exit_code == 2 and "has changed" in answer.output
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("method", ["ga", "ppo"])
+def test_a_killed_run_resumes_without_its_first_run(method, runs, tmp_path, monkeypatch):
+    shutil.copytree(runs, tmp_path / "b")
+    reference = train(small(method, units=4), runs)
+    folder = killed_run(method, tmp_path / "b", monkeypatch)
+    shutil.move(find_run(tmp_path / "b", "imitation-first"), tmp_path / "elsewhere")
+    answer = runner.invoke(app, ["resume", "--run", str(folder)])
+    assert answer.exit_code == 0, answer.output
+    assert_same_run(reference, folder)
+
+
+@pytest.mark.slow
+def test_a_run_without_the_copy_resumes_from_its_first_run_as_before(runs, tmp_path, monkeypatch):
+    shutil.copytree(runs, tmp_path / "b")
+    reference = train(small("ppo", units=4), runs)
+    folder = killed_run("ppo", tmp_path / "b", monkeypatch)
+    (folder / "pretrained.npz").unlink()  # as in every run made before limitation L11.6
+    first = find_run(tmp_path / "b", "imitation-first")
+    shutil.move(first, tmp_path / "elsewhere")
+    gone = runner.invoke(app, ["resume", "--run", str(folder)])
+    assert gone.exit_code == 2 and "no run" in gone.output  # today's refusal, nothing changed
+    assert RunStore.open(folder).read_meta()["status"] == "running"
+    shutil.move(tmp_path / "elsewhere", first)
+    answer = runner.invoke(app, ["resume", "--run", str(folder)])
+    assert answer.exit_code == 0, answer.output
+    assert_same_run(reference, folder)
 
 
 # ── refusals and the command line ───────────────────────────────────────────────────────────

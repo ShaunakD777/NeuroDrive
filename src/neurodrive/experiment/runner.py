@@ -62,9 +62,12 @@ refuses to start.
 A GA or PPO config may name a pretrained run to start from (:func:`pin_pretrained`, task 11.2,
 ADR-089), looked up in the folder the new run goes into and pinned in the same way: run id,
 checkpoint and checksum. ``meta.json`` gets ``pretrained``: where the network came from and what
-its training cost.
+its training cost. Since limitation L11.6 (ADR-138) the run also keeps the exact bytes of that
+checkpoint file as ``pretrained.npz``, and a resume given the run folder reads that copy, so the
+first run may be deleted; a run without the copy is resumed from the first run as before.
 """
 
+import hashlib
 import re
 import time
 from collections.abc import Callable
@@ -74,7 +77,7 @@ from pathlib import Path
 from typing import Any
 
 from neurodrive.core.nn.dag import DagNetwork
-from neurodrive.core.nn.io import AnyNetwork
+from neurodrive.core.nn.io import AnyNetwork, load_any_network
 from neurodrive.core.nn.network import Network
 from neurodrive.core.rng import make_rng
 from neurodrive.env.car import ACTION_SIZE
@@ -578,11 +581,60 @@ class PretrainedStart:
     source: dict[str, Any]
 
 
+def _file_sha256(path: str | Path) -> str:
+    """The SHA-256 checksum of the file at ``path``, as 64 hexadecimal digits."""
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def _check_start_shape(
+    config: GARunConfig | PPORunConfig, network: AnyNetwork, holder: str
+) -> Network:
+    """``network`` if it is a layered network of exactly the config's shape and activations;
+    ``ValueError`` otherwise. ``holder`` names where it was found, for the message."""
+    net = config.network
+    want = (tuple(net.layer_sizes), net.hidden_activation, net.output_activation)
+    if not isinstance(network, Network):
+        raise ValueError(f"{holder} holds a NEAT network, which has no layers to train on")
+    spec = network.spec
+    if (spec.layer_sizes, spec.hidden_activation, spec.output_activation) != want:
+        raise ValueError(
+            f"{holder} holds a {list(spec.layer_sizes)} {spec.hidden_activation} / "
+            f"{spec.output_activation} network, the config asks for {list(want[0])} {want[1]} / "
+            f"{want[2]}"
+        )
+    return network
+
+
+def _start_from_copy(config: GARunConfig | PPORunConfig, store: RunStore) -> PretrainedStart:
+    """The start network from a run folder's own copy (``pretrained.npz``, limitation L11.6,
+    ADR-138): its checksum must equal the config's ``pretrained.sha256`` and its shape the
+    config's; the source entry is the run's ``meta.json`` one."""
+    section, path, name = config.pretrained, store.start_network_file(), store.path.name
+    assert section is not None and path is not None
+    checksum = _file_sha256(path)
+    if section.sha256 != checksum:
+        raise ValueError(
+            f"the copy of the start network in run {name} has changed: its checksum is "
+            f"{checksum[:12]}..., the config says {(section.sha256 or 'nothing')[:12]}..."
+        )
+    network = _check_start_shape(config, load_any_network(path), f"the copy in run {name}")
+    source = store.read_meta().get("pretrained") or {
+        "run": section.run,
+        "unit": section.unit,
+        "sha256": checksum,
+    }
+    return PretrainedStart(network, source)
+
+
 def pin_pretrained[C: (GARunConfig, PPORunConfig)](
-    config: C, runs_dir: str | Path
+    config: C, runs_dir: str | Path, run: str | Path | None = None
 ) -> tuple[C, PretrainedStart | None]:
     """Find and load the network a config's ``pretrained`` section names; return the config naming
     it exactly, and the network (None without that section).
+
+    When ``run`` is the run folder of this config and holds a copy of its start network
+    (``pretrained.npz``, limitation L11.6, ADR-138), that copy is used and ``runs_dir`` is not
+    searched: the config already names it exactly, and its checksum must match. Otherwise:
 
     1. :func:`find_run` turns ``run`` (an id or ``<method>-<tag>``) into one folder of
        ``runs_dir``.
@@ -594,6 +646,8 @@ def pin_pretrained[C: (GARunConfig, PPORunConfig)](
     section = config.pretrained
     if section is None:
         return config, None
+    if run is not None and RunStore.open(run).start_network_file() is not None:
+        return config, _start_from_copy(config, RunStore.open(run))
     folder = find_run(runs_dir, section.run)
     teacher = network_teacher(folder, section.unit)
     unit = teacher.source["unit"]
@@ -603,17 +657,7 @@ def pin_pretrained[C: (GARunConfig, PPORunConfig)](
             f"checkpoint {unit} of run {folder.name} has changed: its checksum is "
             f"{checksum[:12]}..., the config says {section.sha256[:12]}..."
         )
-    net, network = config.network, teacher.network
-    want = (tuple(net.layer_sizes), net.hidden_activation, net.output_activation)
-    if not isinstance(network, Network):
-        raise ValueError(f"run {folder.name} holds a NEAT network, which has no layers to train on")
-    spec = network.spec
-    if (spec.layer_sizes, spec.hidden_activation, spec.output_activation) != want:
-        raise ValueError(
-            f"run {folder.name} holds a {list(spec.layer_sizes)} {spec.hidden_activation} / "
-            f"{spec.output_activation} network, the config asks for {list(want[0])} {want[1]} / "
-            f"{want[2]}"
-        )
+    network = _check_start_shape(config, teacher.network, f"run {folder.name}")
     pinned = section.model_copy(update={"run": folder.name, "unit": unit, "sha256": checksum})
     return (
         config.model_copy(update={"pretrained": pinned}),
@@ -621,18 +665,38 @@ def pin_pretrained[C: (GARunConfig, PPORunConfig)](
     )
 
 
+def keep_start_network(store: RunStore, config: Any, runs_dir: str | Path) -> None:
+    """Copy the checkpoint file a pinned GA or PPO config starts from into the new run folder
+    ``store`` as ``pretrained.npz`` (limitation L11.6, ADR-138); nothing for any other config.
+    The copy's checksum must be the pinned one, else the first run's file changed meanwhile."""
+    if not isinstance(config, GARunConfig | PPORunConfig) or config.pretrained is None:
+        return
+    section = config.pretrained
+    source = Path(runs_dir) / section.run / "checkpoints" / f"unit_{section.unit}.npz"
+    store.save_start_network(source)
+    copy = store.start_network_file()
+    assert copy is not None
+    if _file_sha256(copy) != section.sha256:
+        raise ValueError(
+            f"checkpoint {section.unit} of run {section.run} changed while run "
+            f"{store.path.name} started: its copy does not have the pinned checksum"
+        )
+
+
 def learner_from_config(
     data: dict[str, Any],
     tracks_dir: str | Path = DEFAULT_TRACKS_DIR,
     datasets_dir: str | Path = DEFAULT_DATASETS_DIR,
     runs_dir: str | Path = "runs",
+    run: str | Path | None = None,
 ) -> Learner:
     """The learner a (resolved) config describes, freshly built from its seed.
 
     For a run folder's ``config.yaml`` this is the learner exactly as the run started, which is
     what :func:`resume` needs (it then restores the saved state into it). An imitation config's
     dataset is looked up in ``datasets_dir`` (:func:`pin_dataset`), a GA or PPO config's pretrained
-    run in ``runs_dir`` (:func:`pin_pretrained`).
+    run in ``runs_dir`` (:func:`pin_pretrained`), unless ``run``, the config's own run folder,
+    holds a copy of the start network (limitation L11.6, ADR-138): ``nd resume`` passes it.
     """
     config = parse_config(data, source="run config")
     if isinstance(config, RandomSearchRunConfig):
@@ -640,7 +704,7 @@ def learner_from_config(
         return RandomSearchLearner(to_random_search_settings(config), track, make_rng(config.seed))
     if isinstance(config, GARunConfig):
         track = load_tracks(config.fitness.roads, tracks_dir)
-        _, start = pin_pretrained(config, runs_dir)
+        _, start = pin_pretrained(config, runs_dir, run)
         settings, rng = to_ga_settings(config), make_rng(config.seed)
         founders = None if start is None else pretrained_founders(start.network, settings, rng)
         return GALearner(settings, track, rng, founders)
@@ -651,7 +715,7 @@ def learner_from_config(
         track = load_tracks(config.fitness.roads, tracks_dir)
         return NeatLearner(to_neat_settings(config), track, make_rng(config.seed))
     if isinstance(config, ReinforceRunConfig | ActorCriticRunConfig | PPORunConfig):
-        return _rl_learner(config, tracks_dir, runs_dir)
+        return _rl_learner(config, tracks_dir, runs_dir, run)
     if isinstance(config, ImitationRunConfig):
         _, dataset = pin_dataset(config, datasets_dir)
         return ImitationLearner(to_imitation_settings(config), dataset, make_rng(config.seed))
@@ -690,11 +754,13 @@ def rl_env(
     return MultiTrackEnv(roads, env.cars, **settings)
 
 
-def _rl_learner(config: RLRunConfig, tracks_dir: str | Path, runs_dir: str | Path) -> Learner:
+def _rl_learner(
+    config: RLRunConfig, tracks_dir: str | Path, runs_dir: str | Path, run: str | Path | None
+) -> Learner:
     """REINFORCE, the actor-critic or PPO for ``config``, from ``make_rng(seed)``."""
     env, rng = rl_env(config, tracks_dir), make_rng(config.seed)
     if isinstance(config, PPORunConfig):
-        _, start = pin_pretrained(config, runs_dir)
+        _, start = pin_pretrained(config, runs_dir, run)
         network = None if start is None else start.network
         return PPOLearner(to_ppo_settings(config), env, rng, network)
     if isinstance(config, ActorCriticRunConfig):
@@ -888,6 +954,7 @@ def _train_search_run(
     data = resolved(config)
     learner = learner_from_config(data, tracks_dir, runs_dir=runs_dir)
     store = RunStore.create(runs_dir, learner.name, config.tag, data, extra_meta=extra_meta)
+    keep_start_network(store, config, runs_dir)
     if on_start is not None:
         on_start(store)
     budget = Budget(**config.budget.model_dump())
@@ -976,6 +1043,7 @@ def _train_rl_run(
     data = resolved(config)
     learner = learner_from_config(data, tracks_dir, runs_dir=runs_dir)
     store = RunStore.create(runs_dir, learner.name, config.tag, data, extra_meta=extra_meta)
+    keep_start_network(store, config, runs_dir)
     if on_start is not None:
         on_start(store)
     budget = Budget(**config.budget.model_dump())

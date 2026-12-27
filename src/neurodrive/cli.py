@@ -272,8 +272,8 @@ def resume(
     demos = _datasets_dir(datasets_dir)
     try:
         store = RunStore.open(run)
-        learner = learner_from_config(
-            store.read_config(), datasets_dir=demos, runs_dir=store.path.parent
+        learner = learner_from_config(  # a fine-tuned run reads its own start network (ADR-138)
+            store.read_config(), datasets_dir=demos, runs_dir=store.path.parent, run=store.path
         )
         units_before = len(store.read_metrics())
         status = resume_run(learner, store)

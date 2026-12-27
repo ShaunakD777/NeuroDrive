@@ -4664,3 +4664,18 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   but two seeds got stuck crashing. The time bonus bought speed, but not a racing line. A strong
   centring penalty stopped learning altogether. More seeds settled S9's narrow verdicts and PPO
   against the GA. The validation roads are now too easy to tune PPO on.
+
+### 2026-12-27 — Limitation L11.6 — Keep the starting network inside the fine-tuned run
+- What I did: a GA or PPO run that starts from another run's network now copies that checkpoint
+  file, byte for byte, into its own folder as `pretrained.npz` (ADR-138). `nd resume` builds the
+  learner from the copy after checking its checksum against the one the config already pinned,
+  so the first run may be deleted or moved. Runs without the copy resume from the first run as
+  before.
+- What I learned: a run folder is only a master record if it holds what it needs, not just a
+  pointer. Copying the *bytes* rather than re-saving the network means the copy inherits the
+  checksum the config already records, so no new field and no version change were needed. The
+  check "killed, first run moved away, resumed, equal to an uninterrupted run" is the same
+  file-by-file comparison the reproducibility record uses.
+- Check: a real `nd train` of `configs/ppo_finetune.yaml` killed by its process id after 3 of
+  8 updates, its imitation run moved out, `nd resume`: 0 differences in 37 files against the
+  uninterrupted run; tests for both methods; full suite 3,821 passed.

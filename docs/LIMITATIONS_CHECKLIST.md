@@ -47,7 +47,7 @@ Three project commands carry this out (`.claude/commands/`):
 | 8 Imitation vs evolution | 3 | 1 | ✅ 3 · tag `limitations-phase-8` |
 | 9 Advanced evolution | 7 | 1 | ✅ 6 · ◑ 1 · tag `limitations-phase-9` |
 | 10 Reinforcement learning | 8 | 5 | ✅ 8 (L10.3 by S13) · tag `limitations-phase-10` |
-| 11 Hybrids | 6 | 1 | ☐ |
+| 11 Hybrids | 6 | 1 | ◐ |
 | 12 Final study | 13 | 3 | ☐ |
 | Visual redesign | 5 | 0 | ☐ |
 
@@ -229,7 +229,7 @@ Proposed study: S10b.
 | L11.3 | Evolve-then-refine where PPO fails alone | PPO never failed in those tests, so evolution had nothing to rescue | 11.3, S10 | Medium | L | ☐ | Needs L5.1 |
 | L11.4 | Find why the expert is harder to copy than a network | Two possible causes were never separated | 11.1 | Medium | M | ☐ | |
 | L11.5 | Compare methods: count both stages' cost | A hybrid looks cheaper there than it is | 11.1, 11.2, 11.4 | Low | M | ☐ | |
-| L11.6 | Keep the starting network inside the fine-tuned run | Deleting the first run makes the second impossible to resume | 11.2 | Low | S | ☐ | |
+| L11.6 | Keep the starting network inside the fine-tuned run | Deleting the first run makes the second impossible to resume | 11.2 | Low | S | ✅ | **Cleared 2026-12-27** (D9 A, ADR-138, commit `limitation L11.6: ...` on `limitations-phase-11`). A GA or PPO run with a `pretrained` section copies its start checkpoint byte for byte into its folder as `pretrained.npz` (its SHA-256 is the config's `pretrained.sha256`); `nd resume` builds the learner from the copy (checksum and shape checked), so the first run need not exist; a run without the copy resumes from the first run as before, or is refused as before when it is gone. Real processes: a PPO fine-tuning run (`configs/ppo_finetune.yaml`, 8 updates, from a 3-epoch imitation run) killed by its process id after 3 updates, its imitation run moved away, `nd resume`: `reproduce.compare_runs` against the uninterrupted run finds 0 differences in 37 files (17,616 numbers, 78,966 bytes of arrays). Tests for the GA and PPO (killed and resumed without the first run; an old run without the copy; a changed copy refused; a sweep's copies). `nd clean` unchanged: it still keeps a named first run (S10's analysis pairs each hybrid with it) |
 
 ### Phase 12 — Final study and polish
 
