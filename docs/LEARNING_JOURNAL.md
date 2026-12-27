@@ -4725,3 +4725,32 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   built-in check of S10b passed; a second analysis gave the same bytes; `nd db check` matches;
   12 new unit tests (the worked example, finite differences, λ 0 equals plain PPO, resume);
   full Python suite 3,928 passed, 1 skipped.
+
+### 2026-12-28 — Limitation L11.2 — Why PPO loses an evolved driver, and a gentler second stage
+- What I did: PPO can now let its critic learn alone for its first k updates while the actor and
+  its spread wait (`ppo.critic_warmup`, ADR-141), off by default and identical to plain PPO at 0.
+  Study S10b part 2 tested three suspects for why PPO keeps an imitation network but loses an
+  evolved one, on S10's 20 hand-overs, seeds 20–29. First without training anything, it measured
+  how each hand-over drives under practice noise and how often it survives random weight changes
+  the size of PPO's first steps. Then it trained both PPO hybrids again with less noise (σ₀ 0.1)
+  or a critic warmed up for 5 updates (40 runs).
+- What I learned: none of the three suspects explains it, and that is the useful part. At PPO's
+  noise σ 0.5 neither kind of hand-over finishes a single start, so practice noise hits both alike;
+  a random step of PPO's size breaks both about equally (68 % and 79 % of the starts); PPO steps
+  both as far; and a critic that has watched the evolved driver for five updates does not stop the
+  loss, which in the replayed seed came within three actor updates. What differs must be the
+  *direction* PPO's gradient takes from crashed practice drives, which this study did not measure.
+  Less noise was worse, not gentler: it made both hybrids reach a 30 s lap more than ten times
+  later. The warmed-up critic was a small gain for GA → PPO on the validation roads (V̄ 0.679 →
+  0.739), enough for S9c's tuning rule, so it ships as `configs/ppo_evolved_tuned.yaml`, but not a
+  cure and not a clear gain on the test roads. A study whose three predictions all fail still
+  narrows the question. Two smaller lessons: a long run that shares the machine with others runs
+  slower than its twin did alone (34 against 27 min a run), so a time estimate should be scaled by
+  the load; and another session working in the same folder means the full suite should run in a
+  clean worktree of the commit, not on a tree holding someone else's half-finished code.
+- Check: the dry check (k 0 repeats S10's GA → PPO seed-20 twin for 3 updates; with k 5 update 1's
+  rollout and critic equal the twin's and the actor is unchanged for 5 updates); the noisy drives
+  repeat part 1's stored noisy card in all 10 episodes; every built-in check of part 2 passed; a
+  second analysis gave the same bytes; `nd db check` matches; 12 new unit tests; full Python suite
+  3,857 passed, 84 skipped in a clean worktree of the study-script commit, and the 115 tests in the
+  three files that need `runs/` or `data/` passed with them linked.
