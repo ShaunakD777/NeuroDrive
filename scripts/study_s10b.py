@@ -313,8 +313,18 @@ def pilot(runs_dir: Path, workers: int) -> None:
             first = RunStore.open(path).read_meta()["pretrained"]["run"]
             points = read_points(RunStore.open(path), spent_of(runs_dir / first))
             picks.append((str(path), s10().pick(points, "lap")["unit"]))
-    s11b()._run(picks, s11b()._validate_job, workers, "pilot fast picks on 8 validation roads")
+    s11b()._run(picks, _validate_one, workers, "pilot fast picks on 8 validation roads")
     print(json.dumps(pilot_result(runs_dir), indent=1))
+
+
+def _validate_one(job: tuple[str, int]) -> str:
+    """S11b's validation of one checkpoint, as a function of this script so a worker can find it."""
+    return s11b()._validate_job(job)
+
+
+def _validate_ten(job: tuple[str, int]) -> str:
+    """S13's validation (validation and training roads), as a function of this script."""
+    return s13()._validate_job(job)
 
 
 def pilot_result(runs_dir: Path) -> dict[str, Any]:
@@ -578,8 +588,8 @@ def validate(runs_dir: Path, workers: int) -> None:
                     deal = store.load_selection("training_roads", p["unit"])
                     if not (current and val.is_current(deal, mine)):
                         ten.append((str(path), p["unit"]))
-    s11b()._run(one, s11b()._validate_job, workers, "checkpoints on 8 validation roads")
-    s11b()._run(ten, s13()._validate_job, workers, "checkpoints on validation and training roads")
+    s11b()._run(one, _validate_one, workers, "checkpoints on 8 validation roads")
+    s11b()._run(ten, _validate_ten, workers, "checkpoints on validation and training roads")
 
 
 def drive_file(runs_dir: Path, kind: str, run_id: str, unit: int) -> Path:
