@@ -4754,3 +4754,24 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   second analysis gave the same bytes; `nd db check` matches; 12 new unit tests; full Python suite
   3,857 passed, 84 skipped in a clean worktree of the study-script commit, and the 115 tests in the
   three files that need `runs/` or `data/` passed with them linked.
+
+### 2026-12-28 — Limitation L11.3 — Evolve, then refine, where PPO fails alone
+- What I did: the RL reward can now pay only for finishing (`reward.finish_only`, ADR-142): a car
+  finishing at t s earns B·(1 − t/T) in that step and every other step earns 0, crashes too. Study
+  S10b part 3 trained PPO from random weights and S10's GA → PPO again under it (γ 0.999, seeds
+  20–29, 20 runs paired with S10's), the hybrid with the noise and warm-up that L11.2 measured an
+  evolved driver needs to be paid at all (σ₀ 0.1, 5 critic-only updates).
+- What I learned: a sparse reward is where a head start pays, but not by itself. All 10 hybrids
+  learned from finishes and 8 of 10 ended clearly faster than the network they were handed
+  (−3.6 s); the 2 that did not were the hand-overs that crash every practice drive even at σ 0.1,
+  so their reward never spoke, exactly as L11.2's noise drives predicted. PPO alone was weaker than
+  "fails by construction" assumed: in 1 seed of 10 a near-random network reached the line now and
+  then, and from there PPO learned a faster lap than any hybrid. In another, the network drifted,
+  unpaid, through a version that finished the exam: with every reward 0 PPO's pushes favour no
+  action, yet they still move the weights. The hybrid was not clearly faster than evolution alone
+  at the same budget (−0.7 s, interval across 0). Evolve-then-refine helps the second stage start,
+  not the final lap, and it needs the handed-over driver to survive the second stage's noise.
+- Check: 9 new unit tests (the worked example 50.9 at 60 s; only finishing steps pay in real
+  drives; the refusals; PPO from random weights earns exactly 0); the dry check (update 1 drives as
+  its twin's, every return 0); every built-in check passed; a second analysis gave the same bytes;
+  `nd db check` matches (1,792 runs); full Python suite 3,951 passed, 1 skipped.
