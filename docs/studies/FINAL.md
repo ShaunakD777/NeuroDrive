@@ -181,6 +181,16 @@ configs and seeds and gave the same numbers, bit for bit ([REPRODUCIBILITY](REPR
 >
 > What stands: for reinforcement learning the reward and the noise decide what is learned, and fixing one trap can open another.
 
+> **Follow-up (2026-12-28):** limitations phase 11 tested the hybrid findings (the S10 row above and "No hybrid generalised better than its better part" below) in [S10b](S10b.md).
+>
+> - **Forgetting has a cure: broader practice.** PPO continuing an imitation network on the ten training roads, instead of one loop, got more general as it got faster: in all ten seeds its fast pick finished every start of every test road, and it laps the loop as fast as the one-road hybrid. Keeping the expert's frames in PPO's loss did not stop the forgetting at a weight that left the lap fast.
+> - **Why PPO loses an evolved driver is still not known.** Neither its practice noise, nor a knife-edge in the evolved weights, nor an untrained critic explains it. Letting the critic learn alone for five updates first helps GA → PPO a little and is its tuned second stage.
+> - **Evolving first lets PPO refine a driver under a reward paid only for finishing sooner, but the hybrid did not beat evolution alone**, and PPO alone learned to finish in one seed of ten.
+> - **The expert is not harder to copy because of its sharp pedal or what it sees.** Most of what its clones miss could be learned from the sensors; a network teacher is easy to copy because it has the student's own shape.
+> - Compare methods now counts both stages of a hybrid, as S10 did, and a fine-tuned run keeps the network it started from.
+>
+> What stands: a second stage keeps only what its feedback asks about, and asking about more roads is enough to keep what was imitated.
+
 ## The scorecard: one set of networks, every test
 
 S11 picked one network from every run of nine methods: seeds 20–29, at most 10 M experience, chosen on

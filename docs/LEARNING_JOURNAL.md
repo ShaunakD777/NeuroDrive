@@ -4796,3 +4796,18 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   from stored networks equals the metrics; configs differ from S10's only as allowed; each seed's
   clones held back the same drives; the database lists all 40); a second analysis gave the same
   bytes; `nd db check` matches (1,832 runs); full Python suite 3,951 passed, 1 skipped.
+
+### 2026-12-28 — Limitations phase 11 complete — hybrids
+- What the phase did: six tasks, ✅ 6. A fine-tuned run keeps the network it started from
+  (L11.6, ADR-138), and Compare methods counts both stages of a hybrid (L11.5, ADR-139). Study
+  S10b, in four parts paired with S10's runs, tested two cures for forgetting (L11.1, ADR-140),
+  three suspects for why PPO loses an evolved driver and a gentler second stage (L11.2, ADR-141),
+  evolve-then-refine under a reward paid only for finishing (L11.3, ADR-142), and the two
+  suspected reasons the expert is harder to copy (L11.4).
+- What I learned: a second stage keeps what its feedback asks about. Asking about ten roads
+  instead of one was a full cure; rehearsing the teacher's frames was not, at any weight that left
+  the lap fast. Ruling suspects out is progress too: noise, a knife-edge and a fresh critic do not
+  explain why PPO loses evolved skill, and a sharp pedal and hidden information do not explain why
+  the expert is hard to copy. A sparse reward showed where a head start pays (the evolved driver
+  lets PPO hear the reward at once) and where it does not (it still did not beat evolution alone).
+  A network teacher is easy to copy because it has its student's own shape.

@@ -47,7 +47,7 @@ Three project commands carry this out (`.claude/commands/`):
 | 8 Imitation vs evolution | 3 | 1 | ✅ 3 · tag `limitations-phase-8` |
 | 9 Advanced evolution | 7 | 1 | ✅ 6 · ◑ 1 · tag `limitations-phase-9` |
 | 10 Reinforcement learning | 8 | 5 | ✅ 8 (L10.3 by S13) · tag `limitations-phase-10` |
-| 11 Hybrids | 6 | 1 | ◐ |
+| 11 Hybrids | 6 | 1 | ✅ 6 · tag `limitations-phase-11` |
 | 12 Final study | 13 | 3 | ☐ |
 | Visual redesign | 5 | 0 | ☐ |
 
