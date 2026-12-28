@@ -1,8 +1,10 @@
 import { memo, useMemo, useState, type ReactNode } from "react";
+import { useStore } from "zustand";
 
 import { Button, Segmented } from "../../components/ui/controls";
 import { Icon } from "../../components/ui/Icon";
 import { showsDiagram, useWidth } from "../../nav/narrow";
+import { drawerLive } from "../../state/calm";
 import { useLive } from "../../state/live";
 import { useMoment, usePlayback } from "../../state/playback";
 import { useSelection } from "../../state/selection";
@@ -103,7 +105,9 @@ const CarStepper = memo(function CarStepper({ index: shown, count, compact }: { 
 let lineModeChoice: LineMode = "change";
 
 function MultilayerView({ compact, headerExtra }: { compact: boolean; headerExtra?: ReactNode }) {
-  const frame = useLive((s) => s.frame);
+  // In the drawer the network follows every second frame (limitation L12.13); `compact` never
+  // changes for a mounted view, so the same store is read for its whole life.
+  const frame = useStore(compact ? drawerLive : useLive, (s) => s.frame);
   const checkpoint = useLive((s) => s.scenario?.checkpoint ?? null);
   const startShift = useLive((s) => s.scenario?.start_shift ?? null);
   // A NEAT checkpoint (task 9B.4a, api v1.30) is a network without layers: a `dag_network`

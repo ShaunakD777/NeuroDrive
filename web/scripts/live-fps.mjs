@@ -4,6 +4,7 @@
 //   node scripts/live-fps.mjs                          # the newest GA run's last generation
 //   node scripts/live-fps.mjs --run <run_id> --unit 45 --after 35 --seconds 10
 //   node scripts/live-fps.mjs --track monza_cw --after 180   # a long drive (limitation L5.6)
+//   node scripts/live-fps.mjs --cases drawer --sessions 2 --repeat 5   # limitation L12.13
 //
 // It opens Chromium (in its headless mode that paints like the normal one), races one whole GA generation (50 cars, plus the ghost) at normal
 // speed and prints, per layout:
@@ -13,12 +14,19 @@
 //             target is missed, because some frames are never shown)
 //   busy      the share of time the browser's drawing thread was working; near 100 % it stutters
 //   gap p95   95 % of the waits between two arriving frames were shorter than this
+//   late      the share of those waits longer than 45 ms (a frame missed: 1.5 frames' time)
 //
 // --after is how many seconds of driving come before the measurement: the look-back strip grows with
 // the drive (limitation L5.6), so a young race is easier. With --track, 50 cars drive that track
 // with the scripted expert instead of a race, their trail coloured by the reward (the dearest one to
 // draw), and the driving before the measurement runs at speed 4. Timings depend on the machine and
 // on what else runs.
+//
+// Since limitation L12.13: --cases drawer measures only the first case (the network in the
+// drawer), --sessions 2 opens a second browser that races the same generation in a live session
+// of its own, playing beside the measured one but not measured, and --repeat N measures N times
+// and prints each case's median, as the criterion reads it. The target then also asks for at
+// most 1 % late frames.
 import { chromium } from "@playwright/test";
 
 const args = process.argv.slice(2);
@@ -30,7 +38,11 @@ const url = option("url", "http://127.0.0.1:5173");
 const after = Number(option("after", "35"));
 const seconds = Number(option("seconds", "10"));
 const longTrack = option("track", null);
+const sessions = Number(option("sessions", "1"));
+const repeat = Number(option("repeat", "1"));
 const TARGET = 30;
+const LATE_MS = 45;
+const LATE_SHARE = 0.01;
 
 const CASES = [
   { name: "Environment, network in the drawer", layout: "Environment", tab: "drawer-tab-network" },
@@ -71,7 +83,19 @@ async function longDrive(page) {
   await page.waitForFunction(() => document.querySelector('[data-testid="select-car"]')?.querySelectorAll("option").length === 50);
 }
 
+/** A second live session (--sessions 2): its own browser, the same race, paused on the Environment page. */
+async function secondSession() {
+  const browser = await chromium.launch({ channel: "chromium" });
+  const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+  if (longTrack === null) await raceGeneration(page);
+  else await longDrive(page);
+  await page.goto(`${url}/#/environment`);
+  await page.getByTestId("speed-1").first().click();
+  return { browser, page };
+}
+
 async function measure(browser, { name, layout, tab }) {
+  const other = sessions > 1 ? await secondSession() : null;
   const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
   await page.addInitScript(() => {
     window.arrived = [];
@@ -100,6 +124,7 @@ async function measure(browser, { name, layout, tab }) {
   const fast = longTrack === null ? 1 : 4;
   await page.getByTestId(`speed-${fast}`).first().click();
   await page.getByTestId("btn-play").first().click();
+  if (other !== null) await other.page.getByTestId("btn-play").first().click(); // both play from now on
   if (longTrack !== null) await page.getByTestId("trail-colour").first().selectOption("reward");
   await page.waitForTimeout((after * 1000) / fast);
   await page.getByTestId("speed-1").first().click();
@@ -119,6 +144,7 @@ async function measure(browser, { name, layout, tab }) {
   const span = (t1 - t0) / 1000;
   const cars = await page.getByTestId("environment-canvas").first().getAttribute("data-cars");
   await page.close();
+  if (other !== null) await other.browser.close();
   const gaps = arrived.slice(1).map((t, i) => t - arrived[i]).sort((a, b) => a - b);
   return {
     name,
@@ -127,19 +153,40 @@ async function measure(browser, { name, layout, tab }) {
     updates: updates / span,
     busy: busy / span,
     gap: gaps[Math.floor(0.95 * gaps.length)] ?? NaN,
+    late: gaps.length > 0 ? gaps.filter((g) => g > LATE_MS).length / gaps.length : NaN,
   };
 }
 
+const median = (values) => {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+};
+
+const line = (r) =>
+  `${r.name.padEnd(38)} ${r.cars} cars  frames ${r.frames.toFixed(1)}/s  updates ${r.updates.toFixed(1)}/s  ` +
+  `busy ${(100 * r.busy).toFixed(0)} %  gap p95 ${r.gap.toFixed(0)} ms  late ${(100 * r.late).toFixed(1)} %`;
+
+const meets = (r) => r.updates >= TARGET && r.frames >= TARGET - 1 && r.late <= LATE_SHARE; // the server's clock rounds: 29.8 is 30
+
+const cases = option("cases", "all") === "drawer" ? CASES.slice(0, 1) : CASES;
 const browser = await chromium.launch({ channel: "chromium" });
-let met = true;
-for (const one of CASES) {
-  const r = await measure(browser, one);
-  const ok = r.updates >= TARGET && r.frames >= TARGET - 1; // the server's clock rounds: 29.8 is 30
-  met &&= ok;
-  console.log(
-    `${r.name.padEnd(38)} ${r.cars} cars  frames ${r.frames.toFixed(1)}/s  updates ${r.updates.toFixed(1)}/s  ` +
-      `busy ${(100 * r.busy).toFixed(0)} %  gap p95 ${r.gap.toFixed(0)} ms  ${ok ? "meets" : "MISSES"} ${TARGET} per second`,
-  );
+console.log(`${sessions} live session${sessions > 1 ? "s" : ""}, ${repeat} run${repeat > 1 ? "s" : ""}`);
+const results = cases.map(() => []);
+for (let k = 0; k < repeat; k++) {
+  for (const [c, one] of cases.entries()) {
+    const r = await measure(browser, one);
+    results[c].push(r);
+    console.log(`${repeat > 1 ? `run ${k + 1}  ` : ""}${line(r)}  ${meets(r) ? "meets" : "MISSES"} the target`);
+  }
 }
+let met = true;
+for (const runs of results) {
+  const keys = ["frames", "updates", "busy", "gap", "late"];
+  const r = { name: runs[0].name, cars: runs[0].cars, ...Object.fromEntries(keys.map((key) => [key, median(runs.map((x) => x[key]))])) };
+  met &&= meets(r);
+  if (repeat > 1) console.log(`median ${line(r)}  ${meets(r) ? "meets" : "MISSES"} the target`);
+}
+console.log(`target: ${TARGET} frames and screen updates per second, at most ${100 * LATE_SHARE} % of waits over ${LATE_MS} ms`);
 await browser.close();
 process.exitCode = met ? 0 : 1;

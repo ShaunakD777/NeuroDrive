@@ -12,7 +12,9 @@ of steps that are *due*. Once at least ``max(1, speed)`` steps are due it runs a
 and sends one frame, keeping the fraction. So a frame covers one step at speeds up to 1 and
 ``speed`` steps above it: frames per second = min(30, 30 * speed) on average, never more than 30,
 and the pace stays smooth even when the timer ticks unevenly (Windows timers tick every ~15 ms).
-Real time is passed in, never read, so tests can drive the clock by hand.
+Real time is passed in, never read, so tests can drive the clock by hand. ``next_frame_at`` says
+when the next frame becomes due, so the server's ticker can wake exactly then and the frames come
+evenly 1/30 s apart (limitation L12.13, ADR-145; ``server/clock.py``).
 
 Replaying a checkpoint (task 5.9, ADR-042). The ``"checkpoint"`` driver loads a saved network
 from a run folder and places one car at each of the Driving Exam's starts on the track, in the
@@ -193,6 +195,7 @@ from neurodrive.server.schemas import (
 )
 
 MAX_CATCH_UP = 0.25  # real seconds of simulation owed after a stall; the rest is dropped
+LONGEST_WAIT = 0.1  # the longest wait next_frame_at asks for, well under MAX_CATCH_UP (L12.13)
 CONSTANT_THROTTLE = 0.3  # throttle of the "constant" policy
 RANDOM_START_LATERAL = 1.0  # metres: random-start sideways range for seeded scenarios
 RANDOM_START_HEADING = 0.1  # radians: random-start heading range for seeded scenarios
@@ -557,6 +560,27 @@ class LiveSession:
         self._due -= steps
         self._advance(steps)
         return self._frame_and_end()
+
+    def next_frame_at(self) -> float | None:
+        """When ``tick`` will next send a frame, in the clock of its ``now`` (limitation L12.13).
+
+        None when nothing is coming (paused, ended, nothing loaded); minus infinity ("now") when
+        the clock has not started, since the first tick only starts it. Otherwise the steps still
+        missing before a frame, ``max(1, speed) - due``, take ``(max(1, speed) - due) / (30 speed)``
+        real seconds after the last tick. Example at speed 1: last tick at 10.000 s with 0.03
+        steps kept, the frame is due at 10.000 + 0.97 / 30 = 10.0323 s. A ticker that wakes at
+        these times (a little after them) gives frames evenly 1/30 s apart, whatever its clock's
+        step, because the deadline is computed from what each frame kept (ADR-145). The wait is
+        never longer than ``LONGEST_WAIT``: a tick counts at most ``MAX_CATCH_UP`` of real time,
+        and at speed 0.1 one frame is 1/3 s away; a tick in between only adds to the tally.
+        """
+        if not self.playing or self._world is None:
+            return None
+        if self._last_tick is None:
+            return float("-inf")
+        missing = max(1.0, self.speed) - self._due
+        wait = max(missing, 0.0) * self._world.dt / self.speed
+        return self._last_tick + min(wait, LONGEST_WAIT)
 
     # ── internals ───────────────────────────────────────────────────────────────────────────
 

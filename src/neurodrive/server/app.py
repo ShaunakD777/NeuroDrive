@@ -17,6 +17,7 @@ from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnec
 from neurodrive import __version__
 from neurodrive.core.activations import ACTIVATIONS
 from neurodrive.learn.supervised.demos import DEFAULT_DATASETS_DIR
+from neurodrive.server.clock import DeadlineTicker
 from neurodrive.server.datasets import DatasetLibrary
 from neurodrive.server.live import LiveSession, TrackLibrary
 from neurodrive.server.runs import RunLibrary
@@ -57,12 +58,11 @@ DEFAULT_RUNS_DIR = Path(__file__).resolve().parents[3] / "runs"  # <repository>/
 DEFAULT_CONFIGS_DIR = Path(__file__).resolve().parents[3] / "configs"  # what the app may launch
 MAX_COMPARE_RUNS = 64  # runs per comparison request (8 groups of 8 seeds)
 MAX_METHOD_COMPARE_RUNS = 100  # runs per POST /api/compare (Study S7: 4 methods x 10 seeds + 12)
-# Timer period of every live session's ticker. It must not be shorter than the event loop's clock
-# step (15.6 ms on Windows): with 1/120 s, two sessions open at once (two tabs, or a tab and a
-# test) could make their timers wake each other ~90,000 times a second, a whole core busy and every
-# REST answer 7-15 s late. 20 ms is still under the 33 ms between frames at 30 per second, and the
-# simulation advances by the real time that passed (LiveSession.tick), not by the number of ticks.
-TICK_SECONDS = 0.02
+# The clock of the live sessions' ticks and of their ticker threads (limitation L12.13): one clock
+# for both, since the thread sleeps until a time the session computed; perf_counter, because
+# monotonic moves in 15.6 ms steps on Windows, which alone made 12 % of the waits between frames
+# 47 ms or more.
+LIVE_CLOCK = time.perf_counter
 
 
 def create_app(
@@ -361,9 +361,27 @@ def create_app(
     async def live(websocket: WebSocket) -> None:
         # One independent session per connection. Two things happen at once: commands arrive from
         # the browser, and a timer ticks the simulation. Both only call the (synchronous) session,
-        # so they never interleave in the middle of a step.
+        # on this event loop, so they never interleave in the middle of a step.
+        #
+        # The timer (limitation L12.13, ADR-145): asyncio's sleeps end only on Windows' 15.6 ms
+        # clock steps, which made one wait in 16 between frames 62 ms instead of 33. So a thread
+        # with a 1 ms timer (``DeadlineTicker``) sleeps until the session's next frame is due and
+        # wakes this loop once; the session is ticked with ``LIVE_CLOCK``, ``perf_counter``
+        # (0.1 us) instead of ``monotonic`` (15.6 ms on Windows). It wakes once per frame and not
+        # at all while paused, so two open sessions cannot keep each other busy as a 1/120 s
+        # asyncio tick once did.
         await websocket.accept()
         send_lock = asyncio.Lock()
+        loop = asyncio.get_running_loop()
+        due = asyncio.Event()
+
+        def wake() -> None:  # called from the ticker's thread
+            try:
+                loop.call_soon_threadsafe(due.set)
+            except RuntimeError:  # the event loop has closed: nothing is waiting any more
+                pass
+
+        clock = DeadlineTicker(wake, clock=LIVE_CLOCK)
 
         async def send(message: WireModel) -> None:
             async with send_lock:
@@ -371,9 +389,11 @@ def create_app(
 
         async def ticker() -> None:
             while True:
-                await asyncio.sleep(TICK_SECONDS)
-                for message in session.tick(time.monotonic()):
+                await due.wait()
+                due.clear()
+                for message in session.tick(LIVE_CLOCK()):
                     await send(message)
+                clock.set(session.next_frame_at())
 
         session = LiveSession(tracks, runs, datasets.datasets_dir)
         await send(HelloMessage(version=__version__))
@@ -382,10 +402,12 @@ def create_app(
             while True:
                 for message in session.handle_text(await websocket.receive_text()):
                     await send(message)
+                clock.set(session.next_frame_at())  # a play, pause or new speed moves it
         except WebSocketDisconnect:
             pass
         finally:
             timer.cancel()
+            clock.close()
 
     return app
 

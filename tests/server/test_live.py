@@ -14,10 +14,12 @@ from fastapi.testclient import TestClient
 from neurodrive.env.experts import EXPERTS, make_expert
 from neurodrive.env.track import Track
 from neurodrive.env.world import Status, World, WorldConfig
-from neurodrive.server import live
-from neurodrive.server.app import TICK_SECONDS, create_app
+from neurodrive.server import app, live
+from neurodrive.server.app import create_app
+from neurodrive.server.clock import MARGIN_S
 from neurodrive.server.live import (
     DRIVE_MEMORY_BYTES,
+    LONGEST_WAIT,
     MAX_POPULATION,
     DriveMemory,
     LiveSession,
@@ -418,10 +420,86 @@ def test_each_connection_has_its_own_session():
         assert frame_a["step"] == 3 and frame_b["step"] == 1
 
 
-def test_tick_is_not_shorter_than_the_clock_step_and_faster_than_frames():
-    # Shorter than the monotonic clock's step (15.6 ms on Windows, 1 ns on Linux), two tickers
-    # could keep each other due; longer than 1/30 s, the live view could not reach 30 frames/s.
-    assert time.get_clock_info("monotonic").resolution <= TICK_SECONDS < 1.0 / 30.0
+def test_the_session_is_ticked_with_a_fine_clock():
+    # The live route ticks with LIVE_CLOCK: monotonic moves in 15.6 ms steps on Windows, which
+    # alone made 12 % of the waits between frames 47 ms or more (limitation L12.13). Measured, not
+    # looked up: the smallest step the clock takes in 20 ms of reading it.
+    smallest, began = math.inf, app.LIVE_CLOCK()
+    last = began
+    while last - began < 0.02:
+        now = app.LIVE_CLOCK()
+        if now > last:
+            smallest = min(smallest, now - last)
+        last = now
+    assert smallest < 0.001
+
+
+# ── the next frame's deadline (limitation L12.13, ADR-145) ──────────────────────────────────
+
+
+def test_next_frame_at_is_none_unless_playing_and_now_before_the_clock_starts():
+    session = loaded("constant")
+    assert session.next_frame_at() is None  # paused
+    send(session, type="play")
+    assert session.next_frame_at() == float("-inf")  # the first tick only starts the clock
+    session.tick(10.0)
+    assert session.next_frame_at() == pytest.approx(10.0 + 1 / 30)
+    send(session, type="pause")
+    assert session.next_frame_at() is None
+
+
+def test_next_frame_at_counts_what_the_last_frame_kept():
+    # The Brief's example: last tick at 10.000 s with 0.03 steps kept; the frame is due 0.97 steps,
+    # 0.97 / 30 s, later: at 10.0323 s.
+    session = loaded("constant")
+    send(session, type="play")
+    session.tick(10.0 - 1.03 / 30)
+    (frame,) = session.tick(10.0)
+    assert frame.step == 1
+    assert session.next_frame_at() == pytest.approx(10.0 + 0.97 / 30, abs=1e-12)
+
+
+@pytest.mark.parametrize("speed", [0.1, 0.5, 1.0, 2.0, 8.0])
+def test_ticking_at_each_deadline_gives_a_frame_every_time_evenly_spaced(speed):
+    # A ticker that wakes at next_frame_at plus the margin, late by up to 1 ms more: every wake
+    # that the deadline was a frame's sends one, the waits are even (33.3 ms from speed 1 up,
+    # 1 / (30 speed) below), and the world keeps real time.
+    session = loaded("constant")
+    send(session, type="set_speed", speed=speed)
+    send(session, type="play")
+    rng = np.random.default_rng(5)
+    now, frames, empty = 100.0, [], 0
+    session.tick(now)
+    seconds = 1.0 if speed <= 2.0 else 0.4  # keep the constant-throttle car on the road
+    while now < 100.0 + seconds:
+        deadline = session.next_frame_at()
+        assert deadline is not None and deadline - now <= LONGEST_WAIT + 1e-12
+        now = deadline + MARGIN_S + rng.uniform(0.0, 0.001)
+        messages = [m for m in session.tick(now) if isinstance(m, FrameMessage)]
+        frames += [(now, m) for m in messages]
+        empty += not messages
+    gaps = np.diff([t for t, _ in frames])
+    expected = max(1 / 30, 1 / (30 * speed))
+    assert gaps.min() > expected - 0.0016 and gaps.max() < expected + 0.0016
+    # Only speed 0.1 waits in pieces (LONGEST_WAIT, 0.1 s): 0.1, 0.1, 0.1 s, then the frame.
+    assert empty == (0 if speed > 0.2 else 3 * len(frames))
+    steps = frames[-1][1].step
+    assert steps == pytest.approx(30 * speed * (now - 100.0), abs=1.5)
+
+
+def test_twenty_ms_ticks_on_a_coarse_clock_leave_a_62_ms_wait_twice_a_second():
+    # The limitation itself, as the old ticker made it: asyncio's 20 ms sleep ends every
+    # 31.25 ms on Windows' clock, and every 16th tick finds no frame due.
+    session = loaded("constant")
+    send(session, type="play")
+    session.tick(0.0)
+    times = []
+    for k in range(1, 65):  # 2 seconds
+        if any(isinstance(m, FrameMessage) for m in session.tick(k * 0.03125)):
+            times.append(k * 0.03125)
+    gaps = np.diff(times)
+    assert sorted(set(np.round(gaps * 1000, 2))) == [31.25, 62.5]
+    assert int((gaps > 0.045).sum()) == 3  # one tick in 16 is empty: 3 long waits in these 2 s
 
 
 @pytest.mark.slow
@@ -429,9 +507,10 @@ def test_several_live_sessions_do_not_spin_the_event_loop(monkeypatch):
     # With a 1/120 s tick on Windows, two sessions on one server made its event loop run
     # 180,000-250,000 cycles a second instead of ~100, one core busy and every REST answer late
     # (found at the Experiment gate, 2026-11-30). Plain asyncio sleepers did it only for some
-    # start offsets, so the second connection (a ticker starts when its connection opens) opens
-    # 0 to 14 ms after the first. Each ticker wakes once per tick: about 2 / TICK_SECONDS
-    # cycles a second, plus a few for the connections; 2,000 leaves a wide margin either way.
+    # start offsets, so the second connection opens 0 to 14 ms after the first. Since limitation
+    # L12.13 a thread wakes each session's loop once per frame and never while paused: both
+    # sessions here play, 2 x 30 frames a second, each a few cycles (the wake, the tick, the
+    # send); 2,000 leaves a wide margin either way.
     cycles = [0]
     run_once = asyncio.base_events.BaseEventLoop._run_once
 
@@ -449,10 +528,37 @@ def test_several_live_sessions_do_not_spin_the_event_loop(monkeypatch):
                 time.sleep(offset_ms / 1000)
                 with client.websocket_connect("/ws/live") as b:
                     a.receive_text(), b.receive_text()
+                    for ws in (a, b):
+                        load = {"type": "load_scenario", "track": TRACK, "policy": "constant"}
+                        ws.send_text(json.dumps(load))
+                        ws.receive_text(), ws.receive_text()
+                        ws.send_text(json.dumps({"type": "play"}))
+                        ws.receive_text()
                     start, began = cycles[0], time.perf_counter()
                     time.sleep(0.25)
                     rates[offset_ms] = (cycles[0] - start) / (time.perf_counter() - began)
     assert max(rates.values()) < 2000, f"event-loop cycles a second by offset (ms): {rates}"
+
+
+@pytest.mark.slow
+def test_a_real_socket_streams_thirty_evenly_spaced_frames_a_second():
+    # Limitation L12.13: over the real route (deadline thread, perf_counter) the waits between
+    # frames are 1/30 s; with the old 20 ms asyncio tick on Windows they were 31 or 62 ms. The
+    # bounds leave room for a loaded test machine; on an idle one the median is 33.3 ms.
+    with TestClient(create_app()) as client, client.websocket_connect("/ws/live") as ws:
+        ws.receive_text()
+        ws.send_text(json.dumps({"type": "load_scenario", "track": TRACK, "policy": "expert"}))
+        ws.receive_text(), ws.receive_text()
+        ws.send_text(json.dumps({"type": "play"}))
+        ws.receive_text()
+        times, began = [], time.perf_counter()
+        while time.perf_counter() - began < 1.5:
+            if ws.receive_text().startswith('{"type":"frame"'):
+                times.append(time.perf_counter())
+    gaps = np.diff(times)
+    assert 27 <= len(times) / 1.5 <= 31
+    assert 0.030 < float(np.median(gaps)) < 0.037
+    assert float((gaps > 0.045).mean()) < 0.05  # 0 here; 0.12 ticked with Windows' monotonic
 
 
 # ── the neuron driver: readout, set_param, activation curves (api v1.3) ─────────────────────

@@ -1687,6 +1687,21 @@ late one-road generation of S8a's GA 9.15 → **6.69 s**. Every result is bit-id
 seed 20 trained again matched its stored run in every number. `scripts/time_road_generation.py`
 repeats the measurement on any GA run with saved generations.
 
+*As built (limitation L12.13, ADR-145, 2026-12-28):* the live frames are now evenly spaced and the
+network drawer costs no more than the standings. The server's ticker slept 20 ms in asyncio, whose
+sleeps end only on Windows' 15.6 ms clock steps, and read `time.monotonic()`, which moves in the
+same steps; now a thread per live session (`server/clock.py`) sleeps on a 1 ms timer until the
+session's next frame is due (`LiveSession.next_frame_at`) and wakes the event loop once, and the
+session is ticked with `perf_counter`. In the drawer, the network follows every second frame
+(`drawerLive`, `state/calm.ts`) and its bars no longer glide: a 90 ms transition that never ended
+had the browser recompute layout and paint at every screen update. Measured with
+`web/scripts/live-fps.mjs --cases drawer` on S8a's GA seed 20 (51 cars), medians of 5, old → new:
+one session 39 → **27 %** busy, waits over 45 ms 6.7 → **0.0 %**, gap p95 63 → 34 ms, 29.9 → 30.0
+frames a second; two sessions 42 → **29 %**, 9.2 → **0.0 %**, 60 → 34 ms, 29.6 → 30.0. In a slower
+state of the laptop, where the old code repeats task 12.3's 57 %, the new code was at 48 % with no
+late frame. The All layout stays about 72 % busy, and there the browser itself delays some frames
+(7.8 % of the waits over 45 ms, 12.4 % before).
+
 ## 10. Testing layers
 See `EXPERIMENT_PROTOCOL.md` §1 for the component verification table.
 - Unit tests for every maths function, against hand-computed values.

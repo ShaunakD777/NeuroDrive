@@ -4891,3 +4891,23 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   10 cars as stored, bit for bit; the live drive equals `run_episode` for six conditions; 23 new
   Python tests, 6 web unit tests, 2 browser tests; web 431 unit and 131 browser tests passed;
   full Python suite 4,000 passed, 1 skipped.
+
+### 2026-12-28 — Limitation L12.13 — Live view: the network drawer under half busy, and evenly spaced frames
+- What I did: the server's live ticker is now a small thread per session that sleeps on a 1 ms
+  timer until the session's next frame is due, wakes the event loop once, and lets it tick the
+  session with `perf_counter` (ADR-145). The drawer's network follows every second frame, and its
+  value bars no longer glide. `live-fps.mjs` can measure only the drawer, with a second live
+  session beside it, and reports the share of late frames.
+- What I learned: two clocks hid behind one symptom. asyncio's 20 ms sleep ended every 31.25 ms
+  on Windows' 15.6 ms clock, and `time.monotonic()` measured in the same steps, so one tick in 16
+  found no frame due and that wait was 62.5 ms. A timer that wakes at a deadline computed from
+  what the last frame left over cannot drift, whatever its own step. The drawer taught the other
+  lesson: halving how often React rebuilt it changed almost nothing (48 → 47 % busy), and a trace
+  of the drawing thread showed why: the cost was nine bars each in a 90 ms CSS glide that never
+  ended at 15 to 30 changes a second, so the browser recomputed layout and paint at every screen
+  update. Measure before choosing the fix, and measure what the browser does, not only the script.
+- Check: medians of 5 runs, old → new: one session 39 → 27 % busy, late frames 6.7 → 0.0 %; two
+  sessions 42 → 29 %, 9.2 → 0.0 %; 30 frames a second. Planted bugs caught (the coarse clock, a
+  thread that keeps its deadline, the drawer on the live store, the glide). 17 new Python tests,
+  1 web unit test, 1 browser test; full Python suite 4,016 passed, 1 skipped; web 432 unit and
+  132 browser tests passed.
