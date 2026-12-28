@@ -300,6 +300,12 @@ def find_runs(runs_dir: Path) -> dict[str, dict[int, Path]]:
 # ── validation ──────────────────────────────────────────────────────────────────────────────
 
 
+def _validate_job(job: tuple[str, int]) -> str:
+    """S13's validation job, called from this module so the worker pool can pickle it."""
+    result: str = s13()._validate_job(job)
+    return result
+
+
 def validate(runs_dir: Path, workers: int) -> None:
     """Every checkpoint within 10 M of every run on the 8 validation roads and its training deal
     (S13's ``_validate_job``), skipping what is done."""
@@ -317,7 +323,7 @@ def validate(runs_dir: Path, workers: int) -> None:
                 done = done and val.is_current(store.load_selection("training_roads", c.unit), mine)
                 if not done:
                     jobs.append((str(path), c.unit))
-    s13().s11b()._run(jobs, s13()._validate_job, workers, "checkpoints on validation roads")
+    s13().s11b()._run(jobs, _validate_job, workers, "checkpoints on validation roads")
 
 
 @cache
@@ -562,8 +568,11 @@ def judge(rows: dict[str, dict[str, dict[int, dict[str, Any]]]]) -> dict[str, An
             "pairs": len(known),
             "median_s": median,
             "judged": judged,
-            "holds": bool(judged and median is not None and median <= U4_MAX_S),
+            # fewer than U4_MIN_PAIRS pairs: that method's U4 is not judgeable (None)
+            "holds": bool(median is not None and median <= U4_MAX_S) if judged else None,
         }
+    u4_failed = any(v["holds"] is False for v in u4.values())
+    u4_open = any(v["holds"] is None for v in u4.values())
     clearly_up = {
         name: {a: v[a]["sign"] == 1 for a in ARMS}
         for name, v in (("U1", u1), ("U2", u2), ("U3", u3))
@@ -580,7 +589,8 @@ def judge(rows: dict[str, dict[str, dict[int, dict[str, Any]]]]) -> dict[str, An
         "U4": {
             "by_method": u4,
             "judged": all(v["judged"] for v in u4.values()),
-            "holds": all(v["holds"] for v in u4.values()),
+            # fails if a judged method fails; else not judgeable (None) if a method is not
+            "holds": False if u4_failed else (None if u4_open else True),
         },
     }
 
@@ -881,9 +891,14 @@ def print_results(made: dict[str, Any]) -> None:
             parts.append(f"{a} {d['estimate']:+.3f} [{d['ci'][0]:+.3f}, {d['ci'][1]:+.3f}]")
         print(f"{name} {'holds' if p[name]['holds'] else 'fails'}: " + "; ".join(parts))
     u4 = p["U4"]["by_method"]
+    word = {True: "holds", False: "fails", None: "not judgeable"}
     print(
-        f"U4 {'holds' if p['U4']['holds'] else 'fails'} (judged {p['U4']['judged']}): "
-        + "; ".join(f"{a} {u4[a]['median_s']} s over {u4[a]['pairs']} pairs" for a in ARMS)
+        f"U4 {word[p['U4']['holds']]}: "
+        + "; ".join(
+            f"{a} {word[u4[a]['holds']]}, median {u4[a]['median_s']:+.2f} s over "
+            f"{u4[a]['pairs']} pairs"
+            for a in ARMS
+        )
     )
     f = made["failure"]
     print(

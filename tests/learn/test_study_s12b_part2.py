@@ -91,7 +91,20 @@ def test_the_predictions_are_judged_as_the_brief_says(study):
     assert up["U4"]["judged"] and up["U4"]["holds"]
     same = study.judge(_rows(0.1, 0.8, 0.4, 1.5))
     assert not same["U1"]["holds"] and not same["U3"]["holds"]
-    assert same["U4"]["judged"] and not same["U4"]["holds"]  # 1.5 s slower is too much
+    assert same["U4"]["judged"] and same["U4"]["holds"] is False  # 1.5 s slower is too much
+
+
+def test_u4_with_too_few_pairs_is_not_judgeable(study):
+    rows = _rows(0.3, 0.9, 0.6, 0.5)
+    for s in SEEDS[:6]:  # ES keeps 4 pairs where both finish
+        rows["new"]["es"][s]["laps"] = {"other#9": 40.0}
+    u4 = study.judge(rows)["U4"]
+    assert u4["by_method"]["es"]["pairs"] == 4 and u4["by_method"]["es"]["holds"] is None
+    assert u4["by_method"]["ga"]["holds"] is True
+    assert not u4["judged"] and u4["holds"] is None
+    for s in SEEDS[:6]:  # one judged method failing makes U4 fail even so
+        rows["new"]["ga"][s]["laps"] = {"road#0": 45.0}
+    assert study.judge(rows)["U4"]["holds"] is False
 
 
 def test_the_failure_is_the_largest_fall_in_r3(study):

@@ -4955,3 +4955,30 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   byte-identical results, `db check`, `final_report.py --check`; 12 new tests; full Python suite
   4,041 passed, 1 skipped (the 12th test, added after it, passed on its own). C1 holds; C2 (noise
   order) and C3 (PPO) fail.
+
+### 2026-12-28 — Limitation L12.2 — Study S12b part 2: practising under change
+- What I did: built practice under change (ADR-147). A `disturb` section in a GA, ES or RL config
+  makes every practice drive draw its own sensor noise σ and its own car (grip, drag and brakes as
+  per-car factors, `CarFactors` in `env/car.py`). Evolution shares one condition per start among
+  all its networks, so they are ranked on the same luck; PPO gives each car its own. Switched off,
+  everything stays bit for bit: S13's seed-20 GA, ES and PPO retrained for 2 units equal the stored
+  runs file for file. Then I wrote Study S12b part 2's predictions before any run. I trained the
+  GA, ES and PPO on the ten training roads, seeds 20–29, each S13's config with only the practice
+  added, and judged each against its S13 twin (30 runs, 3 h 33 min).
+- What I learned: asking for robustness is not the same as getting it.
+  - Practice did not clearly teach any of the three to watch its speed. Easing off B moved by
+    −0.003 (GA, clearly lower), +0.004 (ES) and +0.022 (PPO). So what ten roads taught PPO in
+    part 1 came from the roads or the longer training, not from changed cars.
+  - Only ES became clearly sturdier (R₃ +0.064), mostly because it drove its unchanged loop better
+    too. It was no better on the circuits or the fresh roads. Sturdiness made on purpose did not
+    carry to new roads, so H5 stays a link, not a cause.
+  - PPO had little to gain: half of its pairs already finished every changed drive. It learned to
+    steer more calmly instead (shake −0.026, clearly).
+  - The GA got a little worse, most likely because practice made its whole-drive scores noisier.
+  - The price was at most half a second a lap where it could be judged. ES finished a training
+    start with its twin on only 3 seeds, too few to judge it.
+- Check: dry check before training; guards (every pick's unchanged drives equal its exam card, the
+  seed-20 twins driven again equal the stored drives, part 1's 30 scores recomputed); the analysis
+  twice with byte-identical results; `db check`; `final_report.py --check`; 37 new tests. A
+  planted swap of grip and brakes in `step_cars` failed 3 of them. Full Python suite: 4,079 passed,
+  1 skipped. U1–U3 fail, U4 not judgeable (ES), so ◑.

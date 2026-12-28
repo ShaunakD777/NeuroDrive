@@ -202,6 +202,12 @@ configs and seeds and gave the same numbers, bit for bit ([REPRODUCIBILITY](REPR
 > - **Two changes at once are never kinder than the worse one alone**, and less grip with less drag is the pair that crashes the drivers that ignore their speed. Imitation and DAgger stay unbothered by it.
 > - **S12's verdicts do not depend on its sizes**; only its order of the methods with noisy sensors does, which the largest errors had set.
 > - **Ten training roads taught most methods to watch their speed**, PPO most of all, but not the GA or ES. Whether the roads or the longer training did it is the next study's question.
+>
+> **Follow-up (2026-12-28):** the same study then trained the GA, ES and PPO with practice under change, a slightly different car and noisy sensors in every practice drive ([S12b](S12b.md), part 2).
+>
+> - **Practice did not teach any of them to watch its speed**, so what the ten roads taught PPO came from the roads or the longer training, not from changed cars.
+> - **Only ES became clearly sturdier, and it was no better on new roads or circuits.** Sturdiness made on purpose did not carry to new roads here, so H5 stays a link, not a cause.
+> - **The price in lap time stayed small** for the GA and PPO; for ES too few drives finished to judge it.
 
 ## The scorecard: one set of networks, every test
 
