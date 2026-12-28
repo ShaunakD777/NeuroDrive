@@ -5011,3 +5011,16 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   unchanged drives equal their exam cards); the analysis twice with byte-identical results;
   `db check`; `final_report.py --check`; 13 new tests. Full Python suite: 4,092 passed, 1 skipped.
   E1–E3 hold, E4 fails; all four judged, so ✅.
+
+### 2026-12-29 — Limitation L12.5 — Why some drivers do better on right-hand roads
+- What I did: wrote Study S11f's predictions, then drove 40 of S11's stored networks again on its 40
+  roads with the steering lean, the throttle lean, or both taken out. Nothing was trained.
+- What I learned: practice on a left-turning loop makes a network fast in left-hand bends, not safe.
+  - Networks that give more throttle on left-hand views do worse on left-turning roads (ρ −0.40).
+    Imitation → GA crashes in 87 % of its drives there and in 38 % on the mirror images.
+  - My bet that the throttle carries the gap held for imitation → GA (0.73) and failed for the
+    fastest clones, where the steering carries it (0.71). L1 holds, L2 and L3 fail.
+  - A gap of 0 can hide two opposite faults: the normal clones crash more on the originals and
+    stall more on the mirror images.
+- Check: the 40 networks as trained drove exactly as in S11; with both leans out the gap is 0 up to
+  rounding; 10 new tests. The cause is found and measured, so ✅.
