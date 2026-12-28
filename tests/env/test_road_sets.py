@@ -100,36 +100,43 @@ def test_a_count_per_band_gives_that_many_roads_with_split_version_and_prefix():
 
 def test_the_committed_files_are_what_the_script_writes(script):
     files = script.build()
-    assert len(files) == 10 + 8 + 40
+    assert len(files) == 10 + 8 + 40 + 60
     on_disk = {
         path.relative_to(TRACKS).as_posix(): path.read_text(encoding="utf-8")
-        for folder in ("training", "validation", "test")
+        for folder in ("training", "validation", "test", "final")
         for path in sorted((TRACKS / folder).glob("*.json"))
     }
     assert on_disk == files
 
 
 @pytest.mark.parametrize(
-    ("folder", "split", "gentle", "tight"),
-    [("training", "train", 3, 2), ("validation", "validation", 2, 2), ("test", "heldout", 10, 10)],
+    ("folder", "split", "gentle", "tight", "hairpin"),
+    [
+        ("training", "train", 3, 2, 0),
+        ("validation", "validation", 2, 2, 0),
+        ("test", "heldout", 10, 10, 0),
+        ("final", "heldout", 10, 10, 10),  # limitation L12.1, ADR-146
+    ],
 )
-def test_each_set_has_its_split_counts_bands_and_mirrors(folder, split, gentle, tight):
+def test_each_set_has_its_split_counts_bands_and_mirrors(folder, split, gentle, tight, hairpin):
     roads = [Track.from_json(p) for p in sorted((TRACKS / folder).glob("*.json"))]
     assert {(r.split, r.version) for r in roads} == {(split, 2)}
     names = [r.name for r in roads]
     assert sum("_gentle_" in n for n in names) == 2 * gentle
     assert sum("_tight_" in n for n in names) == 2 * tight
-    assert sum(n.endswith("_mirror") for n in names) == gentle + tight
+    assert sum("_hairpin_" in n for n in names) == 2 * hairpin
+    assert sum(n.endswith("_mirror") for n in names) == gentle + tight + hairpin
+    band = {"_gentle_": (22.5, 35.0), "_tight_": (11.0, 18.0), "_hairpin_": (8.0, 11.0)}
     for road in roads:
-        radius = tightest_radius(road)
-        assert (22.5 <= radius < 35.0) if "_gentle_" in road.name else (11.0 <= radius < 18.0)
+        low, high = next(b for key, b in band.items() if key in road.name)
+        assert low <= tightest_radius(road) < high
         assert 600.0 <= road.length <= 1200.0
 
 
 def test_no_road_name_is_in_two_sets_and_the_sets_share_no_shape():
     by_set = {
         folder: [Track.from_json(p) for p in sorted((TRACKS / folder).glob("*.json"))]
-        for folder in ("training", "validation", "test", "generated")
+        for folder in ("training", "validation", "test", "final", "generated")
     }
     names = [r.name for roads in by_set.values() for r in roads]
     assert len(names) == len(set(names))
@@ -139,4 +146,4 @@ def test_no_road_name_is_in_two_sets_and_the_sets_share_no_shape():
 
 def test_the_exam_and_the_app_do_not_see_the_road_sets():
     top = {p.stem for p in TRACKS.glob("*.json")}
-    assert not any(n.startswith(("train_gentle", "val_", "test_")) for n in top)
+    assert not any(n.startswith(("train_gentle", "val_", "test_", "final_")) for n in top)

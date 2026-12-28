@@ -4911,3 +4911,24 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   thread that keeps its deadline, the drawer on the live store, the glide). 17 new Python tests,
   1 web unit test, 1 browser test; full Python suite 4,016 passed, 1 skipped; web 432 unit and
   132 browser tests passed.
+
+### 2026-12-28 — Limitation L12.1 — Study S11c: the best setups on freshly drawn roads
+- What I did: added a hairpin band (sharpest bend 8–11 m) to the road generator as an option that
+  leaves every old set byte for byte, and wrote S11c's predictions and script before drawing
+  `tracks/final/` (seed 161: 40 roads of `tracks/test/`'s recipe and 20 hairpin roads; ADR-146).
+  The expert finished all 600 drives, then 15 stored best setups (seeds 20–29, one pick rule for
+  all, the validation rule within 10 M) and the baselines drove every road and `tracks/test/`.
+- What I learned: the worn test set had not misled us. On roads nobody had seen the order of the
+  best setups held almost exactly (Spearman's ρ 0.976), and no arm's score moved clearly; the small
+  rise of every arm came from the draw (gentler sharpest bends on the fresh tight roads, 14.3 m
+  against 13.1 m), which the intervals over roads are there to absorb. Q7.1 got its first answer:
+  the tuned GA is among the leaders on unseen roads (0.997, +0.199 over the default GA). The
+  harder band taught the second lesson: it removed the ceiling (every arm fell, the best to about
+  0.69) but did not rank the best setups, because on hairpins each network finishes some roads and
+  crashes on others, and ten seeds cannot see through that spread. A harder exam needs more
+  sittings, not only harder questions. And a two-neuron driver wired to brake for bends still
+  finishes every hairpin that no learned network of 150 but one does.
+- Check: guards first (130 picks equal their studies' own, S13's 9 test drives repeated exactly,
+  S6e's and S8f's results unchanged after the new validation records), the analysis twice with
+  byte-identical results, `db check`, `final_report.py --check`; 13 new tests; full Python suite
+  4,030 passed, 1 skipped. O1–O3 hold, O4 (REINFORCE) and O5 fail.

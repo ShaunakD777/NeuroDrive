@@ -191,6 +191,12 @@ configs and seeds and gave the same numbers, bit for bit ([REPRODUCIBILITY](REPR
 >
 > What stands: a second stage keeps only what its feedback asks about, and asking about more roads is enough to keep what was imitated.
 
+> **Follow-up (2026-12-28):** limitations phase 12 drew a fresh set of test roads, because about twenty studies had read `tracks/test/` ([S11c](S11c.md)).
+>
+> - **The order of the methods held on roads nobody had seen.** The best-known setup of each method, driven on fresh roads of the same recipe, kept almost exactly its order on `tracks/test/`, and no setup's score moved clearly. Reading the old test roads had not worn them into a different ranking.
+> - **The tuned GA belongs among the leaders** on unseen roads, within the same experience budget: level with DAgger and the best imitation lesson, and clearly ahead of the default GA (the open question whether the GA's verdicts hold with its tuned setting, for this comparison).
+> - **No learned setup has learned hairpins.** On a fresh band of bends sharper than any training road, every setup fell, the best to about two thirds of the two laps, while the experts and the braking neuron wired by hand finished every road. The hairpins removed the ceiling but, with ten seeds, separated none of the best setups clearly.
+
 ## The scorecard: one set of networks, every test
 
 S11 picked one network from every run of nine methods: seeds 20–29, at most 10 M experience, chosen on

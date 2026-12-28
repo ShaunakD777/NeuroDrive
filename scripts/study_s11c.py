@@ -257,6 +257,18 @@ def read_pick(path: Path) -> dict[str, Any]:
     }
 
 
+def _validate_job(job: tuple[str, int]) -> str:
+    """One checkpoint on the 8 validation roads, saved into its run folder (S11b's job; defined
+    here so that worker processes can find it by this script's name)."""
+    folder, unit = job
+    store = RunStore.open(folder)
+    roads = val.validation_roads()
+    if not val.is_current(store.load_selection("validation", unit), roads):
+        record = val.drive_validation(val.policy_of(store, unit), roads, unit)
+        store.save_selection("validation", unit, record)
+    return f"{store.path.name} u{unit}"
+
+
 def validate(runs_dir: Path, workers: int) -> None:
     """Every checkpoint within 10 M without a current validation record gets one (S11b's job)."""
     roads = val.validation_roads()
@@ -267,7 +279,7 @@ def validate(runs_dir: Path, workers: int) -> None:
             for c in checkpoints_within(store).checkpoints:
                 if not val.is_current(store.load_selection("validation", c.unit), roads):
                     jobs.append((str(path), c.unit))
-    s11b()._run(jobs, s11b()._validate_job, workers, "checkpoints on the validation roads")
+    s11b()._run(jobs, _validate_job, workers, "checkpoints on the validation roads")
     print(f"{len(jobs)} checkpoints validated", flush=True)
 
 
@@ -343,7 +355,8 @@ def _drive_job(job: tuple[str, str, str, int]) -> str:
 
 
 def expert_run(runs_dir: Path) -> Path:
-    return find_baselines(runs_dir)["scripted_expert"][None]
+    """S11's scripted expert baseline: the expert check needs nothing else."""
+    return s11().find_baselines(runs_dir)["scripted_expert"][None]
 
 
 def expert_unfinished(drives: dict[str, Any]) -> list[str]:

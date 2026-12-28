@@ -10,6 +10,9 @@ chosen before any network drove a road of them. Every road also comes as its mir
 * ``tracks/validation/``: 2 gentle and 2 tight (8 files), split ``validation``: never learned on,
   used to choose a checkpoint (limitation L5.2).
 * ``tracks/test/``: 10 gentle and 10 tight (40 files), split ``heldout``: driven once, to report.
+* ``tracks/final/`` (limitation L12.1, ADR-146): 10 gentle, 10 tight and 10 hairpin roads (sharpest
+  bend 8 to 11 m; 60 files), seed 161, split ``heldout``: drawn after Study S11c's predictions were
+  committed, when ``tracks/test/`` had been read by about twenty studies. Only to report.
 
 The sets are never redrawn. The exam and the app read only ``tracks/`` itself;
 ``nd serve --tracks-dir tracks/test`` shows a set instead. A config names a road with its folder:
@@ -21,7 +24,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from neurodrive.core.rng import make_rng
-from neurodrive.env.generate import GeneratedRoad, generate_roads
+from neurodrive.env.generate import BANDS, HAIRPIN_BANDS, GeneratedRoad, generate_roads
 from neurodrive.env.track import TRACK_VERSION
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -35,20 +38,26 @@ class RoadSet(NamedTuple):
     tight: int
     split: str
     prefix: str  # of every road's name, so names never repeat across the sets
+    hairpin: int = 0  # roads of the hairpin band (ADR-146); 0 draws with the two old bands
 
 
 SETS = (
     RoadSet("training", 131, 3, 2, "train", "train_"),
     RoadSet("validation", 141, 2, 2, "validation", "val_"),
     RoadSet("test", 151, 10, 10, "heldout", "test_"),
+    RoadSet("final", 161, 10, 10, "heldout", "final_", hairpin=10),
 )
 
 
 def set_roads(road_set: RoadSet) -> list[GeneratedRoad]:
-    """One set's roads, in order: <prefix>gentle_01, <prefix>gentle_01_mirror, ..."""
+    """One set's roads, in order: <prefix>gentle_01, <prefix>gentle_01_mirror, ... (then the
+    hairpins, if the set has any)."""
     counts = {"gentle": road_set.gentle, "tight": road_set.tight}
+    bands = BANDS
+    if road_set.hairpin:
+        counts["hairpin"], bands = road_set.hairpin, HAIRPIN_BANDS
     return generate_roads(
-        make_rng(road_set.seed), counts, road_set.split, TRACK_VERSION, road_set.prefix
+        make_rng(road_set.seed), counts, road_set.split, TRACK_VERSION, road_set.prefix, bands
     )
 
 
