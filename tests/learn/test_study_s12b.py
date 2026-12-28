@@ -181,3 +181,17 @@ def test_a_failure_is_the_saved_drive_with_each_change_alone(study, tmp_path):
     assert set(f["each_change_alone"]) == {f"noise 2 #{c.repeat}", "grip 0.8"}
     shown = f["moments"]["last_step"]
     assert shown["rays_shown_m"] != shown["rays_m"]  # the network saw the noisy rays
+
+
+def test_a_written_row_keeps_what_the_predictions_and_figures_read(study):
+    combo = {"P": 0.6, "min_single": 0.7, "shortfall": 0.1, "obeys": True, "product": 0.5}
+    full = {**combo, "singles": {"grip": 0.7}, "gap_to_product": 0.1, "endings": {"crashed": 1.0}}
+    row = {
+        "T": 1.0,
+        "B": 0.2,
+        "finished_by_size": {},
+        "finished_by_size2": {},
+        "combos": {"a": full},
+    }
+    assert study.slim(row) == {"T": 1.0, "B": 0.2, "combos": {"a": combo}}
+    assert row["combos"]["a"] is full  # the row in memory is not changed

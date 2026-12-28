@@ -4932,3 +4932,26 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   S6e's and S8f's results unchanged after the new validation records), the analysis twice with
   byte-identical results, `db check`, `final_report.py --check`; 13 new tests; full Python suite
   4,030 passed, 1 skipped. O1–O3 hold, O4 (REINFORCE) and O5 fail.
+
+### 2026-12-28 — Limitation L12.6 — Apply S12's changes together, and at other sizes
+- What I did: wrote Study S12b part 1's predictions and script before any drive, then drove S12's
+  103 drivers and S13's 90 ten-road validation picks on `train_loop_01` under a second set of
+  sizes of every change and five combinations at S12's sizes (15,941 conditions of 10 cars, 55
+  min). A combination uses S12's noise stream of the same σ and repeat, and its key is S12's key
+  for S12's own conditions, so S12's cache is read as it is and stays untouched.
+- What I learned: three things. Changes stack: with two at once a network does no better than with
+  the worse one (85–100 % of S12's 79 counted networks), and less grip with less drag is the pair
+  that crashes drivers who ignore their speed (median 0.34 of the progress, against 0.68 for the
+  worse single change). They stack without making each other worse than independent changes
+  would. A robustness score depends on its sizes where the methods are close: the second noise
+  set has no large errors, every method sits near 1, and the order changes (ρ 0.68), while
+  S12's verdicts H1, H2 and H3 come out the same. And variety in training teaches habits nobody
+  asked for: ten roads made seven of nine methods watch their speed clearly more, PPO from B 0.07
+  to 0.27, but not the GA or ES, which are scored only on whole drives. The failure shows the thin
+  reserve: an imitation network that finishes with each change alone enters a 25.8 m bend 1 m/s
+  faster with both and runs wide.
+- Check: guards first (all 193 unchanged drives equal their exam cards, 11 drivers × 67
+  conditions repeat S12's cache, S12's scores recomputed for all 103), the analysis twice with
+  byte-identical results, `db check`, `final_report.py --check`; 12 new tests; full Python suite
+  4,041 passed, 1 skipped (the 12th test, added after it, passed on its own). C1 holds; C2 (noise
+  order) and C3 (PPO) fail.

@@ -621,6 +621,17 @@ def failure(
 # ── the analysis ────────────────────────────────────────────────────────────────────────────
 
 
+KEPT_COMBO = ("P", "min_single", "shortfall", "obeys", "product")
+
+
+def slim(row: dict[str, Any]) -> dict[str, Any]:
+    """A network's row as written: the shares finished per size and each combination's singles
+    and endings stay out (the summaries hold the endings), so the file stays under 1 MB."""
+    out = {k: v for k, v in row.items() if k not in ("finished_by_size", "finished_by_size2")}
+    out["combos"] = {n: {k: c[k] for k in KEPT_COMBO} for n, c in row["combos"].items()}
+    return out
+
+
 def summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
     """Median and IQR over the networks of every number, and the combinations'."""
     names = [
@@ -642,6 +653,10 @@ def summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
             "shortfall": band([r["combos"][name]["shortfall"] for r in rows]),
             "gap_to_product": band([r["combos"][name]["gap_to_product"] for r in rows]),
             "obey_share": float(np.mean([r["combos"][name]["obeys"] for r in rows])),
+            "endings": {
+                s: float(np.mean([r["combos"][name]["endings"].get(s, 0.0) for r in rows]))
+                for s in sorted({s for r in rows for s in r["combos"][name]["endings"]})
+            },
         }
         for name in COMBOS
     }
@@ -759,7 +774,7 @@ def analyse(runs_dir: Path) -> dict[str, Any]:
             "noise_repeats": NOISE_REPEATS,
             "slack": SLACK,
             "conditions": {g: len(conditions_of(g)) for g in ("s12", "s13", "guard")},
-            "design_fingerprint": design_digest(),
+            "design_fingerprint_prefix": design_digest()[:8],
             "bootstrap": {"resamples": RESAMPLES, "seed": BOOTSTRAP_SEED},
         },
         "guards": checks,
@@ -786,7 +801,9 @@ def analyse(runs_dir: Path) -> dict[str, Any]:
         "failure": failure(
             runs_dir, picked, data[("s12", picked["arm"], picked["seed"])]["drives"]
         ),
-        "per_network": rows,
+        "per_network": {
+            g: {a: [slim(r) for r in rs] for a, rs in by.items()} for g, by in rows.items()
+        },
     }
     old = json.loads(RESULTS_FILE.read_text(encoding="utf-8")) if RESULTS_FILE.is_file() else {}
     old["part1"] = made
