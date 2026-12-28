@@ -37,6 +37,7 @@ from numpy.typing import ArrayLike, NDArray
 
 from neurodrive.core.rng import Rng
 from neurodrive.env.car import ACTION_SIZE
+from neurodrive.env.disturb import N_RAYS, Conditions, DisturbRanges, draw_conditions, noisy_rays
 from neurodrive.env.feedback import REWARD_V1, RewardParams, StepFeedback, step_with_feedback
 from neurodrive.env.sensors import OBSERVATION_SIZE, build_observation, edge_grid
 from neurodrive.env.track import Track
@@ -137,6 +138,12 @@ class TrackEnv:
     (for example the Driving Exam's). Each step clips the actions to [-1, 1] (as every driver of
     the world does) and returns ``step_with_feedback``'s rewards and flags. Held-out tracks are
     refused (EXPERIMENT_PROTOCOL rule 7).
+
+    Practice under change (limitation L12.2, ADR-147; :meth:`set_disturbance`, off until called):
+    every reset then draws each car its own condition (grip, drag and brakes factors and a sensor
+    error sigma, ``disturb.draw_conditions``), and every observation after a reset or a step gets
+    N x 5 fresh errors on its ray readings (``disturb.noisy_rays``), the world keeping the exact
+    ones. A car that has stopped keeps the observation it was last shown.
     """
 
     n_observations = OBSERVATION_SIZE
@@ -175,6 +182,14 @@ class TrackEnv:
         self._obs = np.zeros((self.n, OBSERVATION_SIZE))
         self._stepped = np.ones(self.n, dtype=bool)  # cars that moved in the last step
         self._ready = False
+        self._disturb: tuple[DisturbRanges, Rng] | None = None  # practice under change (L12.2)
+        self.conditions: Conditions | None = None  # this episode's, one per car
+        self._fresh = False  # a reset or step since the last observation (L12.2)
+
+    def set_disturbance(self, ranges: DisturbRanges, rng: Rng) -> None:
+        """From the next reset on, draw every car's condition and its sensor errors from ``rng``
+        within ``ranges`` (limitation L12.2, ADR-147)."""
+        self._disturb = (ranges, rng)
 
     @property
     def running(self) -> NDArray[np.bool_]:
@@ -193,8 +208,13 @@ class TrackEnv:
 
     def reset(self, rng: Rng | None = None) -> Array:
         """New episodes from fixed or random starts (random ones need ``rng``)."""
+        factors = None  # every car the normal one, unless practising under change (L12.2)
+        if self._disturb is not None:
+            ranges, disturb_rng = self._disturb
+            self.conditions = draw_conditions(disturb_rng, self.n, ranges)
+            factors = self.conditions.factors
         if self.starts is not None:
-            self.world.reset(s0=self.starts[0], lateral=self.starts[1])
+            self.world.reset(s0=self.starts[0], lateral=self.starts[1], factors=factors)
         else:
             if rng is None:
                 raise ValueError("random track starts need a generator")
@@ -204,10 +224,12 @@ class TrackEnv:
                 random_s0=True,
                 lateral_jitter=self.lateral_m,
                 heading_jitter=self.heading_rad,
+                factors=factors,
             )
         self._obs = np.zeros((self.n, OBSERVATION_SIZE))
         self._stepped = np.ones(self.n, dtype=bool)
         self._ready = True
+        self._fresh = True
         return self.observe()
 
     def set_crash_penalty(self, penalty: float) -> None:
@@ -223,8 +245,13 @@ class TrackEnv:
         """
         run = self._stepped
         cars = self.world.cars
+        if self._disturb is not None:  # shown with sensor errors, once per reset or step (L12.2)
+            if not self._fresh:
+                return self._obs.copy()
+            self._fresh = False
+            z = self._disturb[1].standard_normal((self.n, N_RAYS))
         if run.any():
-            self._obs[run] = build_observation(
+            built = build_observation(
                 self.segments,
                 cars.x[run],
                 cars.y[run],
@@ -233,6 +260,9 @@ class TrackEnv:
                 self.world.road_heading[run],
                 self.world.params.v_max,
             )
+            if self._disturb is not None and self.conditions is not None:
+                built = noisy_rays(built, self.conditions.sigma_m[run], z[run])
+            self._obs[run] = built
         return self._obs.copy()
 
     def step(self, actions: ArrayLike, rng: Rng | None = None) -> StepFeedback:
@@ -244,6 +274,7 @@ class TrackEnv:
             raise ValueError(f"actions must have shape ({self.n}, {ACTION_SIZE}), got {a.shape}")
         a = np.clip(a, -1.0, 1.0)
         self._stepped = self.world.running.copy()
+        self._fresh = True
         return step_with_feedback(self.world, a[:, 0], a[:, 1], self.reward)
 
 
@@ -292,6 +323,12 @@ class MultiTrackEnv:
         """Use the crash fine C = ``penalty`` on every road from the next step on (L10.2)."""
         for env in self.envs:
             env.set_crash_penalty(penalty)
+
+    def set_disturbance(self, ranges: DisturbRanges, rng: Rng) -> None:
+        """Practice under change on every road (limitation L12.2): one generator for all, drawn
+        from road after road (each road's cars' conditions at a reset, their errors at a step)."""
+        for env in self.envs:
+            env.set_disturbance(ranges, rng)
 
     def _gather(self, parts: Sequence[np.ndarray], fill: np.ndarray) -> np.ndarray:
         """Put each road's per-car values into ``fill`` at its cars' places."""

@@ -77,6 +77,7 @@ from neurodrive.core.nn.network import Network
 from neurodrive.core.nn.spec import NetworkSpec
 from neurodrive.core.optim import Optimizer, make_optimizer
 from neurodrive.core.rng import Rng, child_rng
+from neurodrive.env.disturb import DisturbRanges
 from neurodrive.env.world import Status
 from neurodrive.learn.base import LearnerState, UnitResult, generator_state, set_generator_state
 from neurodrive.learn.rl.gaussian_policy import GaussianPolicy, PolicyGradients
@@ -199,8 +200,10 @@ class ReinforceSettings:
     and get gradient 0 at every step (limitation L2.1, ADR-111; the critic still sees every
     input). ``squash``: the noise goes in before the output tanh, so actions stay in range
     (limitation L10.6, ADR-135; needs a tanh output layer). ``crash_growth``: the world's crash
-    fine grows from 0 over the first part of the budget (None: never; L10.2, ADR-136). The
-    defaults are the track's of the Brief; the corridor's are :data:`CORRIDOR_SETTINGS`.
+    fine grows from 0 over the first part of the budget (None: never; L10.2, ADR-136).
+    ``disturb``: the ranges of the practice conditions, each car its own car and sensor errors per
+    episode (None: the normal car and exact sensors; limitation L12.2, ADR-147). The defaults are
+    the track's of the Brief; the corridor's are :data:`CORRIDOR_SETTINGS`.
     """
 
     spec: NetworkSpec = field(default_factory=NetworkSpec)
@@ -218,6 +221,7 @@ class ReinforceSettings:
     shrink: NoiseShrink | None = None
     squash: bool = False
     crash_growth: CrashGrowth | None = None
+    disturb: DisturbRanges | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "blind_inputs", check_blind(self.spec, self.blind_inputs))
@@ -366,6 +370,12 @@ class ReinforceLearner:
         self.action_rng = child_rng(rng, "actions")
         self.start_rng = child_rng(rng, "starts")
         self.step_rng = child_rng(rng, "noise")
+        self.disturb_rng = None  # practice under change only (L12.2): its own named child
+        if settings.disturb is not None:
+            if not hasattr(env, "set_disturbance"):
+                raise ValueError("practice under change needs a track world")
+            self.disturb_rng = child_rng(rng, "disturb")
+            env.set_disturbance(settings.disturb, self.disturb_rng)  # type: ignore[attr-defined]
         self.optimizer = make_optimizer(
             settings.optimizer, settings.learning_rate, settings.optimizer_settings
         )
@@ -527,6 +537,8 @@ class ReinforceLearner:
         }
         if self._tracks_progress():  # only then, so old state files stay as they were
             info["env_steps"] = self.env_steps
+        if self.disturb_rng is not None:  # practice under change only (L12.2)
+            info["disturb_rng"] = generator_state(self.disturb_rng)
         return LearnerState(arrays=arrays, info=info)
 
     def restore(self, state: LearnerState) -> None:
@@ -546,3 +558,5 @@ class ReinforceLearner:
         set_generator_state(self.action_rng, info["action_rng"])
         set_generator_state(self.start_rng, info["start_rng"])
         set_generator_state(self.step_rng, info["step_rng"])
+        if self.disturb_rng is not None:
+            set_generator_state(self.disturb_rng, info["disturb_rng"])

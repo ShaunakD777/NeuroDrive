@@ -33,7 +33,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from neurodrive.core.rng import Rng
-from neurodrive.env.car import DEFAULT_PARAMS, DT, CarParams, CarState, step_cars
+from neurodrive.env.car import DEFAULT_PARAMS, DT, CarFactors, CarParams, CarState, step_cars
 from neurodrive.env.track import RoadSet, Track
 
 Array = NDArray[np.float64]
@@ -131,6 +131,7 @@ class World:
         self.stall_steps = round(config.stall_window / dt)
         self.grace_steps = round(config.stall_grace / dt)
         self.crash_offset = track.width / 2.0 - params.half_width
+        self.factors: CarFactors | None = None  # per-car grip, drag and brakes (L12.2)
         self._ready = False
 
     # ── reading the state ───────────────────────────────────────────────────────────────────
@@ -178,6 +179,7 @@ class World:
         random_s0: bool = False,
         lateral_jitter: float = 0.0,
         heading_jitter: float = 0.0,
+        factors: CarFactors | None = None,
     ) -> None:
         """Place N cars on the road and clear all progress.
 
@@ -198,6 +200,10 @@ class World:
         Draws happen in that order (arc length, lateral, heading), N numbers each, only for the
         options used, so the same seed and arguments always give the same start. Asking for
         randomness without an ``rng`` raises an error.
+
+        ``factors`` (limitation L12.2, ADR-147): one :class:`CarFactors` entry per car, kept until
+        the next reset: each car its own grip, drag and brakes. Without them every car is the
+        world's ``params`` car, as before.
         """
         wants_random = random_s0 or lateral_jitter != 0.0 or heading_jitter != 0.0
         if wants_random and rng is None:
@@ -210,6 +216,8 @@ class World:
             for a in (self.track.start_s0 if s0 is None else s0, lateral, heading_offset, speed)
         ]
         count = n if n is not None else max(len(a) for a in arrays)
+        if factors is not None and factors.n != count:
+            raise ValueError(f"factors for {factors.n} cars, but {count} are placed")
         s_start, lat, dpsi, v = (np.broadcast_to(a, (count,)).copy() for a in arrays)
         if rng is not None:
             if random_s0 and not explicit_s0:
@@ -243,6 +251,7 @@ class World:
         self.status = np.full(count, Status.RUNNING, dtype=np.int8)
         self.step_count = 0
         self._history = np.zeros((self.stall_steps + 1, count))  # ring buffer of past P values
+        self.factors = factors
         self._ready = True
 
     def place(self, x: ArrayLike, y: ArrayLike, psi: ArrayLike, v: ArrayLike) -> None:
@@ -277,7 +286,7 @@ class World:
         if not self._ready:
             raise RuntimeError("call reset() before step()")
         was_running = self.cars.alive
-        self.cars = step_cars(self.cars, steer, throttle, self.params, self.dt)
+        self.cars = step_cars(self.cars, steer, throttle, self.params, self.dt, self.factors)
         self.step_count += 1
 
         # Only the cars that were running moved: the rest keep their last place on the road, so
@@ -329,7 +338,8 @@ class WorldGroup:
     every result back, so it can be read exactly as if it had stepped itself, and every number
     is the same, bit for bit (the tests compare both on stored generations).
 
-    Every world must have been reset, and all must share the car parameters, the time step and
+    Each world's per-car factors (limitation L12.2) are joined like its cars. Every world must
+    have been reset, and all must share the car parameters, the time step and
     the stall and lap rules (only the time limit may differ, as it does between roads of
     different lengths).
     """
@@ -393,7 +403,12 @@ class WorldGroup:
         )
         first = worlds[0]
         was_running = cars.alive
-        cars = step_cars(cars, steer_all, throttle_all, first.params, first.dt)
+        factors = None  # per-car factors (L12.2): joined only when a world has them
+        if any(w.factors is not None for w in worlds):
+            factors = CarFactors.join(
+                [w.factors if w.factors is not None else CarFactors.ones(w.n) for w in worlds]
+            )
+        cars = step_cars(cars, steer_all, throttle_all, first.params, first.dt, factors)
 
         index, s_prev = join(lambda w: w._index), join(lambda w: w._s_prev)
         lateral, heading = join(lambda w: w.lateral_offset), join(lambda w: w.road_heading)

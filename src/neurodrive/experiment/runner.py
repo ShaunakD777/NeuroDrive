@@ -993,7 +993,10 @@ def _train_search_run(
     if on_start is not None:
         on_start(store)
     budget = Budget(**config.budget.model_dump())
-    status = run(learner, store, budget, exams=config.exams, tracks_dir=tracks_dir)
+    every = getattr(config, "checkpoint_every", None)  # the GA's and ES's (L12.2, ADR-147)
+    status = run(
+        learner, store, budget, exams=config.exams, tracks_dir=tracks_dir, checkpoint_every=every
+    )
     metrics = store.read_metrics()
     last = metrics[-1] if metrics else {}
     return RandomSearchRunResult(

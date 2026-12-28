@@ -66,11 +66,14 @@ from neurodrive.core.optim import make_optimizer
 from neurodrive.core.optim.base import Optimizer
 from neurodrive.core.rng import Rng, child_rng
 from neurodrive.env.car import ACTION_SIZE
+from neurodrive.env.disturb import DisturbRanges, draw_conditions
 from neurodrive.env.sensors import OBSERVATION_SIZE
 from neurodrive.env.world import Status
 from neurodrive.learn.base import LearnerState, UnitResult, generator_state, set_generator_state
 from neurodrive.learn.evolution.genome import networks_of
 from neurodrive.learn.evolution.random_search import (
+    Disturbance,
+    Evaluation,
     RandomSearchSettings,
     Roads,
     evaluate,
@@ -110,6 +113,10 @@ class ESSettings:
     θ and the optimizer's memory back to the best centre's after k generations without a better
     centre (and k more after each rewind); ``examine_final`` adds a closing unit after the last
     one that scores the stepped θ alone, takes no step, and so makes it the last checkpoint.
+
+    Since limitation L12.2 (ADR-147), off by default: ``disturb`` the ranges of the practice
+    conditions. Each generation then draws one condition per start from the run's generator
+    "disturb", the same for the centre and every nudge (``random_search.Disturbance``).
     """
 
     spec: NetworkSpec = field(default_factory=NetworkSpec)
@@ -127,6 +134,7 @@ class ESSettings:
     fitness_formula: str = "time_bonus"
     rewind_after: int | None = None
     examine_final: bool = False
+    disturb: DisturbRanges | None = None  # practice under change (limitation L12.2, ADR-147)
 
     def __post_init__(self) -> None:
         n = self.population
@@ -266,6 +274,8 @@ class ESLearner:
         road_of_start(settings.evaluation().starts_per_network, len(self.tracks))
         self.settings, self.track = settings, self.tracks[0]
         self.noise_rng = child_rng(rng, "noise")
+        # practice under change only (L12.2): its own named child, so no other numbers change
+        self.disturb_rng = child_rng(rng, "disturb") if settings.disturb is not None else None
         self.theta = init_network(
             settings.spec, child_rng(rng, "init"), settings.init_scheme
         ).flatten()
@@ -301,6 +311,25 @@ class ESLearner:
             else:
                 setattr(self.optimizer, name, [np.array(v, dtype=np.float64) for v in values])
 
+    def _disturbance(self) -> Disturbance | None:
+        """This generation's practice conditions (limitation L12.2), or None when off."""
+        ranges = self.settings.disturb
+        if self.disturb_rng is None or ranges is None:
+            return None
+        conditions = draw_conditions(self.disturb_rng, self.settings.starts_per_network, ranges)
+        return Disturbance(conditions, self.disturb_rng)
+
+    def _evaluate(self, genomes: Array) -> Evaluation:
+        """Score the rows of ``genomes`` on the evaluation starts, under this generation's practice
+        conditions when they are on (L12.2); off, exactly the call made before."""
+        st = self.settings
+        disturbance = self._disturbance()
+        if disturbance is None:
+            return evaluate(networks_of(st.spec, genomes), self.tracks, st.evaluation())
+        return evaluate(
+            networks_of(st.spec, genomes), self.tracks, st.evaluation(), None, disturbance
+        )
+
     def train_unit(self) -> UnitResult:
         """Score the centre and its N nudges, step θ up the estimated gradient, report."""
         st = self.settings
@@ -308,7 +337,7 @@ class ESLearner:
         theta = self.theta
         noise = draw_noise(self.noise_rng, st.population, theta.size, st.antithetic)
         genomes = np.vstack([theta[None, :], theta + st.sigma * noise])
-        ev = evaluate(networks_of(st.spec, genomes), self.tracks, st.evaluation())
+        ev = self._evaluate(genomes)
         f_centre, f = float(ev.fitness[0]), ev.fitness[1:]
         self.centre, self.centre_fitness = theta.copy(), f_centre
         improved = self.best_fitness is None or f_centre > self.best_fitness
@@ -380,7 +409,7 @@ class ESLearner:
         self.closed = True
         self.units += 1
         theta = self.theta
-        ev = evaluate(networks_of(st.spec, theta[None, :]), self.tracks, st.evaluation())
+        ev = self._evaluate(theta[None, :])
         f_centre = float(ev.fitness[0])
         self.centre, self.centre_fitness = theta.copy(), f_centre
         improved = self.best_fitness is None or f_centre > self.best_fitness
@@ -420,6 +449,11 @@ class ESLearner:
                 "optimizer_buffers": buffers,
                 "optimizer_t": getattr(self.optimizer, "t", None),
                 "noise_rng": generator_state(self.noise_rng),
+                **(
+                    {"disturb_rng": generator_state(self.disturb_rng)}
+                    if self.disturb_rng is not None
+                    else {}
+                ),
                 **self._rewind_info(arrays),
                 **({"closed": self.closed} if self.settings.examine_final else {}),
             },
@@ -459,6 +493,8 @@ class ESLearner:
         self.units, self.centre_fitness = info["units"], info["centre_fitness"]
         self.best_fitness, self.best_unit = info["best_fitness"], info["best_unit"]
         set_generator_state(self.noise_rng, info["noise_rng"])
+        if self.disturb_rng is not None:  # practice under change only (L12.2)
+            set_generator_state(self.disturb_rng, info["disturb_rng"])
         self.closed = bool(info.get("closed", False))
         rewind = info.get("rewind")
         if rewind is not None:
