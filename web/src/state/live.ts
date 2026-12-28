@@ -3,6 +3,7 @@ import { create } from "zustand";
 import type {
   ActivationCurves,
   CheckpointRef,
+  Conditions,
   DagNetworkMessage,
   PopulationInfo,
   PopulationRef,
@@ -36,6 +37,7 @@ import type {
   WhatIf,
 } from "../api/generated";
 import type { ConnectionStatus } from "../api/ws";
+import { conditionsFor } from "./conditions";
 
 // The live store: everything the browser knows about the running simulation. The Python server
 // owns the simulation; this only remembers what it last said (docs/ARCHITECTURE.md §7) and sends
@@ -179,6 +181,12 @@ export interface ScenarioRequest {
    * with one car per network, and ignores `n_cars` and `seed`.
    */
   population: PopulationRef | null;
+  /**
+   * Changed conditions (limitation L12.8, ADR-144, api v1.50): the car's grip, drag and brakes
+   * times a factor, and sensor noise sigma in metres with its seed and repeat, as Study S12 drove
+   * them. null: normal conditions. They carry over between drivers, as far as each can take them.
+   */
+  conditions: Conditions | null;
 }
 
 /** The neuron driver's settings, as the server last reported them. */
@@ -356,6 +364,7 @@ export const useLive = create<LiveState & LiveActions>()((set, get) => ({
             steering: scenario.steering,
             checkpoint: scenario.checkpoint,
             start_shift: scenario.start_shift,
+            conditions: scenario.conditions,
             population: scenario.population
               ? {
                   run: scenario.population.run,
@@ -392,6 +401,8 @@ export const useLive = create<LiveState & LiveActions>()((set, get) => ({
       // Only a race names a generation; changing it keeps the run, start and ghost unless given.
       population:
         policy === "population" ? (changes.population ?? base.population ?? null) : null,
+      // Changed conditions carry over, as far as the driver can take them (limitation L12.8).
+      conditions: conditionsFor(policy, changes.conditions !== undefined ? changes.conditions : base.conditions),
     };
     set({ wanted: request });
     get().send({ type: "load_scenario", ...request });

@@ -20,6 +20,8 @@ export function SaveDriveBar({ driver }: { driver: string }) {
   });
   const ownNetworks = useLive((s) => s.scenario?.policy === "random_networks" || s.scenario?.policy === "population");
   const car = useLive((s) => s.frame?.selected?.index ?? 0);
+  // A dataset has no place for changed conditions (limitation L12.8): no saving under them.
+  const changed = useLive((s) => (s.scenario?.conditions ?? null) !== null);
   const saved = useLive((s) => s.savedDataset);
   const [open, setOpen] = useState(false);
   const [tag, setTag] = useState(driver); // the driver's name, until the user types another
@@ -28,7 +30,9 @@ export function SaveDriveBar({ driver }: { driver: string }) {
   const what = ownNetworks ? `car ${car}'s drive` : "this drive, every car";
   const hint = !training
     ? "Only drives on training tracks can be saved: the others are kept for testing"
-    : !driven
+    : changed
+      ? "Drives under changed conditions cannot be saved: a dataset has no place to say so"
+      : !driven
       ? "Nothing driven yet: press Play first"
       : `Save ${what} so far as a demonstration dataset`;
 
@@ -39,7 +43,7 @@ export function SaveDriveBar({ driver }: { driver: string }) {
           <Button
             variant="hud"
             icon="data"
-            disabled={!ready || !driven || !training}
+            disabled={!ready || !driven || !training || changed}
             title={hint}
             onClick={() => setOpen(true)}
             testId="btn-save-drive"

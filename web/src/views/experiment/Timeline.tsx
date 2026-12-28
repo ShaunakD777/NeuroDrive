@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import type { RunSummary, StartShift } from "../../api/generated";
+import type { Conditions, RunSummary, StartShift } from "../../api/generated";
 import { fetchRunDetail, fetchRuns } from "../../api/rest";
+import { ConditionsControls } from "../../components/ConditionsControls";
 import { Button, Chip, Segmented, Stat } from "../../components/ui/controls";
+import { conditionsFor, describeConditions, sameConditions } from "../../state/conditions";
 import { useLive } from "../../state/live";
 import { useRunsSocket } from "../../state/runsSocket";
 import { defaultMetric, plottableKeys, series } from "../../state/runsWatch";
@@ -67,12 +69,17 @@ export function Timeline({ headerExtra }: { headerExtra?: ReactNode }) {
   // An RL run's two drivers (limitation L10.1b, ADR-134): the exam's mean driver, or the policy
   // with its own noise, for the card shown and the replay.
   const [noisy, setNoisy] = useState(false);
+  // Changed conditions (limitation L12.8, ADR-144): the car and sensors every replay drives under,
+  // as Study S12 changed them (brakes x 0.5 shows S12's weak-brake failure of PPO seed 26).
+  const [wanted, setConditions] = useState<Conditions | null>(null);
+  const conditions = conditionsFor("checkpoint", wanted);
 
   const loadScenario = useLive((s) => s.loadScenario);
   const served = useLive((s) => s.tracks);
   const send = useLive((s) => s.send);
   const replaying = useLive((s) => s.scenario?.checkpoint ?? null);
   const replayedShift = useLive((s) => s.scenario?.start_shift ?? null);
+  const replayedConditions = useLive((s) => s.scenario?.conditions ?? null);
   const policy = useLive((s) => s.scenario?.policy ?? null);
   const raced = useLive((s) => s.scenario?.population ?? null);
   const selectedCar = useLive((s) => s.frame?.selected?.index ?? null);
@@ -164,7 +171,7 @@ export function Timeline({ headerExtra }: { headerExtra?: ReactNode }) {
   function replay(u: number, onTrack = track, noise = withNoise) {
     if (runId === null) return;
     const wasPlaying = useLive.getState().frame?.playing ?? false;
-    loadScenario({ track: onTrack, policy: "checkpoint", checkpoint: { run: runId, unit: u, noisy: noise }, start_shift: shift });
+    loadScenario({ track: onTrack, policy: "checkpoint", checkpoint: { run: runId, unit: u, noisy: noise }, start_shift: shift, conditions });
     if (wasPlaying) send({ type: "play" }); // after the load (the server answers in order)
   }
 
@@ -182,8 +189,11 @@ export function Timeline({ headerExtra }: { headerExtra?: ReactNode }) {
     replaying.run === runId &&
     replaying.unit === replayUnit &&
     replaying.noisy === withNoise &&
-    sameShift(replayedShift, shift);
-  const expertShown = policy === "expert" && replayedShift !== null && sameShift(replayedShift, shift);
+    sameShift(replayedShift, shift) &&
+    sameConditions(replayedConditions, conditions);
+  const expertConditions = conditionsFor("expert", wanted);
+  const expertShown =
+    policy === "expert" && replayedShift !== null && sameShift(replayedShift, shift) && sameConditions(replayedConditions, expertConditions);
   // A GA run (task 7.6): race the chosen generation (not only its champion).
   const isRaced = raced !== null && raced.run === runId && raced.unit === generation;
   const racing = raced !== null && raced.run === runId ? { unit: raced.unit, start: raced.start } : null;
@@ -274,10 +284,21 @@ export function Timeline({ headerExtra }: { headerExtra?: ReactNode }) {
         <Button
           testId="timeline-shift-expert"
           disabled={shift === null || expertShown}
-          onClick={() => loadScenario({ track, policy: "expert", start_shift: shift })}
+          onClick={() => loadScenario({ track, policy: "expert", start_shift: shift, conditions: expertConditions })}
         >
           {expertShown ? "The expert drives these starts" : "Watch the expert from these starts"}
         </Button>
+      </div>
+      <div className="dash-run dash-run-controls" data-testid="timeline-conditions-row">
+        <span className="picker">
+          <span>Conditions </span>
+        </span>
+        <ConditionsControls value={wanted} noise disabled={runId === null} testId="timeline-conditions" onChange={setConditions} />
+        <span className="hint" data-testid="timeline-conditions-note">
+          {conditions === null
+            ? "Normal car and exact sensors, as the exam drives."
+            : `Replays drive with ${describeConditions(conditions)}; the exam card stays the normal one.`}
+        </span>
       </div>
       {error && runs !== null && (
         <p className="toylab-error" data-testid="timeline-error">
@@ -340,7 +361,14 @@ export function Timeline({ headerExtra }: { headerExtra?: ReactNode }) {
             the shift to 0 m and 0° to see them; the Environment view&apos;s HUD shows how each shifted car ends.
           </p>
         )}
-        {part !== null && shift === null && (
+        {part !== null && shift === null && conditions !== null && (
+          <p className="hint" data-testid="timeline-card-changed">
+            The exam card describes the normal car with exact sensors, not {describeConditions(conditions)}, so its
+            per-car rows are not shown. Choose Normal conditions to see them; the Environment view&apos;s HUD shows how
+            each car ends under the changed ones.
+          </p>
+        )}
+        {part !== null && shift === null && conditions === null && (
           <CarRows
             part={part}
             unit={examUnit}

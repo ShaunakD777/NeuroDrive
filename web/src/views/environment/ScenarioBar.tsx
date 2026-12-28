@@ -1,13 +1,16 @@
 import { useEffect, useState } from "react";
 
 import type { PopulationInfo } from "../../api/generated";
+import { ConditionsControls } from "../../components/ConditionsControls";
+import { readsSensors } from "../../state/conditions";
 import { movedRoad, type ScenarioRequest, useLive } from "../../state/live";
 import { useSelection } from "../../state/selection";
 import { defaultGhost } from "./population";
 
 // The scenario, in the view header (task E3, recommendation E12): track, driver, number of cars,
 // random start and seed, which car is selected, and a raced GA generation's generation, start,
-// ghost and road (limitation L7.7: any road the server lists, the trained one marked). Moved from the pre-redesign Controls.tsx with every rule and test id unchanged. Changing a
+// ghost and road (limitation L7.7: any road the server lists, the trained one marked), and changed
+// conditions, the car's grip, drag and brakes and sensor noise (limitation L12.8). Moved from the pre-redesign Controls.tsx with every rule and test id unchanged. Changing a
 // setting asks the server to load a new scenario, which starts paused.
 
 const MAX_CARS = 100; // the server's limit for one scenario
@@ -109,6 +112,10 @@ export function ScenarioBar() {
   const away = race !== null && scenario !== null ? movedRoad(scenario.track, race) : null;
   const fixedCars = replay !== null || race !== null;
   const startShift = scenario?.start_shift ?? null;
+  // Changed conditions (limitation L12.8, ADR-144): shown while set, or once the box is ticked.
+  const conditions = scenario?.conditions ?? null;
+  const [conditionsOpen, setConditionsOpen] = useState(false);
+  const showConditions = race === null && (conditions !== null || conditionsOpen);
 
   return (
     <div className="scenario-bar" role="toolbar" aria-label="Scenario" data-testid="scenario-bar">
@@ -266,6 +273,35 @@ export function ScenarioBar() {
             ))}
           </select>
         </label>
+      )}
+
+      {race === null && (
+        <label
+          className="control control-check"
+          title="Drive with a changed car (grip, drag, brakes) or noisy distance sensors, as Study S12 tested every driver"
+        >
+          <input
+            type="checkbox"
+            data-testid="check-conditions"
+            checked={showConditions}
+            disabled={!ready || isRecording}
+            onChange={(e) => {
+              setConditionsOpen(e.target.checked);
+              if (!e.target.checked && conditions !== null) loadScenario({ conditions: null });
+              e.target.blur();
+            }}
+          />
+          <span className="control-label">Change car or sensors</span>
+        </label>
+      )}
+      {showConditions && (
+        <ConditionsControls
+          value={conditions}
+          noise={readsSensors(scenario?.policy ?? "keyboard")}
+          disabled={!ready || isRecording}
+          testId="conditions"
+          onChange={(c) => loadScenario({ conditions: c })}
+        />
       )}
 
       {race !== null && (

@@ -18,7 +18,7 @@ from dataclasses import replace
 import numpy as np
 from numpy.typing import NDArray
 
-from neurodrive.core.rng import Rng
+from neurodrive.core.rng import Rng, child_rng, make_rng
 from neurodrive.env.car import DEFAULT_PARAMS, CarParams
 from neurodrive.env.policies import Policy
 from neurodrive.env.sensors import RAY_ANGLES, RAY_RANGE
@@ -49,13 +49,26 @@ class NoisySensors:
         self.keep = keep
         self.seen: list[Array] = []
 
-    def act(self, observations: Array) -> Array:
+    def see(self, observations: Array) -> Array:
+        """The observations as the driver sees them: a copy with a fresh error on every ray
+        reading (one draw of N x 5 numbers). The live view uses it on its own (limitation L12.8),
+        so the Network view shows what the driver was shown."""
         noisy = np.array(observations, dtype=np.float64)  # a copy: the world's own stays exact
         errors = self.sigma * self.rng.standard_normal((len(noisy), N_RAYS))
         noisy[:, :N_RAYS] = np.clip(noisy[:, :N_RAYS] + errors, 0.0, 1.0)
         if self.keep:
             self.seen.append(noisy)
-        return self.policy.act(noisy)
+        return noisy
+
+    def act(self, observations: Array) -> Array:
+        return self.policy.act(self.see(observations))
+
+
+def noise_rng(seed: int, sigma_m: float, repeat: int = 0) -> Rng:
+    """The generator of the sensor errors of one noisy drive, named as Study S12 named it: the
+    child stream "sigma <sigma_m> repeat <repeat>" of ``make_rng(seed)``. Seed 122 (S12's), sigma
+    4 and repeat 2 give the errors of S12's drives "noise 4 #2", draw for draw."""
+    return child_rng(make_rng(seed), f"sigma {sigma_m:g} repeat {repeat}")
 
 
 def changed_car(factors: dict[str, float], base: CarParams = DEFAULT_PARAMS) -> CarParams:

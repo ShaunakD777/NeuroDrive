@@ -14,6 +14,7 @@ const SCENARIO: ScenarioMessage = {
   population: null,
   network_kind: "layered",
   start_shift: null,
+  conditions: null,
   car_half_width: 0.9,
   wheelbase: 2.5,
   dt: 1 / 30,

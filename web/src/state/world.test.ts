@@ -26,6 +26,7 @@ const scenario: ScenarioMessage = {
   seed: null,
   checkpoint: null,
   start_shift: null,
+  conditions: null,
   population: null,
   network_kind: "layered",
   dt: 1 / 30,

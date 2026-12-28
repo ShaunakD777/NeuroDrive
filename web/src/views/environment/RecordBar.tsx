@@ -13,6 +13,8 @@ export function RecordBar() {
   const send = useLive((s) => s.send);
   const ready = useLive((s) => s.status === "connected" && s.scenario !== null && s.frame !== null);
   const recording = useLive((s) => s.recording);
+  // A dataset has no place for changed conditions (limitation L12.8): no recording under them.
+  const changed = useLive((s) => (s.scenario?.conditions ?? null) !== null);
   const savedDataset = useLive((s) => s.savedDataset);
   const [tag, setTag] = useState(DEFAULT_RECORD_TAG);
   const tagOk = /^[A-Za-z0-9_-]{1,40}$/.test(tag);
@@ -24,8 +26,12 @@ export function RecordBar() {
           <Button
             variant="hud"
             icon="dot"
-            disabled={!ready}
-            title="Record your driving as a demonstration dataset (one car, a training track, from step 0)"
+            disabled={!ready || changed}
+            title={
+              changed
+                ? "Recordings are made under normal conditions only: set the car and sensors back to normal first"
+                : "Record your driving as a demonstration dataset (one car, a training track, from step 0)"
+            }
             onClick={() => send({ type: "record_start" })}
             testId="btn-record"
           >

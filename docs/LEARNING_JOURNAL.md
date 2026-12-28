@@ -4871,3 +4871,23 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   another sentence, an excerpt its source does not say, a missing source, a string under an
   unknown key); 11 new Python tests and 3 new web unit tests; tour browser spec extended; web 425
   unit and 129 browser tests passed; full Python suite 3,977 passed, 1 skipped.
+
+### 2026-12-28 — Limitation L12.8 — Replay a changed car in the app
+- What I did: the live view can now drive under changed conditions, as Study S12 did: the car's
+  grip, drag and brakes times a factor, and noisy distance sensors (σ in metres, with S12's seed
+  122 and a repeat number). The Timeline has a "Conditions" row under the start shift, and the
+  Environment view's scenario bar has a "Change car or sensors" box. The server builds the world
+  with `changed_car` and adds the sensor errors once per step; that noisy observation is the only
+  one the session uses, so the Network view explains what the driver actually saw and a drawn ray
+  ends where the driver believes the wall is. API v1.50 (ADR-144).
+- What I learned: reproducing a study's drive in a different program is about doing the same
+  things in the same order. S12 drew the noise inside the driver at each act; the live session
+  draws it when it computes the step's observation, once and cached. One draw per step, in the
+  same order, from the same named stream, gives the same numbers, so S12's PPO seed 26 crashes
+  at step 202 in the app exactly as in the study. Putting the noise in the observation and not
+  in the driver also kept the views honest: otherwise the Network view would explain an exact
+  reading whose answer is not the action the car took.
+- Check: S12's brakes × 0.5, noise 4 #2, grip 0.6 and unchanged drives of that network end all
+  10 cars as stored, bit for bit; the live drive equals `run_episode` for six conditions; 23 new
+  Python tests, 6 web unit tests, 2 browser tests; web 431 unit and 131 browser tests passed;
+  full Python suite 4,000 passed, 1 skipped.
