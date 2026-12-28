@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { isViewId } from "../nav/views";
-import { S1_NEURON, STOPS } from "./stops";
+import { joinAnd, replaces, S1_NEURON, STOPS, TOUR_TRACK, type TourSetup } from "./stops";
 
 const SRC = fileURLToPath(new URL("../", import.meta.url));
 
@@ -74,5 +74,42 @@ describe("the tour's stops (task 12.4)", () => {
     expect(yaml).toContain(`w_right: ${S1_NEURON.w_right.toFixed(1)}`);
     expect(yaml).toContain(`activation: ${S1_NEURON.activation}`);
     expect(yaml).toContain(`throttle: ${S1_NEURON.throttle}`);
+  });
+
+  it("each say what setting them up replaces, read from their own setup (limitation L12.12)", () => {
+    for (const s of STOPS) {
+      const line = joinAnd(replaces(s.setup));
+      const loads = s.setup.drive.kind !== "keep";
+      expect(line.includes("the loaded driver"), s.id).toBe(loads);
+      if (loads) expect(line, s.id).toContain(TOUR_TRACK);
+      expect(line.includes("the neuron's settings"), s.id).toBe(s.setup.drive.kind === "neuron");
+      expect(line.includes("the selected run"), s.id).toBe(s.setup.run !== undefined);
+      expect(line.includes("the selected neuron"), s.id).toBe(s.setup.output !== undefined);
+      expect(line.includes("the trail colour"), s.id).toBe(s.setup.trailColour !== undefined);
+      expect(line, s.id).toMatch(/the screen's views and layout$/);
+    }
+    // eleven of the twelve stops replace more than the layout; the last one only that
+    expect(STOPS.filter((s) => replaces(s.setup).length > 1).map((s) => s.id)).not.toContain("compare");
+    expect(replaces(STOPS[STOPS.length - 1].setup)).toEqual(["the screen's views and layout"]);
+  });
+
+  it("build that line from the setup, so a changed stop changes its line", () => {
+    const neuron = STOPS.find((s) => s.id === "neuron")!.setup;
+    expect(joinAnd(replaces(neuron))).toBe(
+      `the loaded driver with its track (now Study S1's neuron on ${TOUR_TRACK}), the neuron's settings and the screen's views and layout`,
+    );
+    const changed: TourSetup = { ...neuron, drive: { kind: "random_networks", cars: 4, seed: 1 }, trailColour: "value" };
+    expect(replaces(changed)).toEqual([
+      `the loaded driver with its track (now 4 random networks on ${TOUR_TRACK})`,
+      "the trail colour",
+      "the screen's views and layout",
+    ]);
+  });
+
+  it("join a list as a sentence", () => {
+    expect(joinAnd([])).toBe("");
+    expect(joinAnd(["a"])).toBe("a");
+    expect(joinAnd(["a", "b"])).toBe("a and b");
+    expect(joinAnd(["a", "b", "c"])).toBe("a, b and c");
   });
 });

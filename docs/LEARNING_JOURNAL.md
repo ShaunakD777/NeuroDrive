@@ -4852,3 +4852,22 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Check: planted errors each caught exactly as intended (a changed count, a second 0.56, a place
   given twice, a place without its number); today's FINAL.md passes; 6 new tests; full Python suite
   3,966 passed, 1 skipped.
+
+### 2026-12-28 — Limitation L12.12 — Tour: check its numbers against the study reports, and warn before it replaces what is loaded
+- What I did: every number in the guided tour's stop texts (33 of them) is now registered in
+  `web/src/tour/quotes.json` with the file that states it, the exact words there, and its place
+  in the stop text. The final report's quote rule from L12.11 checks them, in a new test and in
+  `final_report.py --check`. The tour reads every number, whole ones too, because "108 sigmoid
+  settings" and "434 weights" are findings. Two numbers no source contained were corrected to the
+  studies' own: "about 70 %" became S5b's median 0.70, and "about 6 times sooner" became S8b's
+  5.8. Every card now says what setting its stop up replaces, and what Next will replace. The Tour
+  button's tooltip says what opening it replaces. Both lines are built from the stops' setups.
+- What I learned: a rounded number ("about 6") cannot be traced. A check that demands word-for-word
+  sources pushes the text towards the source's own figure, which is the point. Reading TypeScript
+  from Python needed only a small tokenizer (strings, comments, `key:` labels). To keep it from
+  silently missing text, it refuses any string under a key it does not know. A warning written
+  by hand on one card goes stale; a warning computed from the same setup the code runs cannot.
+- Check: planted errors each caught (a changed number, a new number, a registered number in
+  another sentence, an excerpt its source does not say, a missing source, a string under an
+  unknown key); 11 new Python tests and 3 new web unit tests; tour browser spec extended; web 425
+  unit and 129 browser tests passed; full Python suite 3,977 passed, 1 skipped.

@@ -2,6 +2,7 @@ import type { ConnectionStatus } from "../api/ws";
 import { hashFor } from "../nav/route";
 import { VIEWS, type ViewId } from "../nav/views";
 import { type LayoutMode, type ThemeChoice, useLayout } from "../state/layout";
+import { joinAnd, replaces, STOPS } from "../tour/stops";
 import { useTour } from "../tour/tour";
 import { Breadcrumb } from "./Breadcrumb";
 import { ConnectionBadge } from "./ConnectionBadge";
@@ -27,6 +28,7 @@ export function TopBar({
   const theme = useLayout((s) => s.theme);
   const setTheme = useLayout((s) => s.setTheme);
   const tourOpen = useTour((s) => s.open);
+  const tourIndex = useTour((s) => s.index);
   return (
     <header className="topbar">
       <h1 className="brand">
@@ -61,7 +63,12 @@ export function TopBar({
           variant="hud"
           icon="flag"
           pressed={tourOpen}
-          title="A guided tour from one neuron to PPO"
+          title={
+            tourOpen
+              ? "Close the guided tour (it reopens at this stop)"
+              : // opening sets the remembered stop up at once (limitation L12.12)
+                `A guided tour from one neuron to PPO. Opening it at stop ${tourIndex + 1} replaces ${joinAnd(replaces(STOPS[tourIndex].setup))}.`
+          }
           onClick={() => (tourOpen ? useTour.getState().close() : useTour.getState().start())}
           testId="tour-open"
         >

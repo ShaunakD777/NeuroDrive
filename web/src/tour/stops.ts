@@ -68,6 +68,46 @@ export interface TourStop {
   spotElse?: string;
 }
 
+/** What a stop's driver is, for the line that says what it replaces. */
+function driverName(drive: TourDrive): string | null {
+  switch (drive.kind) {
+    case "keep":
+      return null;
+    case "neuron":
+      return "Study S1's neuron";
+    case "random_networks":
+      return `${drive.cars} random networks`;
+    case "expert":
+      return "the scripted expert";
+    case "replay":
+      return "this stop's run";
+    case "race":
+      return "this stop's run, a whole generation";
+  }
+}
+
+/**
+ * What setting a stop up replaces, in the order it happens (limitation L12.12, D12 A): read from
+ * the stop's own setup, so it cannot go stale when a stop changes. Every stop moves the views.
+ */
+export function replaces(setup: TourSetup): string[] {
+  const items: string[] = [];
+  const driver = driverName(setup.drive);
+  if (driver !== null) items.push(`the loaded driver with its track (now ${driver} on ${TOUR_TRACK})`);
+  if (setup.drive.kind === "neuron") items.push("the neuron's settings");
+  if (setup.run) items.push("the selected run");
+  if (setup.output) items.push("the selected neuron");
+  if (setup.trailColour) items.push("the trail colour");
+  items.push("the screen's views and layout");
+  return items;
+}
+
+/** A list as a sentence: "a", "a and b", "a, b and c". */
+export function joinAnd(items: readonly string[]): string {
+  if (items.length <= 1) return items.join("");
+  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
 const TRAIN_IMITATION =
   "uv run python -m neurodrive demo-record --teacher expert, then uv run python -m neurodrive train --config configs/imitation.yaml";
 
@@ -186,7 +226,7 @@ export const STOPS: readonly TourStop[] = [
     title: "Imitation, and where it breaks",
     text: [
       "Behavioural cloning trains a network by backpropagation to give the expert's steer and throttle in every recorded moment. In Study S7 it lapped the training loop from its first checkpoints, on 39,338 car-steps of the teacher's driving: about a hundred times less experience than evolution needed.",
-      "But a copy only knows the situations it was shown. The expert always pointed along the road, so its students never learned to use the heading input. In Study S5b, clones that lapped the exam's own starts finished only about 70 % of starts moved sideways and turned.",
+      "But a copy only knows the situations it was shown. The expert always pointed along the road, so its students never learned to use the heading input. In Study S5b, clones that lapped the exam's own starts finished only a median 0.70 of the shifted starts (moved sideways and turned) that the expert recovers from.",
     ],
     watch:
       "The Timeline shows the run's chart, epoch by epoch, and beside it the Driving Exam card of the checkpoint being replayed in the Environment view.",
@@ -256,7 +296,7 @@ export const STOPS: readonly TourStop[] = [
     title: "Evolution Strategies and NEAT",
     text: [
       "Two more ways to evolve. Evolution Strategies make 50 randomly nudged copies of one centre network (in mirrored pairs), score them all and move the centre towards the better ones: an estimate of the gradient made from fitness alone. NEAT evolves the shape as well: every network starts with its inputs wired straight to its outputs, and mutations add neurons and wires.",
-      "This is a NEAT champion. In Study S8b NEAT found its first lap about 6 times sooner than the GA, mostly because it started small; the neurons it grew later did not make it drive better.",
+      "This is a NEAT champion. In Study S8b NEAT found its first lap about 5.8 times sooner than the GA, mostly because it started small; the neurons it grew later did not make it drive better.",
     ],
     watch:
       "The Network view draws the grown network by depth: inputs on the left, outputs on the right, hidden neurons between them, and wires that skip columns.",

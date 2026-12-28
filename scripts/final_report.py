@@ -15,6 +15,10 @@ Every table number is written to ``docs/studies/FINAL_numbers.json`` with the fi
 was read from. ``FINAL.md`` holds the two tables between marker comments; ``--write-tables`` puts
 the rendered tables there, ``--check`` compares them (and the quotes) and exits 1 on any difference.
 
+Since limitation L12.12 ``--check`` also reads the guided tour's stop texts (``web/src/tour/
+stops.ts``) by the same quote rule: every number there, whole numbers too, must lie at a place
+registered in ``web/src/tour/quotes.json`` with the file and words that state it.
+
     uv run python scripts/final_report.py                 # numbers file
     uv run --with matplotlib python scripts/final_report.py --figures
     uv run python scripts/final_report.py --check
@@ -439,40 +443,106 @@ def numbers_in(value: str) -> list[str]:
     return re.findall(r"\d+(?:[.,]\d+)*", value)
 
 
-def misplaced(prose: str, quotes: list[dict[str, Any]]) -> list[str]:
+def misplaced(
+    prose: str,
+    quotes: list[dict[str, Any]],
+    pattern: re.Pattern[str] = NUMBER,
+    skip: tuple[str, ...] = NOT_MEASUREMENTS,
+    name: str = "FINAL.md",
+) -> list[str]:
     """Every number of ``prose`` that lies inside no place registered for its value, and every
     registered place that is not in ``prose`` exactly once or does not hold its value.
 
-    A number is a match of NUMBER (a count or a decimal). It is covered when some quote of the same
+    A number is a match of ``pattern`` (for FINAL.md: a count or a decimal; for the tour,
+    TOUR_NUMBER: every number), unless it is in ``skip``. It is covered when some quote of the same
     value names a place that occurs once in ``prose`` and spans it. Example: "0.56" is registered
     for "Two ray sensitivities, +0.73 and −0.56, mostly cancelled." A sentence elsewhere that
     says "0.56 of the starts" lies inside no place for 0.56, so it is reported, although 0.56 is
-    registered; "78 of 90" where "79 of 90" was registered has no quote at all."""
+    registered; "78 of 90" where "79 of 90" was registered has no quote at all. ``name`` is the
+    text's name in the messages."""
     found: list[str] = []
     covered: dict[str, list[tuple[int, int]]] = {}
     for quote in quotes:
         value, place = quote["value"], quote["place"]
         count = prose.count(place)
         if count != 1:
-            found.append(f"FINAL.md has the place of {value!r} {count} times: {place!r}")
+            found.append(f"{name} has the place of {value!r} {count} times: {place!r}")
             continue
-        if value not in {m.group() for m in NUMBER.finditer(place)}:
+        if value not in {m.group() for m in pattern.finditer(place)}:
             found.append(f"the place of {value!r} does not hold it: {place!r}")
             continue
         start = prose.index(place)
         covered.setdefault(value, []).append((start, start + len(place)))
-    for match in NUMBER.finditer(prose):
+    for match in pattern.finditer(prose):
         value = match.group()
-        if value in NOT_MEASUREMENTS:
+        if value in skip:
             continue
         spans = covered.get(value, [])
         if not any(a <= match.start() and match.end() <= b for a, b in spans):
             where = prose[max(0, match.start() - 40) : match.end() + 40]
             if not spans and value not in {q["value"] for q in quotes}:
-                found.append(f"FINAL.md quotes {value} without a registered source: {where!r}")
+                found.append(f"{name} quotes {value} without a registered source: {where!r}")
             else:
-                found.append(f"FINAL.md quotes {value} at a place not registered for it: {where!r}")
+                found.append(f"{name} quotes {value} at a place not registered for it: {where!r}")
     return found
+
+
+# ── the guided tour's numbers (limitation L12.12) ──────────────────────────────────────────────
+
+TOUR_STOPS = ROOT / "web" / "src" / "tour" / "stops.ts"
+TOUR_QUOTES = ROOT / "web" / "src" / "tour" / "quotes.json"
+# Every number of the tour's text: digits with thousands commas and a decimal part, but not digits
+# glued to a letter, a digit or a point ("S7", "s7" and "S5b" name studies). The tour's integers are
+# findings too ("108 sigmoid settings", "434 weights"), so it reads more than FINAL.md's NUMBER.
+TOUR_NUMBER = re.compile(r"(?<![\w.,])\d+(?:,\d{3})*(?:\.\d+)?")
+# The keys of a stop whose strings are read as text, and those whose strings are not (ids, view
+# names, run ids, commands, test ids). A string under any other key stops the check, so a new
+# text field cannot slip past it.
+TOUR_TEXT_KEYS = ("chapter", "title", "text", "watch", "tryIt")
+TOUR_OTHER_KEYS = (
+    "id", "view", "layout", "partner", "experimentTab", "kind", "method", "prefer", "train",
+    "spot", "spotElse", "output", "trailColour",
+)  # fmt: skip
+_TS_TOKEN = re.compile(r'(?P<string>"(?:[^"\\\n]|\\.)*")|(?P<comment>//[^\n]*)|(?P<key>\b\w+)\s*:')
+
+
+def tour_prose(source: str) -> str:
+    """The text of the tour's stops: every string of ``STOPS`` in ``stops.ts`` under a text key,
+    in order, joined by spaces and with every run of spaces made one.
+
+    The file is read as a series of tokens: strings, comments and ``key:`` labels; a string
+    belongs to the last label before it (``text: ["a", "b"]`` gives both to ``text``). Raises
+    ValueError for a string under a key in neither list."""
+    start = source.index("export const STOPS")
+    parts: list[str] = []
+    key: str | None = None
+    for token in _TS_TOKEN.finditer(source, start):
+        if token.group("key"):
+            key = token.group("key")
+        elif token.group("string"):
+            if key in TOUR_TEXT_KEYS:
+                parts.append(json.loads(token.group("string")))
+            elif key not in TOUR_OTHER_KEYS:
+                raise ValueError(f"stops.ts: a string under the unknown key {key!r}")
+    return re.sub(r"\s+", " ", " ".join(parts))
+
+
+def tour_problems(source: str, registry: dict[str, Any], root: Path = ROOT) -> list[str]:
+    """Every way the tour's text disagrees with its registry ``quotes.json``: a quote whose source
+    file does not hold its excerpt, an excerpt without the value, and every finding of
+    ``misplaced`` over the stops' text, where settings (numbers that are instructions to the
+    reader, such as "2 m") count as places without a source."""
+    found = []
+    for quote in registry["quotes"]:
+        path = root / quote["source"]
+        if not path.is_file():
+            found.append(f"the tour's source {quote['source']} does not exist")
+        elif quote["excerpt"] not in path.read_text(encoding="utf-8"):
+            found.append(f"{quote['source']} does not say: {quote['excerpt']!r}")
+        if not all(n in quote["excerpt"] for n in numbers_in(quote["value"])):
+            found.append(f"the tour's excerpt for {quote['value']!r} does not hold it")
+    places = registry["quotes"] + registry["settings"]
+    return found + misplaced(tour_prose(source), places, TOUR_NUMBER, (), "the tour")
 
 
 def exists_exactly(base: Path, target: str) -> bool:
@@ -587,9 +657,12 @@ def main(argv: list[str] | None = None) -> int:
         found = problems(REPORT_FILE.read_text(encoding="utf-8"), made)
         if NUMBERS_FILE.read_text(encoding="utf-8") != numbers_text(made):
             found.append("FINAL_numbers.json is not what the results files give")
+        registry = json.loads(TOUR_QUOTES.read_text(encoding="utf-8"))
+        found += tour_problems(TOUR_STOPS.read_text(encoding="utf-8"), registry)
         for problem in found:
             print(problem)
-        print("FINAL.md agrees with the results files" if not found else f"{len(found)} problems")
+        agree = "FINAL.md and the tour agree with the studies"
+        print(agree if not found else f"{len(found)} problems")
         return 1 if found else 0
     NUMBERS_FILE.write_text(numbers_text(made), encoding="utf-8")
     print(f"wrote {NUMBERS_FILE.relative_to(ROOT).as_posix()}")
