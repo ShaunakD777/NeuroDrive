@@ -4,9 +4,11 @@ number for number, as the run that was stored?
 A run folder (ARCHITECTURE §6) holds, per unit *k*: one line of ``metrics.jsonl``; maybe a
 checkpoint ``checkpoints/unit_k.npz`` and an exam card ``exams/unit_k.json``; lines of
 ``extra/<name>.jsonl`` that carry ``"unit": k``; and maybe ``extra/<name>/unit_k.npz``. Units depend
-only on the seed and on the units before them (no learner has a schedule tied to the total budget),
-so a run made again for only its first *K* units must give exactly the stored units 0 to *K*: the
-**prefix property**. :func:`compare_runs` checks that. "The same" means:
+only on the seed and on the units before them, so a run made again for only its first *K* units must
+give exactly the stored units 0 to *K*: the **prefix property**. :func:`compare_runs` checks that.
+Two options added since task 12.6 do read the total budget, ``policy.shrink`` and
+``reward.crash_growth`` (:func:`tied_to_budget`); such a run is started with its whole budget and
+stopped after unit *K* instead. "The same" means:
 
 * every number equal as a 64-bit float (JSON numbers are read back to the identical float), except
   the clock fields in :data:`TIMING_KEYS`; the exam card's ``policy.run`` names the run folder, so
@@ -223,9 +225,10 @@ def last_unit(run: str | Path) -> int:
     return max((int(m["unit"]) for m in lines), default=0)
 
 
-def compare_runs(stored: str | Path, again: str | Path) -> Comparison:
+def compare_runs(stored: str | Path, again: str | Path, units: int | None = None) -> Comparison:
     """Compare run folder ``again`` (made again from ``stored``'s config and seed, perhaps for
-    fewer units) with ``stored``, for units 0 to K, K the last unit of ``again``.
+    fewer units) with ``stored``, for units 0 to K, K the last unit of ``again``, or ``units`` when
+    that is lower (a run stopped from outside may hold a half-written unit after it).
 
     1. ``metrics.jsonl``: the stored lines of units up to K, in order, must equal ``again``'s
        lines, timing fields left out.
@@ -241,7 +244,7 @@ def compare_runs(stored: str | Path, again: str | Path) -> Comparison:
     added only some.
     """
     stored, again = Path(stored), Path(again)
-    k = last_unit(again)
+    k = last_unit(again) if units is None else min(units, last_unit(again))
     out = Comparison(stored.name, again.name, k)
 
     def differ(file: str, unit: int | None, where: str, a: Any, b: Any) -> None:
@@ -251,6 +254,7 @@ def compare_runs(stored: str | Path, again: str | Path) -> Comparison:
     want = [_without(m, TIMING_KEYS) for m in _read_lines(stored / "metrics.jsonl")]
     want = [m for m in want if int(m["unit"]) <= k]
     got = [_without(m, TIMING_KEYS) for m in _read_lines(again / "metrics.jsonl")]
+    got = [m for m in got if int(m["unit"]) <= k]
     out.files += 1
     if len(want) != len(got):
         differ("metrics.jsonl", None, "number of lines", len(want), len(got))
@@ -416,3 +420,10 @@ def prefix_units(total: int, fraction: float = 0.25, minimum: int = 3) -> int:
     if total <= 0:
         return 0
     return min(total, max(minimum, math.ceil(fraction * total)))
+
+
+def tied_to_budget(config: dict[str, Any]) -> bool:
+    """Whether a run's schedule depends on its total budget (``policy.shrink``, ADR-133;
+    ``reward.crash_growth``, ADR-136), so that a smaller budget would be another run."""
+    policy, reward = config.get("policy") or {}, config.get("reward") or {}
+    return policy.get("shrink") is not None or reward.get("crash_growth") is not None

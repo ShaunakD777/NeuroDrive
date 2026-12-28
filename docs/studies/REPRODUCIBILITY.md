@@ -345,3 +345,32 @@ The fourth input is easy to forget. Even the order in which a processor adds num
 experiment. It changed nothing that matters here, the weights and the driving, but it would have
 broken a naive bit-for-bit claim. Saying exactly what is held fixed, and checking it, is what makes
 a result trustworthy, more than any single good number.
+
+## Follow-up: whole runs, other seeds, and the limitation studies (limitations L12.10 and L12.14)
+
+*Predictions written 2026-12-29, before any of these runs.* Everything above is task 12.6's record and
+stays unchanged. It left two gaps: only each arm's lowest seed was trained again, and only for its first
+quarter of units; and the studies made since then, in the limitations phases, were never checked.
+
+**What is made again** (`scripts/reproduce.py --limitations`):
+
+- **Whole runs (`--whole`).** The 13 arms of S11: nine methods from scratch and four hybrids, each from
+  the study that trained it. The lowest seed is trained again from its first to its last unit, the
+  highest seed for its first quarter.
+- **The limitation studies' runs (`--retrain`).** The lowest seed of every arm of the 26 studies since
+  task 12.6 that trained or made baselines, for its first quarter of units.
+- **Their analyses (`--analyses`).** Every study script from S1c to S13 again. Studies that need no
+  stored run (S1c, S2c, S2d, S3b) compute every number again in a copy of the repository.
+
+**One exception to the prefix property.** Two options added since task 12.6 read a run's total budget:
+the shrinking noise and the growing crash fine of Study S9b. A run cut to a quarter of its budget would
+follow another schedule. Those two arms start with their whole budget and are stopped after the quarter.
+
+**Predictions:**
+
+- **P4 (L12.10):** all 26 runs, 13 whole and 13 quarters of another seed, equal their stored runs in
+  every number and every array.
+- **P5 (L12.14):** every retrained arm of the limitation studies equals its stored run.
+- **P6 (L12.14):** every analysis leaves its results file unchanged.
+
+"Equal" is as strict as above. A difference is reported, not repaired in the study.

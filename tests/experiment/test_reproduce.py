@@ -19,6 +19,7 @@ from neurodrive.experiment.reproduce import (
     npz_difference,
     prefix_units,
     study_arms,
+    tied_to_budget,
     without_timing,
 )
 from neurodrive.experiment.runner import train_ga_run
@@ -260,3 +261,26 @@ def test_study_arms_groups_by_study_and_tag_without_the_seed(tmp_path):
     assert sorted(arms["S6"]) == ["ga/s6-ga", "ga/s6-n20", "hand_neuron/baseline"]
     assert [r.seed for r in arms["S6"]["ga/s6-ga"]] == [1, 3]
     assert arms["S6"]["ga/s6-ga"][0].units == 8 and arms["S6"]["hand_neuron/baseline"][0].units == 0
+
+
+def test_a_stopped_run_is_compared_only_up_to_the_unit_asked_for(pair, tmp_path):
+    stored, again = pair
+    stopped = tmp_path / "stopped"
+    shutil.copytree(again, stopped)
+    last = last_unit(stopped)
+    lines = (stopped / "metrics.jsonl").read_text(encoding="utf-8").splitlines()
+    changed = json.loads(lines[-1])
+    changed["env_steps_total"] += 1  # the unit it was stopped in cannot be trusted
+    (stopped / "metrics.jsonl").write_text(
+        "\n".join([*lines[:-1], json.dumps(changed)]) + "\n", encoding="utf-8"
+    )
+    assert not compare_runs(stored, stopped).same
+    result = compare_runs(stored, stopped, last - 1)
+    assert result.same and result.units == last - 1
+
+
+def test_only_schedules_that_read_the_budget_are_tied_to_it():
+    assert not tied_to_budget({"policy": {"shrink": None}, "reward": {"crash_penalty": 5.0}})
+    assert not tied_to_budget({"method": "ga"})
+    assert tied_to_budget({"policy": {"shrink": {"start": 0.5}}})
+    assert tied_to_budget({"reward": {"crash_growth": 0.3}})
