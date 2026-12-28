@@ -209,6 +209,11 @@ configs and seeds and gave the same numbers, bit for bit ([REPRODUCIBILITY](REPR
 > - **Only ES became clearly sturdier, and it was no better on new roads or circuits.** Sturdiness made on purpose did not carry to new roads here, so H5 stays a link, not a cause.
 > - **The price in lap time stayed small** for the GA and PPO; for ES too few drives finished to judge it.
 
+> **Follow-up (2026-12-29):** limitations phase 12 trained seven of the methods of the scorecard again on the training loop with fresh seeds, to test the verdicts that had passed or failed by a hair ([S11e](S11e.md)).
+>
+> - **The narrow verdicts held with twice the seeds.** DAgger stays above the hand-wired neuron on tight roads, the GA's fastest network still gives up general driving, and imitation's lead with less grip over random search and ES, a near-miss before, became clear.
+> - **Seeds were most of the story between methods on new roads.** On the fresh seeds alone, no verdict turned round and every verdict about a changed car held, but several gaps between methods on the generated roads, imitation's lead over the GA, ES and random search among them, were no longer clear. Read those comparisons as true for the seeds that were run.
+
 ## The scorecard: one set of networks, every test
 
 S11 picked one network from every run of nine methods: seeds 20–29, at most 10 M experience, chosen on

@@ -4982,3 +4982,32 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   twice with byte-identical results; `db check`; `final_report.py --check`; 37 new tests. A
   planted swap of grip and brakes in `step_cars` failed 3 of them. Full Python suite: 4,079 passed,
   1 skipped. U1–U3 fail, U4 not judgeable (ES), so ◑.
+
+### 2026-12-29 — Limitation L12.4 — More seeds where S11's and S12's verdicts are narrow
+- What I did: wrote Study S11e's predictions before any run, then trained seven of S11's methods
+  again on `train_loop_01` with ten fresh seeds, 30–39: imitation, DAgger, random search, the GA,
+  ES, REINFORCE and the actor-critic. Each run is S11's seed-20 run with only the seed, the tag and
+  (GA, ES) the 10 M budget changed, checked. That made 70 runs in 2 h 07 min. I drove them on S11's
+  40 roads and under S12's 67 conditions, and judged the four narrow verdicts on all 20 seeds.
+- What I learned: a verdict that passes by a hair is where luck sits, and fresh seeds are the way
+  to find out.
+  - Three narrow verdicts held on 20 seeds. DAgger above the neuron on tight roads stays narrow
+    (+0.125, the second interval now from +0.010). The GA's fastest network giving up general
+    driving (−0.077) also repeats on the new seeds alone. Imitation above random search and ES with
+    less grip, two near-misses, became clear (+0.159 and +0.171).
+  - The actor-critic still finishes the loop with too few networks: 13 of 20 against the 14
+    predicted. So E4 fails by one network.
+  - The clean repeat is seeds 30–39 alone, because the pooled 20 contain the seeds that made the
+    verdicts. On them every S12 verdict among these seven held. But 9 of S11's 34 contrasts that
+    were clear were not clear any more, imitation's lead over the GA, ES and random search among
+    them. None turned round. On S11's roads, gaps between methods are about as large as the spread
+    of ten seeds.
+  - A median can stay put to the last digit when new data falls evenly around the old middle pair:
+    DAgger's pooled median equals its old one because five new seeds fell on each side.
+  - The failure was an early DAgger network braking at rest at the start of a tight road.
+    It never moves, because nothing changes while it stands. That is S5h's standing clone again.
+- Check: dry check (seven twins retrained for 2–3 units equal file for file); guards (configs,
+  seed-20 drives equal S11's and S12's caches, their scores and every contrast recomputed exactly,
+  unchanged drives equal their exam cards); the analysis twice with byte-identical results;
+  `db check`; `final_report.py --check`; 13 new tests. Full Python suite: 4,092 passed, 1 skipped.
+  E1–E3 hold, E4 fails; all four judged, so ✅.
