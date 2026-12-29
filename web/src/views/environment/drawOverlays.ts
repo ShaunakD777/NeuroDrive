@@ -6,6 +6,7 @@ import { placeRayLabels, PILL_HEIGHT, placeTag } from "./cars";
 import { rayEnd, worldToScreen } from "./geometry";
 import { rayLooks } from "./rayLooks";
 import type { Scene, Theme } from "./scene";
+import { raySource } from "./sceneData";
 import { trailStyle } from "./trailLayout";
 
 const CASING = "rgba(8, 10, 14, 0.42)";
@@ -65,16 +66,10 @@ export function pill(
  * neighbours do not stack (`placeRayLabels`). Colours, widths and texts come from `rayLooks`.
  */
 export function drawRays(ctx: CanvasRenderingContext2D, theme: Theme, scene: Scene): void {
-  const { frame, scenario } = scene;
-  if (frame === null || scenario === null || frame.selected === null) return;
-  const i = frame.selected.index;
-  // Looking at an earlier step: the rays the car had then, from where it was then.
-  const m = scene.moment;
-  const x = m === null ? frame.cars.x[i] : m.x;
-  const y = m === null ? frame.cars.y[i] : m.y;
-  const psi = m === null ? frame.cars.psi[i] : m.psi;
-  if (x === undefined || y === undefined || psi === undefined) return;
-  const distances = m === null ? frame.selected.rays : m.rays;
+  const { scenario } = scene;
+  const source = raySource(scene);
+  if (scenario === null || source === null) return;
+  const { x, y, psi, distances } = source;
   const [sx, sy] = worldToScreen(scene.camera, scene.size, x, y);
   const ends = distances.map((distance, k) => {
     const [ex, ey] = rayEnd(x, y, psi, scenario.ray_angles[k], distance);

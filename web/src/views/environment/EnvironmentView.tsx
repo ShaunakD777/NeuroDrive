@@ -249,20 +249,18 @@ export function EnvironmentView({
     const renderer = rendererRef.current;
     if (canvas === null || renderer === null || size.w === 0 || size.h === 0) return;
     const live = useLive.getState();
-    const ready3D = chaseReady && chaseRef.current !== null;
-    // 3D shows the present moment, also while an earlier step is looked at (task 13.5 changes that).
-    const playback = ready3D ? { viewStep: null, shownStep: null } : usePlayback.getState();
-    const data = sceneData(live, useSelection.getState(), playback, { compact, showRays, showTrail });
+    const data = sceneData(live, useSelection.getState(), usePlayback.getState(), { compact, showRays, showTrail });
     if (chaseReady && chaseRef.current !== null) {
-      const { frame, selected } = data;
+      const { frame, selected, moment } = data;
       const shown = motionRef.current?.at(time, selected, mode === "driver" || reducedMotion()) ?? null;
       if (frame === null || shown === null) return;
       const { poses, rays, heading, moving } = shown;
       const { x, y, psi } = poses;
-      const subject = { x: x[selected], y: y[selected], psi: heading };
+      // While an earlier step is looked at the camera and the rays are there, exactly (task 13.5).
+      const subject = moment ?? { x: x[selected], y: y[selected], psi: heading };
       chaseRef.current.draw(
         { ...data, frame: { ...frame, cars: { ...frame.cars, x, y, psi } } },
-        { ...(mode === "driver" ? driverView(subject) : chaseView(subject)), rays },
+        { ...(mode === "driver" ? driverView(subject) : chaseView(subject)), rays: moment?.rays ?? rays },
       );
       if (moving) scheduleRef.current(); // between two frames, or the camera is still swinging
       return;
@@ -486,6 +484,20 @@ export function EnvironmentView({
     else if (step !== null) usePlayback.getState().view(step);
   };
 
+  // The same in the 3D picture (task 13.5): another car is selected, the selected one means back to now.
+  // The trail's points come with task 13.6. A press that moved is no click, as above.
+  const press3D = useRef<[number, number] | null>(null);
+  const onClick3D = (event: React.MouseEvent<HTMLDivElement>) => {
+    const start = press3D.current;
+    press3D.current = null;
+    if (start === null || Math.hypot(event.clientX - start[0], event.clientY - start[1]) >= DRAG_THRESHOLD) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const index = chaseRef.current?.carAt(event.clientX - rect.left, event.clientY - rect.top) ?? null;
+    if (index === null) return;
+    if (index === useLive.getState().frame?.selected?.index) usePlayback.getState().backToLive();
+    else useSelection.getState().selectCar(index);
+  };
+
   // The +/− buttons: the zoom level while following, otherwise around the centre of the view.
   const zoomBy = (factor: number) => {
     if (mode === "follow") {
@@ -562,6 +574,8 @@ export function EnvironmentView({
             data-testid="environment-chase"
             data-ready={chaseReady ? "true" : "false"}
             data-camera={mode}
+            onPointerDown={(event) => (press3D.current = event.button === 0 ? [event.clientX, event.clientY] : null)}
+            onClick={onClick3D}
             role="img"
             aria-label={mode === "driver" ? "3D view from the driver's eyes" : "3D view from behind the selected car"}
           />

@@ -87,6 +87,15 @@ export function bodyColor(colours: BodyColours, body: Body): string {
 }
 
 /**
+ * How solid a car is drawn, 1 for fully: a race's ghost 0.75 (its colour is see-through as well), a
+ * running car (status 0) or the selected one 1, and a stopped car 0.42.
+ */
+export function carAlpha(body: Body, status: number, selected: boolean): number {
+  if (body.kind === "ghost") return 0.75;
+  return status === 0 || selected ? 1 : 0.42;
+}
+
+/**
  * The cars of the main pass, in drawing order. In a race the worst rank comes first, so the best
  * end up on top; otherwise by index. The ghost and the selected car are left out: they are drawn
  * after the others, the selected one last, so it is never hidden in a pack.

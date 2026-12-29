@@ -5258,3 +5258,14 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   were switched off), and so a planted fault first seemed caught when it was not. Rerun after the repair, it
   was caught by the check meant for it.
 - Open question: is driving on the keys harder from the driver's seat than from above?
+
+### 2026-12-30 — Task 13.5 Looking back, clicking and races in 3D
+- Concept: picking. A click on a flat picture is a line into the world, and the first car on it is meant.
+- Key equation(s) in words: size on screen is zoom times metres over distance: 693 × 2 ÷ 20 = 69 pixels for
+  a car 20 m away, 693 × 2 ÷ 100 = 14 at 100 m. That is why a near miss must count as well.
+- What we observed: a raced generation seen from behind one of its cars at the end of the race: most of the
+  stopped cars line both barriers within the first 60 m, and the elite went on to 335 m.
+- Surprise or difficulty: a planted fault (a drag counted as a click) passed the browser test twice. The test
+  asked too early, and then too late: the faulty drag had already moved the camera, so the real click hit
+  nothing and the total still came out as one. The check belongs right after the drag.
+- Open question: in a dense pack the Chase camera stands inside the cars behind. Should those fade?

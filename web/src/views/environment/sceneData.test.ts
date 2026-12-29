@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { FrameMessage, MomentMessage, ScenarioMessage } from "../../api/generated";
 import { initialLive, type Trail } from "../../state/live";
 import { initialSelection } from "../../state/selection";
-import { cameraSubject, outputIndex, sceneData } from "./sceneData";
+import { cameraSubject, outputIndex, raySource, sceneData } from "./sceneData";
 
 // Task 13.1: what the Environment view shows, worked out once for every renderer.
 
@@ -94,6 +94,14 @@ describe("cameraSubject", () => {
     expect(cameraSubject({ frame, selected: 1, moment: null })).toEqual({ x: 10, y: 5, psi: 0.5, v: 12 });
     expect(cameraSubject({ frame, selected: 1, moment })).toEqual({ x: 4, y: 2, psi: 0.1, v: 0 });
     expect(cameraSubject({ frame, selected: 2, moment: null })).toBeNull(); // no such car
+  });
+});
+
+describe("raySource", () => {
+  it("is the selected car's present rays, or the ones it had at the earlier step, from there", () => {
+    expect(raySource({ frame, moment: null })).toEqual({ x: 10, y: 5, psi: 0.5, distances: [1, 2, 3, 4, 5] });
+    expect(raySource({ frame, moment })).toEqual({ x: 4, y: 2, psi: 0.1, distances: [9, 8, 7, 6, 5] });
+    expect(raySource({ frame: null, moment: null })).toBeNull();
   });
 });
 

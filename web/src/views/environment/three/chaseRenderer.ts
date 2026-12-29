@@ -1,48 +1,47 @@
 // The 3D picture of the Chase camera (task 13.2, ADR-156) and the Driver camera (task 13.4), drawn with
-// Three.js. Only this file and `rays.ts`, which it uses, import `three`, and `EnvironmentView` loads them
-// only when a 3D camera is first chosen, so the top-down view never downloads them. It reads the same
-// `SceneData` as the top-down drawing and puts the road (`trackMesh.ts`) and the cars where the server
-// says; nothing here is computed about the drive.
+// Three.js. Only this file, `rays.ts` and `carLayer.ts`, which it uses, import `three`, and
+// `EnvironmentView` loads them only when a 3D camera is first chosen, so the top-down view never downloads
+// them. It reads the same `SceneData` as the top-down drawing and puts the road (`trackMesh.ts`) and the
+// cars (`carLayer.ts`) where the server says; nothing here is computed about the drive.
 //
 // The ground is flat, so its layers (grass, road, lines) all lie at height 0 and are painted in that
 // order without writing depth. Lifting each a little instead would make them flicker far away.
 
 import {
-  BoxGeometry,
-  BufferAttribute,
   BufferGeometry,
   Color,
-  CylinderGeometry,
   DirectionalLight,
   DoubleSide,
   Float32BufferAttribute,
   Group,
   HemisphereLight,
   type Material,
+  MathUtils,
   Mesh,
   MeshBasicMaterial,
   MeshLambertMaterial,
   PerspectiveCamera,
   PlaneGeometry,
+  Raycaster,
   Scene,
+  Vector2,
+  Vector3,
   WebGLRenderer,
 } from "three";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 import type { TrackGeometry } from "../../../api/generated";
-import { bodyColor, bodyOf, SPRITE_LENGTH, SPRITE_WIDTH } from "../cars";
-import { carSize } from "../drawCars";
 import type { Size } from "../geometry";
 import { readTheme, type Theme } from "../scene";
-import type { SceneData } from "../sceneData";
 import type { SceneRenderer } from "../topDownRenderer";
-import { type CameraPose, FIELD_OF_VIEW, splitAlpha, toMap, toWorld3D } from "./coords";
+import { carLabels, type Spot } from "./carLabels";
+import { carLayer } from "./carLayer";
+import { type CameraPose, FIELD_OF_VIEW, splitAlpha, toWorld3D } from "./coords";
+import { pickCar } from "./pick";
 import { rayLayer } from "./rays";
 import { barrierMeshes, dashMesh, type Mesh3D, roadMesh, startLineMesh } from "./trackMesh";
 
 const SKY = { day: "#a9c6de", night: "#0d1420" };
 const GRASS_BEYOND = 2000; // metres of grass around the track, up to a horizon
-const STOPPED_ALPHA = 0.42; // a stopped car is faded, as in the top-down view
 
 /** Where the camera stands, and how long the rays are drawn (metres; null for none). */
 export interface View3D extends CameraPose {
@@ -50,6 +49,8 @@ export interface View3D extends CameraPose {
 }
 
 export interface ChaseRenderer extends SceneRenderer<View3D> {
+  /** The car that a click at (px, py), in CSS pixels, means in the last picture drawn, or null. */
+  carAt(px: number, py: number): number | null;
   /** Free the graphics memory and remove the canvas. The renderer cannot be used afterwards. */
   dispose(): void;
 }
@@ -97,39 +98,6 @@ function buildTrack(track: TrackGeometry, theme: Theme): Group {
   return group;
 }
 
-/**
- * The simple car (13.7 makes a better one): boxes and four wheels for a 4.5 × 2.0 m car centred on its
- * position and pointing along +X. Its corners are white or near black; the material's colour
- * multiplies them, so the body takes the car's colour and the tyres stay dark.
- */
-function carGeometry(): BufferGeometry {
-  // [length, height, width, centre forward, centre up, centre right, tone]
-  const boxes = [
-    [2.7, 0.42, 1.3, -0.5, 0.5, 0, 1], // body
-    [1.35, 0.22, 0.6, 1.5, 0.4, 0, 1], // nose
-    [0.3, 0.06, 1.9, 2.1, 0.28, 0, 1], // front wing
-    [0.36, 0.08, 1.7, -2.07, 0.98, 0, 1], // rear wing
-    [0.12, 0.34, 0.1, -2.0, 0.8, 0.5, 0.1], // its two posts
-    [0.12, 0.34, 0.1, -2.0, 0.8, -0.5, 0.1],
-    [0.9, 0.24, 0.6, -0.35, 0.82, 0, 0.1], // cockpit
-  ];
-  const parts = boxes.map(([l, h, w, x, y, z, tone]) => tinted(new BoxGeometry(l, h, w).translate(x, y, z), tone));
-  for (const x of [1.32, -1.38]) {
-    for (const z of [-0.8, 0.8]) {
-      parts.push(tinted(new CylinderGeometry(0.36, 0.36, 0.38, 16).rotateX(Math.PI / 2).translate(x, 0.36, z), 0.1));
-    }
-  }
-  const car = mergeGeometries(parts);
-  for (const part of parts) part.dispose();
-  return car;
-}
-
-/** Give every corner of `geometry` the grey `tone` (1 white, 0 black). */
-function tinted(geometry: BufferGeometry, tone: number): BufferGeometry {
-  const count = geometry.getAttribute("position").count;
-  return geometry.setAttribute("color", new BufferAttribute(new Float32Array(3 * count).fill(tone), 3));
-}
-
 /** Free the graphics memory of everything in `group`. */
 function disposeAll(group: Group): void {
   group.traverse((object) => {
@@ -158,10 +126,10 @@ export function chaseRenderer(host: HTMLElement, onLost: () => void): ChaseRende
 
   const rays = rayLayer(host);
   scene.add(rays.group);
+  const cars = carLayer();
+  scene.add(cars.group);
+  const labels = carLabels(host);
   let size: Size = { w: 0, h: 0 };
-
-  const oneCar = carGeometry();
-  const cars: Mesh<BufferGeometry, MeshLambertMaterial>[] = [];
   let track: Group | null = null;
   let shown: { geometry: TrackGeometry | null; key: string } = { geometry: null, key: "" };
 
@@ -177,69 +145,70 @@ export function chaseRenderer(host: HTMLElement, onLost: () => void): ChaseRende
     shown = { geometry, key: theme.key };
   };
 
-  const placeCars = ({ frame, scenario, selected }: SceneData, theme: Theme) => {
-    const count = frame === null || scenario === null ? 0 : frame.cars.x.length;
-    while (cars.length < count) {
-      const car = new Mesh(oneCar, new MeshLambertMaterial({ vertexColors: true }));
-      cars.push(car);
-      scene.add(car);
-    }
-    for (const car of cars.splice(count)) {
-      scene.remove(car);
-      car.material.dispose();
-    }
-    if (frame === null || scenario === null) return;
-    const { x, y, psi, status } = frame.cars;
-    const { length, width } = carSize(scenario);
-    cars.forEach((car, i) => {
-      car.position.set(...toWorld3D(x[i], y[i]));
-      car.rotation.y = psi[i];
-      car.scale.set(length / SPRITE_LENGTH, 1, width / SPRITE_WIDTH);
-      // The same colour and fading as in the top-down view.
-      const { colour, alpha } = splitAlpha(bodyColor(theme, bodyOf(scenario.population, count, i, selected)));
-      car.material.color.set(colour);
-      car.material.opacity = status[i] === 0 || i === selected ? alpha : Math.min(alpha, STOPPED_ALPHA);
-      const seeThrough = car.material.opacity < 1;
-      if (car.material.transparent !== seeThrough) {
-        car.material.transparent = seeThrough;
-        car.material.needsUpdate = true;
-      }
-    });
+  /** Where map point (x, y) at `height` metres is in the picture, or null less than 1 m in front of the camera. */
+  const spot = (x: number, y: number, height: number): Spot | null => {
+    const p = new Vector3(...toWorld3D(x, y, height)).applyMatrix4(camera.matrixWorldInverse);
+    const depth = -p.z;
+    if (depth < 1) return null;
+    const scale = size.h / 2 / Math.tan(MathUtils.degToRad(camera.fov / 2)) / depth; // f / depth
+    return { x: size.w / 2 + p.x * scale, y: size.h / 2 - p.y * scale, scale };
   };
+  /** Every car's middle on screen, CSS pixels. */
+  const middles = () =>
+    cars.poses().map(([x, y]) => {
+      const at = spot(x, y, 0.5);
+      return at === null ? null : ([at.x, at.y] as [number, number]);
+    });
 
   return {
+    carAt(px, py) {
+      if (size.w === 0 || size.h === 0) return null;
+      // The clicked pixel as Three.js wants it: −1 to 1 from left to right and from bottom to top.
+      const line = new Raycaster();
+      line.setFromCamera(new Vector2((2 * px) / size.w - 1, 1 - (2 * py) / size.h), camera);
+      return pickCar(cars.hits(line), middles(), px, py);
+    },
     resize({ w, h }: Size) {
       if (w === 0 || h === 0) return;
       size = { w, h };
-      gl.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      const ratio = Math.min(window.devicePixelRatio || 1, 2);
+      gl.setPixelRatio(ratio);
       gl.setSize(w, h);
+      labels.resize(size, ratio);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
     },
     draw(data, { eye, target, rays: lengths }) {
       const theme = readTheme(host);
       placeTrack(data.geometry, theme);
-      placeCars(data, theme);
+      cars.place(data, theme);
       camera.position.set(...eye);
       camera.lookAt(...target);
       camera.updateMatrixWorld();
       rays.place(data, theme, lengths);
       rays.label(camera, size);
+      labels.draw(data, theme, spot);
       gl.render(scene, camera);
       // For browser tests, read back from the 3D world: the road drawn, each car as x:y:ψ on the map
       // (metres, radians), each ray's end as x:y (metres) and the camera's place.
       host.dataset.road = data.geometry?.name ?? "";
-      host.dataset.cars = cars
-        .map(({ position, rotation }) => [...toMap(position.x, position.z), rotation.y].map((v) => v.toFixed(3)).join(":"))
-        .join(",");
+      host.dataset.cars = cars.poses().map((pose) => pose.map((v) => v.toFixed(3)).join(":")).join(",");
       host.dataset.rays = rays.ends().map((end) => end.map((v) => v.toFixed(3)).join(":")).join(",");
+      host.dataset.moment = data.moment === null ? "" : String(data.moment.step);
+      // Only while paused, as the top-down view's (task 12.3): each car's colour and opacity, the cars with
+      // an elite's ring, where the look-back car stands, and each car's middle on screen.
+      const playing = data.frame?.playing ?? false;
+      host.dataset.looks = playing ? "" : cars.looks().join(",");
+      host.dataset.rings = playing ? "" : cars.ringed().join(",");
+      host.dataset.past = cars.past()?.map((v) => v.toFixed(3)).join(":") ?? "";
+      host.dataset.screen = playing ? "" : middles().map((at) => at?.map(Math.round).join(":") ?? "").join(",");
       host.dataset.eye = camera.position.toArray().map((v) => v.toFixed(3)).join(":");
     },
     dispose() {
       canvas.removeEventListener("webglcontextlost", onLost);
       if (track !== null) disposeAll(track);
-      for (const car of cars) car.material.dispose();
-      oneCar.dispose();
+      cars.dispose();
+      labels.dispose();
       rays.dispose();
       gl.dispose();
       gl.forceContextLoss(); // browsers allow only a few 3D canvases at once, so give this one back now

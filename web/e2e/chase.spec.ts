@@ -1,10 +1,13 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 
-import { chooseDriver, drivePast, pause, roadDrawn, setCars, startAtRandom } from "./helpers";
+import { chooseDriver, driveLoaded, drivePast, pause, roadDrawn, setCars, startAtRandom } from "./helpers";
 
 // The 3D cameras, Chase (task 13.2, ADR-156) and Driver (task 13.4). Their box reports what stands in the
 // 3D world: data-road, data-cars ("x:y:ψ" per car, on the map), data-eye (the camera, "X:Y:Z") and
-// data-rays (where each drawn ray ends, "x:y" on the map).
+// data-rays (where each drawn ray ends, "x:y" on the map). Task 13.5 adds data-moment (the step looked back
+// at), data-past (the look-back car, "x:y:ψ") and, while paused, data-looks ("colour:opacity" per car),
+// data-rings (the cars with an elite's ring) and data-screen (each car's middle, "px:py", empty behind the
+// camera). Three.js marks its own canvas with data-engine; the one with the cars' tags lies over it.
 
 interface Cars {
   x: number[];
@@ -58,7 +61,7 @@ test("Chase loads 3D only when chosen and puts the road and every car where the 
   const chase = page.getByTestId("environment-chase");
   await expect(chase).toHaveAttribute("data-ready", "true");
   expect(files.length).toBeGreaterThan(0);
-  await expect(chase.locator("canvas")).toBeVisible();
+  await expect(chase.locator("canvas[data-engine]")).toBeVisible();
   await expect(page.getByTestId("environment-view").getByTestId("environment-canvas")).toBeHidden();
   const road = await page.getByTestId("environment-canvas").first().getAttribute("data-road");
   await expect(chase).toHaveAttribute("data-road", road!);
@@ -254,7 +257,7 @@ test("both 3D cameras draw the five rays as long as the server says, and Driver 
   await expect(view).toHaveAttribute("data-eye", [x, 1.1, -y].map((v) => v.toFixed(3)).join(":"));
 
   // Chase draws the same rays, in the same 3D canvas.
-  const canvas = await view.locator("canvas").elementHandle();
+  const canvas = await view.locator("canvas[data-engine]").elementHandle();
   await page.getByTestId("camera-chase").click();
   await expect(view).toHaveAttribute("data-camera", "chase");
   await expect(view).toHaveAttribute("data-eye", /:2\.500:/);
@@ -268,6 +271,223 @@ test("both 3D cameras draw the five rays as long as the server says, and Driver 
   await page.getByTestId("toggle-rays").click();
   await raysAgree();
   expect(errors).toEqual([]);
+});
+
+interface Moment {
+  step: number;
+  x: number;
+  y: number;
+  psi: number;
+  rays: number[];
+}
+
+test("looking back stays in 3D: the camera and the rays go to that step, exactly, and the cars stay", async ({ page }) => {
+  const server: { cars: Cars | null; moments: Map<number, Moment>; angles: number[] } = { cars: null, moments: new Map(), angles: [] };
+  page.on("websocket", (socket) =>
+    socket.on("framereceived", ({ payload }) => {
+      const message = JSON.parse(typeof payload === "string" ? payload : payload.toString());
+      if (message.type === "frame") server.cars = message.cars;
+      if (message.type === "scenario") server.angles = message.ray_angles;
+      if (message.type === "moment") server.moments.set(message.step, message);
+    }),
+  );
+  await open(page);
+  await chooseDriver(page, "expert");
+  await setCars(page, 3);
+  await startAtRandom(page);
+  await page.getByTestId("camera-chase").click();
+  const view = page.getByTestId("environment-chase");
+  await expect(view).toHaveAttribute("data-ready", "true");
+  await page.getByTestId("btn-play").click();
+  await drivePast(page, 150);
+  await pause(page);
+  const now = server.cars!;
+  const carsNow = now.x.map((_, i) => [now.x[i], now.y[i], now.psi[i]].map((v) => v.toFixed(3)).join(":")).join(",");
+  await expect(view).toHaveAttribute("data-cars", carsNow);
+  await expect(view).toHaveAttribute("data-moment", "");
+  await expect(view).toHaveAttribute("data-past", "");
+  const eyeNow = (await view.getAttribute("data-eye"))!;
+
+  /** The picture is of step `step`, as the server told it; `eye` works out where the camera must be. */
+  const shows = async (step: number, eye: (m: Moment) => number[]) => {
+    await expect(view).toHaveAttribute("data-moment", String(step));
+    const m = server.moments.get(step)!;
+    expect(Math.hypot(m.x - now.x[0], m.y - now.y[0])).toBeGreaterThan(5); // really another place
+    await expect(view).toHaveAttribute("data-eye", eye(m).map((v) => v.toFixed(3)).join(":"));
+    await expect(view).toHaveAttribute("data-past", [m.x, m.y, m.psi].map((v) => v.toFixed(3)).join(":"));
+    await expect(view).toHaveAttribute("data-cars", carsNow);
+    const ends = (await view.getAttribute("data-rays"))!.split(",").map((end) => end.split(":").map(Number));
+    expect(ends).toHaveLength(5);
+    m.rays.forEach((d, k) => {
+      const angle = m.psi + server.angles[k];
+      expect(Math.hypot(ends[k][0] - m.x - d * Math.cos(angle), ends[k][1] - m.y - d * Math.sin(angle))).toBeLessThan(0.002);
+    });
+    const labels = await view.locator(".env-ray-label").allTextContents();
+    expect(labels.map((text) => text.replace(/[◂▸]/g, "").trim())).toEqual(m.rays.map((d) => (d < 50 ? `${d.toFixed(1)} m` : "≥50 m")));
+  };
+  const behind = (m: Moment) => [m.x - 7 * Math.cos(m.psi), 2.5, -(m.y - 7 * Math.sin(m.psi))];
+  const inside = (m: Moment) => [m.x, 1.1, -m.y];
+
+  await page.getByTestId("trail-slider").fill("100");
+  await shows(100, behind);
+  await page.getByTestId("trail-slider").fill("60");
+  await shows(60, behind);
+  await page.getByTestId("camera-driver").click(); // the other 3D camera stays at that step
+  await shows(60, inside);
+  await page.getByTestId("camera-chase").click();
+  await shows(60, behind);
+
+  // Back to now: the picture of the pause again.
+  await page.getByTestId("trail-live").click();
+  await expect(view).toHaveAttribute("data-moment", "");
+  await expect(view).toHaveAttribute("data-past", "");
+  await expect(view).toHaveAttribute("data-eye", eyeNow);
+  await expect(view).toHaveAttribute("data-cars", carsNow);
+});
+
+/** Each car's middle on screen, or null behind the camera. */
+async function onScreen(view: Locator): Promise<([number, number] | null)[]> {
+  return (await view.getAttribute("data-screen"))!.split(",").map((p) => (p === "" ? null : (p.split(":").map(Number) as [number, number])));
+}
+
+test("a raced generation has the ranks' colours, faded stopped cars, elite rings and the ghost, and a click selects a car", async ({
+  page,
+}) => {
+  test.setTimeout(120_000); // the race lasts 92 s of driving, about 12 s at full speed
+  interface Race {
+    size: number;
+    ranks: number[];
+    elite: number[];
+    ghost_car: number;
+  }
+  const server: { race: Race | null; status: number[] } = { race: null, status: [] };
+  const chosen: number[] = []; // every car the page asked the server to select
+  page.on("websocket", (socket) =>
+    socket.on("framesent", ({ payload }) => {
+      const command = JSON.parse(typeof payload === "string" ? payload : payload.toString());
+      if (command.type === "select_car") chosen.push(command.index);
+    }),
+  );
+  page.on("websocket", (socket) =>
+    socket.on("framereceived", ({ payload }) => {
+      const message = JSON.parse(typeof payload === "string" ? payload : payload.toString());
+      if (message.type === "scenario") server.race = message.population;
+      if (message.type === "frame") server.status = message.cars.status;
+    }),
+  );
+  const { runs } = (await (await page.request.get("/api/runs")).json()) as { runs: { run_id: string; status: string }[] };
+  const run = runs.find((r) => r.run_id.endsWith("-ga-e2e") && r.status === "completed");
+  expect(run, "an e2e GA run").toBeTruthy();
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto("/#/experiment");
+  await page.getByRole("group", { name: "Layout" }).getByRole("button", { name: "All" }).click();
+  await driveLoaded(page);
+  await page.getByTestId("experiment-tab-timeline").click();
+  await expect(page.getByTestId("timeline-run")).toBeEnabled();
+  await page.getByTestId("timeline-run").selectOption(run!.run_id);
+  const slider = page.getByTestId("timeline-slider");
+  await expect(slider).toBeVisible();
+  await slider.fill((await slider.getAttribute("max")) ?? "0");
+  await page.getByTestId("timeline-race").click();
+  await expect(page.getByTestId("select-car").first().locator("option")).toHaveCount(51); // 50 and the ghost
+  await page.goto("/#/environment");
+  await page.getByTestId("camera-chase").first().click();
+  const view = page.getByTestId("environment-chase").first();
+  await expect(view).toHaveAttribute("data-ready", "true");
+
+  /** What every car must look like, from the server's ranks and statuses alone. */
+  const expected = async (selected: number) => {
+    const { size, ranks, ghost_car } = server.race!;
+    const colours = await page.evaluate(() =>
+      [1, 2, 3, 4, 5].map((k) => getComputedStyle(document.documentElement).getPropertyValue(`--car-rank-${k}`).trim().toLowerCase()),
+    );
+    return server.status
+      .map((status, i) =>
+        i === ghost_car ? "ghost" : `${colours[Math.min(4, Math.floor((5 * ranks[i]) / (size - 1)))]}:${status === 0 || i === selected ? 1 : 0.42}`,
+      )
+      .join(",");
+  };
+  const looks = async () => {
+    const all = ((await view.getAttribute("data-looks")) ?? "").split(",");
+    const ghost = server.race!.ghost_car;
+    if (all[ghost] === undefined) return "";
+    expect(Number(all[ghost].split(":")[1])).toBeCloseTo(0.375, 2); // see-through colour 0.5 × 0.75
+    return all.map((look, i) => (i === ghost ? "ghost" : look)).join(",");
+  };
+  await expect.poll(async () => (await looks()) === (await expected(0))).toBe(true);
+  expect(server.race!.elite.length).toBeGreaterThan(0);
+  await expect(view).toHaveAttribute("data-rings", server.race!.elite.join(","));
+
+  // To the end of the race: every car but the selected one has stopped and is faded.
+  await page.getByTestId("speed-8").first().click();
+  await page.getByTestId("btn-play").first().click();
+  await drivePast(page, 300);
+  await expect(page.getByTestId("btn-play").first()).toBeDisabled({ timeout: 60_000 });
+  expect(server.status.every((status) => status !== 0)).toBe(true);
+  await expect.poll(async () => (await looks()) === (await expected(0))).toBe(true);
+
+  // Click a car that stands alone in the picture and clear of the panels: Chase goes behind it.
+  const box = (await view.boundingBox())!;
+  let alone = -1;
+  let from = 0;
+  for (from of [0, ...server.race!.elite, 10, 20, 30, 40]) {
+    await page.getByTestId("select-car").first().selectOption(String(from));
+    await expect(page.getByTestId("select-car").first()).toHaveValue(String(from));
+    await expect.poll(async () => (await looks()) === (await expected(from))).toBe(true);
+    const spots = await onScreen(view);
+    for (const [i, p] of spots.entries()) {
+      if (i === from || p === null || p[0] < 30 || p[0] > box.width - 30 || p[1] < 30 || p[1] > box.height - 30) continue;
+      if (spots.some((q, j) => j !== i && q !== null && Math.hypot(q[0] - p[0], q[1] - p[1]) < 30)) continue;
+      const free = await view.evaluate((host, [x, y]) => {
+        const r = host.getBoundingClientRect();
+        return host.contains(document.elementFromPoint(r.left + x, r.top + y));
+      }, p);
+      if (free) alone = i;
+    }
+    if (alone >= 0) break;
+  }
+  expect(alone, "a car alone in the picture").toBeGreaterThanOrEqual(0);
+  const [px, py] = (await onScreen(view))[alone]!;
+
+  // A press that moves is no click: only the real one below asks for a car.
+  const before = chosen.length;
+  await view.hover({ position: { x: px, y: py } }); // brings the picture into the window
+  const now = (await view.boundingBox())!;
+  await page.mouse.down();
+  await page.mouse.move(now.x + px + 8, now.y + py, { steps: 2 });
+  await page.mouse.up();
+  await page.evaluate(() => new Promise((next) => requestAnimationFrame(next))); // a command it caused is sent by now
+  expect(chosen.slice(before)).toEqual([]);
+
+  await view.click({ position: { x: px, y: py } });
+  await expect(page.getByTestId("select-car").first()).toHaveValue(String(alone));
+  expect(chosen.slice(before)).toEqual([alone]);
+  await expect(page.getByTestId("hud-race-role").first()).toContainText(alone === server.race!.ghost_car ? "ghost" : `car ${alone + 1} · rank `);
+  const pose = (await view.getAttribute("data-cars"))!.split(",")[alone].split(":").map(Number);
+  await expect
+    .poll(async () => {
+      const [X, , Z] = (await view.getAttribute("data-eye"))!.split(":").map(Number);
+      return Math.hypot(X - pose[0] + 7 * Math.cos(pose[2]), -Z - pose[1] + 7 * Math.sin(pose[2]));
+    })
+    .toBeLessThan(0.02);
+});
+
+test("a click on the selected car in 3D means back to now", async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 1000 }); // in a small window a panel covers the car
+  await open(page);
+  await chooseDriver(page, "expert");
+  await page.getByTestId("camera-chase").click();
+  const view = page.getByTestId("environment-chase");
+  await expect(view).toHaveAttribute("data-ready", "true");
+  await page.getByTestId("btn-play").click();
+  await drivePast(page, 60);
+  await pause(page);
+  const last = Number(await page.getByTestId("trail-slider").getAttribute("max"));
+  await page.getByTestId("trail-slider").fill(String(last - 20));
+  await expect(view).toHaveAttribute("data-moment", String(last - 20));
+  const [spot] = await onScreen(view);
+  await view.click({ position: { x: spot![0], y: spot![1] } });
+  await expect(view).toHaveAttribute("data-moment", "");
 });
 
 test("a browser that cannot draw in 3D stays with the top-down view and says so", async ({ page }) => {
@@ -294,7 +514,7 @@ test("when the 3D picture is lost while driving, the view goes back to top-down 
   await page.getByTestId("camera-chase").click();
   const chase = page.getByTestId("environment-chase");
   await expect(chase).toHaveAttribute("data-ready", "true");
-  await chase.locator("canvas").evaluate((canvas: HTMLCanvasElement) => {
+  await chase.locator("canvas[data-engine]").evaluate((canvas: HTMLCanvasElement) => {
     canvas.getContext("webgl2")!.getExtension("WEBGL_lose_context")!.loseContext();
   });
   await expect(page.getByTestId("notice-3d")).toContainText("stopped");

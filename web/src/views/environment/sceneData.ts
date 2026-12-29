@@ -101,6 +101,27 @@ export function sceneData(
   };
 }
 
+/** Where the selected car's five rays start (metres, heading ψ in radians) and how long each is (metres). */
+export interface RaySource {
+  x: number;
+  y: number;
+  psi: number;
+  distances: number[];
+}
+
+/**
+ * The rays to draw: the selected car's present ones, or while an earlier step is looked at the rays
+ * the car had then, from where it was then. Null when there is no such car.
+ */
+export function raySource({ frame, moment }: Pick<SceneData, "frame" | "moment">): RaySource | null {
+  if (frame === null || frame.selected === null) return null;
+  if (moment !== null) return { x: moment.x, y: moment.y, psi: moment.psi, distances: moment.rays };
+  const { index, rays } = frame.selected;
+  const { x, y, psi } = frame.cars;
+  if (x.length <= index) return null;
+  return { x: x[index], y: y[index], psi: psi[index], distances: rays };
+}
+
 /** Where the camera's subject is: position (m), heading ψ (rad) and speed v (m/s). */
 export interface Subject {
   x: number;

@@ -210,6 +210,13 @@
   display: block;
 }
 
+/* The cars' tags and badges over the 3D picture (task 13.5). */
+.env-chase .env-car-labels {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
 /* A ray's distance over the 3D picture (task 13.4): the pill the top-down canvas draws. */
 .env-ray-label {
   position: absolute;

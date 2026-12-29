@@ -24,7 +24,7 @@ import { placeRayLabels } from "../cars";
 import type { Size } from "../geometry";
 import { type RayLook, rayLooks } from "../rayLooks";
 import type { Theme } from "../scene";
-import type { SceneData } from "../sceneData";
+import { raySource, type SceneData } from "../sceneData";
 import { inFront, RAY_HEIGHT, splitAlpha, toMap, toWorld3D } from "./coords";
 
 const CASING = { colour: "#080a0e", alpha: 0.35, extra: 2.5 }; // the dark edge under every line, as in 2D
@@ -46,7 +46,7 @@ interface Ray {
 
 export interface RayLayer {
   group: Group;
-  /** Put the rays at the selected car, `lengths` metres long; null draws none. */
+  /** Put the rays at the selected car, or where it was at the step looked back at, `lengths` metres long; null draws none. */
   place(data: SceneData, theme: Theme, lengths: number[] | null): void;
   /** Size the dots and put the labels where `camera` (its matrices up to date) shows the ends. */
   label(camera: PerspectiveCamera, size: Size): void;
@@ -107,20 +107,20 @@ export function rayLayer(host: HTMLElement): RayLayer {
   return {
     group,
     place(data, theme, lengths) {
-      const { frame, scenario, selected } = data;
-      const readings = frame?.selected?.rays;
-      group.visible = data.showRays && lengths !== null && readings !== undefined && scenario !== null;
+      const { scenario } = data;
+      const source = raySource(data);
+      group.visible = data.showRays && lengths !== null && source !== null && scenario !== null;
       looks = [];
-      if (!group.visible || frame === null || scenario === null || lengths === null || readings === undefined) return;
-      while (rays.length < readings.length) addRay();
-      const { x, y, psi } = frame.cars;
+      if (!group.visible || scenario === null || lengths === null || source === null) return;
+      const { x, y, psi, distances } = source;
+      while (rays.length < distances.length) addRay();
       highlight = data.highlight;
       // The looks and the labels follow the server's own distances, never the blended lengths.
-      looks = rayLooks(theme, data, readings, scenario.ray_range);
+      looks = rayLooks(theme, data, distances, scenario.ray_range);
       looks.forEach((look, k) => {
         const ray = rays[k];
-        ray.arm.position.set(...toWorld3D(x[selected], y[selected], RAY_HEIGHT));
-        ray.arm.rotation.y = psi[selected] + scenario.ray_angles[k];
+        ray.arm.position.set(...toWorld3D(x, y, RAY_HEIGHT));
+        ray.arm.rotation.y = psi + scenario.ray_angles[k];
         ray.arm.scale.x = Math.max(lengths[k], 1e-3); // a length of 0 could not be turned back
         paint(ray.casing.material, CASING.colour, CASING.alpha * look.alpha);
         paint(ray.line.material, look.colour, look.alpha);
