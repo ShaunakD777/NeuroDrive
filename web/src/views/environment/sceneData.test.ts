@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { FrameMessage, MomentMessage, ScenarioMessage } from "../../api/generated";
 import { initialLive, type Trail } from "../../state/live";
 import { initialSelection } from "../../state/selection";
-import { cameraSubject, outputIndex, raySource, sceneData } from "./sceneData";
+import { cameraSubject, outputIndex, raySource, sceneData, trailUntil } from "./sceneData";
 
 // Task 13.1: what the Environment view shows, worked out once for every renderer.
 
@@ -86,6 +86,17 @@ describe("sceneData", () => {
     const empty = sceneData(initialLive, initialSelection, NOW, PAGE);
     expect(empty).toMatchObject({ frame: null, geometry: null, selected: 0, trail: null, moment: null, ghost: null });
     expect(cameraSubject(empty)).toBeNull();
+  });
+});
+
+describe("trailUntil", () => {
+  it("ends at the step being drawn: halfway from 100 to 104 the points of 103 and 104 wait", () => {
+    const drawn = { steps: [100, 101, 102, 103, 104], points: [[0, 0], [1, 0], [2, 0], [3, 0], [4, 0]], values: [0, 1, 2, 3, 4] };
+    expect(trailUntil(drawn, 102)).toEqual({ steps: [100, 101, 102], points: [[0, 0], [1, 0], [2, 0]], values: [0, 1, 2] });
+    expect(trailUntil(drawn, 102.9)?.steps).toHaveLength(3);
+    expect(trailUntil(drawn, 104)).toBe(drawn);
+    expect(trailUntil({ ...drawn, values: null }, 99)).toEqual({ steps: [], points: [], values: null });
+    expect(trailUntil(null, 3)).toBeNull();
   });
 });
 

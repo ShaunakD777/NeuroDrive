@@ -7,7 +7,9 @@ import { chooseDriver, driveLoaded, drivePast, pause, roadDrawn, setCars, startA
 // data-rays (where each drawn ray ends, "x:y" on the map). Task 13.5 adds data-moment (the step looked back
 // at), data-past (the look-back car, "x:y:ψ") and, while paused, data-looks ("colour:opacity" per car),
 // data-rings (the cars with an elite's ring) and data-screen (each car's middle, "px:py", empty behind the
-// camera). Three.js marks its own canvas with data-engine; the one with the cars' tags lies over it.
+// camera). Task 13.6 adds, while paused, data-trail, data-real and data-what-if (the pieces of the trail and
+// of the two what-if paths, "x:y:x:y:#colour:opacity:width") and data-trail-screen ("step:px:py"), and always
+// data-trail-end (the trail's last step), data-real-end and data-what-if-car. Three.js marks its own canvas with data-engine; the one with the cars' tags lies over it.
 
 interface Cars {
   x: number[];
@@ -65,7 +67,7 @@ test("Chase loads 3D only when chosen and puts the road and every car where the 
   await expect(page.getByTestId("environment-view").getByTestId("environment-canvas")).toBeHidden();
   const road = await page.getByTestId("environment-canvas").first().getAttribute("data-road");
   await expect(chase).toHaveAttribute("data-road", road!);
-  for (const off of ["toggle-trail", "zoom-in", "zoom-out"]) {
+  for (const off of ["zoom-in", "zoom-out"]) {
     await expect(page.getByTestId(off)).toBeDisabled();
   }
 
@@ -96,7 +98,6 @@ test("Chase loads 3D only when chosen and puts the road and every car where the 
   await expect(chase).toHaveCount(0);
   await expect(page.getByTestId("environment-canvas").first()).toBeVisible();
   await expect(page.getByTestId("environment-canvas").first()).toHaveAttribute("data-camera-mode", "fit");
-  await expect(page.getByTestId("toggle-trail")).toBeEnabled();
   await page.getByTestId("camera-chase").click();
   await expect(chase).toHaveAttribute("data-ready", "true");
   await agrees();
@@ -488,6 +489,229 @@ test("a click on the selected car in 3D means back to now", async ({ page }) => 
   const [spot] = await onScreen(view);
   await view.click({ position: { x: spot![0], y: spot![1] } });
   await expect(view).toHaveAttribute("data-moment", "");
+});
+
+/** What the server sent about the selected car's trail: one entry per remembered step. */
+interface Told {
+  points: Map<number, { x: number; y: number; action: number[]; reward: number }>;
+  /** The newest what-if answer's paths. */
+  ghost: { seconds: number; real: number[][]; what_if: number[][]; real_end: number[]; what_if_end: number[] } | null;
+}
+
+/** Collect it from the messages as they arrive. Call it before the page opens. */
+function trailTold(page: Page): Told {
+  const told: Told = { points: new Map(), ghost: null };
+  page.on("websocket", (socket) =>
+    socket.on("framereceived", ({ payload }) => {
+      const message = JSON.parse(typeof payload === "string" ? payload : payload.toString());
+      if (message.type === "explanation") told.ghost = message.ghost;
+      const trail = message.type === "frame" ? message.selected?.trail : null;
+      if (!trail) return;
+      if (trail.replace) told.points.clear();
+      trail.steps.forEach((step: number, i: number) =>
+        told.points.set(step, { x: trail.x[i], y: trail.y[i], action: trail.action[i], reward: trail.reward[i] }),
+      );
+    }),
+  );
+  return told;
+}
+
+interface DrawnPiece {
+  ends: number[];
+  colour: string;
+  alpha: number;
+  width: number;
+}
+
+/** The pieces in one of the 3D box's attributes. */
+async function pieces(view: Locator, attribute: string): Promise<DrawnPiece[]> {
+  const text = (await view.getAttribute(attribute)) ?? "";
+  if (text === "") return [];
+  return text.split(",").map((piece) => {
+    const parts = piece.split(":");
+    return { ends: parts.slice(0, 4).map(Number), colour: parts[4], alpha: Number(parts[5]), width: Number(parts[6]) };
+  });
+}
+
+const cssColour = (page: Page, name: string) =>
+  page.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim().toLowerCase(), name);
+
+/**
+ * The trail drawn in 3D has a piece from every remembered step to the next, where the server says the car
+ * was; with `valueOf` coloured by the top-down rule, worked out here once more, otherwise plain.
+ */
+async function trailAgrees(page: Page, view: Locator, told: Told, valueOf: ((step: number) => number) | null) {
+  const steps = [...told.points.keys()].sort((a, b) => a - b);
+  expect(steps.length).toBeGreaterThan(10);
+  await expect.poll(async () => (await pieces(view, "data-trail")).length).toBe(steps.length - 1);
+  const [pos, neg, select] = [await cssColour(page, "--track-pos"), await cssColour(page, "--track-neg"), await cssColour(page, "--track-select")];
+  const drawn = await pieces(view, "data-trail");
+  drawn.forEach(({ ends, colour, alpha, width }, k) => {
+    const [a, b] = [told.points.get(steps[k])!, told.points.get(steps[k + 1])!];
+    expect(Math.max(Math.hypot(ends[0] - a.x, ends[1] - a.y), Math.hypot(ends[2] - b.x, ends[3] - b.y))).toBeLessThan(0.002);
+    const v = valueOf?.(steps[k]) ?? null;
+    expect(colour).toBe(v === null ? select : v >= 0 ? pos : neg);
+    expect(alpha).toBeCloseTo(v === null ? 1 : 0.35 + 0.65 * Math.min(1, Math.abs(v)), 2);
+    expect(width).toBeCloseTo((v === null ? 2.25 : 1.5 + 4 * Math.min(1, Math.abs(v))) / 6, 1);
+  });
+  return drawn;
+}
+
+test("both 3D cameras draw the trail where the server says the car was, in the top-down colours, and a click on it looks back", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.text().includes("THREE")) errors.push(message.text());
+  });
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  const told = trailTold(page);
+  await open(page);
+  await chooseDriver(page, "expert");
+  await page.getByTestId("camera-chase").click();
+  const view = page.getByTestId("environment-chase");
+  await expect(view).toHaveAttribute("data-ready", "true");
+  await expect(view).toHaveAttribute("data-eye", /./);
+
+  // Speed 4: one frame covers several steps, and the car is drawn on its way through them.
+  await view.evaluate((host) => {
+    const drawn: { car: number[]; end: number }[] = ((window as unknown as { ends: unknown[] }).ends = []);
+    new MutationObserver(() => {
+      if (host.dataset.trailEnd === "") return;
+      drawn.push({ car: host.dataset.cars!.split(",")[0].split(":").map(Number), end: Number(host.dataset.trailEnd) });
+    }).observe(host, { attributes: true, attributeFilter: ["data-eye"] });
+  });
+  await page.getByTestId("speed-4").click();
+  await page.getByTestId("btn-play").click();
+  await drivePast(page, 260);
+  await pause(page);
+  const drawn = await page.evaluate(() => (window as unknown as { ends: { car: number[]; end: number }[] }).ends);
+  expect(drawn.length).toBeGreaterThan(10);
+  // The trail ends under the car, never ahead of it. Not exactly at its middle: the car is drawn moving
+  // evenly from frame to frame, while a braking car covers the steps between them unevenly (a·T²/8, so
+  // 0.03 m for 4 steps at 12 m/s² and 0.24 m for 12, when a busy machine merges frames). Half the car is 2.25 m.
+  const ahead = drawn.map(({ car: [x, y, psi], end }) => {
+    const point = told.points.get(end)!;
+    return (point.x - x) * Math.cos(psi) + (point.y - y) * Math.sin(psi);
+  });
+  expect(Math.max(...ahead)).toBeLessThan(0.5);
+  // And it follows the car closely: at most about one step (1 m) and the piece to the next behind it.
+  expect(Math.min(...ahead)).toBeGreaterThan(-2.5);
+
+  await trailAgrees(page, view, told, null);
+  // Coloured by the reward: its share of the largest one.
+  await page.getByTestId("trail-colour").selectOption("reward");
+  await expect(page.getByTestId("trail-legend")).toContainText("step reward");
+  const top = Math.max(0.001, ...[...told.points.values()].map((p) => p.reward));
+  const share = (step: number) => Math.max(-1, Math.min(1, told.points.get(step)!.reward / top));
+  await expect.poll(async () => new Set((await pieces(view, "data-trail")).map((p) => p.width)).size).toBeGreaterThan(5);
+  const chase = await trailAgrees(page, view, told, share);
+  await page.getByTestId("camera-driver").click();
+  await expect(view).toHaveAttribute("data-eye", /:1\.100:/);
+  expect(await trailAgrees(page, view, told, share)).toEqual(chase);
+
+  // Looking back, the trail runs on ahead. Click the tape 25 pixels beside its lowest free point, so more
+  // than 12 pixels from every point: only the tape itself can be meant.
+  await page.getByTestId("camera-chase").click();
+  await page.getByTestId("trail-slider").fill("100");
+  await expect(view).toHaveAttribute("data-moment", "100");
+  const onTape = await view.evaluate((host) => {
+    const box = host.getBoundingClientRect();
+    const spots = host.dataset.trailScreen!.split(",").map((p) => p.split(":").map(Number)).filter((p) => p.length === 3 && p[0] > 100);
+    for (const [step, px, y] of spots) {
+      const x = px + 25;
+      if (spots.some(([, qx, qy]) => Math.hypot(qx - x, qy - y) <= 14)) continue;
+      if (host.contains(document.elementFromPoint(box.left + x, box.top + y))) return { step, x, y };
+    }
+    return null;
+  });
+  expect(onTape).not.toBeNull();
+  await view.click({ position: { x: onTape!.x, y: onTape!.y } });
+  await expect.poll(async () => Number(await view.getAttribute("data-moment"))).not.toBe(100);
+  const step = Number(await view.getAttribute("data-moment"));
+  expect(Math.abs(step - onTape!.step)).toBeLessThanOrEqual(1);
+  await expect(page.getByTestId("trail-slider")).toHaveValue(String(step));
+
+  // The switch takes the trail away and brings it back.
+  await page.getByTestId("toggle-trail").click();
+  await expect(view).toHaveAttribute("data-trail", "");
+  await expect(page.getByTestId("trail-legend")).toHaveCount(0);
+  await page.getByTestId("toggle-trail").click();
+  await expect(view).not.toHaveAttribute("data-trail", "");
+  expect(errors).toEqual([]);
+});
+
+test("the what-if paths and car stand in 3D where the server says, beside a trail coloured by steering", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  const told = trailTold(page);
+  await open(page);
+  await chooseDriver(page, "random_networks");
+  await setCars(page, 20);
+  await page.getByRole("group", { name: "Layout" }).getByRole("button", { name: "All" }).click();
+  await page.getByTestId("select-car").first().selectOption("4");
+  await expect(page.getByText("The network of car 5")).toBeVisible();
+  await page.getByTestId("btn-play").first().click();
+  await drivePast(page, 60);
+  await pause(page);
+  await page.getByTestId("net-node-3-0").click(); // Steer
+  await page.getByTestId("camera-chase").first().click();
+  const view = page.getByTestId("environment-chase").first();
+  await expect(view).toHaveAttribute("data-ready", "true");
+  await expect(page.getByTestId("trail-legend")).toContainText("Trail coloured by steer");
+  await trailAgrees(page, view, told, (step) => told.points.get(step)!.action[0]);
+  await expect(view).toHaveAttribute("data-what-if", "");
+  await expect(view).toHaveAttribute("data-what-if-car", "");
+
+  await page.getByTestId("whatif-6").fill("0.9");
+  await expect(view).toHaveAttribute("data-what-if-car", /./);
+  await expect(page.getByTestId("ghost-legend")).toContainText("What-if ghost");
+  // In this narrow column the legends would cover the paths: in 3D they wait behind their chip.
+  await expect(page.getByTestId("ghost-legend")).toBeHidden();
+  await page.getByTestId("legend-toggle").first().click();
+  await expect(page.getByTestId("ghost-legend")).toBeVisible();
+  await page.getByTestId("legend-toggle").first().click();
+  await expect(page.getByTestId("ghost-legend")).toBeHidden();
+  const agrees = async () => {
+    await expect
+      .poll(async () => (await view.getAttribute("data-what-if-car")) === told.ghost!.what_if_end.map((v) => v.toFixed(3)).join(":"))
+      .toBe(true);
+    const { real, what_if, real_end } = told.ghost!;
+    // The solid path: a piece from every point of the server's to the next.
+    const solid = await pieces(view, "data-what-if");
+    expect(solid).toHaveLength(what_if.length - 1);
+    solid.forEach(({ ends }, k) =>
+      [...what_if[k], ...what_if[k + 1]].forEach((v, i) => expect(Math.abs(ends[i] - v)).toBeLessThan(0.002)),
+    );
+    // The dashed one: on the server's path, starting where it starts, every dash 1 m or the rest of it.
+    const dashed = await pieces(view, "data-real");
+    expect(Math.hypot(dashed[0].ends[0] - real[0][0], dashed[0].ends[1] - real[0][1])).toBeLessThan(0.002);
+    for (const { ends } of dashed) {
+      for (const end of [ends.slice(0, 2), ends.slice(2)]) {
+        expect(Math.min(...real.slice(1).map((b, k) => distanceToLine(end, real[k], b)))).toBeLessThan(0.002);
+      }
+    }
+    const along = real.slice(1).reduce((sum, b, k) => sum + Math.hypot(b[0] - real[k][0], b[1] - real[k][1]), 0);
+    const inked = dashed.reduce((sum, { ends }) => sum + Math.hypot(ends[2] - ends[0], ends[3] - ends[1]), 0);
+    expect(inked).toBeCloseTo(Math.floor(along / 2) + Math.min(1, along % 2), 1);
+    await expect(view).toHaveAttribute("data-real-end", real_end.slice(0, 2).map((v) => v.toFixed(3)).join(":"));
+    expect(new Set(solid.map((p) => p.colour))).toEqual(new Set([await cssColour(page, "--track-select")]));
+    expect(new Set(dashed.map((p) => `${p.colour}:${p.alpha}`))).toEqual(new Set(["#ffffff:0.85"]));
+  };
+  await agrees();
+  const first = await view.getAttribute("data-what-if-car");
+  await page.getByTestId("whatif-6").fill("-0.9"); // another question, another place
+  await expect(view).not.toHaveAttribute("data-what-if-car", first!);
+  await agrees();
+  await page.getByTestId("camera-driver").first().click();
+  await expect(view).toHaveAttribute("data-eye", /:1\.100:/);
+  await agrees();
+
+  await page.getByTestId("whatif-reset").click();
+  await expect(view).toHaveAttribute("data-what-if-car", "");
+  await expect(view).toHaveAttribute("data-what-if", "");
+  await expect(view).toHaveAttribute("data-real", "");
+  await expect(view).toHaveAttribute("data-real-end", "");
 });
 
 test("a browser that cannot draw in 3D stays with the top-down view and says so", async ({ page }) => {

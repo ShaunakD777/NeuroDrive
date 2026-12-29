@@ -58,13 +58,28 @@ describe("the camera's swing", () => {
 });
 
 describe("a drive", () => {
+  it("says which step is drawn: halfway from 100 to 104 it is 102, and paused exactly the frame's", () => {
+    const motion = createMotion();
+    motion.receive(frame(100, [[0, 0, 0]], { speed: 4 }), DT, 0);
+    expect(motion.at(0, 0, true)?.step).toBe(100);
+    motion.receive(frame(104, [[4, 0, 0]], { speed: 4 }), DT, 100);
+    expect(motion.at(100 + STEP / 2, 0, true)?.step).toBeCloseTo(102, 9);
+    // an early next frame goes on from the step drawn at that moment, as the cars do
+    motion.receive(frame(108, [[8, 0, 0]], { speed: 4 }), DT, 100 + STEP / 2);
+    const early = motion.at(100 + STEP, 0, true)!;
+    expect(early.step).toBeCloseTo(105, 9);
+    expect(early.poses.x[0]).toBeCloseTo(5, 9);
+    motion.receive(frame(109, [[9, 0, 0]], { playing: false }), DT, 200);
+    expect(motion.at(200, 0, true)?.step).toBe(109);
+  });
+
   const xAt = (motion: ReturnType<typeof createMotion>, time: number) => motion.at(time, 0, false)!.poses.x[0];
 
   it("shows the first frame as it is, then moves evenly to each next one", () => {
     const motion = createMotion();
     expect(motion.at(0, 0, false)).toBeNull();
     motion.receive(frame(1, [[10, 0, 0]]), DT, 0);
-    expect(motion.at(0, 0, false)).toEqual({ poses: { x: [10], y: [0], psi: [0] }, rays: null, heading: 0, moving: false });
+    expect(motion.at(0, 0, false)).toEqual({ poses: { x: [10], y: [0], psi: [0] }, rays: null, step: 1, heading: 0, moving: false });
     motion.receive(frame(2, [[11, 0, 0]]), DT, STEP);
     expect(xAt(motion, STEP)).toBe(10);
     expect(xAt(motion, 1.5 * STEP)).toBeCloseTo(10.5, 10);

@@ -1,6 +1,7 @@
 // The cars in the 3D world (task 13.2; in a file of their own since task 13.5, ADR-156): every car in the
 // top-down view's colour and fading, a race's see-through ghost with its dashed outline, a ring on the
-// road round every elite, and the violet car that marks where the selected car was at an earlier step.
+// road round every elite, the violet car that marks where the selected car was at an earlier step, and the
+// one that shows where the what-if action would take it (task 13.6).
 // Loaded together with `chaseRenderer.ts`, its only user.
 
 import {
@@ -34,6 +35,7 @@ const RING_RADIUS = 2.9; // metres, as in the top-down view
 const RING_ORDER = 2.5; // painted after the ground's layers (0 to 2) and before the rays (3 to 6)
 const FIRST_CAR = 10; // painted after the rays, so a see-through car lets them show
 const PAST_ALPHA = 0.5; // the look-back car, as in the top-down view
+const WHAT_IF_ALPHA = 0.55; // the what-if car, as in the top-down view
 
 type CarMesh = Mesh<BufferGeometry, MeshLambertMaterial>;
 
@@ -50,6 +52,8 @@ export interface CarLayer {
   ringed(): number[];
   /** The look-back car as [x, y, ψ], or null while the present is shown. */
   past(): [number, number, number] | null;
+  /** The what-if car as [x, y, ψ], or null without a what-if answer. */
+  whatIf(): [number, number, number] | null;
   dispose(): void;
 }
 
@@ -98,10 +102,19 @@ export function carLayer(): CarLayer {
   const dashes = new LineSegments(edges, new LineDashedMaterial({ color: "#f3f4f1", dashSize: 0.35, gapSize: 0.3, transparent: true, opacity: 0.75 }));
   dashes.computeLineDistances();
 
-  const past: CarMesh = new Mesh(oneCar, new MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: PAST_ALPHA }));
-  past.add(new LineSegments(edges, new LineBasicMaterial({ color: "#ffffff", transparent: true, opacity: PAST_ALPHA })));
-  past.visible = false;
-  group.add(past);
+  /** A see-through car with a white outline that is no car of the drive, and cannot be clicked. */
+  const marker = (alpha: number, outline: LineBasicMaterial): CarMesh => {
+    const car = new Mesh(oneCar, new MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: alpha }));
+    const lines = new LineSegments(edges, outline);
+    lines.computeLineDistances();
+    car.add(lines);
+    car.visible = false;
+    group.add(car);
+    return car;
+  };
+  const white = { color: "#ffffff", transparent: true };
+  const past = marker(PAST_ALPHA, new LineBasicMaterial({ ...white, opacity: PAST_ALPHA }));
+  const whatIf = marker(WHAT_IF_ALPHA, new LineDashedMaterial({ ...white, opacity: WHAT_IF_ALPHA, dashSize: 0.35, gapSize: 0.3 }));
 
   const circle = new LineGeometry();
   circle.setPositions(
@@ -125,7 +138,7 @@ export function carLayer(): CarLayer {
 
   return {
     group,
-    place({ frame, scenario, selected, moment }, theme) {
+    place({ frame, scenario, selected, moment, ghost }, theme) {
       const count = frame === null || scenario === null ? 0 : frame.cars.x.length;
       while (cars.length < count) {
         const car = new Mesh(oneCar, new MeshLambertMaterial({ vertexColors: true }));
@@ -141,7 +154,7 @@ export function carLayer(): CarLayer {
       const elite = info?.elite.filter((i) => i < count) ?? [];
       while (rings.length < elite.length) addRing();
       rings.forEach(({ ring }, k) => (ring.visible = k < elite.length));
-      past.visible = false;
+      past.visible = whatIf.visible = false;
       if (frame === null || scenario === null) return;
 
       const { x, y, psi, status } = frame.cars;
@@ -171,6 +184,7 @@ export function carLayer(): CarLayer {
       if (selected < count) order.push(selected);
       order.forEach((i, k) => (cars[i].renderOrder = FIRST_CAR + k));
       dashes.renderOrder = past.renderOrder = FIRST_CAR + count;
+      whatIf.renderOrder = FIRST_CAR + count + 1;
 
       gold.color.set(theme.elite);
       elite.forEach((i, k) => {
@@ -183,6 +197,12 @@ export function carLayer(): CarLayer {
         past.material.color.set(theme.select);
         past.visible = true;
       }
+      if (ghost !== null) {
+        const [gx, gy, heading] = ghost.what_if_end;
+        put(whatIf, gx, gy, heading);
+        whatIf.material.color.set(theme.select);
+        whatIf.visible = true;
+      }
     },
     hits(line) {
       group.updateMatrixWorld();
@@ -192,8 +212,9 @@ export function carLayer(): CarLayer {
     looks: () => cars.map(({ material }) => `#${material.color.getHexString()}:${+material.opacity.toFixed(3)}`),
     ringed: () => rings.filter(({ ring }) => ring.visible).map(({ car }) => car),
     past: () => (past.visible ? poseOf(past) : null),
+    whatIf: () => (whatIf.visible ? poseOf(whatIf) : null),
     dispose() {
-      for (const { material } of [...cars, past, dashes, past.children[0] as LineSegments]) (material as Material).dispose();
+      for (const { material } of [...cars, past, whatIf, dashes, past.children[0] as LineSegments, whatIf.children[0] as LineSegments]) (material as Material).dispose();
       for (const shared of [oneCar, edges, circle, casing, gold]) shared.dispose();
     },
   };

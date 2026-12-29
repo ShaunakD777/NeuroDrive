@@ -1446,6 +1446,18 @@
   display: none;
 }
 
+/* In 3D the road right ahead lies where the legends stand, and the camera cannot move aside as from
+   above, so they fold on a wider stage already (task 13.6). */
+@container stage (width < 1120px) {
+  .stage-legends[data-camera="3d"] .legend-toggle {
+    display: inline-flex;
+  }
+
+  .stage-legends[data-camera="3d"][data-open="false"] .stage-legend {
+    display: none;
+  }
+}
+
 /* The telemetry wraps instead of hiding groups: every number stays on screen. */
 @container stage (width < 600px) {
   .legend-toggle {

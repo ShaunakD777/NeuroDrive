@@ -1,8 +1,8 @@
 // The 3D picture of the Chase camera (task 13.2, ADR-156) and the Driver camera (task 13.4), drawn with
-// Three.js. Only this file, `rays.ts` and `carLayer.ts`, which it uses, import `three`, and
+// Three.js. Only this file, `rays.ts`, `carLayer.ts` and `paths.ts`, which it uses, import `three`, and
 // `EnvironmentView` loads them only when a 3D camera is first chosen, so the top-down view never downloads
-// them. It reads the same `SceneData` as the top-down drawing and puts the road (`trackMesh.ts`) and the
-// cars (`carLayer.ts`) where the server says; nothing here is computed about the drive.
+// them. It reads the same `SceneData` as the top-down drawing and puts the road (`trackMesh.ts`), the
+// cars (`carLayer.ts`) and their paths (`paths.ts`) where the server says; nothing here is computed about the drive.
 //
 // The ground is flat, so its layers (grass, road, lines) all lie at height 0 and are painted in that
 // order without writing depth. Lifting each a little instead would make them flicker far away.
@@ -21,6 +21,7 @@ import {
   MeshBasicMaterial,
   MeshLambertMaterial,
   PerspectiveCamera,
+  Plane,
   PlaneGeometry,
   Raycaster,
   Scene,
@@ -32,12 +33,16 @@ import {
 import type { TrackGeometry } from "../../../api/generated";
 import type { Size } from "../geometry";
 import { readTheme, type Theme } from "../scene";
+import { trailCasing } from "../pathLooks";
+import type { SceneData } from "../sceneData";
 import type { SceneRenderer } from "../topDownRenderer";
 import { carLabels, type Spot } from "./carLabels";
 import { carLayer } from "./carLayer";
-import { type CameraPose, FIELD_OF_VIEW, splitAlpha, toWorld3D } from "./coords";
-import { pickCar } from "./pick";
+import { type CameraPose, FIELD_OF_VIEW, splitAlpha, toMap, toWorld3D } from "./coords";
+import { type Piece, pathLayer } from "./paths";
+import { type Clicked, pickAny } from "./pick";
 import { rayLayer } from "./rays";
+import { METRES_PER_PIXEL } from "./ribbons";
 import { barrierMeshes, dashMesh, type Mesh3D, roadMesh, startLineMesh } from "./trackMesh";
 
 const SKY = { day: "#a9c6de", night: "#0d1420" };
@@ -49,8 +54,8 @@ export interface View3D extends CameraPose {
 }
 
 export interface ChaseRenderer extends SceneRenderer<View3D> {
-  /** The car that a click at (px, py), in CSS pixels, means in the last picture drawn, or null. */
-  carAt(px: number, py: number): number | null;
+  /** What a click at (px, py), in CSS pixels, means in the last picture drawn: a car, while paused also an earlier step, or null. */
+  clicked(px: number, py: number): Clicked | null;
   /** Free the graphics memory and remove the canvas. The renderer cannot be used afterwards. */
   dispose(): void;
 }
@@ -98,6 +103,13 @@ function buildTrack(track: TrackGeometry, theme: Theme): Group {
   return group;
 }
 
+/** A path's pieces for the browser tests: "x:y:x:y:#rrggbb:opacity:width" each, in metres. */
+function written(pieces: Piece[]): string {
+  return pieces
+    .map(({ from, to, colour, alpha, width }) => [...[...from, ...to].map((v) => v.toFixed(3)), colour, alpha.toFixed(3), width.toFixed(3)].join(":"))
+    .join(",");
+}
+
 /** Free the graphics memory of everything in `group`. */
 function disposeAll(group: Group): void {
   group.traverse((object) => {
@@ -128,7 +140,10 @@ export function chaseRenderer(host: HTMLElement, onLost: () => void): ChaseRende
   scene.add(rays.group);
   const cars = carLayer();
   scene.add(cars.group);
+  const paths = pathLayer();
+  scene.add(paths.group);
   const labels = carLabels(host);
+  let last: SceneData | null = null; // the last picture drawn, for a click on it
   let size: Size = { w: 0, h: 0 };
   let track: Group | null = null;
   let shown: { geometry: TrackGeometry | null; key: string } = { geometry: null, key: "" };
@@ -159,14 +174,31 @@ export function chaseRenderer(host: HTMLElement, onLost: () => void): ChaseRende
       const at = spot(x, y, 0.5);
       return at === null ? null : ([at.x, at.y] as [number, number]);
     });
+  /** Every trail point on screen, CSS pixels. */
+  const trailScreen = (points: number[][]) =>
+    points.map(([x, y]) => {
+      const at = spot(x, y, 0);
+      return at === null ? null : ([at.x, at.y] as [number, number]);
+    });
 
   return {
-    carAt(px, py) {
-      if (size.w === 0 || size.h === 0) return null;
+    clicked(px, py) {
+      if (size.w === 0 || size.h === 0 || last === null) return null;
       // The clicked pixel as Three.js wants it: −1 to 1 from left to right and from bottom to top.
       const line = new Raycaster();
       line.setFromCamera(new Vector2((2 * px) / size.w - 1, 1 - (2 * py) / size.h), camera);
-      return pickCar(cars.hits(line), middles(), px, py);
+      const ground = line.ray.intersectPlane(new Plane(new Vector3(0, 1, 0)), new Vector3());
+      const { trail, frame, selected } = last;
+      const clickable =
+        trail === null || (frame?.playing ?? false)
+          ? null
+          : {
+              steps: trail.steps,
+              points: trail.points,
+              screen: trailScreen(trail.points),
+              halfWidth: (trailCasing(trail.values).width * METRES_PER_PIXEL) / 2,
+            };
+      return pickAny(cars.hits(line), middles(), selected, clickable, ground === null ? null : toMap(ground.x, ground.z), px, py);
     },
     resize({ w, h }: Size) {
       if (w === 0 || h === 0) return;
@@ -180,8 +212,10 @@ export function chaseRenderer(host: HTMLElement, onLost: () => void): ChaseRende
     },
     draw(data, { eye, target, rays: lengths }) {
       const theme = readTheme(host);
+      last = data;
       placeTrack(data.geometry, theme);
       cars.place(data, theme);
+      paths.place(data, theme);
       camera.position.set(...eye);
       camera.lookAt(...target);
       camera.updateMatrixWorld();
@@ -202,12 +236,27 @@ export function chaseRenderer(host: HTMLElement, onLost: () => void): ChaseRende
       host.dataset.rings = playing ? "" : cars.ringed().join(",");
       host.dataset.past = cars.past()?.map((v) => v.toFixed(3)).join(":") ?? "";
       host.dataset.screen = playing ? "" : middles().map((at) => at?.map(Math.round).join(":") ?? "").join(",");
+      // The trail and the two what-if paths (task 13.6), each trail point on screen as step:x:y, the dot at the
+      // real path's end and the what-if car.
+      const read = playing ? null : paths.read();
+      host.dataset.trail = read === null ? "" : written(read.trail);
+      host.dataset.real = read === null ? "" : written(read.real);
+      host.dataset.whatIf = read === null ? "" : written(read.whatIf);
+      host.dataset.trailScreen =
+        playing || data.trail === null
+          ? ""
+          : trailScreen(data.trail.points).map((at, k) => `${data.trail!.steps[k]}:${at?.map(Math.round).join(":") ?? ""}`).join(",");
+      host.dataset.realEnd = paths.end()?.map((v) => v.toFixed(3)).join(":") ?? "";
+      host.dataset.whatIfCar = cars.whatIf()?.map((v) => v.toFixed(3)).join(":") ?? "";
+      // The last step the trail reaches, also while driving.
+      host.dataset.trailEnd = String(data.trail?.steps.at(-1) ?? "");
       host.dataset.eye = camera.position.toArray().map((v) => v.toFixed(3)).join(":");
     },
     dispose() {
       canvas.removeEventListener("webglcontextlost", onLost);
       if (track !== null) disposeAll(track);
       cars.dispose();
+      paths.dispose();
       labels.dispose();
       rays.dispose();
       gl.dispose();

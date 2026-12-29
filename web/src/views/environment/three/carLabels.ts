@@ -1,6 +1,6 @@
 // The tags over the cars in the 3D picture (task 13.5, ADR-156), on a 2D canvas that lies over it: car
 // numbers, the badges of stopped cars, the ghost's tag and, while an earlier step is looked at, the tags
-// of the car now and of the place it was at. The same rules and the same drawing as from above
+// of the car now and of the place it was at, and the what-if car's (task 13.6). The same rules and the same drawing as from above
 // (`cars.ts`, `drawCars.ts`), except that "pixels per metre" differs from car to car here: f / depth.
 // No Three.js: the caller says where a point is on screen.
 
@@ -73,7 +73,7 @@ export function carLabels(host: HTMLElement): CarLabels {
       canvas.style.height = `${size.h}px`;
     },
     draw(data, theme, spot) {
-      const { frame, scenario, moment } = data;
+      const { frame, scenario, moment, ghost } = data;
       if (ctx === null) return;
       ctx.setTransform(density, 0, 0, density, 0, 0);
       ctx.clearRect(0, 0, size.w, size.h);
@@ -111,6 +111,10 @@ export function carLabels(host: HTMLElement): CarLabels {
       if (moment !== null && at !== null) {
         // Beside the car, so it does not cover the present car's name straight ahead.
         selectionTag(ctx, theme, `STEP ${moment.step}`, at.x + 1.2 * at.scale, at.y, { point: [at.x, at.y], size });
+      }
+      const end = ghost === null ? null : spot(ghost.what_if_end[0], ghost.what_if_end[1], TAG_HEIGHT);
+      if (ghost !== null && end !== null) {
+        selectionTag(ctx, theme, `WHAT-IF · ${ghost.seconds} s`, end.x + 1.2 * end.scale, end.y, { point: [end.x, end.y], size });
       }
     },
     dispose() {

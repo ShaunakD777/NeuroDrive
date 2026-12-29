@@ -26,6 +26,7 @@ function scene(places: [number, number][], options: Partial<SceneData> & { statu
   return {
     selected: 0,
     moment: null,
+    ghost: null,
     compact: false,
     frame: { cars: { x: places.map(([x]) => x), y: places.map(([, y]) => y), psi: places.map(() => 0), status } } as unknown as FrameMessage,
     scenario: { wheelbase: 2.5, car_half_width: 1, population } as unknown as ScenarioMessage,
@@ -97,6 +98,19 @@ describe("the look-back car", () => {
     const moment = { step: 40, x: -10, y: 0, psi: 0, rays: [] };
     layer.place(scene([[0, 0]], { moment }), theme);
     expect(new Set(hitsAt(layer, 800, 460).map(({ car }) => car))).toEqual(new Set([0]));
+  });
+});
+
+describe("the what-if car", () => {
+  it("stands where the what-if path ends, cannot be clicked, and goes with the answer", () => {
+    const layer = carLayer();
+    const ghost = { what_if_end: [-10, 0, 0.3] } as unknown as SceneData["ghost"];
+    layer.place(scene([[0, 0]], { ghost }), theme);
+    expect(layer.whatIf()).toEqual([-10, 0, 0.3]);
+    expect(layer.past()).toBeNull();
+    expect(new Set(hitsAt(layer, 800, 460).map(({ car }) => car))).toEqual(new Set([0]));
+    layer.place(scene([[0, 0]]), theme);
+    expect(layer.whatIf()).toBeNull();
   });
 });
 

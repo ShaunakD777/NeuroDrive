@@ -35,7 +35,7 @@ import { Minimap } from "./Minimap";
 import { RecordBar } from "./RecordBar";
 import { SaveDriveBar } from "./SaveDriveBar";
 import { ScenarioBar } from "./ScenarioBar";
-import { cameraSubject, outputIndex, sceneData, type Subject } from "./sceneData";
+import { cameraSubject, outputIndex, sceneData, type Subject, trailUntil } from "./sceneData";
 import { StageBanners, Telemetry } from "./Telemetry";
 import { type SceneRenderer, topDownRenderer } from "./topDownRenderer";
 import { Transport } from "./Transport";
@@ -254,12 +254,12 @@ export function EnvironmentView({
       const { frame, selected, moment } = data;
       const shown = motionRef.current?.at(time, selected, mode === "driver" || reducedMotion()) ?? null;
       if (frame === null || shown === null) return;
-      const { poses, rays, heading, moving } = shown;
+      const { poses, rays, step, heading, moving } = shown;
       const { x, y, psi } = poses;
       // While an earlier step is looked at the camera and the rays are there, exactly (task 13.5).
       const subject = moment ?? { x: x[selected], y: y[selected], psi: heading };
       chaseRef.current.draw(
-        { ...data, frame: { ...frame, cars: { ...frame.cars, x, y, psi } } },
+        { ...data, trail: trailUntil(data.trail, step), frame: { ...frame, cars: { ...frame.cars, x, y, psi } } },
         { ...(mode === "driver" ? driverView(subject) : chaseView(subject)), rays: moment?.rays ?? rays },
       );
       if (moving) scheduleRef.current(); // between two frames, or the camera is still swinging
@@ -484,18 +484,19 @@ export function EnvironmentView({
     else if (step !== null) usePlayback.getState().view(step);
   };
 
-  // The same in the 3D picture (task 13.5): another car is selected, the selected one means back to now.
-  // The trail's points come with task 13.6. A press that moved is no click, as above.
+  // The same in the 3D picture: another car is selected, the selected one means back to now (task 13.5), and
+  // the trail means that step (task 13.6). A press that moved is no click, as above.
   const press3D = useRef<[number, number] | null>(null);
   const onClick3D = (event: React.MouseEvent<HTMLDivElement>) => {
     const start = press3D.current;
     press3D.current = null;
     if (start === null || Math.hypot(event.clientX - start[0], event.clientY - start[1]) >= DRAG_THRESHOLD) return;
     const rect = event.currentTarget.getBoundingClientRect();
-    const index = chaseRef.current?.carAt(event.clientX - rect.left, event.clientY - rect.top) ?? null;
-    if (index === null) return;
-    if (index === useLive.getState().frame?.selected?.index) usePlayback.getState().backToLive();
-    else useSelection.getState().selectCar(index);
+    const clicked = chaseRef.current?.clicked(event.clientX - rect.left, event.clientY - rect.top) ?? null;
+    if (clicked === null) return;
+    if ("step" in clicked) usePlayback.getState().view(clicked.step);
+    else if (clicked.car === useLive.getState().frame?.selected?.index) usePlayback.getState().backToLive();
+    else useSelection.getState().selectCar(clicked.car);
   };
 
   // The +/− buttons: the zoom level while following, otherwise around the centre of the view.
@@ -523,16 +524,15 @@ export function EnvironmentView({
   useEffect(() => {
     if (phase === "driving") setScenarioOpen(false); // the next pause starts with the line again
   }, [phase]);
-  // On a narrow stage (under 600 px) and while driving the legends fold behind a chip (CSS hides them).
+  // On a narrow stage (under 600 px, in 3D under 1,120 px) and while driving the legends fold behind a chip (CSS hides them).
   const [legendOpen, setLegendOpen] = useState(false);
   // The trail's colour key shows on the track only while the trail is drawn and coloured by an
   // output (step R2; it was a line under the strip); what the plain trail is, is the switch's tooltip.
   const trailShown = useLive((s) => s.trail !== null && s.trail.steps.length > 0 && s.trail.car === s.frame?.selected?.index);
   const colourChoice = useSelection((s) => s.trailColour);
   const trailColour = useLive((s) => activeColour(s.trail, colourChoice));
-  const trailKey = !compact && !in3D && showTrail && trailShown && (trailColour !== "decision" || output !== null);
+  const trailKey = !compact && showTrail && trailShown && (trailColour !== "decision" || output !== null);
   const rayKey = sensitivityAttribute !== "";
-  const ghostKey = in3D ? null : ghost; // the 3D cameras do not draw the what-if paths yet (task 13.6)
   const trailHint = `Trail: where the selected car has been in the last ${TRACK_TRAIL_SECONDS} s, or around the step you look back at; while paused, click a point of it to look back. Once the drive is paused or over, the strip below the track has all of it. Click Steer or Throttle on the Network page to colour it by that decision, or choose the reward or the value in that strip.`;
 
   return (
@@ -629,8 +629,8 @@ export function EnvironmentView({
                   {notice3D}
                 </div>
               )}
-              {(ghostKey !== null || rayKey || race !== null || trailKey) && (
-              <div className="stage-legends" data-open={legendOpen ? "true" : "false"}>
+              {(ghost !== null || rayKey || race !== null || trailKey) && (
+              <div className="stage-legends" data-open={legendOpen ? "true" : "false"} data-camera={in3D ? "3d" : "2d"}>
                 <button
                   type="button"
                   className="legend-toggle"
@@ -668,14 +668,14 @@ export function EnvironmentView({
                     )}
                   </div>
                 )}
-                {ghostKey !== null && (
+                {ghost !== null && (
                   <div className="stage-legend" data-testid="ghost-legend">
                     <b>What-if ghost</b> where car {selectedCar + 1} would be in{" "}
-                    {ghostKey.seconds} s holding the what-if action{" "}
+                    {ghost.seconds} s holding the what-if action{" "}
                     <i className="legend-line" style={{ background: "var(--track-select)" }} aria-hidden="true" /> (solid
                     line, see-through car) instead of its real action{" "}
                     <i className="legend-dash" aria-hidden="true" /> (dashed); the two endings are{" "}
-                    <span data-testid="ghost-gap">{ghostGap(ghostKey).toFixed(1)}</span> m apart. Held actions only: the
+                    <span data-testid="ghost-gap">{ghostGap(ghost).toFixed(1)}</span> m apart. Held actions only: the
                     network would really decide again every step.
                   </div>
                 )}

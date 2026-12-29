@@ -1379,16 +1379,15 @@ them (`npm run gen:types`), so the two sides cannot drift apart.
   mouse, zoom and glide of the top-down camera stay in `EnvironmentView.tsx`. A rule about what is
   shown belongs in `sceneData`, never in a renderer.
 - **Chase camera (task 13.2, ADR-156):** the camera bar's third choice (`camera-chase`; not
-  remembered, and not in the drawer). Only `three/chaseRenderer.ts` (and `three/rays.ts` and
-  `three/carLayer.ts`, which it uses) imports `three`, and `EnvironmentView` loads it with a dynamic `import()` when Chase is chosen, so the top-down view
+  remembered, and not in the drawer). Only `three/chaseRenderer.ts` (and `three/rays.ts`,
+  `three/carLayer.ts` and `three/paths.ts`, which it uses) imports `three`, and `EnvironmentView` loads it with a dynamic `import()` when Chase is chosen, so the top-down view
   never downloads it. It draws into a canvas of its own (`environment-chase`), which goes, with its
   graphics memory, when another camera is chosen. A map point (x, y) at height h is (x, h, −y) in 3D
   and a heading ψ is a turn by ψ about the upright axis (`three/coords.ts`). The road is the surface
   between the server's two edges, with a 0.5 m barrier outside each (`three/trackMesh.ts`); cars stand
   at the server's poses, in the top-down view's colours. The flat ground is painted in order (grass,
   road, lines) without depth, so its layers cannot flicker. If 3D cannot start, or its graphics are
-  lost, the view returns to Follow car with a notice (`notice-3d`). Not there yet:
-  trail and what-if paths (13.6).
+  lost, the view returns to Follow car with a notice (`notice-3d`).
 - **Smooth motion (task 13.3, ADR-156):** `three/motion.ts` (pure, no Three.js) is told of every frame
   when it arrives and gives, for any screen refresh, the cars' poses on the way to that frame and the
   heading the Chase camera stands behind. A blend starts from what is drawn when the frame arrives
@@ -1417,6 +1416,16 @@ them (`npm run gen:types`), so the two sides cannot drift apart.
   tags lie on a 2D canvas over the picture (`three/carLabels.ts`), drawn by the same functions as from
   above; the selected car has its name tag only while looking back, because in front of the camera it
   would cover the road.
+- **Trail and what-if paths in 3D (task 13.6, ADR-156):** `pathLooks.ts` says how the trail and the two
+  held-action paths look, for the top-down drawing and the 3D one. `three/ribbons.ts` (pure) turns a path
+  into flat strips on the road, as wide in metres as the top-down line is at 6 px per metre (px ÷ 6), and
+  cuts dashes; `three/paths.ts` paints them without depth in the top-down order: trail, rays, what-if
+  paths, cars. The what-if car and its tag are in `carLayer.ts` and `carLabels.ts`. While driving,
+  `motion.ts` also gives the step being drawn and `sceneData.ts: trailUntil` ends the trail there, so it
+  never runs ahead of the blended car. A click while paused (`pick.ts: pickAny`) means a car the line hits;
+  else another car's middle within 24 px; else the trail, first the tape under the pixel, then a point
+  within 12 px; the selected car's middle wins only when it is nearer than that point. In 3D the legends
+  fold behind their chip on a stage under 1,120 px, because the camera cannot move clear of them.
 - The selection store (§8.1) and the live connection belong to the app, not to a page, so they
   survive page changes; the linking rules in §8.2 apply in every layout.
 - **Guided tour (task 12.4, ADR-095):** the top bar's **Tour** button (`tour-open`) opens a card

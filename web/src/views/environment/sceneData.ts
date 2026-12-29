@@ -101,6 +101,19 @@ export function sceneData(
   };
 }
 
+/**
+ * The trail up to step `step`, the one being drawn. While driving, the 3D cameras draw the car on its way to
+ * the newest frame (`three/motion.ts`), and the trail must not run ahead of it. Example: on the way from
+ * step 100 to 104, halfway: 102, so the points of steps 103 and 104 wait.
+ */
+export function trailUntil(trail: SceneData["trail"], step: number): SceneData["trail"] {
+  if (trail === null) return null;
+  let to = trail.steps.length;
+  while (to > 0 && trail.steps[to - 1] > step) to--;
+  if (to === trail.steps.length) return trail;
+  return { steps: trail.steps.slice(0, to), points: trail.points.slice(0, to), values: trail.values?.slice(0, to) ?? null };
+}
+
 /** Where the selected car's five rays start (metres, heading ψ in radians) and how long each is (metres). */
 export interface RaySource {
   x: number;

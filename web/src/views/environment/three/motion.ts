@@ -61,6 +61,8 @@ export interface Shown {
   poses: Poses;
   /** How long the selected car's rays are drawn, metres (task 13.4); null without a selected car. */
   rays: number[] | null;
+  /** The step whose place the cars are drawn at; between two steps while blending (task 13.6). */
+  step: number;
   /** The heading the camera stands behind, radians. */
   heading: number;
   /** Whether the picture still changes by itself, so the next screen refresh must draw again. */
@@ -83,6 +85,7 @@ export function createMotion(): Motion {
   // The blend in progress: from where the cars were drawn when `frame` arrived, to where it puts them.
   let from: Poses | null = null;
   let fromRays: number[] | null = null; // null also when the frame before showed another car's rays
+  let fromStep = 0; // the step that was drawn when `frame` arrived
   let arrived = 0;
   let duration = 0; // milliseconds; 0 = show the frame itself at once
   let camera: { car: number; heading: number; time: number } | null = null;
@@ -94,6 +97,9 @@ export function createMotion(): Motion {
     const rays = to.selected?.rays ?? null;
     return rays === null || fromRays === null ? rays : blendNumbers(fromRays, rays, share(time));
   };
+
+  const stepAt = (time: number, to: FrameMessage) =>
+    from === null ? to.step : fromStep + share(time) * (to.step - fromStep);
 
   return {
     receive(next, dt, time) {
@@ -107,7 +113,9 @@ export function createMotion(): Motion {
       // the cars jump. The blend takes as long as the new steps took to drive: 1 step at speed 1 is 33 ms.
       const sameCar = blends && next.selected?.index === previous.selected?.index;
       fromRays = sameCar ? raysAt(time, previous) : null;
-      from = blends ? posesAt(time, previous) : null;
+      const drawn = blends ? { step: stepAt(time, previous), poses: posesAt(time, previous) } : null;
+      fromStep = drawn?.step ?? next.step;
+      from = drawn?.poses ?? null;
       duration = blends ? (1000 * steps * dt) / next.speed : 0;
       arrived = time;
       frame = next;
@@ -124,7 +132,7 @@ export function createMotion(): Motion {
         camera = { car: selected, heading: swing(camera.heading, psi, seconds), time };
       }
       const rays = frame.selected?.index === selected ? raysAt(time, frame) : null;
-      return { poses, rays, heading: camera.heading, moving: share(time) < 1 || camera.heading !== psi };
+      return { poses, rays, step: stepAt(time, frame), heading: camera.heading, moving: share(time) < 1 || camera.heading !== psi };
     },
   };
 }

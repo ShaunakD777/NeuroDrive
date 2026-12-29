@@ -5269,3 +5269,16 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   asked too early, and then too late: the faulty drag had already moved the camera, so the real click hit
   nothing and the total still came out as one. The check belongs right after the drag.
 - Open question: in a dense pack the Chase camera stands inside the cars behind. Should those fade?
+
+### 2026-12-30 — Task 13.6 Trail and what-if paths in 3D
+- Concept: a ribbon. A line has no width, so a path in a 3D world is a flat strip of four-cornered pieces
+  lying on the road, wide near the camera and narrow far away.
+- Key equation(s) in words: width in metres is the top-down width in pixels over 6: steering 0.5 gives 3.5
+  pixels, so 0.58 m, which is 693 × 0.58 ÷ 10 = 40 pixels on screen at 10 m and 8 at 50 m.
+- What we observed: looking back, the trail runs along the road ahead to where the car is now, so the line a
+  driver took through a bend is seen as the driver would see it. From the driver's seat it is behind the car
+  while driving and cannot be seen.
+- Surprise or difficulty: at speed 4 a frame brings 4 steps at once while the car is still drawn on its way
+  through them. Without a cut the trail ended 4 m ahead of the car's middle. And three legends covered the
+  very road the paths lie on, because a 3D camera cannot move clear of them.
+- Open question: is a trail as wide as from above too much paint near the camera? That belongs to 13.7.

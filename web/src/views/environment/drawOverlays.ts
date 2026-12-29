@@ -4,12 +4,11 @@
 
 import { placeRayLabels, PILL_HEIGHT, placeTag } from "./cars";
 import { rayEnd, worldToScreen } from "./geometry";
+import { ghostLooks, type LineLook, trailCasing, trailJoined, trailLook } from "./pathLooks";
 import { rayLooks } from "./rayLooks";
 import type { Scene, Theme } from "./scene";
 import { raySource } from "./sceneData";
-import { trailStyle } from "./trailLayout";
 
-const CASING = "rgba(8, 10, 14, 0.42)";
 const NUMBER_FONT = "500 11px 'IBM Plex Mono', ui-monospace, monospace";
 /** What a tag belongs to: a point on the canvas, the canvas size, and a y to take instead at the top. */
 interface PillAnchor {
@@ -141,79 +140,70 @@ function polyline(ctx: CanvasRenderingContext2D, scene: Scene, points: number[][
   });
 }
 
+/** Stroke the current path as `look` says. */
+function strokeAs(ctx: CanvasRenderingContext2D, look: LineLook): void {
+  ctx.strokeStyle = look.colour;
+  ctx.lineWidth = look.width;
+  ctx.stroke();
+}
+
 /**
  * The two held-action paths (under the cars): the real action dashed white, the what-if action
- * solid in the selection colour, both cased in dark; a dot where the real one ends.
+ * solid in the selection colour, both cased in dark; a dot where the real one ends (`ghostLooks`).
  */
 export function drawGhostPaths(ctx: CanvasRenderingContext2D, theme: Theme, scene: Scene): void {
   const ghost = scene.ghost;
   if (ghost === null) return;
+  const { real, whatIf, end } = ghostLooks(theme);
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   polyline(ctx, scene, ghost.real);
-  ctx.strokeStyle = "rgba(8, 10, 14, 0.4)";
-  ctx.lineWidth = 5;
-  ctx.stroke();
-  ctx.setLineDash([6, 6]);
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
-  ctx.lineWidth = 2;
-  ctx.stroke();
+  strokeAs(ctx, real.casing);
+  ctx.setLineDash(real.dash);
+  strokeAs(ctx, real.line);
   ctx.setLineDash([]);
   polyline(ctx, scene, ghost.what_if);
-  ctx.strokeStyle = "rgba(8, 10, 14, 0.4)";
-  ctx.lineWidth = 6;
-  ctx.stroke();
-  ctx.strokeStyle = theme.select;
-  ctx.lineWidth = 3;
-  ctx.stroke();
+  strokeAs(ctx, whatIf.casing);
+  strokeAs(ctx, whatIf.line);
   const [rx, ry] = worldToScreen(scene.camera, scene.size, ghost.real_end[0], ghost.real_end[1]);
-  ctx.beginPath();
-  ctx.arc(rx, ry, 4.5, 0, Math.PI * 2);
-  ctx.fillStyle = "rgba(8, 10, 14, 0.6)";
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(rx, ry, 3, 0, Math.PI * 2);
-  ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
-  ctx.fill();
+  for (const { colour, radius } of [end.dark, end.bright]) {
+    ctx.beginPath();
+    ctx.arc(rx, ry, radius, 0, Math.PI * 2);
+    ctx.fillStyle = colour;
+    ctx.fill();
+  }
 }
 
 /**
  * The decision trail: a dark casing along the remembered path, then either one line in the
  * selection colour (no output selected) or one segment per step coloured by the output's sign
- * and sized by its value (`trailStyle`). A gap in the remembered steps leaves a gap in the line.
+ * and sized by its value (`trailLook`). A gap in the remembered steps leaves a gap in the line.
  */
 export function drawTrail(ctx: CanvasRenderingContext2D, theme: Theme, scene: Scene): void {
   const trail = scene.trail;
   if (trail === null || trail.points.length < 2) return;
   const screen = trail.points.map(([x, y]) => worldToScreen(scene.camera, scene.size, x, y));
-  const joined = (k: number) => trail.steps[k + 1] === trail.steps[k] + 1; // nothing missing between
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   // One path for the whole trail, broken at gaps.
   ctx.beginPath();
   screen.forEach(([px, py], k) => {
-    if (k === 0 || !joined(k - 1)) ctx.moveTo(px, py);
+    if (k === 0 || !trailJoined(trail.steps, k - 1)) ctx.moveTo(px, py);
     else ctx.lineTo(px, py);
   });
-  ctx.strokeStyle = CASING;
-  ctx.lineWidth = trail.values === null ? 4.5 : 7.5;
-  ctx.stroke();
+  strokeAs(ctx, trailCasing(trail.values));
   if (trail.values === null) {
-    ctx.strokeStyle = theme.select;
-    ctx.lineWidth = 2.25;
-    ctx.stroke();
+    strokeAs(ctx, trailLook(theme, null, 0));
     return;
   }
   for (let k = 0; k + 1 < screen.length; k++) {
-    if (!joined(k)) continue;
-    const style = trailStyle(trail.values[k] ?? 0);
-    ctx.globalAlpha = style.alpha;
-    ctx.lineWidth = style.width;
-    ctx.strokeStyle = style.positive ? theme.pos : theme.neg;
+    if (!trailJoined(trail.steps, k)) continue;
+    const look = trailLook(theme, trail.values, k);
+    ctx.globalAlpha = look.alpha;
     ctx.beginPath();
     ctx.moveTo(screen[k][0], screen[k][1]);
     ctx.lineTo(screen[k + 1][0], screen[k + 1][1]);
-    ctx.stroke();
+    strokeAs(ctx, look);
   }
   ctx.globalAlpha = 1;
 }

@@ -6,8 +6,7 @@ import { type CameraMode, is3D } from "./cameraMode";
 // Step R2: before them, two switches for the selected car's rays and its trail on the track
 // (the prototype's `toggle-rays` and `toggle-trail`); the layout store remembers
 // both (limitation LV.2).
-// Tasks 13.2 and 13.4: Chase and Driver, the 3D cameras. They draw no trail yet and have no zoom, so
-// those buttons are off there.
+// Tasks 13.2 and 13.4: Chase and Driver, the 3D cameras. They have no zoom, so those buttons are off there.
 
 export function CameraBar({
   mode,
@@ -46,8 +45,7 @@ export function CameraBar({
         variant="hud"
         icon="trail"
         pressed={showTrail}
-        disabled={in3D}
-        title={in3D ? "The 3D cameras do not draw the trail yet" : `${showTrail ? "Hide" : "Show"} the trail. ${trailHint}`}
+        title={`${showTrail ? "Hide" : "Show"} the trail. ${trailHint}`}
         onClick={onToggleTrail}
         testId="toggle-trail"
       />
