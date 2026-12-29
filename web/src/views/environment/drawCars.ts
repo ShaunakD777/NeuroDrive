@@ -39,7 +39,7 @@ const BRAKE = "#ff4338";
 const TAG_FONT = "600 11px 'IBM Plex Sans Condensed', system-ui, sans-serif";
 
 /** The car's length and width in metres, from the scenario (4.5 × 2.0 with today's car). */
-function carSize(scenario: ScenarioMessage): { length: number; width: number } {
+export function carSize(scenario: ScenarioMessage): { length: number; width: number } {
   return { length: scenario.wheelbase + CAR_LENGTH_EXTRA, width: 2 * scenario.car_half_width };
 }
 

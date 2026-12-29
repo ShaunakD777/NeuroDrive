@@ -200,6 +200,16 @@
   cursor: grabbing;
 }
 
+/* The 3D picture (task 13.2) lies over the top-down canvas; its own canvas is made by Three.js. */
+.env-chase {
+  position: absolute;
+  inset: 0;
+}
+
+.env-chase canvas {
+  display: block;
+}
+
 .stage-top {
   position: absolute;
   top: 12px;
@@ -1474,10 +1484,10 @@
   }
 }
 
-/* Between 600 and 700 px of stage the two top bars sit side by side with no slack (they need
-   652 px); the camera bar shows icons only, so neither bar wraps a button onto a line of its own
+/* Between 600 and 790 px of stage the two top bars do not fit side by side with their words (with
+   the Chase button, task 13.2, they need 778 px); the camera bar shows icons only, so neither bar wraps a button onto a line of its own
    (M1, found in the Split layout at 1440 px: the stage is 674 px wide there). */
-@container stage (600px <= width < 700px) {
+@container stage (600px <= width < 790px) {
   .stage-top-right .hudbar .btn:not(.btn-icon) {
     gap: 0;
     font-size: 0; /* the words go, the icon stays; the word is still the button's name */

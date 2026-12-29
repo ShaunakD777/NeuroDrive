@@ -39,13 +39,15 @@ import { StageBanners, Telemetry } from "./Telemetry";
 import { type SceneRenderer, topDownRenderer } from "./topDownRenderer";
 import { Transport } from "./Transport";
 import { useDrivingKeys } from "./useDrivingKeys";
+import type { ChaseRenderer } from "./three/chaseRenderer";
+import { chaseView } from "./three/coords";
 import { TrailPanel } from "./Trail";
 import { activeColour, nearestTrailStep, TRACK_TRAIL_SECONDS } from "./trailLayout";
 import { ViewQuestion } from "../../components/ViewQuestion";
 
 // "free": the user moved or zoomed the view with the mouse; it stays put until Follow car /
-// Whole track or a double-click (task 4.10).
-export type CameraMode = "follow" | "fit" | "free";
+// Whole track or a double-click (task 4.10). "chase": the 3D camera behind the car (task 13.2).
+export type CameraMode = "follow" | "fit" | "free" | "chase";
 
 const DEFAULT_ZOOM = 6; // pixels per metre when following the car
 const COMPACT_ZOOM = 4;
@@ -118,6 +120,18 @@ export function EnvironmentView({
   const showRays = useLayout((s) => s.showRays);
   const showTrail = useLayout((s) => s.showTrail);
 
+  // The Chase camera (task 13.2, ADR-156): Three.js draws into `chaseHostRef`, over the top-down
+  // canvas, which stays in the picture until the first 3D picture can be drawn.
+  const chase = mode === "chase";
+  const chaseHostRef = useRef<HTMLDivElement>(null);
+  const chaseRef = useRef<ChaseRenderer | null>(null);
+  const [chaseReady, setChaseReady] = useState(false);
+  const [notice3D, setNotice3D] = useState<string | null>(null);
+  const chooseMode = (next: CameraMode) => {
+    setNotice3D(null);
+    setMode(next);
+  };
+
   const geometry = useLive((s) => s.geometry);
   // Before the start, driving, paused or ended: it changes only at those moments, not per frame.
   const phase = useLive((s) => drivePhase(s.frame, s.episodeEnd !== null));
@@ -173,12 +187,52 @@ export function EnvironmentView({
     rendererRef.current?.resize(size);
   }, [size]);
 
+  // Load the 3D drawing when Chase is chosen (the first time also over the network) and free it when
+  // another camera is. If it cannot start, or its graphics are lost later, go back to Follow car.
+  useEffect(() => {
+    if (!chase) return;
+    let left = false;
+    const giveUp = (text: string) => {
+      if (left) return;
+      setNotice3D(text);
+      setMode("follow");
+    };
+    import("./three/chaseRenderer")
+      .then((module) => {
+        if (left || chaseHostRef.current === null) return;
+        chaseRef.current = module.chaseRenderer(chaseHostRef.current, () =>
+          giveUp("The 3D picture stopped, so you are back at the top-down view. Press Chase to try again."),
+        );
+        setChaseReady(true);
+      })
+      .catch((error: unknown) => {
+        console.warn("The 3D picture could not start:", error);
+        giveUp("This browser could not start the 3D picture, so you are back at the top-down view.");
+      });
+    return () => {
+      left = true;
+      chaseRef.current?.dispose();
+      chaseRef.current = null;
+      setChaseReady(false);
+    };
+  }, [chase]);
+
+  useEffect(() => {
+    if (chaseReady) chaseRef.current?.resize(size);
+  }, [size, chaseReady]);
+
   const draw = useCallback(() => {
     const canvas = canvasRef.current;
     const renderer = rendererRef.current;
     if (canvas === null || renderer === null || size.w === 0 || size.h === 0) return;
     const live = useLive.getState();
     const data = sceneData(live, useSelection.getState(), usePlayback.getState(), { compact, showRays, showTrail });
+    if (chaseReady && chaseRef.current !== null) {
+      // The present moment, also while an earlier step is looked at (task 13.5 changes that).
+      const car = cameraSubject({ ...data, moment: null });
+      if (car !== null) chaseRef.current.draw(data, chaseView(car));
+      return;
+    }
     const { frame, geometry: track, selected, moment, trail } = data;
     const car = frame?.cars ?? null;
     // Follow the selected car a little ahead of it (task E3), or the place it was at while an
@@ -199,7 +253,7 @@ export function EnvironmentView({
       const [dx, dy] = marginShift(margins, zoom);
       return followCamera(lx + dx, ly + dy, zoom);
     };
-    const subject = mode === "follow" ? cameraSubject(data) : null;
+    const subject = mode === "follow" || mode === "chase" ? cameraSubject(data) : null; // chase: still loading
     const target = mode === "free" ? freeRef.current : subject !== null ? ahead(subject) : fit;
     // A change of what the camera looks at glides there instead of jumping: the mode, the car,
     // or between now and looking back (within one track). From one earlier step to the next it goes
@@ -250,7 +304,7 @@ export function EnvironmentView({
             .join(",");
     // While a glide runs, draw again next display frame even if nothing else changes.
     if (transitionRef.current !== null) scheduleRef.current();
-  }, [size, mode, zoom, compact, fitPoints, showRays, showTrail]);
+  }, [size, mode, zoom, compact, fitPoints, showRays, showTrail, chaseReady]);
 
   // Redraw when anything the picture depends on changes, at most once per display frame.
   useEffect(() => {
@@ -430,7 +484,10 @@ export function EnvironmentView({
   const trailShown = useLive((s) => s.trail !== null && s.trail.steps.length > 0 && s.trail.car === s.frame?.selected?.index);
   const colourChoice = useSelection((s) => s.trailColour);
   const trailColour = useLive((s) => activeColour(s.trail, colourChoice));
-  const trailKey = !compact && showTrail && trailShown && (trailColour !== "decision" || output !== null);
+  const trailKey = !compact && !chase && showTrail && trailShown && (trailColour !== "decision" || output !== null);
+  // The Chase camera draws neither the rays nor the what-if paths yet, so it has no legend for them.
+  const rayKey = !chase && sensitivityAttribute !== "";
+  const ghostKey = chase ? null : ghost;
   const trailHint = `Trail: where the selected car has been in the last ${TRACK_TRAIL_SECONDS} s, or around the step you look back at; while paused, click a point of it to look back. Once the drive is paused or over, the strip below the track has all of it. Click Steer or Throttle on the Network page to colour it by that decision, or choose the reward or the value in that strip.`;
 
   return (
@@ -455,7 +512,7 @@ export function EnvironmentView({
           data-ghost={ghostAttribute}
           data-race={race === null ? "" : `${race.unit}:${race.start}:${race.ghost_unit ?? ""}`}
           data-road={geometry?.name ?? ""}
-          style={{ width: size.w, height: size.h }}
+          style={{ width: size.w, height: size.h, visibility: chaseReady ? "hidden" : undefined }}
           data-dragging={dragging ? "true" : undefined}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
@@ -465,6 +522,16 @@ export function EnvironmentView({
           aria-label="Top-down view of the track and the cars"
           role="img"
         />
+        {chase && (
+          <div
+            ref={chaseHostRef}
+            className="env-chase"
+            data-testid="environment-chase"
+            data-ready={chaseReady ? "true" : "false"}
+            role="img"
+            aria-label="3D view from behind the selected car"
+          />
+        )}
         {compact ? (
           <>
             <Telemetry compact />
@@ -495,7 +562,7 @@ export function EnvironmentView({
               <div className="stage-top-right">
                 <CameraBar
                   mode={mode}
-                  onModeChange={setMode}
+                  onModeChange={chooseMode}
                   onZoomIn={() => zoomBy(1.25)}
                   onZoomOut={() => zoomBy(0.8)}
                   showRays={showRays}
@@ -509,7 +576,12 @@ export function EnvironmentView({
             </div>
             <div className="stage-bottom" ref={bottomRef} data-driving={phase === "driving" ? "true" : undefined}>
               <StageBanners compact={false} />
-              {(ghost !== null || sensitivityAttribute !== "" || race !== null || trailKey) && (
+              {notice3D !== null && (
+                <div className="banner stage-banner" data-kind="warn" role="alert" data-testid="notice-3d">
+                  {notice3D}
+                </div>
+              )}
+              {(ghostKey !== null || rayKey || race !== null || trailKey) && (
               <div className="stage-legends" data-open={legendOpen ? "true" : "false"}>
                 <button
                   type="button"
@@ -548,18 +620,18 @@ export function EnvironmentView({
                     )}
                   </div>
                 )}
-                {ghost !== null && (
+                {ghostKey !== null && (
                   <div className="stage-legend" data-testid="ghost-legend">
                     <b>What-if ghost</b> where car {selectedCar + 1} would be in{" "}
-                    {ghost.seconds} s holding the what-if action{" "}
+                    {ghostKey.seconds} s holding the what-if action{" "}
                     <i className="legend-line" style={{ background: "var(--track-select)" }} aria-hidden="true" /> (solid
                     line, see-through car) instead of its real action{" "}
                     <i className="legend-dash" aria-hidden="true" /> (dashed); the two endings are{" "}
-                    <span data-testid="ghost-gap">{ghostGap(ghost).toFixed(1)}</span> m apart. Held actions only: the
+                    <span data-testid="ghost-gap">{ghostGap(ghostKey).toFixed(1)}</span> m apart. Held actions only: the
                     network would really decide again every step.
                   </div>
                 )}
-                {sensitivityAttribute !== "" && (
+                {rayKey && (
                   <div className="stage-legend" data-testid="ray-legend">
                     Rays coloured by how {output} reacts to them:{" "}
                     <i className="legend-line" style={{ background: "var(--track-pos)" }} aria-hidden="true" />{" "}

@@ -6,6 +6,8 @@ import type { CameraMode } from "./EnvironmentView";
 // Step R2: before them, two switches for the selected car's rays and its trail on the track
 // (the prototype's `toggle-rays` and `toggle-trail`); the layout store remembers
 // both (limitation LV.2).
+// Task 13.2: Chase, the first 3D camera. It draws neither rays nor trail yet and has no zoom, so
+// their buttons are off there.
 
 export function CameraBar({
   mode,
@@ -19,7 +21,7 @@ export function CameraBar({
   trailHint,
 }: {
   mode: CameraMode;
-  onModeChange: (mode: "follow" | "fit") => void;
+  onModeChange: (mode: "follow" | "fit" | "chase") => void;
   onZoomIn: () => void;
   onZoomOut: () => void;
   showRays: boolean;
@@ -29,13 +31,15 @@ export function CameraBar({
   /** What the trail is, for its switch's tooltip. */
   trailHint: string;
 }) {
+  const chase = mode === "chase";
   return (
     <div className="hudbar" role="toolbar" aria-label="Camera">
       <Button
         variant="hud"
         icon="rays"
         pressed={showRays}
-        title={`${showRays ? "Hide" : "Show"} the selected car's sensor rays`}
+        disabled={chase}
+        title={chase ? "The Chase camera does not draw the rays yet" : `${showRays ? "Hide" : "Show"} the selected car's sensor rays`}
         onClick={onToggleRays}
         testId="toggle-rays"
       />
@@ -43,7 +47,8 @@ export function CameraBar({
         variant="hud"
         icon="trail"
         pressed={showTrail}
-        title={`${showTrail ? "Hide" : "Show"} the trail. ${trailHint}`}
+        disabled={chase}
+        title={chase ? "The Chase camera does not draw the trail yet" : `${showTrail ? "Hide" : "Show"} the trail. ${trailHint}`}
         onClick={onToggleTrail}
         testId="toggle-trail"
       />
@@ -56,15 +61,16 @@ export function CameraBar({
         options={[
           { id: "follow", label: "Follow car", icon: "follow", hint: "Follow the selected car (or double-click the track)", testId: "camera-follow" },
           { id: "fit", label: "Whole track", icon: "fit", hint: "Show the whole track", testId: "camera-fit" },
+          { id: "chase", label: "Chase", icon: "chase", hint: "3D: from behind the selected car", testId: "camera-chase" },
         ]}
       />
       {mode === "free" && (
-        <span className="hudbar-note" data-testid="camera-free" title="You moved the view: it stays put until Follow car, Whole track or a double-click">
+        <span className="hudbar-note" data-testid="camera-free" title="You moved the view: it stays put until you choose a camera or double-click">
           Free view
         </span>
       )}
-      <Button variant="hud" icon="minus" title="Zoom out (or scroll over the track)" onClick={onZoomOut} testId="zoom-out" />
-      <Button variant="hud" icon="plus" title="Zoom in (or scroll over the track)" onClick={onZoomIn} testId="zoom-in" />
+      <Button variant="hud" icon="minus" disabled={chase} title="Zoom out (or scroll over the track)" onClick={onZoomOut} testId="zoom-out" />
+      <Button variant="hud" icon="plus" disabled={chase} title="Zoom in (or scroll over the track)" onClick={onZoomIn} testId="zoom-in" />
     </div>
   );
 }

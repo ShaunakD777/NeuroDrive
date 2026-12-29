@@ -5221,3 +5221,16 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   repeated once the script waited for the fonts and redrew. A comparison must first be tried on
   something that did not change.
 - Open question: does the small interface hold when Three.js arrives in 13.2?
+
+### 2026-12-29 — Task 13.2 Road, cars and a first Chase camera
+- Concept: a perspective camera. The road and the cars are placed once in a small model world; moving
+  the camera gives a new picture.
+- Key equation(s) in words: size on screen is the zoom in pixels times the real size, divided by the
+  distance: 800 × 12 ÷ 50 = 192 pixels for a 12 m road 50 m away.
+- What we observed: Three.js's own camera gives the hand-worked 960 and 192 pixels, and every car in the
+  3D world stands where the server's message says.
+- Surprise or difficulty: the centre dashes came out solid white. The build had shortened
+  rgba(255, 255, 255, 0.3) to #ffffff4d, and my code did not read that form. All tests passed; the
+  picture showed it.
+- Open question: with the camera fixed to the car, does the picture feel stiff in bends? 13.3 tries a
+  camera that swings.

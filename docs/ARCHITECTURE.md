@@ -40,6 +40,7 @@ Status: v1 (planning). Changes to §6 contracts require an ADR in `DECISIONS.md`
 | Web app | Vite + React + TypeScript | Library (display only) |
 | Web state | Zustand | Library |
 | Track drawing | HTML Canvas 2D | Our drawing code |
+| 3D cameras | Three.js, loaded only when one is chosen (ADR-156) | Library; the road and cars are our own triangles |
 | Network diagram | SVG (every neuron/edge clickable) | Our drawing code |
 | Charts | SVG with our own helpers (`web/src/views/experiment/charts.ts`, ADR-033) | Our drawing code |
 | Web→Python type sharing | Pydantic JSON Schema → `json-schema-to-typescript` | Generated |
@@ -173,7 +174,7 @@ neurodrive/
 │  ├─ src/api/                   REST client, WebSocket client, generated types (committed)
 │  ├─ src/nav/                   the views table and hash routing (#/environment, #/network, #/experiment)
 │  ├─ src/state/                 selection store, layout store (Page/Split/All, drawers, theme), playback clock, runs watch + `/ws/runs` hook, calm copy of the live store (task 12.3)
-│  ├─ src/views/environment/     scene data and its renderer (task 13.1), trails, HUD, population mode
+│  ├─ src/views/environment/     scene data and its renderers (task 13.1; `three/`: the 3D one, task 13.2), trails, HUD, population mode
 │  ├─ src/views/network/         SVG diagram, output inspector, what-if panel, diff
 │  ├─ src/views/experiment/      toy lab (ToyLab, LossChart, ...), Compare methods (Compare, ExamStrip, MethodChart; task 8.1), Compare runs (CompareRuns, RunList, CompareChart), Training (TrainingRuns, LiveChart; task 5.8), Timeline (task 5.9), Datasets (DatasetView; task 6.2)
 │  ├─ src/components/            shared UI pieces (top bar, breadcrumb, drawer, view panel); `ui/`: the redesign's shared controls (task S0)
@@ -1374,9 +1375,20 @@ them (`npm run gen:types`), so the two sides cannot drift apart.
   `sceneData` collects what to show (road, cars, selected car, rays, trail, what-if paths, the
   earlier step) from the stores in metres and radians, and `cameraSubject` says whom a following
   camera looks at. A `SceneRenderer` (`resize`, `draw(data, view)`) turns that into a picture with a
-  camera of its own kind. `topDownRenderer.ts`, the 2D canvas, is the only one so far. The
+  camera of its own kind: `topDownRenderer.ts` (the 2D canvas) and `three/chaseRenderer.ts`. The
   mouse, zoom and glide of the top-down camera stay in `EnvironmentView.tsx`. A rule about what is
   shown belongs in `sceneData`, never in a renderer.
+- **Chase camera (task 13.2, ADR-156):** the camera bar's third choice (`camera-chase`; not
+  remembered, and not in the drawer). `three/chaseRenderer.ts` is the only file that imports `three`,
+  and `EnvironmentView` loads it with a dynamic `import()` when Chase is chosen, so the top-down view
+  never downloads it. It draws into a canvas of its own (`environment-chase`), which goes, with its
+  graphics memory, when another camera is chosen. A map point (x, y) at height h is (x, h, −y) in 3D
+  and a heading ψ is a turn by ψ about the upright axis (`three/coords.ts`). The road is the surface
+  between the server's two edges, with a 0.5 m barrier outside each (`three/trackMesh.ts`); cars stand
+  at the server's poses, in the top-down view's colours. The flat ground is painted in order (grass,
+  road, lines) without depth, so its layers cannot flicker. If 3D cannot start, or its graphics are
+  lost, the view returns to Follow car with a notice (`notice-3d`). Not there yet: smooth motion
+  (13.3), rays (13.4), looking back and clicking (13.5), trail and what-if paths (13.6).
 - The selection store (§8.1) and the live connection belong to the app, not to a page, so they
   survive page changes; the linking rules in §8.2 apply in every layout.
 - **Guided tour (task 12.4, ADR-095):** the top bar's **Tour** button (`tour-open`) opens a card
