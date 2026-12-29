@@ -68,7 +68,7 @@ export interface TourStop {
   spot: string | null;
   /**
    * The control to ring instead when `spot` is not on screen: a narrow view shows a smaller
-   * version of some controls (the compact network, the folded scenario, ADR-066).
+   * version of some controls (the compact network, ADR-066).
    */
   spotElse?: string;
 }
@@ -220,10 +220,10 @@ export const STOPS: readonly TourStop[] = [
       "The Driving Exam is the one yardstick every method shares: the same tracks, starts and time limits, and the same scores, however a network was trained. Loss, fitness and reward cannot be compared with each other; the exam can.",
     ],
     watch: "Ten cars, one from each exam start, all lapping the training loop.",
-    tryIt: "Open the Driver menu: every driver in the project loads from here, including your own driving with the keyboard.",
+    tryIt: "Press Pause, click Scenario under the track and open the Driver menu: every driver in the project loads from here, including your own driving with the keyboard.",
     setup: { view: "environment", layout: "page", drive: { kind: "expert" } },
-    spot: "select-policy",
-    spotElse: "scenario-toggle",
+    // the Driver menu is away while the cars drive (limitation LV.7): Pause is the way to it
+    spot: "btn-play",
   },
   {
     id: "imitation",

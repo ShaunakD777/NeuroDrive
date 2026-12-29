@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { openFields } from "./helpers";
+
 // Task 12.3: while driving, the standings follow the race 5 times a second (the look-back strip did
 // too, until limitation LV.6 hid it while driving) and the minimap's dots move without being
 // rebuilt. What must not change: paused, everything on the page shows the same step.
@@ -47,6 +49,7 @@ test("the strip, the standings and the minimap follow the race and agree once it
   }
 
   // choosing another car moves the ring, and its dot stays where that car is
+  await openFields(page);
   await page.getByTestId("select-car").first().selectOption("3");
   await expect(page.locator(".minimap-selected")).toHaveAttribute("data-car", "3");
   await expect.poll(() => dots(page)).toEqual(after);

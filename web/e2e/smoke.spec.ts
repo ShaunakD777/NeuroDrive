@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 
-import { chooseDriver, setCars, startAtRandom } from "./helpers";
+import { chooseDriver, openFields, setCars, startAtRandom } from "./helpers";
 
 // Every test starts from a clean browser: no saved layout, so the defaults apply.
 
@@ -312,6 +312,7 @@ test("random networks: 20 cars, each driven by its own brain", async ({ page }) 
   // All cars start on the same spot and see the same things, so any difference in what they do
   // comes from their own networks.
   const actions = new Set<string>();
+  await openFields(page); // paused after the step: folded (LV.7)
   for (const car of ["0", "5", "11", "19"]) {
     await page.getByTestId("select-car").selectOption(car);
     await expect(page.getByTestId("select-car")).toHaveValue(car);

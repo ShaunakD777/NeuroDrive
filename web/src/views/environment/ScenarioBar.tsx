@@ -8,7 +8,7 @@ import { useSelection } from "../../state/selection";
 import { defaultGhost } from "./population";
 import { trackGroups } from "./trackMenu";
 
-// The scenario, in the view header (task E3, recommendation E12): track, driver, number of cars,
+// The scenario, under the stage since limitation LV.7 (in the view header before; task E3, E12): track, driver, number of cars,
 // random start and seed, which car is selected, and a raced GA generation's generation, start,
 // ghost and road (limitation L7.7: any road the server lists, the trained one marked), and changed
 // conditions, the car's grip, drag and brakes and sensor noise (limitation L12.8). Moved from the pre-redesign Controls.tsx with every rule and test id unchanged. Changing a
@@ -92,7 +92,7 @@ export function IntField({
   );
 }
 
-/** The scenario settings and the car picker, as one wrapping row in the view header. */
+/** The scenario settings and the car picker, as one wrapping row. */
 export function ScenarioBar() {
   const loadScenario = useLive((s) => s.loadScenario);
   const tracks = useLive((s) => s.tracks);

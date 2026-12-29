@@ -5091,3 +5091,16 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
     longer be there, so that stop now drives three seconds and pauses by itself.
 - Check: a browser test finds no strip while driving and the whole drive after a pause and at the end;
   with the strip always shown on purpose, that test and four unit tests failed. ✅.
+
+### 2026-12-29 — Limitation LV.7 — What happens to the button you just pressed?
+- What I did: the track, driver, cars and seed fields are gone while driving, one line on a pause, and
+  back at the end. They moved from above the track to just under it.
+- What I learned:
+  - A control is worth its space only while it can be used well. Changing the track loads a new drive,
+    so during a drive those fields could only end it.
+  - Removing something above a button moves the button. With the fields above the track, Play slid up 35
+    pixels when pressed, and a second click on the same spot opened "Save drive" while the car drove on.
+    No test had looked for that; a screenshot showed it.
+  - So what comes and goes belongs below what must stay still: now only the picture's bottom edge moves.
+- Check: browser tests walk through start, driving, paused and ended, and click twice on one spot to
+  play and pause; with the fields always shown, or above the track, they fail. ✅.

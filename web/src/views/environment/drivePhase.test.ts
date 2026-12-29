@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { canLookBack, drivePhase } from "./drivePhase";
+import { canLookBack, drivePhase, scenarioFields } from "./drivePhase";
 
 describe("the phase of a drive (LV.6)", () => {
   it.each([
@@ -13,5 +13,17 @@ describe("the phase of a drive (LV.6)", () => {
   ] as const)("%o, ended %s → %s", (frame, ended, phase, lookBack) => {
     expect(drivePhase(frame, ended)).toBe(phase);
     expect(canLookBack(phase)).toBe(lookBack);
+  });
+});
+
+describe("the scenario fields in each phase (LV.7)", () => {
+  it.each([
+    ["start", "shown", "folded"],
+    ["driving", "hidden", "hidden"],
+    ["paused", "folded", "folded"],
+    ["ended", "shown", "folded"],
+  ] as const)("%s: %s in a wide view, %s in a narrow one", (phase, wide, narrow) => {
+    expect(scenarioFields(phase, false)).toBe(wide);
+    expect(scenarioFields(phase, true)).toBe(narrow);
   });
 });

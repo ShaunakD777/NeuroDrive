@@ -21,6 +21,7 @@
 /* The column's parts keep their own height; only the stage grows and shrinks. (The header has an
    explicit min-height in base.css, which would otherwise let it shrink below its contents.) */
 .env-view > .view-header,
+.env-view > .scenario-dock,
 .env-view > .trailstrip {
   flex-shrink: 0;
 }
@@ -30,14 +31,23 @@
   font-size: 0.82rem;
 }
 
-/* ── Scenario bar (view header) ───────────────────────────────── */
+/* ── Scenario bar (under the stage) ─────────────────────────────── */
 
 .scenario-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-2) var(--sp-3);
-  flex-basis: 100%;
+  width: 100%;
+}
+
+/* What stands under the picture when the cars stand still: the fields or their line (LV.7). */
+.scenario-dock {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  margin-top: var(--sp-2);
 }
 
 .scenario-group {
@@ -63,13 +73,14 @@
   max-width: 100%;
 }
 
-/* A narrow view's folded scenario (ADR-066): one button naming the track and the driver. */
+/* The folded scenario, while paused (LV.7) or in a narrow view (ADR-066): one button naming the
+   track and the driver. A narrow view gives it the full width. */
 .scenario-toggle {
   display: inline-flex;
   align-items: center;
   gap: var(--sp-2);
-  flex-basis: 100%;
   min-width: 0;
+  max-width: 100%;
   height: 32px;
   padding: 0 var(--sp-2);
   border: 1px solid var(--border-strong);
@@ -80,6 +91,10 @@
   font-size: var(--fs-small);
   text-align: left;
   cursor: pointer;
+}
+
+.env-view[data-folded="true"] .scenario-toggle {
+  width: 100%;
 }
 
 .scenario-toggle:hover {

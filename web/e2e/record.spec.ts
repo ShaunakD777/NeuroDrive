@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { datasetsTagged, setCars } from "./helpers";
+import { datasetsTagged, openFields, setCars } from "./helpers";
 
 // Keyboard demonstrations (task 6.1b, ADR-051): press Record, drive with the keys, Save; the
 // server writes dataset v1 with teacher "keyboard" into its datasets folder, and the Datasets tab
@@ -37,6 +37,7 @@ test("Record, drive, Save: the dataset appears in the Datasets tab", async ({ pa
   const id = (await saved.getAttribute("data-dataset"))!;
   expect(id).toMatch(/-keyboard-e2ekey/);
   await expect(page.getByTestId("rec-badge")).toHaveCount(0);
+  await openFields(page); // paused: folded (LV.7)
   await expect(page.getByTestId("select-policy")).toBeEnabled();
 
   const { datasets } = (await (await page.request.get("/api/datasets")).json()) as { datasets: Summary[] };
@@ -72,6 +73,7 @@ test("Discard leaves no dataset, and a second car refuses the recording", async 
   expect(await datasetsTagged(page, "e2ediscard")).toBe(before);
 
   // Two cars: the server says why it refuses.
+  await openFields(page);
   await setCars(page, 2);
   await page.getByTestId("btn-record").click();
   await expect(page.getByText("exactly one car")).toBeVisible();
@@ -96,6 +98,7 @@ test("Smooth steering: a held key moves the wheel 0.1 a step, only for the keybo
   await page.keyboard.up("ArrowRight");
 
   // Smooth: three steps give 0.1, 0.2, 0.3 (a new load starts the wheel straight).
+  await openFields(page);
   await smooth.click(); // the box follows the server's answer, so wait for it instead of check()
   await expect(smooth).toBeChecked();
   await expect(page.getByTestId("hud-step")).toHaveText("0");

@@ -1265,7 +1265,9 @@ them (`npm run gen:types`), so the two sides cannot drift apart.
   every car in race order (by progress) with its body colour, status and, in a GA race, its F; a
   row click selects the car. The tab is `drawerTab` in the layout store, remembered per browser.
 - **Environment page (task E3):** the scenario (track, driver, cars, start, the selected car, a
-  race's generation, start and ghost) in the view header; on the stage, floating dark bars for
+  race's generation, start and ghost) under the stage, shown before the start and at the end, gone
+  while driving, and folded behind one line (`scenario-toggle`) while paused (`drivePhase.ts:
+  scenarioFields`, limitation LV.7, ADR-149; in the view header before); on the stage, floating dark bars for
   play, step, reset and speed (top left, with the record bar under it for the keyboard driver;
   since step R2 Step and Reset are icons and the speed is a row of buttons 0.5× to 8×,
   `speed-<factor>` in the group `select-speed`) and for the camera (top right: switches for the
@@ -1309,8 +1311,8 @@ them (`npm run gen:types`), so the two sides cannot drift apart.
   minimum sizes of 320 and 280 px. A Network view under 560 px shows the compact summary (its rows
   still select inputs and outputs everywhere) and a note instead of the diagram and "Lines show",
   because the diagram's labels would be drawn under about 7.5 px there (12.5 of its 860 units). An
-  Environment view under 600 px folds the scenario fields behind a "Scenario" button naming the
-  track and driver. A stage under 600 px hides the minimap, stacks its top bars and folds its
+  Environment view under 600 px folds the scenario fields behind the "Scenario" button naming the
+  track and driver at the start and the end too. A stage under 600 px hides the minimap, stacks its top bars and folds its
   legends behind a "Legend" chip (they stay in the page); between 600 and 700 px the camera bar
   shows icons only, so the two top bars keep one row each (step M1); under 1120 px the telemetry
   drops its fitness group, and otherwise wraps rather than hiding a group (the step group's

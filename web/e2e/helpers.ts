@@ -32,6 +32,18 @@ export async function driveLoaded(page: Page) {
   await expect(page.getByTestId("hud-step").first()).toHaveText("0");
 }
 
+/**
+ * Open the scenario fields if they are folded behind their line: while paused, and in a narrow view
+ * (limitation LV.7). While driving there is no line either: pause first.
+ */
+export async function openFields(page: Page) {
+  const line = page.getByTestId("scenario-toggle").first();
+  const bar = page.getByTestId("scenario-bar").first();
+  await expect(line.or(bar).first()).toBeVisible();
+  if ((await bar.count()) === 0) await line.click();
+  await expect(bar).toBeVisible();
+}
+
 /** Choose the driver and wait for the server's scenario with it. */
 export async function chooseDriver(page: Page, policy: string) {
   const picker = page.getByTestId("select-policy").first();

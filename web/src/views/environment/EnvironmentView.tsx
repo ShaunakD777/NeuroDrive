@@ -8,7 +8,7 @@ import { DRIVER_LABEL } from "../../components/Breadcrumb";
 import { Icon } from "../../components/ui/Icon";
 import { foldsScenario, useWidth } from "../../nav/narrow";
 import { CameraBar } from "./CameraBar";
-import { canLookBack, drivePhase } from "./drivePhase";
+import { canLookBack, drivePhase, scenarioFields } from "./drivePhase";
 import {
   type Camera,
   clampMargins,
@@ -453,11 +453,16 @@ export function EnvironmentView({
   const keyboard = useLive((s) => s.scenario?.policy === "keyboard");
   const scenarioTrack = useLive((s) => s.scenario?.track ?? null);
   const scenarioPolicy = useLive((s) => s.scenario?.policy ?? null);
-  // A narrow view (under 600 px, ADR-066) folds its scenario fields behind one button, so the
-  // track comes first; a wider one always shows them.
+  // The scenario fields: gone while driving, one line that opens with a click while paused, and all
+  // there before the start and at the end (limitation LV.7, ADR-149); a narrow view (under 600 px,
+  // ADR-066) keeps the line there too, so the track comes first.
   const [viewRef, viewWidth] = useWidth<HTMLElement>();
-  const folded = !compact && foldsScenario(viewWidth);
+  const narrow = !compact && foldsScenario(viewWidth);
+  const fields = compact ? "hidden" : scenarioFields(phase, narrow);
   const [scenarioOpen, setScenarioOpen] = useState(false);
+  useEffect(() => {
+    if (phase === "driving") setScenarioOpen(false); // the next pause starts with the line again
+  }, [phase]);
   // On a narrow stage the legends fold behind a chip (CSS hides them below 600 px of stage).
   const [legendOpen, setLegendOpen] = useState(false);
   // The trail's colour key shows on the track only while the trail is drawn and coloured by an
@@ -473,30 +478,12 @@ export function EnvironmentView({
       ref={viewRef}
       className={compact ? "view view-compact env-view" : "view env-view"}
       data-testid={compact ? "environment-compact" : "environment-view"}
-      data-folded={folded ? "true" : undefined}
+      data-folded={narrow ? "true" : undefined}
     >
       <div className="view-header">
         <h2>{compact ? "Environment (compact)" : "Environment"}</h2>
         {!compact && <ViewQuestion view="environment" />}
         {headerExtra}
-        {folded && (
-          <button
-            type="button"
-            className="scenario-toggle"
-            data-testid="scenario-toggle"
-            aria-expanded={scenarioOpen}
-            title={scenarioOpen ? "Hide the scenario's fields" : "Track, driver, cars and start"}
-            onClick={() => setScenarioOpen(!scenarioOpen)}
-          >
-            <span className="scenario-toggle-label">Scenario</span>
-            <span className="scenario-toggle-value">
-              {scenarioTrack ?? "…"}
-              {scenarioPolicy !== null && ` · ${DRIVER_LABEL[scenarioPolicy]}`}
-            </span>
-            <Icon name="down" />
-          </button>
-        )}
-        {!compact && (!folded || scenarioOpen) && <ScenarioBar />}
       </div>
       <div className="env-stage" ref={boxRef}>
         <canvas
@@ -657,6 +644,30 @@ export function EnvironmentView({
           </>
         )}
       </div>
+      {/* Under the stage, not above it: what comes and goes at Play and Pause moves only the picture's
+          bottom edge, so the Play button stays under the mouse (limitation LV.7, ADR-149). */}
+      {fields !== "hidden" && (
+        <div className="scenario-dock">
+          {fields === "folded" && (
+            <button
+              type="button"
+              className="scenario-toggle"
+              data-testid="scenario-toggle"
+              aria-expanded={scenarioOpen}
+              title={scenarioOpen ? "Hide the scenario's fields" : "Track, driver, cars and start"}
+              onClick={() => setScenarioOpen(!scenarioOpen)}
+            >
+              <span className="scenario-toggle-label">Scenario</span>
+              <span className="scenario-toggle-value">
+                {scenarioTrack ?? "…"}
+                {scenarioPolicy !== null && ` · ${DRIVER_LABEL[scenarioPolicy]}`}
+              </span>
+              <Icon name="down" />
+            </button>
+          )}
+          {(fields === "shown" || (fields === "folded" && scenarioOpen)) && <ScenarioBar />}
+        </div>
+      )}
       {/* Hidden while driving, so the track gets its place (limitation LV.6, ADR-149). */}
       {!compact && canLookBack(phase) && <TrailPanel />}
     </section>
