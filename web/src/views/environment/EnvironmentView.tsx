@@ -41,6 +41,7 @@ import { Transport } from "./Transport";
 import { useDrivingKeys } from "./useDrivingKeys";
 import type { ChaseRenderer } from "./three/chaseRenderer";
 import { chaseView } from "./three/coords";
+import { createMotion, type Motion } from "./three/motion";
 import { TrailPanel } from "./Trail";
 import { activeColour, nearestTrailStep, TRACK_TRAIL_SECONDS } from "./trailLayout";
 import { ViewQuestion } from "../../components/ViewQuestion";
@@ -125,6 +126,8 @@ export function EnvironmentView({
   const chase = mode === "chase";
   const chaseHostRef = useRef<HTMLDivElement>(null);
   const chaseRef = useRef<ChaseRenderer | null>(null);
+  // The cars' and the camera's motion between two frames in Chase (task 13.3).
+  const motionRef = useRef<Motion | null>(null);
   const [chaseReady, setChaseReady] = useState(false);
   const [notice3D, setNotice3D] = useState<string | null>(null);
   const chooseMode = (next: CameraMode) => {
@@ -221,7 +224,30 @@ export function EnvironmentView({
     if (chaseReady) chaseRef.current?.resize(size);
   }, [size, chaseReady]);
 
-  const draw = useCallback(() => {
+  // Tell the motion of every frame when it arrives, not when it is next drawn: a blend is timed from there.
+  // A new scenario gets a new motion, so nothing glides from one drive to the next.
+  useEffect(() => {
+    if (!chaseReady) return;
+    let scenario = useLive.getState().scenario;
+    motionRef.current = createMotion();
+    const note = () => {
+      const live = useLive.getState();
+      if (live.scenario !== scenario) {
+        scenario = live.scenario;
+        motionRef.current = createMotion();
+      }
+      if (live.frame !== null && scenario !== null) motionRef.current?.receive(live.frame, scenario.dt, performance.now());
+    };
+    note();
+    const unsubscribe = useLive.subscribe(note);
+    return () => {
+      unsubscribe();
+      motionRef.current = null;
+    };
+  }, [chaseReady]);
+
+  /** Draw the picture of the screen refresh at `time` (milliseconds, as `performance.now()`). */
+  const draw = useCallback((time: number) => {
     const canvas = canvasRef.current;
     const renderer = rendererRef.current;
     if (canvas === null || renderer === null || size.w === 0 || size.h === 0) return;
@@ -229,8 +255,16 @@ export function EnvironmentView({
     const data = sceneData(live, useSelection.getState(), usePlayback.getState(), { compact, showRays, showTrail });
     if (chaseReady && chaseRef.current !== null) {
       // The present moment, also while an earlier step is looked at (task 13.5 changes that).
-      const car = cameraSubject({ ...data, moment: null });
-      if (car !== null) chaseRef.current.draw(data, chaseView(car));
+      const { frame, selected } = data;
+      const shown = motionRef.current?.at(time, selected, reducedMotion()) ?? null;
+      if (frame === null || shown === null) return;
+      const { poses, heading, moving } = shown;
+      const { x, y, psi } = poses;
+      chaseRef.current.draw(
+        { ...data, frame: { ...frame, cars: { ...frame.cars, x, y, psi } } },
+        chaseView({ x: x[selected], y: y[selected], psi: heading }),
+      );
+      if (moving) scheduleRef.current(); // between two frames, or the camera is still swinging
       return;
     }
     const { frame, geometry: track, selected, moment, trail } = data;
@@ -311,9 +345,9 @@ export function EnvironmentView({
     let pending = 0;
     const schedule = () => {
       if (pending === 0) {
-        pending = requestAnimationFrame(() => {
+        pending = requestAnimationFrame((time) => {
           pending = 0;
-          draw();
+          draw(time);
         });
       }
     };

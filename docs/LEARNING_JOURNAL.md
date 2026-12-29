@@ -5234,3 +5234,15 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   picture showed it.
 - Open question: with the camera fixed to the car, does the picture feel stiff in bends? 13.3 tries a
   camera that swings.
+
+### 2026-12-29 — Task 13.3 Smooth motion
+- Concept: blending. The cars are drawn on the way between two server pictures, and the camera closes its
+  gap to the car's heading little by little.
+- Key equation(s) in words: shown = old plus u times (new minus old); headings take the short way round, so
+  halfway from 3.1 to −3.1 is 3.14. The camera's gap halves every 0.15 s: 0.4, 0.2, 0.1.
+- What we observed: on the laptop's own graphics about 60 pictures a second are drawn from 30 frames. A
+  frame's exact place is on screen 40 ms after it arrives (median); a key press shows in the picture 5 to 17 ms
+  after the first frame that contains it, because the blend starts moving at once.
+- Surprise or difficulty: frames do not arrive evenly. Blending from the previous frame would make the car
+  jump whenever one comes early; blending from where the car is drawn at that moment does not.
+- Open question: can the delay be felt on the keys? Only a person at the keyboard can say.

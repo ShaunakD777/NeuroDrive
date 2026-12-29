@@ -1387,8 +1387,16 @@ them (`npm run gen:types`), so the two sides cannot drift apart.
   between the server's two edges, with a 0.5 m barrier outside each (`three/trackMesh.ts`); cars stand
   at the server's poses, in the top-down view's colours. The flat ground is painted in order (grass,
   road, lines) without depth, so its layers cannot flicker. If 3D cannot start, or its graphics are
-  lost, the view returns to Follow car with a notice (`notice-3d`). Not there yet: smooth motion
-  (13.3), rays (13.4), looking back and clicking (13.5), trail and what-if paths (13.6).
+  lost, the view returns to Follow car with a notice (`notice-3d`). Not there yet: rays (13.4),
+  looking back and clicking (13.5), trail and what-if paths (13.6).
+- **Smooth motion (task 13.3, ADR-156):** `three/motion.ts` (pure, no Three.js) is told of every frame
+  when it arrives and gives, for any screen refresh, the cars' poses on the way to that frame and the
+  heading the Chase camera stands behind. A blend starts from what is drawn when the frame arrives
+  and lasts as long as its steps took to drive (steps × dt ÷ speed), so an early frame makes no jump
+  and a late one makes the car wait; nothing is guessed ahead. Paused, after a reset, in a new scenario
+  or with another number of cars the frame is shown exactly and at once. The camera's gap to the
+  car's heading halves every 0.15 driven seconds; it is fixed behind the car when the system asks for
+  reduced motion. Blended poses go only to the renderer: the HUD and every other view show the frame.
 - The selection store (§8.1) and the live connection belong to the app, not to a page, so they
   survive page changes; the linking rules in §8.2 apply in every layout.
 - **Guided tour (task 12.4, ADR-095):** the top bar's **Tour** button (`tour-open`) opens a card

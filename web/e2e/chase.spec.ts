@@ -99,6 +99,77 @@ test("Chase loads 3D only when chosen and puts the road and every car where the 
   expect(errors).toEqual([]);
 });
 
+/**
+ * Note every picture Chase draws from now on: the first car as [x, y, ψ] and the camera as [X, Y, Z].
+ * The page keeps them in `window.drawn`.
+ */
+async function watchDrawn(page: Page) {
+  await page.getByTestId("environment-chase").evaluate((host) => {
+    const drawn: number[][] = ((window as unknown as { drawn: number[][] }).drawn = []);
+    new MutationObserver(() => {
+      const car = host.dataset.cars!.split(",")[0].split(":").map(Number);
+      drawn.push([...car, ...host.dataset.eye!.split(":").map(Number)]);
+    }).observe(host, { attributes: true, attributeFilter: ["data-eye"] });
+  });
+}
+
+/** Distance in metres from point p to the straight line between a and b. */
+function distanceToLine([px, py]: number[], [ax, ay]: number[], [bx, by]: number[]): number {
+  const length2 = (bx - ax) ** 2 + (by - ay) ** 2;
+  const u = length2 === 0 ? 0 : Math.min(1, Math.max(0, ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / length2));
+  return Math.hypot(px - ax - u * (bx - ax), py - ay - u * (by - ay));
+}
+
+test("Chase draws the car between the server's frames while driving, and exactly on the last one when paused", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" }); // the camera swings only without the wish for less motion
+  const sent: number[][] = []; // the first car of every frame, [x, y, ψ]
+  page.on("websocket", (socket) =>
+    socket.on("framereceived", ({ payload }) => {
+      const message = JSON.parse(typeof payload === "string" ? payload : payload.toString());
+      if (message.type === "frame") sent.push([message.cars.x[0], message.cars.y[0], message.cars.psi[0]]);
+    }),
+  );
+  await open(page);
+  await chooseDriver(page, "expert");
+  await page.getByTestId("camera-chase").click();
+  const chase = page.getByTestId("environment-chase");
+  await expect(chase).toHaveAttribute("data-ready", "true");
+  await expect(chase).toHaveAttribute("data-eye", /./);
+  await watchDrawn(page);
+  const first = sent.length - 1; // the frame the drive starts from
+  await page.getByTestId("btn-play").click();
+  await drivePast(page, 300); // through the loop's first bend
+  await pause(page);
+
+  // Paused: the exact frame, and once the swing is over the camera is exactly behind the car.
+  const last = () => sent[sent.length - 1];
+  await expect
+    .poll(() => chase.getAttribute("data-cars"))
+    .toBe(last().map((v) => v.toFixed(3)).join(":"));
+  const [x, y, psi] = last();
+  const behind = [x - 7 * Math.cos(psi), 2.5, -(y - 7 * Math.sin(psi))].map((v) => v.toFixed(3)).join(":");
+  await expect(chase).toHaveAttribute("data-eye", behind);
+
+  const drawn = await page.evaluate(() => (window as unknown as { drawn: number[][] }).drawn);
+  const path = sent.slice(first);
+  // Every picture has the car on the server's path: never beside it, never ahead of the last frame.
+  const offPath = drawn.map((p) => Math.min(...path.slice(1).map((b, k) => distanceToLine(p, path[k], b))));
+  expect(Math.max(...offPath)).toBeLessThan(0.05);
+  // Many pictures lie between two frames, not on one (an unblended car would always be on one).
+  const between = drawn.filter((p) => Math.min(...path.map((f) => Math.hypot(p[0] - f[0], p[1] - f[1]))) > 0.05);
+  expect(between.length).toBeGreaterThan(20);
+  // In the bend the camera trails behind the car's heading, but stays 7 m behind the car.
+  const trailing = drawn.map(([cx, cy, heading, X, , Z]) => {
+    expect(Math.hypot(cx - X, cy + Z)).toBeCloseTo(7, 1);
+    const turn = Math.atan2(cy + Z, cx - X) - heading;
+    return Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn)));
+  });
+  expect(Math.max(...trailing)).toBeGreaterThan(0.03);
+  expect(Math.max(...trailing)).toBeLessThan(0.6);
+});
+
 test("a browser that cannot draw in 3D stays with the top-down view and says so", async ({ page }) => {
   await page.addInitScript(() => {
     const original = HTMLCanvasElement.prototype.getContext;
