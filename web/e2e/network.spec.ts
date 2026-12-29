@@ -163,6 +163,56 @@ test("the compact network in the Environment page's drawer is a readable summary
   await expect(page.getByTestId("network-diagram")).toBeVisible();
 });
 
+test("the drawer's network follows every second frame while driving, exactly when paused, without gliding bars", async ({
+  page,
+}) => {
+  // Limitation L12.13: the drawer's network is rebuilt 15 times a second, not 30, and its bars jump
+  // to each value (a 90 ms glide never ended at that rate and kept the browser laying out the page).
+  await useRandomNetworks(page);
+  await page.getByTestId("select-car").selectOption("4"); // a seed-0 brain that moves
+  const compact = page.getByTestId("network-view-compact");
+  await expect(compact.getByTestId("car-pick")).toHaveValue("4"); // car 5's network is drawn
+  await expect(compact.getByTestId("cnet-input-0")).toBeVisible();
+  // The property, not the duration: these tests ask for reduced motion, which shortens every
+  // transition to 0.001 ms anyway; elsewhere the bars glide over `left, width`. Polled: a bar
+  // replaced while it is read (a late re-render) reads as "".
+  const glide = () =>
+    compact
+      .locator(".vbar-fill")
+      .first()
+      .evaluate((bar) => getComputedStyle(bar).transitionProperty);
+  await expect.poll(glide).toBe("none");
+
+  // Count the drawer's updates (a batch of attribute changes) and the HUD's steps while driving.
+  await page.evaluate(() => {
+    const w = window as unknown as { drawer: number; hud: number };
+    w.drawer = 0;
+    w.hud = 0;
+    // The view's root stays mounted; the summary inside it is replaced while a car's network loads.
+    const drawer = document.querySelector('[data-testid="network-view-compact"]')!;
+    new MutationObserver(() => (w.drawer += 1)).observe(drawer, { attributes: true, subtree: true, attributeFilter: ["data-value", "data-activation"] });
+    const hud = document.querySelector('[data-testid="hud-step"]')!;
+    new MutationObserver(() => (w.hud += 1)).observe(hud, { childList: true, characterData: true, subtree: true });
+  });
+  await page.getByTestId("btn-play").first().click();
+  await page.waitForTimeout(2000);
+  await page.getByTestId("btn-play").first().click(); // now "Pause"
+  await expect(page.getByTestId("btn-play").first()).toHaveText("Play");
+  const { drawer, hud } = await page.evaluate(() => {
+    const w = window as unknown as { drawer: number; hud: number };
+    return { drawer: w.drawer, hud: w.hud };
+  });
+  expect(hud).toBeGreaterThan(20);
+  expect(drawer).toBeGreaterThan(hud * 0.3); // it does follow...
+  expect(drawer).toBeLessThan(hud * 0.65 + 2); // ...about every second frame
+
+  // Paused, the drawer follows at once: a step shows there without waiting for the next update.
+  const value = () => compact.getByTestId("cnet-input-0").getAttribute("data-value");
+  const before = await value();
+  for (let i = 0; i < 3; i++) await page.getByTestId("btn-step").first().click();
+  await expect.poll(value).not.toBe(before);
+});
+
 test("the other drivers still get the Neuron view", async ({ page }) => {
   await page.goto("/#/environment");
   await expect(page.getByTestId("hud-step")).toHaveText("0");

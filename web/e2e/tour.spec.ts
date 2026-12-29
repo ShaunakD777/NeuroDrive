@@ -66,6 +66,11 @@ test("the tour walks from one neuron to PPO and sets every stop up", async ({ pa
   await expect(page.getByTestId("tour-back")).toBeDisabled();
   await layoutIs(page, "page");
   await ringAround(page, "viewtabs");
+  // every card says what it replaced, and what Next will replace (limitation L12.12)
+  await expect(page.getByTestId("tour-replaces")).toHaveText("Replaces the screen's views and layout.");
+  await expect(page.getByTestId("tour-next-replaces")).toContainText("Next replaces the loaded driver with its track");
+  await expect(page.getByTestId("tour-next-replaces")).toContainText("the neuron's settings");
+  await expect(page.getByTestId("tour-next")).toHaveAttribute("data-tip", /^Next stop: replaces the loaded driver/);
 
   // 2: one neuron, Study S1's settings, beside the Network view
   await next(page, "neuron", 2);
@@ -74,6 +79,7 @@ test("the tour walks from one neuron to PPO and sets every stop up", async ({ pa
   await expect(page.getByTestId("select-policy")).toHaveValue("neuron");
   await expect(page.getByTestId("select-activation")).toHaveValue("tanh");
   await ringAround(page, "select-activation");
+  await expect(page.getByTestId("tour-replaces")).toContainText("(now Study S1's neuron on train_loop_01), the neuron's settings");
 
   // 3 and 4: random networks, then the steer output's inspector
   await next(page, "random", 3);
@@ -148,6 +154,7 @@ test("the tour walks from one neuron to PPO and sets every stop up", async ({ pa
   await expect(page.getByTestId("experiment-tab-methods")).toHaveAttribute("aria-pressed", "true");
   await ringAround(page, "method-run-search");
   await expect(page.getByTestId("tour-next")).toHaveCount(0);
+  await expect(page.getByTestId("tour-next-replaces")).toHaveCount(0);
   await page.getByTestId("tour-finish").click();
   await expect(page.getByTestId("tour-card")).toHaveCount(0);
 });
@@ -183,6 +190,8 @@ test("the ring steps aside, Set up again undoes a change, and the tour reopens w
   await page.getByTestId("tour-close").click();
   await expect(page.getByTestId("tour-card")).toHaveCount(0);
   await page.reload();
+  // the Tour button says what opening it at the remembered stop replaces, before it does
+  await expect(page.getByTestId("tour-open")).toHaveAttribute("data-tip", /^A guided tour .* at stop 2 replaces .*the neuron's settings/);
   await page.getByTestId("tour-open").click();
   await expect(page.getByTestId("tour-step")).toContainText("Stop 2 of 12");
   await page.getByTestId("tour-back").click();

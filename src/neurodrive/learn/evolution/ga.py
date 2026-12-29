@@ -33,6 +33,15 @@ The starts are saved with the generation (``start_fraction``, ``start_lateral``,
 theta = (0.05, -0.02) rad on ``train_loop_01`` (731 m) start the cars at 182.75 m, 0.4 m to the
 left, turned 0.05 rad, and at 511.70 m, 1.0 m to the right, turned -0.02 rad.
 
+**Practice under change** (limitation L12.2, ADR-147; ``disturb``, off by default). Before each
+generation is scored, S conditions are drawn from the run's own generator "disturb": for start k
+a grip, a drag and a brakes factor and a sensor error sigma, each uniform in its range
+(``env.disturb.draw_conditions``). Every network's car at start k drives that car and meets the
+same sensor errors, drawn from the same generator step by step (``random_search.Disturbance``),
+so the ranking within a generation stays fair; the elites are scored again under the new draws
+and their elite drift is no longer 0. The conditions are saved with the generation
+(``disturb_grip``, ``disturb_drag``, ``disturb_brakes``, ``disturb_sigma``).
+
 All N x S cars drive in one world (``random_search.evaluate``: the same code, so the GA and
 random search measure exactly the same thing): car j belongs to network j // S, and every step
 computes the sensors of the running cars, one population forward pass and one physics step.
@@ -100,11 +109,13 @@ from neurodrive.core.nn.network import Network
 from neurodrive.core.nn.spec import NetworkSpec
 from neurodrive.core.rng import Rng, child_rng
 from neurodrive.env.car import ACTION_SIZE
+from neurodrive.env.disturb import DisturbRanges, draw_conditions
 from neurodrive.env.sensors import OBSERVATION_SIZE
 from neurodrive.env.world import Status
 from neurodrive.learn.base import LearnerState, UnitResult, generator_state, set_generator_state
 from neurodrive.learn.evolution.genome import networks_of, random_genomes
 from neurodrive.learn.evolution.random_search import (
+    Disturbance,
     Evaluation,
     RandomSearchSettings,
     Roads,
@@ -201,7 +212,9 @@ class GASettings:
     progress, task 7.9; true_speed, limitation L7.2); ``blind_inputs`` the inputs (counted from 0)
     the networks must not see: their first-layer genes start at 0 and are never mutated (limitation
     L2.1, ADR-111; empty: every input seen, as before); ``starts`` "fixed" (the same starts every
-    generation, as before) or "fresh" (new starts every generation, limitation L7.1, ADR-123).
+    generation, as before) or "fresh" (new starts every generation, limitation L7.1, ADR-123);
+    ``disturb`` the ranges of the practice conditions (limitation L12.2, ADR-147; None: the
+    normal car and exact sensors, as before).
     """
 
     spec: NetworkSpec = field(default_factory=NetworkSpec)
@@ -214,6 +227,7 @@ class GASettings:
     fitness_formula: str = "time_bonus"  # random search's FITNESS_FORMULAS (task 7.9, ADR-062)
     blind_inputs: tuple[int, ...] = ()
     starts: str = "fixed"  # STARTS (limitation L7.1, ADR-123)
+    disturb: DisturbRanges | None = None  # practice under change (limitation L12.2, ADR-147)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "blind_inputs", check_blind(self.spec, self.blind_inputs))
@@ -295,11 +309,17 @@ def ranking(fitness: ArrayLike) -> tuple[NDArray[np.intp], NDArray[np.intp]]:
 
 
 def evaluate_genomes(
-    genomes: ArrayLike, track: Roads, settings: GASettings, poses: StartPoses | None = None
+    genomes: ArrayLike,
+    track: Roads,
+    settings: GASettings,
+    poses: StartPoses | None = None,
+    disturbance: Disturbance | None = None,
 ) -> GenerationEvaluation:
     """Score and rank one generation (genome matrix (N, P)) on a training track, or on several
     training roads (start k on road k mod K, limitation L5.1a). ``poses``: the generation's fresh
     starts, the same for every network (limitation L7.1); None for the settings' fixed starts.
+    ``disturbance``: the generation's practice conditions (limitation L12.2); None for the normal
+    car and exact sensors.
 
     1. Check the matrix: one row per network of the settings' population, P columns.
     2. Turn the rows into networks (``networks_of``).
@@ -315,10 +335,10 @@ def evaluate_genomes(
         raise ValueError(f"genomes must have shape {want}, got {g.shape}")
     roads = training_roads(track)
     networks, scoring = networks_of(settings.spec, g), settings.evaluation()
-    if poses is None:  # the fixed starts: exactly the call made before limitation L7.1
+    if poses is None and disturbance is None:  # exactly the call made before limitation L7.1
         result = evaluate(networks, roads, scoring)
     else:
-        result = evaluate(networks, roads, scoring, poses)
+        result = evaluate(networks, roads, scoring, poses, disturbance)
     order, places = ranking(result.fitness)
     return GenerationEvaluation(result, order, places)
 
@@ -533,6 +553,8 @@ class GALearner:
         self.generators = GAGenerators.from_master(rng)
         # fresh starts only (L7.1): its own named child, so no other generator's numbers change
         self.start_rng = child_rng(rng, "starts") if settings.starts == "fresh" else None
+        # practice under change only (L12.2): its own named child as well
+        self.disturb_rng = child_rng(rng, "disturb") if settings.disturb is not None else None
         if founders is None:
             founders = Founders(
                 random_genomes(
@@ -566,7 +588,13 @@ class GALearner:
         poses = None  # the settings' fixed starts
         if self.start_rng is not None:  # this generation's fresh starts (limitation L7.1)
             poses = draw_fresh_starts(self.start_rng, self.settings.starts_per_network)
-        scored = evaluate_genomes(self.genomes, self.tracks, self.settings, poses)
+        disturbance = None  # the normal car and exact sensors
+        if self.disturb_rng is not None and self.settings.disturb is not None:  # L12.2
+            conditions = draw_conditions(
+                self.disturb_rng, self.settings.starts_per_network, self.settings.disturb
+            )
+            disturbance = Disturbance(conditions, self.disturb_rng)
+        scored = evaluate_genomes(self.genomes, self.tracks, self.settings, poses, disturbance)
         f, ev = scored.fitness, scored.evaluation
         e = self.settings.breeding.elite
         drift = None
@@ -624,6 +652,12 @@ class GALearner:
             generation["start_fraction"] = poses.fraction.copy()
             generation["start_lateral"] = poses.lateral.copy()
             generation["start_heading"] = poses.heading.copy()
+        if disturbance is not None:  # the conditions this generation met (L12.2)
+            c = disturbance.conditions
+            generation["disturb_grip"] = c.factors.grip.copy()
+            generation["disturb_drag"] = c.factors.drag.copy()
+            generation["disturb_brakes"] = c.factors.brakes.copy()
+            generation["disturb_sigma"] = c.sigma_m.copy()
         return UnitResult(
             metrics=metrics,
             env_steps=scored.env_steps,
@@ -651,6 +685,8 @@ class GALearner:
         }
         if self.start_rng is not None:  # fresh starts only (L7.1): a fixed run's state as before
             info["start_generator"] = generator_state(self.start_rng)
+        if self.disturb_rng is not None:  # practice under change only (L12.2)
+            info["disturb_generator"] = generator_state(self.disturb_rng)
         return LearnerState(
             arrays={
                 "genomes": self.genomes,
@@ -672,5 +708,7 @@ class GALearner:
         self.generators.set_state(info["generators"])
         if self.start_rng is not None:  # the next generation draws the starts it would have drawn
             set_generator_state(self.start_rng, info["start_generator"])
+        if self.disturb_rng is not None:  # the next generation meets the cars it would have met
+            set_generator_state(self.disturb_rng, info["disturb_generator"])
         # a state saved before task 7.8 has no record: the next lineage line says "unknown"
         self.lineage = info.get("lineage")

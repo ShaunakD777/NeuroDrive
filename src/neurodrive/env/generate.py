@@ -24,6 +24,12 @@ bends in the same order, each turning the other way.
 one seed can give, say, 3 gentle and 2 tight roads; the files then carry the set's split and a
 name prefix. The defaults (one count for both bands, split ``heldout``, track v1, no prefix) give
 Study S11's roads exactly.
+
+**Hairpins** (limitation L12.1, ADR-146). ``HAIRPIN_BANDS`` adds a third band, *hairpin*, 8 to
+11 m: sharper than any bend a method trained on. The fastest a car takes a bend of radius r is
+v = sqrt(a r) with a = 9 m/s^2 the grip limit, so 9.9 m/s at 11 m but 8.5 m/s at 8 m. Passing
+``bands=HAIRPIN_BANDS`` keeps the draws exactly as before; it only keeps roads the two old bands
+threw away. Without ``bands`` every earlier set is drawn as it always was.
 """
 
 from collections.abc import Mapping
@@ -40,6 +46,7 @@ CORNERS_RANGE = (8, 14)  # corner points, both ends included
 DISTANCE_RANGE = (0.45, 1.0)  # of a corner from the centre, before scaling
 ANGLE_JITTER = 0.35  # of a slice of the circle, to either side
 BANDS: dict[str, tuple[float, float]] = {"gentle": (22.5, 35.0), "tight": (11.0, 18.0)}  # metres
+HAIRPIN_BANDS: dict[str, tuple[float, float]] = {**BANDS, "hairpin": (8.0, 11.0)}  # ADR-146
 MAX_DRAWS = 10_000  # a band nobody can fill must not loop for ever
 
 
@@ -74,9 +81,18 @@ def draw_corners(rng: Rng) -> Array:
     return np.round(corners * rng.uniform(*LENGTH_RANGE) / outline, 1)
 
 
-def band_of(radius: float) -> str | None:
+def check_bands(bands: Mapping[str, tuple[float, float]]) -> None:
+    """Refuse bands that are empty or overlap: a road must fall in at most one band."""
+    spans = sorted(bands.values())
+    if not spans or any(low >= high for low, high in spans):
+        raise ValueError(f"every band needs a lower end below its upper end, got {dict(bands)}")
+    if any(a[1] > b[0] for a, b in zip(spans, spans[1:], strict=False)):
+        raise ValueError(f"bands must not overlap, got {dict(bands)}")
+
+
+def band_of(radius: float, bands: Mapping[str, tuple[float, float]] = BANDS) -> str | None:
     """The band a sharpest bend of ``radius`` metres falls in (lower end included), or None."""
-    for band, (low, high) in BANDS.items():
+    for band, (low, high) in bands.items():
         if low <= radius < high:
             return band
     return None
@@ -100,11 +116,13 @@ def track_fields(
     }
 
 
-def band_counts(per_band: int | Mapping[str, int]) -> dict[str, int]:
+def band_counts(
+    per_band: int | Mapping[str, int], bands: Mapping[str, tuple[float, float]] = BANDS
+) -> dict[str, int]:
     """How many roads each band needs: one number for every band, or a number per band."""
-    counts = {band: per_band for band in BANDS} if isinstance(per_band, int) else dict(per_band)
-    if set(counts) != set(BANDS):
-        raise ValueError(f"give a count for each band: {', '.join(BANDS)}")
+    counts = {band: per_band for band in bands} if isinstance(per_band, int) else dict(per_band)
+    if set(counts) != set(bands):
+        raise ValueError(f"give a count for each band: {', '.join(bands)}")
     if any(isinstance(n, bool) or not isinstance(n, int) or n < 1 for n in counts.values()):
         raise ValueError(f"every band needs at least 1 road, got {counts}")
     return counts
@@ -116,25 +134,28 @@ def generate_roads(
     split: str = "heldout",
     version: int = 1,
     prefix: str = "",
+    bands: Mapping[str, tuple[float, float]] = BANDS,
 ) -> list[GeneratedRoad]:
     """Draw roads until every band has its count, each followed by its mirror image.
 
-    ``per_band`` is one count for both bands, or ``{"gentle": g, "tight": t}``. Roads are numbered
+    ``per_band`` is one count for every band, or ``{"gentle": g, "tight": t}`` (and ``"hairpin"``
+    with ``bands=HAIRPIN_BANDS``). Roads are numbered
     in the order they were found: ``<prefix>gentle_01``, ``<prefix>gentle_01_mirror``, ... then
     the next band. Every file gets ``split`` and ``version``. The same generator state gives the
     same roads; which draws are kept depends only on the counts.
     """
-    counts = band_counts(per_band)
-    found: dict[str, list[Array]] = {band: [] for band in BANDS}
+    check_bands(bands)
+    counts = band_counts(per_band, bands)
+    found: dict[str, list[Array]] = {band: [] for band in bands}
     for _ in range(MAX_DRAWS):
-        if all(len(found[band]) == counts[band] for band in BANDS):
+        if all(len(found[band]) == counts[band] for band in bands):
             break
         corners = draw_corners(rng)
         try:
             track = Track.from_dict(track_fields("candidate", corners))
         except ValueError:  # the edges fold or cross
             continue
-        band = band_of(tightest_radius(track))
+        band = band_of(tightest_radius(track), bands)
         if not LENGTH_RANGE[0] <= track.length <= LENGTH_RANGE[1]:
             continue
         if band is not None and len(found[band]) < counts[band]:

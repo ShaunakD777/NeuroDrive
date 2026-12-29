@@ -44,6 +44,7 @@ const scenario: ScenarioMessage = {
   seed: null,
   checkpoint: null,
   start_shift: null,
+  conditions: null,
   population: null,
   network_kind: null,
   dt: 1 / 30,
@@ -184,6 +185,7 @@ describe("live store: commands", () => {
       checkpoint: null,
       start_shift: null,
       population: null,
+      conditions: null,
     });
     expect(sent).toEqual([
       {
@@ -196,6 +198,7 @@ describe("live store: commands", () => {
         checkpoint: null,
         start_shift: null,
         population: null,
+        conditions: null,
       },
     ]);
   });
@@ -230,6 +233,7 @@ describe("live store: commands", () => {
       checkpoint: null,
       start_shift: null,
       population: null,
+      conditions: null,
     });
     loadScenario({ seed: null }); // null means "fixed start", it is not "unchanged"
     expect(sent.at(-1)).toMatchObject({ n_cars: 5, seed: null });
@@ -260,6 +264,22 @@ describe("live store: commands", () => {
     expect(sent.at(-1)).toMatchObject({ policy: "constant", start_shift: null });
     loadScenario({ policy: "checkpoint", checkpoint, start_shift: null });
     expect(sent.at(-1)).toMatchObject({ policy: "checkpoint", start_shift: null });
+  });
+
+  it("carries changed conditions between drivers, as far as each can take them (limitation L12.8)", () => {
+    const { loadScenario } = useLive.getState();
+    const weak = { grip: 1, drag: 1, brakes: 0.5, noise_m: 4, noise_seed: 122, noise_repeat: 2 };
+    const checkpoint = { run: "r", unit: 55, noisy: false };
+    loadScenario({ track: "train_loop_01", policy: "checkpoint", checkpoint, conditions: weak });
+    expect(sent.at(-1)).toMatchObject({ policy: "checkpoint", conditions: weak });
+    loadScenario({ policy: "expert" }); // the expert does not read the sensors: the brakes stay
+    expect(sent.at(-1)).toMatchObject({ policy: "expert", conditions: { ...weak, noise_m: 0 } });
+    loadScenario({ policy: "neuron" }); // built on the last request, which had no noise left
+    expect(sent.at(-1)).toMatchObject({ policy: "neuron", conditions: { ...weak, noise_m: 0 } });
+    loadScenario({ policy: "population", population: { run: "r", unit: 5, start: 0, ghost_unit: null, track: null } });
+    expect(sent.at(-1)).toMatchObject({ policy: "population", conditions: null });
+    loadScenario({ policy: "neuron", conditions: { ...weak, brakes: 1, noise_m: 0 } }); // normal: null
+    expect(sent.at(-1)).toMatchObject({ policy: "neuron", conditions: null });
   });
 
   it("names a GA generation only for the population driver (task 7.6)", () => {

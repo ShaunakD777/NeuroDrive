@@ -1,0 +1,34 @@
+{
+  "about": "Every number of the guided tour's stop texts (stops.ts), with the file that states it, the exact words there and its place: a few words of the stop text around it. `settings` are numbers that are instructions to the reader, not facts, so they have a place but no source. Checked by tests/learn/test_tour_quotes.py and `scripts/final_report.py --check` with the final report's quote rule (limitation L12.12): each excerpt must be in its source, each place in the stops' text exactly once, and every number of the text inside a place registered for it.",
+  "quotes": [
+    { "value": "7", "source": "docs/ARCHITECTURE.md", "excerpt": "### 6.4 Sensors and Observation (observation v1, 7 numbers)", "place": "reads the same 7 numbers" },
+    { "value": "5", "source": "docs/ARCHITECTURE.md", "excerpt": "- 5 rays at angles relative to heading", "place": "(5 distance rays" },
+    { "value": "2", "source": "docs/ARCHITECTURE.md", "excerpt": "### 6.5 Action (action v1, 2 numbers)", "place": "answers with the same 2 (steer and throttle)" },
+    { "value": "12", "source": "docs/studies/S1.md", "excerpt": "Weights −12 and +12, bias 0, tanh, throttle 0.24", "place": "weights −12 (left) and +12 (right), bias 0, tanh, throttle 0.24" },
+    { "value": "0", "source": "docs/studies/S1.md", "excerpt": "Weights −12 and +12, bias 0, tanh, throttle 0.24", "place": "weights −12 (left) and +12 (right), bias 0, tanh, throttle 0.24" },
+    { "value": "0.24", "source": "docs/studies/S1.md", "excerpt": "Weights −12 and +12, bias 0, tanh, throttle 0.24", "place": "weights −12 (left) and +12 (right), bias 0, tanh, throttle 0.24" },
+    { "value": "0", "source": "docs/GLOSSARY.md", "excerpt": "| Sigmoid | Activation with outputs from 0 to 1. Never negative. |", "place": "lies between 0 and 1, never below 0" },
+    { "value": "1", "source": "docs/GLOSSARY.md", "excerpt": "| Sigmoid | Activation with outputs from 0 to 1. Never negative. |", "place": "lies between 0 and 1, never below 0" },
+    { "value": "108", "source": "docs/studies/S1.md", "excerpt": "108 sigmoid runs from the start line", "place": "none of 108 sigmoid settings finished a lap" },
+    { "value": "7", "source": "configs/ga.yaml", "excerpt": "layer_sizes: [7, 16, 16, 2]", "place": "7 inputs, two hidden layers of 16 neurons and 2 outputs, 434 weights" },
+    { "value": "16", "source": "configs/ga.yaml", "excerpt": "layer_sizes: [7, 16, 16, 2]", "place": "7 inputs, two hidden layers of 16 neurons and 2 outputs, 434 weights" },
+    { "value": "2", "source": "configs/ga.yaml", "excerpt": "layer_sizes: [7, 16, 16, 2]", "place": "7 inputs, two hidden layers of 16 neurons and 2 outputs, 434 weights" },
+    { "value": "434", "source": "docs/ARCHITECTURE.md", "excerpt": "128 + 272 + 34 = **434 numbers**", "place": "7 inputs, two hidden layers of 16 neurons and 2 outputs, 434 weights" },
+    { "value": "1", "source": "src/neurodrive/learn/supervised/toy_tasks.py", "excerpt": "y = 1 when exactly one input is 1", "place": "answer 1 when exactly one of two inputs is 1" },
+    { "value": "10", "source": "docs/ARCHITECTURE.md", "excerpt": "(the exam's 10 starts on a", "place": "the Driving Exam's 10 starts" },
+    { "value": "39,338", "source": "docs/studies/S7.md", "excerpt": "a fixed dataset of 39,338 expert frames on the training loop", "place": "on 39,338 car-steps of the teacher's driving" },
+    { "value": "0.70", "source": "docs/studies/S5b.md", "excerpt": "finish a median **0.70** of the recoverable shifted starts", "place": "finished only a median 0.70 of the shifted starts" },
+    { "value": "40", "source": "docs/studies/S11.md", "excerpt": "Q over all 40 roads", "place": "drove every method on 40 roads none had seen" },
+    { "value": "50", "source": "docs/studies/S8a.md", "excerpt": "keeps the best 2 networks unchanged, breeds 48 children from tournament winners (crossover, mutation) | 50 networks", "place": "50 networks drive the exam's 10 training starts; the best 2 pass on unchanged, and the other 48 are children" },
+    { "value": "10", "source": "docs/ARCHITECTURE.md", "excerpt": "(the exam's 10 starts on a", "place": "50 networks drive the exam's 10 training starts; the best 2 pass on unchanged, and the other 48 are children" },
+    { "value": "2", "source": "docs/studies/S8a.md", "excerpt": "keeps the best 2 networks unchanged, breeds 48 children from tournament winners (crossover, mutation) | 50 networks", "place": "50 networks drive the exam's 10 training starts; the best 2 pass on unchanged, and the other 48 are children" },
+    { "value": "48", "source": "docs/studies/S8a.md", "excerpt": "keeps the best 2 networks unchanged, breeds 48 children from tournament winners (crossover, mutation) | 50 networks", "place": "50 networks drive the exam's 10 training starts; the best 2 pass on unchanged, and the other 48 are children" },
+    { "value": "6.65", "source": "docs/studies/S7.md", "excerpt": "| GA | **6.65 M** (9/10)", "place": "the GA needed a median 6.65 M car-steps" },
+    { "value": "50", "source": "configs/es.yaml", "excerpt": "population: 50", "place": "Evolution Strategies make 50 randomly nudged copies" },
+    { "value": "5.8", "source": "docs/studies/S8b.md", "excerpt": "(5.8× fewer;", "place": "found its first lap about 5.8 times sooner than the GA" }
+  ],
+  "settings": [
+    { "value": "2", "place": "to 2 m: the replay starts every car 2 m off the teacher's line" },
+    { "value": "1", "place": "back to round 1 and forward again" }
+  ]
+}

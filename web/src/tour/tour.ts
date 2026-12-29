@@ -93,6 +93,7 @@ export function scenarioFor(stop: TourStop, run: RunSummary | null): ScenarioReq
     checkpoint: null,
     start_shift: null,
     population: null,
+    conditions: null,
   };
   const drive = stop.setup.drive;
   switch (drive.kind) {
@@ -119,7 +120,8 @@ export function scenarioFor(stop: TourStop, run: RunSummary | null): ScenarioReq
 
 /** Whether the loaded scenario is the one `request` asks for (the server reports what it loaded). */
 export function isLoaded(scenario: ScenarioMessage | null, request: ScenarioRequest): boolean {
-  if (scenario === null || scenario.policy !== request.policy) return false;
+  // A drive under changed conditions (limitation L12.8) is never the stop's own.
+  if (scenario === null || scenario.policy !== request.policy || scenario.conditions !== null) return false;
   switch (request.policy) {
     case "checkpoint":
       return (

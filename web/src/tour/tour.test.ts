@@ -29,6 +29,7 @@ function scenario(changes: Partial<ScenarioMessage>): ScenarioMessage {
     checkpoint: null,
     start_shift: null,
     population: null,
+    conditions: null,
     ...changes,
   } as ScenarioMessage;
 }
@@ -57,6 +58,7 @@ describe("scenarioFor (what a stop loads)", () => {
       checkpoint: null,
       start_shift: null,
       population: null,
+      conditions: null,
     });
     expect(scenarioFor(stop("random"), null)).toMatchObject({ policy: "random_networks", n_cars: 10, seed: 0 });
     expect(scenarioFor(stop("expert"), null)).toMatchObject({ policy: "expert", start_shift: null });

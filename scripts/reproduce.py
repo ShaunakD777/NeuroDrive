@@ -12,6 +12,11 @@ Run from the repository root (each part can run alone; the results file keeps th
     uv run python scripts/reproduce.py                          # only compare what is in
                                                                 # runs/.repro/ and write the file
 
+    uv run python scripts/reproduce.py --limitations --retrain --analyses   # the studies of the
+                                                                # limitations phases (L12.14)
+    uv run python scripts/reproduce.py --limitations --whole    # 13 arms: one run in full, and
+                                                                # another seed's first quarter
+
 Three checks, written to docs/studies/REPRODUCIBILITY_results.json:
 
 1. **Inputs.** ``make_tracks.py`` and ``make_generated_tracks.py`` must leave ``tracks/`` unchanged
@@ -37,18 +42,27 @@ Three checks, written to docs/studies/REPRODUCIBILITY_results.json:
    ``data/demos/``. Baselines are made again once per kind (random network seed 0, hand-wired
    neuron, scripted expert) and compared with every study's copy.
 
+**The limitations phases' studies** (limitations L12.10 and L12.14) go to a results file of
+their own, docs/studies/REPRODUCIBILITY_limitations.json, so task 12.6's record stays as it was.
+Analyses that only read stored runs run in place, scripts that share a results file one after the
+other; scripts that compute everything again run each part in a copy of the repository's committed
+files, so parts can run side by side. A run whose schedule reads its total budget is started with
+that budget and stopped after unit K.
+
 Nothing under docs/studies/ is edited when something differs: the difference is reported (D4 of
 the task's Brief) and the script exits with code 1.
 """
 
 import argparse
 import hashlib
+import io
 import json
 import os
 import shutil
 import subprocess
 import sys
 import time
+import zipfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import UTC, datetime
 from pathlib import Path
@@ -56,15 +70,23 @@ from typing import Any
 
 import yaml
 
+from neurodrive.env.policies import MLPPolicy
+from neurodrive.experiment.exam import run_exam
 from neurodrive.experiment.reproduce import (
     BASELINE_METHODS,
     compare_runs,
+    drop_path,
     first_difference,
+    last_unit,
     npz_difference,
     prefix_units,
+    retrain_threads,
     study_arms,
+    tied_to_budget,
     without_timing,
 )
+from neurodrive.experiment.store import RunStore
+from neurodrive.experiment.threads import THREAD_VARIABLES
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNS = ROOT / "runs"
@@ -72,6 +94,7 @@ DEMOS = ROOT / "data" / "demos"
 REPRO = RUNS / ".repro"
 RESULTS_FILE = ROOT / "docs" / "studies" / "REPRODUCIBILITY_results.json"
 PY = [sys.executable]
+LIMITATIONS_FILE = ROOT / "docs" / "studies" / "REPRODUCIBILITY_limitations.json"
 
 # Datasets recorded again: (stored id, demo-record options that made it). The options follow from
 # each dataset's meta.json (teacher, starts); the network teacher names its run and unit.
@@ -127,22 +150,109 @@ ANALYSES: list[tuple[str, list[str], bool]] = [
 # The full-dataset diagnostics of imitation (grad_norm, the loss parts) are sums over ~30,000 frames
 # that OpenBLAS splits by thread, so they can differ in the last bit between the two settings while
 # every weight stays the same. Each arm is made again as it was made. Baselines (no such sums) are
-# made once, on one thread, and compared with every study's copy.
+# made once, on one thread, and compared with every study's copy. Since limitation L12.9 (ADR-143)
+# a run's meta.json records its threads, and that record wins; this list is for older runs.
 DEFAULT_THREADS = frozenset({"S4", "S5a", "S5c", "9A2-pilot", "9B4a-first"})
+
+# Analyses written without a thread limit: made again on one thread, S11f's results differ from the
+# stored ones in the last digit of three means (found by the first pass of limitation L12.14).
+DEFAULT_THREAD_ANALYSES = frozenset({"S11f"})
 
 # Drive caches made again by the analyses above: study -> cache folder in runs/.
 CACHES = {"S5b": ".s5b", "S11": ".s11_drives", "S12": ".s12_drives"}
+
+# ── the limitations phases' studies (L12.14) ────────────────────────────────────────────────
+
+# Studies task 12.6 covers, and the browser tests' runs, which belong to no study.
+FIRST_STUDIES = frozenset(
+    {"S4", "S5a", "S5c", "S6", "S7", "S8a", "S8b", "S9", "S10", "S11", "9A2-pilot", "9B4a-first"}
+)
+NOT_STUDIES = frozenset({"E2E"})
+
+# Analyses of stored runs and drives. Each chain shares one results file: its scripts run in order.
+LIMITATION_CHAINS: list[tuple[str, list[list[str]]]] = [
+    ("S2e", [["study_s2e.py"]]),
+    ("S5d", [["study_s5d.py"]]),
+    ("S5e", [["study_s5e.py"]]),
+    ("S5f", [["study_s5f.py"], ["study_s5f_part2.py"]]),
+    ("S5g", [["study_s5g.py"]]),
+    ("S5h", [["study_s5h.py"]]),
+    ("S5i", [["study_s5i.py"], ["study_s5i_part2.py"]]),
+    ("S6b", [["study_s6b.py"]]),
+    ("S6b_part2", [["study_s6b_part2.py"]]),
+    ("S6c", [["study_s6c.py"]]),
+    ("S6d", [["study_s6d.py"]]),
+    ("S6e", [["study_s6e.py"]]),
+    ("S7b", [["study_s7b.py"]]),
+    ("S8c", [["study_s8c.py"]]),
+    ("S8d", [["study_s8d.py"]]),
+    ("S8e", [["study_s8e.py"]]),
+    ("S8f", [["study_s8f.py"]]),
+    ("S9b", [["study_s9b.py", "--part", f"part{i}"] for i in (1, 2, 3, 4)]),
+    ("S9c", [["study_s9c.py"]]),
+    ("S9d", [["study_s9d.py"]]),
+    (
+        "S10b",
+        [
+            ["study_s10b.py"],
+            ["study_s10b.py", "--part", "part2"],
+            ["study_s10b_part3.py"],
+            ["study_s10b_part4.py"],
+        ],
+    ),
+    ("S11b", [["study_s11b.py"]]),
+    ("S11c", [["study_s11c.py"]]),
+    ("S11d", [["study_s11d.py"]]),
+    ("S11e", [["study_s11e.py"]]),
+    ("S11f", [["study_s11f.py"]]),
+    ("S12b", [["study_s12b.py"]]),
+    ("S12b_part2", [["study_s12b_part2.py"]]),
+    ("S13", [["study_s13.py"]]),
+]
+# Studies that need no stored run: every number computed again, each line in its own copy.
+# (results file's study, script and options, takes --workers)
+LIMITATION_COMPUTED: list[tuple[str, list[str], bool]] = [
+    ("S1c", ["study_s1c.py", "--drive", "--baselines", "--analyse"], False),
+    ("S1c", ["study_s1c.py", "--physics", "--physics-extend"], False),
+    ("S1c", ["study_s1c.py", "--noise", "--noise-analyse"], False),
+    ("S1c", ["study_s1c.py", "--inputs", "--inputs-ceiling"], False),
+    ("S1c", ["study_s1c.py", "--sigmoid"], False),
+    ("S1c", ["study_s1c.py", "--speeds"], False),
+    ("S1c", ["study_s1c.py", "--radius"], False),
+    ("S2d", ["study_s2d.py", "--widths"], True),
+    ("S2d", ["study_s2d.py", "--batches"], True),
+    ("S2d", ["study_s2d.py", "--sigmoid"], True),
+    ("S2d", ["study_s2d.py", "--fresh-seeds"], True),
+    ("S2d", ["study_s2d.py", "--he", "--he-posthoc", "--spirals"], True),
+    ("S2c", ["study_s2c.py", "--grid", "--wiring", "--breakdown"], True),
+    ("S3b", ["study_s3b.py", "--rmsprop", "--decay", "--decay-posthoc"], True),
+    ("S3b", ["study_s3b.py", "--spirals", "--validation", "--spirals-posthoc"], True),
+]
+# Entries of a results file that record names, not results: the dated folders of S1c's baselines,
+# and whether its config file was written or, as it exists now, checked.
+NAMES_ONLY: dict[str, tuple[tuple[str, ...], ...]] = {
+    "S1c": (
+        ("parts", "part1_braking", "baselines", "runs"),
+        ("parts", "part1_braking", "drive", "config_file"),
+    )
+}
+# L12.10: the arms whose lowest seed is trained again in full and whose highest seed for its first
+# quarter: S11's nine methods from scratch and four hybrids, from the studies that trained them.
+WHOLE: dict[str, tuple[str, ...]] = {
+    "S8a": ("ga/s8a-ga", "es/s8a-es"),
+    "S8b": ("neat/s8b-neat",),
+    "S10": ("imitation/", "ppo/", "ga/"),  # every arm it trained
+    "S11": ("random_search/", "dagger/", "reinforce/", "actor_critic/"),
+}
 
 
 # ── helpers ─────────────────────────────────────────────────────────────────────────────────
 
 
-THREAD_VARIABLES = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
-
-
 def thread_env(threads: str = "1") -> dict[str, str]:
-    """The environment for a child process: NumPy's matrix library (OpenBLAS) on one thread, or,
-    with ``threads="default"``, on as many as it picks by itself."""
+    """The environment for a child process: NumPy's matrix library (OpenBLAS) on ``threads``
+    threads (``"1"``, or another count a run recorded), or, with ``threads="default"``, on as
+    many as it picks by itself."""
     env = dict(os.environ)
     for name in THREAD_VARIABLES:
         if threads == "default":
@@ -178,7 +288,7 @@ def changed(path: str, timing: list[str] | None = None) -> list[str]:
     written again with the same text is listed by ``git status`` but not by ``git diff``. A JSON
     file that differs only in clock fields (``TIMING_KEYS``, e.g. S5b's ``drive_s``) is not
     listed; it is appended to ``timing`` when that list is given."""
-    own = ("REPRODUCIBILITY.md", "REPRODUCIBILITY_results.json")
+    own = ("REPRODUCIBILITY.md", RESULTS_FILE.name, LIMITATIONS_FILE.name)
     names = git("diff", "--name-only", "--", path).splitlines()
     names += git("ls-files", "--others", "--exclude-standard", "--", path).splitlines()
     out = []
@@ -195,9 +305,9 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def load_results() -> dict[str, Any]:
-    if RESULTS_FILE.is_file():
-        return json.loads(RESULTS_FILE.read_text(encoding="utf-8"))
+def load_results(path: Path = RESULTS_FILE) -> dict[str, Any]:
+    if path.is_file():
+        return json.loads(path.read_text(encoding="utf-8"))
     return {}
 
 
@@ -207,24 +317,49 @@ def load_results() -> dict[str, Any]:
 SHORT = 8
 
 
-def save_results(results: dict[str, Any]) -> None:
+def save_results(results: dict[str, Any], path: Path = RESULTS_FILE) -> None:
     results["written"] = {
         "at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "commit": git("rev-parse", "HEAD").strip()[:SHORT],
         "dirty": bool(git("status", "--porcelain", "--", "src", "scripts", "configs").strip()),
     }
-    RESULTS_FILE.write_text(json.dumps(results, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    path.write_text(json.dumps(results, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
-def run_logged(argv: list[str], log: Path, threads: str = "1") -> tuple[int, float, str]:
-    """Run ``argv`` from the repository root (one thread unless ``threads="default"``), its
-    output in ``log``."""
+def run_logged(
+    argv: list[str], log: Path, threads: str = "1", cwd: Path = ROOT
+) -> tuple[int, float, str]:
+    """Run ``argv`` from ``cwd``, by default the repository root (one thread unless
+    ``threads="default"``), its output in ``log``."""
     log.parent.mkdir(parents=True, exist_ok=True)
     start = time.perf_counter()
     with log.open("w", encoding="utf-8") as out:
         code = subprocess.run(
-            argv, cwd=ROOT, stdout=out, stderr=subprocess.STDOUT, env=thread_env(threads)
+            argv, cwd=cwd, stdout=out, stderr=subprocess.STDOUT, env=thread_env(threads)
         ).returncode
+    return code, time.perf_counter() - start, log.read_text(encoding="utf-8", errors="replace")
+
+
+def run_until(argv: list[str], log: Path, threads: str, units: int) -> tuple[int, float, str]:
+    """Start ``argv`` (a training run) and stop it once unit ``units`` is surely complete: when a
+    later unit's metrics line exists. Exit code 0 when it was stopped that way or ended well."""
+    log.parent.mkdir(parents=True, exist_ok=True)
+    start, code = time.perf_counter(), None
+    with log.open("w", encoding="utf-8") as out:
+        process = subprocess.Popen(
+            argv, cwd=ROOT, stdout=out, stderr=subprocess.STDOUT, env=thread_env(threads)
+        )
+        while code is None:
+            time.sleep(2.0)
+            code = process.poll()
+            folder = made_folder(log.read_text(encoding="utf-8", errors="replace"), REPRO / "runs")
+            metrics = None if folder is None else folder / "metrics.jsonl"
+            if code is None and metrics is not None and metrics.is_file():
+                # unit 0 has a line too, and the last line may be half written: K + 3 are enough
+                if metrics.read_bytes().count(b"\n") >= units + 3:
+                    process.terminate()
+                    process.wait()
+                    code = 0
     return code, time.perf_counter() - start, log.read_text(encoding="utf-8", errors="replace")
 
 
@@ -411,13 +546,114 @@ def run_analyses(workers: int, only: set[str] | None) -> list[dict[str, Any]]:
     return done
 
 
+def study_file(study: str) -> str:
+    return f"docs/studies/{study}_results.json"
+
+
+def _in_place(study: str, scripts: list[list[str]], workers: int) -> list[dict[str, Any]]:
+    """Run a chain's analyses one after the other; each must leave its results file unchanged."""
+    out = []
+    for i, args in enumerate(scripts):
+        argv = [*PY, f"scripts/{args[0]}", *args[1:], "--workers", str(workers)]
+        threads = "default" if study in DEFAULT_THREAD_ANALYSES else "1"
+        log = REPRO / "logs" / f"analysis-{study}-{i}.log"
+        code, seconds, text = run_logged(argv, log, threads)
+        timing: list[str] = []
+        entry: dict[str, Any] = {
+            "study": study,
+            "command": " ".join(["python", *args]),
+            "exit": code,
+            "seconds": round(seconds, 1),
+            "changed": changed(study_file(study), timing),
+            "timing_only": timing,
+            "threads": threads,
+        }
+        judge(entry)
+        if code != 0:
+            entry["tail"] = text.strip().splitlines()[-5:]
+        out.append(entry)
+    return out
+
+
+def _in_a_copy(
+    index: int, study: str, args: list[str], takes_workers: bool, workers: int, files: bytes
+) -> list[dict[str, Any]]:
+    """Compute a study's parts again in a copy of the committed files; its results file must hold
+    the committed numbers afterwards."""
+    folder = REPRO / "copies" / f"{index:02d}-{study}"
+    if folder.exists():
+        shutil.rmtree(folder)
+    with zipfile.ZipFile(io.BytesIO(files)) as archive:
+        archive.extractall(folder)
+    name = study_file(study)
+    before = json.loads((folder / name).read_text(encoding="utf-8"))
+    (folder / name).touch()
+    stamp = (folder / name).stat().st_mtime_ns
+    argv = [*PY, f"scripts/{args[0]}", *args[1:]]
+    argv += ["--workers", str(workers)] if takes_workers else []
+    log = REPRO / "logs" / f"analysis-{index:02d}-{study}.log"
+    code, seconds, text = run_logged(argv, log, cwd=folder)
+    after = json.loads((folder / name).read_text(encoding="utf-8"))
+    for path in NAMES_ONLY.get(study, ()):
+        before, after = drop_path(before, path), drop_path(after, path)
+    found = first_difference(without_timing(before), without_timing(after))
+    entry: dict[str, Any] = {
+        "study": study,
+        "command": " ".join(["python", *args]),
+        "exit": code,
+        "seconds": round(seconds, 1),
+        "changed": [] if found is None else [f"{name}: {found[0]}"],
+        "written_again": (folder / name).stat().st_mtime_ns != stamp,
+    }
+    judge(entry)
+    entry["same"] = entry["same"] and entry["written_again"]
+    if code != 0:
+        entry["tail"] = text.strip().splitlines()[-5:]
+    return [entry]
+
+
+def run_limitation_analyses(workers: int, only: set[str] | None) -> list[dict[str, Any]]:
+    """Every analysis of the limitations phases again, several at once, three processes each."""
+    if changed("docs/studies") or changed("scripts"):
+        raise SystemExit(f"commit first: {changed('docs/studies') + changed('scripts')}")
+    files = subprocess.run(
+        ["git", "archive", "--format=zip", "HEAD", "scripts", "configs", "tracks", "docs/studies"],
+        cwd=ROOT,
+        capture_output=True,
+        check=True,
+    ).stdout
+    each = min(3, workers)
+    done: list[dict[str, Any]] = []
+    with ThreadPoolExecutor(max(1, workers // each)) as pool:
+        futures = [
+            pool.submit(_in_a_copy, i, study, args, takes, each, files)
+            for i, (study, args, takes) in enumerate(LIMITATION_COMPUTED)
+            if only is None or study in only
+        ]
+        futures += [
+            pool.submit(_in_place, study, scripts, each)
+            for study, scripts in LIMITATION_CHAINS
+            if only is None or study in only
+        ]
+        for future in as_completed(futures):
+            for entry in future.result():
+                done.append(entry)
+                verdict = "same" if entry["same"] else f"DIFFERENT {entry['changed']}"
+                print(
+                    f"{entry['command']}: exit {entry['exit']}, {entry['seconds'] / 60:.1f} min, "
+                    f"{verdict}",
+                    flush=True,
+                )
+    return sorted(done, key=lambda e: (e["study"], e["command"]))
+
+
 # ── 3. retraining ───────────────────────────────────────────────────────────────────────────
 
 
 def copy_dependencies(config: dict[str, Any]) -> None:
     """Copy the dataset and the pretrained first stage a config names into runs/.repro/."""
-    dataset = (config.get("data") or {}).get("dataset")
-    if dataset:
+    kept = (config.get("ppo") or {}).get("keep_frames") or {}
+    for dataset in {(config.get("data") or {}).get("dataset"), kept.get("dataset")} - {None}:
         target = REPRO / "demos" / dataset
         if not target.exists():
             shutil.copytree(DEMOS / dataset, target)
@@ -442,61 +678,82 @@ def save_made(made: dict[str, dict[str, Any]]) -> None:
     (REPRO / "made.json").write_text(json.dumps(made, indent=1, sort_keys=True), encoding="utf-8")
 
 
-def plan(fraction: float, only: set[str] | None = None) -> list[dict[str, Any]]:
-    """One job per (study, arm): its lowest-seed run, the units to make again and the command."""
-    jobs = []
+def sample(limitations: bool, whole: bool) -> list[tuple[str, str, Any, bool]]:
+    """(study, arm, run, in full) of every run to make again: the lowest seed of every arm of
+    task 12.6's studies or of the limitations phases'; or, with ``whole``, L12.10's sample."""
+    out = []
     for study, arms in sorted(study_arms(RUNS).items()):
-        if only is not None and study not in only:
-            continue
         for arm, runs in sorted(arms.items()):
-            run = runs[0]
-            job: dict[str, Any] = {
-                "study": study,
-                "arm": arm,
-                "method": run.method,
-                "seed": run.seed,
-                "stored": run.path.name,
-                "of_units": run.units,
-                "status": run.status,
-            }
-            if run.method in BASELINE_METHODS:
-                job["units"] = 0
-                job["key"] = f"baseline-{run.method}-{run.seed}"
-                job["threads"] = "1"
-                argv = [
-                    *PY,
-                    "-m",
-                    "neurodrive",
-                    "baseline",
-                    "--name",
-                    run.method,
-                    "--runs-dir",
-                    str(REPRO / "baselines"),
-                ]
-                if run.method == "random_network":
-                    argv += ["--seeds", str(run.seed)]
-            else:
-                k = prefix_units(run.units, fraction)
-                job["units"] = k
-                job["threads"] = "default" if study in DEFAULT_THREADS else "1"
-                job["key"] = run.path.name + ("@default" if study in DEFAULT_THREADS else "")
-                flag = "--epochs" if run.method == "imitation" else "--units"
-                argv = [
-                    *PY,
-                    "-m",
-                    "neurodrive",
-                    "train",
-                    "--config",
-                    str(run.path / "config.yaml"),
-                    flag,
-                    str(k),
-                    "--runs-dir",
-                    str(REPRO / "runs"),
-                    "--datasets-dir",
-                    str(REPRO / "demos"),
-                ]
-            job["argv"] = argv
-            jobs.append(job)
+            if whole:
+                if arm.endswith("/baseline") or not arm.startswith(WHOLE.get(study, ())):
+                    continue
+                if study == "S8a" and arm not in WHOLE["S8a"] or arm == "neat/s8b-neat_fixed":
+                    continue
+                out += [(study, arm, runs[0], True), (study, arm, runs[-1], False)]
+            elif study not in NOT_STUDIES and (study not in FIRST_STUDIES) == limitations:
+                out.append((study, arm, runs[0], False))
+    return out
+
+
+def plan(fraction: float, limitations: bool = False, whole: bool = False) -> list[dict[str, Any]]:
+    """One job per run of :func:`sample`: the units to make again and the command."""
+    jobs = []
+    for study, arm, run, full in sample(limitations, whole):
+        job: dict[str, Any] = {
+            "study": study,
+            "arm": arm,
+            "method": run.method,
+            "seed": run.seed,
+            "stored": run.path.name,
+            "of_units": run.units,
+            "status": run.status,
+        }
+        if run.method in BASELINE_METHODS:
+            job["units"] = 0
+            job["key"] = f"baseline-{run.method}-{run.seed}"
+            job["threads"] = "1"
+            argv = [
+                *PY,
+                "-m",
+                "neurodrive",
+                "baseline",
+                "--name",
+                run.method,
+                "--runs-dir",
+                str(REPRO / "baselines"),
+            ]
+            if run.method == "random_network":
+                argv += ["--seeds", str(run.seed)]
+        else:
+            k = run.units if full else prefix_units(run.units, fraction)
+            job["units"] = k
+            config = yaml.safe_load((run.path / "config.yaml").read_text(encoding="utf-8"))
+            stop = not full and tied_to_budget(config)
+            # the run's own record, or for older runs the list above (limitation L12.9)
+            job["threads"] = retrain_threads(run, DEFAULT_THREADS)
+            job["key"] = run.path.name + ("" if job["threads"] == "1" else f"@{job['threads']}")
+            if full:
+                job["key"] += "#whole"
+            elif whole:
+                job["key"] += "#quarter"
+            if stop:
+                job["stopped_after"] = k  # its schedule reads the total budget
+            flag = "--epochs" if run.method == "imitation" else "--units"
+            argv = [
+                *PY,
+                "-m",
+                "neurodrive",
+                "train",
+                "--config",
+                str(run.path / "config.yaml"),
+                *([] if full or stop else [flag, str(k)]),
+                "--runs-dir",
+                str(REPRO / "runs"),
+                "--datasets-dir",
+                str(REPRO / "demos"),
+            ]
+        job["argv"] = argv
+        jobs.append(job)
     return jobs
 
 
@@ -519,8 +776,43 @@ def made_folder(output: str, root: Path) -> Path | None:
     return None
 
 
-def retrain(fraction: float, workers: int, only: set[str] | None, make: bool) -> dict[str, Any]:
-    jobs = plan(fraction, None)  # every arm is reported; only the chosen studies are made
+def _make(job: dict[str, Any]) -> tuple[int, float, str]:
+    name = job["key"].replace("#", "-")
+    log, threads = REPRO / "logs" / f"train-{name}.log", job.get("threads", "1")
+    if "stopped_after" in job:
+        return run_until(job["argv"], log, threads, job["stopped_after"])
+    return run_logged(job["argv"], log, threads)
+
+
+def take_later_exams(stored: Path, again: Path, units: int | None) -> list[int]:
+    """Examine the retrained run where a study examined the stored one after its training.
+
+    S6's ablation arms train without exams; their study then examines only the chosen checkpoint.
+    The retraining does not do that by itself, so the stored card would have no partner. Only for
+    a retrained run without any exam card, i.e. one trained without exams. Returns the units."""
+    mine, theirs = RunStore.open(again), RunStore.open(stored)
+    if mine.exam_units():
+        return []
+    last = last_unit(again) if units is None else min(units, last_unit(again))
+    due = [u for u in theirs.exam_units() if u <= last and u in mine.checkpoint_units()]
+    for unit in due:
+        network = mine.load_checkpoint(unit)
+        ref = {"kind": "checkpoint", "run": mine.path.name, "unit": unit}
+        mine.save_exam(unit, run_exam(lambda world, net=network: MLPPolicy(net), ref))
+    return due
+
+
+def retrain(
+    fraction: float,
+    workers: int,
+    only: set[str] | None,
+    make: bool,
+    limitations: bool = False,
+    whole: bool = False,
+) -> dict[str, Any]:
+    jobs = plan(
+        fraction, limitations, whole
+    )  # every arm is reported; only the chosen studies are made
     made = made_index()
     folders, timing = made["folders"], made["seconds"]
     todo: dict[str, dict[str, Any]] = {}
@@ -543,15 +835,7 @@ def retrain(fraction: float, workers: int, only: set[str] | None, make: bool) ->
                 )
         order = sorted(todo.values(), key=estimated_seconds, reverse=True)
         with ThreadPoolExecutor(workers) as pool:
-            futures = {
-                pool.submit(
-                    run_logged,
-                    job["argv"],
-                    REPRO / "logs" / f"train-{job['key']}.log",
-                    job.get("threads", "1"),
-                ): job
-                for job in order
-            }
+            futures = {pool.submit(_make, job): job for job in order}
             for future in as_completed(futures):
                 job = futures[future]
                 code, seconds, text = future.result()
@@ -571,7 +855,8 @@ def retrain(fraction: float, workers: int, only: set[str] | None, make: bool) ->
         if folder is None or not Path(folder).is_dir():
             row.update(same=None, note="not made")
         else:
-            result = compare_runs(RUNS / job["stored"], folder)
+            take_later_exams(RUNS / job["stored"], Path(folder), job.get("stopped_after"))
+            result = compare_runs(RUNS / job["stored"], folder, job.get("stopped_after"))
             row.update(result.to_json())
             row["seconds"] = timing.get(job["key"])
             one = folders.get(job["stored"]) if job.get("threads") == "default" else None
@@ -601,12 +886,34 @@ def retrain(fraction: float, workers: int, only: set[str] | None, make: bool) ->
         "numbers": sum(r.get("numbers", 0) for r in rows),
         "files": sum(r.get("files", 0) for r in rows),
         "npz_bytes": sum(r.get("npz_bytes", 0) for r in rows),
-        "training_seconds": round(sum(timing.values()), 1),
+        "training_seconds": round(sum(timing.get(k, 0.0) for k in {job["key"] for job in jobs}), 1),
     }
     return {"fraction": fraction, "runs": rows, "summary": summary}
 
 
 # ── main ────────────────────────────────────────────────────────────────────────────────────
+
+
+def limitations(args: argparse.Namespace, only: set[str] | None) -> bool:
+    """The parts asked for, on the limitations phases' studies, into their own results file."""
+    results, ok = load_results(LIMITATIONS_FILE), True
+    if args.retrain or args.whole:
+        for part, chosen in (("retrain", args.retrain), ("whole", args.whole)):
+            if not chosen:
+                continue
+            made = retrain(args.fraction, args.workers, only, True, True, part == "whole")
+            results[part], s = made, made["summary"]
+            print(f"{part}: {s}")
+            ok &= s["different"] == 0 and s["not_made"] == 0
+            save_results(results, LIMITATIONS_FILE)
+    if args.analyses:
+        done = run_limitation_analyses(args.workers, only)
+        kept = {a["command"]: a for a in results.get("analyses", [])}
+        kept.update({a["command"]: a for a in done})
+        results["analyses"] = [kept[c] for c in sorted(kept)]
+        ok &= all(a["same"] for a in done)
+        save_results(results, LIMITATIONS_FILE)
+    return ok
 
 
 def main() -> None:
@@ -622,9 +929,17 @@ def main() -> None:
     parser.add_argument(
         "--studies", default=None, help="only these, e.g. S6,S9 (analyses: S1-S12, FINAL)"
     )
+    parser.add_argument(
+        "--limitations", action="store_true", help="the limitations phases' studies (L12.14)"
+    )
+    parser.add_argument(
+        "--whole", action="store_true", help="L12.10's sample: whole runs, and other seeds"
+    )
     args = parser.parse_args()
     only = None if args.studies is None else set(args.studies.split(","))
     REPRO.mkdir(parents=True, exist_ok=True)
+    if args.limitations or args.whole:
+        sys.exit(0 if limitations(args, only) else 1)
     results = load_results()
     ok = True
     if args.inputs:

@@ -68,6 +68,10 @@ Written before the checks (the Brief, decisions D1–D4):
   siblings), so they were made again that way. The S4, S5a and S5c scripts and the 9A.2 and 9B.4a
   pilot runs set no limit, so they were made again with the default thread count, and also once
   with one thread, for the record.
+
+  > **Follow-up (2026-12-28):** since limitation L12.9 (ADR-143) every new run folder records its
+  > threads in `meta.json`, and `scripts/reproduce.py` retrains a run with the setting its record
+  > names; the list above still serves the runs made before. This record's numbers are unchanged.
 - **Time:** about 7 hours of processor time for the retraining (70 runs, up to 11 at once; the
   first pass took 38 minutes), 136 minutes for the analyses one after another, and 15
   seconds for the inputs.
@@ -341,3 +345,64 @@ The fourth input is easy to forget. Even the order in which a processor adds num
 experiment. It changed nothing that matters here, the weights and the driving, but it would have
 broken a naive bit-for-bit claim. Saying exactly what is held fixed, and checking it, is what makes
 a result trustworthy, more than any single good number.
+
+## Follow-up: whole runs, other seeds, and the limitation studies (limitations L12.10 and L12.14)
+
+*Predictions written 2026-12-29, before any of these runs.* Everything above is task 12.6's record and
+stays unchanged. It left two gaps: only each arm's lowest seed was trained again, and only for its first
+quarter of units; and the studies made since then, in the limitations phases, were never checked.
+
+**What is made again** (`scripts/reproduce.py --limitations`):
+
+- **Whole runs (`--whole`).** The 13 arms of S11: nine methods from scratch and four hybrids, each from
+  the study that trained it. The lowest seed is trained again from its first to its last unit, the
+  highest seed for its first quarter.
+- **The limitation studies' runs (`--retrain`).** The lowest seed of every arm of the 26 studies since
+  task 12.6 that trained or made baselines, for its first quarter of units.
+- **Their analyses (`--analyses`).** Every study script from S1c to S13 again. Studies that need no
+  stored run (S1c, S2c, S2d, S3b) compute every number again in a copy of the repository.
+
+**One exception to the prefix property.** Two options added since task 12.6 read a run's total budget:
+the shrinking noise and the growing crash fine of Study S9b. A run cut to a quarter of its budget would
+follow another schedule. Those two arms start with their whole budget and are stopped after the quarter.
+
+**Predictions:**
+
+- **P4 (L12.10):** all 26 runs, 13 whole and 13 quarters of another seed, equal their stored runs in
+  every number and every array.
+- **P5 (L12.14):** every retrained arm of the limitation studies equals its stored run.
+- **P6 (L12.14):** every analysis leaves its results file unchanged.
+
+"Equal" is as strict as above. A difference is reported, not repaired in the study.
+
+### Results (2026-12-29)
+
+Full record: [REPRODUCIBILITY_limitations.json](REPRODUCIBILITY_limitations.json).
+
+| What was made again | Compared | Equal | Numbers compared |
+|---|---|---|---|
+| S11's 13 arms, lowest seed, whole runs | 13 runs | 13 | 1,327,105 in both rows |
+| S11's 13 arms, highest seed, first quarter | 13 runs | 13 | |
+| The limitation studies' arms, first quarter | 148 arms | 148 (146 on the first pass) | 5,538,862 |
+| The limitation studies' analyses | 52 commands | 52 (49 of 50 on the first pass) | every results file, whole |
+
+- **P4 holds.** All 26 runs are equal. A whole run repeats to its last unit, so the first quarter was
+  not a lucky part, and another seed repeats as well as the lowest.
+- **P5 holds for the runs, after a repair of the check.** On the first pass two arms of S6c counted as
+  different, each for one missing exam card. S6's ablation arms train without exams, and their study
+  examines the chosen checkpoint afterwards. In these two that checkpoint is generation 5, inside the
+  retrained quarter. The check now takes that exam on the retrained network too, and both cards are
+  equal. Every number and every network had already been equal.
+- **P6 fails strictly, by one file.** `S11f_results.json` changed in the 17th digit of a few averages.
+  The cause is the one found above for imitation's diagnostics: the stored file was computed with the
+  matrix library free to choose its threads, the check used one thread. Run twice with free threads it
+  equals the stored file byte for byte, and on one thread it always gives the other version. No printed
+  number or verdict of S11f is touched. The study stays as it is; the check now runs it as it was made.
+
+**Two analyses were added after the first pass**, because the check's list had missed them: S5i part 2
+and the first part of S1c. Both are
+equal; in S1c's, two entries that hold dated folder names and a "file written" note are left out.
+
+**What was not covered.** The limitation studies' stored test drives were read, not driven again. Everything ran on
+the machine that made the originals; [REPLICATION.md](REPLICATION.md) (limitation L12.7) asks about
+another platform.

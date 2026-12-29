@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-API_VERSION = "v1.49"
+API_VERSION = "v1.50"
 
 
 class WireModel(BaseModel):
@@ -104,6 +104,26 @@ class StartShift(CommandModel):
     heading_rad: float = Field(ge=-1.5708, le=1.5708)
 
 
+class Conditions(CommandModel):
+    """Changed conditions for a live drive (api v1.50, limitation L12.8, ADR-144), as Study S12
+    tested them (``env/disturb.py``). The driver stays the same; the world or its sensors change.
+
+    ``grip``, ``drag`` and ``brakes`` multiply the car's grip limit a_lat_max, its drag k and its
+    full-brake deceleration a_brk (``changed_car``): brakes 0.5 is a car that brakes half as hard.
+    ``noise_m`` is the sensor noise sigma in metres: every ray reading r (distance / 50 m) becomes
+    clip(r + (sigma / 50) z, 0, 1) with a fresh z from the bell curve for every ray, car and step,
+    drawn from the stream ``noise_rng(noise_seed, noise_m, noise_repeat)``, S12's naming: seed 122
+    (the default, S12's) and repeat 2 at 4 m drive S12's "noise 4 #2". 0 means exact sensors.
+    """
+
+    grip: float = Field(default=1.0, ge=0.1, le=3.0)
+    drag: float = Field(default=1.0, ge=0.1, le=3.0)
+    brakes: float = Field(default=1.0, ge=0.1, le=3.0)
+    noise_m: float = Field(default=0.0, ge=0.0, le=20.0)
+    noise_seed: int = Field(default=122, ge=0)
+    noise_repeat: int = Field(default=0, ge=0)
+
+
 class PopulationRef(CommandModel):
     """A GA generation to race (api v1.22, task 7.6, ADR-057): generation ``unit`` of GA run
     ``run``, every network from evaluation start ``start`` (0-based, in the run's fitness layout:
@@ -159,6 +179,13 @@ class LoadScenario(CommandModel):
     for that network at that start. ``n_cars`` and ``seed`` are then ignored. Since api v1.44
     (limitation L7.7) ``population.track`` moves the race to another road the server lists; each
     car then drives exactly as its network would alone from that start on that road.
+
+    ``conditions`` (api v1.50, limitation L12.8, ADR-144) changes the car and the sensors for this
+    drive (see :class:`Conditions`); null drives under the normal ones. A changed car works with
+    every driver but ``"population"`` (a raced generation shows the GA's own scores); sensor noise
+    only with the drivers that read the sensors (``"neuron"``, ``"random_networks"``,
+    ``"checkpoint"``). The expert drivers plan with the changed car, as S12's scripted expert did.
+    Recording keyboard demonstrations and saving a drive are refused under changed conditions.
     """
 
     type: Literal["load_scenario"] = "load_scenario"
@@ -180,6 +207,7 @@ class LoadScenario(CommandModel):
     checkpoint: CheckpointRef | None = None
     start_shift: StartShift | None = None
     population: PopulationRef | None = None
+    conditions: Conditions | None = None
 
 
 class Play(CommandModel):
@@ -405,6 +433,9 @@ class ScenarioMessage(WireModel):
     ``geometry`` (api v1.38, limitation L5.1d, ADR-110) is the track's outline when the server's
     track list does not offer it (a raced GA generation on one of its training roads), else
     null: then fetch ``GET /api/tracks/{track}`` as before.
+    ``conditions`` (api v1.50, limitation L12.8, ADR-144) are the changed car and sensors the drive
+    runs under, else null; with sensor noise the frames' ``rays`` and ``observation`` are what the
+    driver was shown, so a drawn ray ends where the driver believes the wall is.
     """
 
     type: Literal["scenario"] = "scenario"
@@ -438,6 +469,7 @@ class ScenarioMessage(WireModel):
     trail_seconds: float
     feedback: FeedbackInfo
     geometry: TrackGeometry | None = None
+    conditions: Conditions | None = None
 
 
 class CarColumns(WireModel):

@@ -9,7 +9,13 @@ import pytest
 
 from neurodrive.core.rng import make_rng
 from neurodrive.env.car import DEFAULT_PARAMS, DT, CarState, step_cars
-from neurodrive.env.disturb import NoisySensors, changed_car
+from neurodrive.env.disturb import (
+    DisturbRanges,
+    NoisySensors,
+    changed_car,
+    draw_conditions,
+    noisy_rays,
+)
 from neurodrive.env.episode import run_episode
 from neurodrive.env.policies import ConstantPolicy
 from neurodrive.env.track import Track
@@ -108,3 +114,51 @@ def test_only_the_named_constant_changes():
         changed_car({"tyres": 0.5})
     with pytest.raises(ValueError, match="must be positive"):
         changed_car({"grip": 0.0})
+
+
+# ── practice under change (limitation L12.2, ADR-147) ──────────────────────────────────────
+
+
+def test_conditions_are_drawn_in_their_ranges_and_order():
+    ranges = DisturbRanges()
+    c = draw_conditions(make_rng(4), 500, ranges)
+    for values, (lo, hi) in (
+        (c.factors.grip, ranges.grip),
+        (c.factors.drag, ranges.drag),
+        (c.factors.brakes, ranges.brakes),
+        (c.sigma_m, ranges.noise_m),
+    ):
+        assert values.shape == (500,) and lo <= values.min() and values.max() < hi
+        assert values.max() - values.min() > 0.9 * (hi - lo)  # the whole range is used
+    rng = make_rng(4)  # the order: n grip, n drag, n brakes, n sigma
+    want = [rng.uniform(lo, hi, 500) for lo, hi in ((0.7, 1.0), (0.75, 1.5), (0.5, 1.0), (0, 2))]
+    got = [c.factors.grip, c.factors.drag, c.factors.brakes, c.sigma_m]
+    for w, g in zip(want, got, strict=True):
+        np.testing.assert_array_equal(w, g)
+
+
+def test_the_briefs_draw_example():
+    assert 0.75 + (1.5 - 0.75) * 0.25 == 0.9375
+
+
+def test_bad_ranges_are_refused():
+    with pytest.raises(ValueError, match="above the high end"):
+        DisturbRanges(grip=(1.0, 0.7))
+    with pytest.raises(ValueError, match="positive"):
+        DisturbRanges(brakes=(0.0, 1.0))
+    with pytest.raises(ValueError, match="not be negative"):
+        DisturbRanges(noise_m=(-1.0, 1.0))
+
+
+def test_noisy_rays_is_noisy_sensors_rule_with_one_sigma_per_row():
+    obs = make_rng(1).uniform(0, 1, (6, 7))
+    z = make_rng(2).standard_normal((6, 5))
+    seen = noisy_rays(obs, np.full(6, 2.0), z)
+    sensors = NoisySensors(ConstantPolicy(0.0, 0.0), 2.0, make_rng(2))
+    np.testing.assert_array_equal(seen, sensors.see(obs))  # the same rule, the same numbers
+    np.testing.assert_array_equal(seen[:, 5:], obs[:, 5:])  # speed and heading stay exact
+    per_row = noisy_rays(obs, np.array([0, 2, 0, 2, 0, 2.0]), z)
+    np.testing.assert_array_equal(per_row[0::2], obs[0::2])  # sigma 0: the readings unchanged
+    np.testing.assert_array_equal(per_row[1::2], seen[1::2])
+    example = noisy_rays(np.array([[0.2, 0, 0, 0, 0, 0, 0]]), np.array([2.0]), np.full((1, 5), 1.5))
+    assert example[0, 0] == pytest.approx(0.26)  # the Brief's worked example

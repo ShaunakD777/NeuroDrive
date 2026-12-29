@@ -70,6 +70,7 @@ from neurodrive.core.nn.network import Network
 from neurodrive.core.nn.population import Population
 from neurodrive.core.nn.spec import NetworkSpec
 from neurodrive.core.rng import Rng
+from neurodrive.env.disturb import N_RAYS, Conditions, noisy_rays
 from neurodrive.env.policies import Policy, PopulationPolicy
 from neurodrive.env.sensors import OBSERVATION_SIZE, build_observation, edge_grid, road_grids
 from neurodrive.env.track import Track
@@ -234,15 +235,27 @@ class Evaluation:
     distance: Array  # (N, S): metres really driven (limitation L7.2)
 
 
+@dataclass(frozen=True)
+class Disturbance:
+    """One generation's practice conditions (limitation L12.2, ADR-147): ``conditions`` holds one
+    car and one sensor error sigma per start, the same for every network; ``rng`` draws the sensor
+    errors, S x 5 bell-curve numbers every step, row k for every network's car at start k, so
+    every network meets the same car and the same errors at each start."""
+
+    conditions: Conditions
+    rng: Rng
+
+
 def evaluate(
     networks: list[Network],
     track: Roads,
     settings: RandomSearchSettings,
     poses: StartPoses | None = None,
+    disturbance: Disturbance | None = None,
 ) -> Evaluation:
     """Drive every network from every start of ``settings`` on ``track`` (one road, or several:
     start k on road k mod K) and score. ``poses``, if given, replaces the settings' fixed starts
-    (limitation L7.1).
+    (limitation L7.1); ``disturbance`` changes every start's car and sensors (limitation L12.2).
 
     Builds one layered population with every network repeated S times (car j is network j // S)
     and hands it to :func:`drive_population`.
@@ -250,7 +263,7 @@ def evaluate(
     s = settings.starts_per_network
     genomes = np.stack([net.flatten() for net in networks])
     policy = PopulationPolicy(Population.from_genomes(settings.spec, np.repeat(genomes, s, 0)))
-    return drive_population(policy, len(networks), track, settings, poses)
+    return drive_population(policy, len(networks), track, settings, poses, disturbance)
 
 
 def drive_population(
@@ -259,6 +272,7 @@ def drive_population(
     track: Roads,
     settings: RandomSearchSettings,
     poses: StartPoses | None = None,
+    disturbance: Disturbance | None = None,
 ) -> Evaluation:
     """Drive n networks from every start of ``settings`` and score them.
 
@@ -276,11 +290,19 @@ def drive_population(
     which gives exactly the numbers of doing it road by road, in about 60 % of the time.
     ``poses`` (limitation L7.1, ADR-123): S given starts instead of the settings' fixed ones, the
     same for every network; without them the code path is exactly the one before.
+    ``disturbance`` (limitation L12.2, ADR-147): every car of start k drives start k's car (grip,
+    drag and brakes factors), and before every decision its five ray readings get start k's error
+    row of that step, scaled by start k's sigma (``disturb.noisy_rays``); the world keeps the
+    exact readings. Without it, again exactly the code path before.
     """
     roads = as_roads(track)
     s = settings.starts_per_network
     if poses is not None and len(poses) != s:
         raise ValueError(f"{len(poses)} given starts, but the settings have {s} starts per network")
+    if disturbance is not None and disturbance.conditions.n != s:
+        raise ValueError(
+            f"{disturbance.conditions.n} conditions, but the settings have {s} starts per network"
+        )
     deal = road_of_start(s, len(roads))
     total = n * s
     worlds: list[World] = []
@@ -288,15 +310,23 @@ def drive_population(
     for r, road in enumerate(roads):
         starts = np.flatnonzero(deal == r)
         world = World(road, WorldConfig.for_track(road, settings.target_laps))
+        factors = None  # every car the normal one, unless the generation is disturbed (L12.2)
+        if disturbance is not None:
+            factors = disturbance.conditions.take(np.tile(starts, n)).factors
         if poses is None:
             s0_all, lateral_all = settings.starts(road.length)
-            world.reset(s0=np.tile(s0_all[starts], n), lateral=np.tile(lateral_all[starts], n))
+            world.reset(
+                s0=np.tile(s0_all[starts], n),
+                lateral=np.tile(lateral_all[starts], n),
+                factors=factors,
+            )
         else:  # the same given starts for every network (limitation L7.1)
             s0_all, lateral_all, heading_all = poses.on(road.length)
             world.reset(
                 s0=np.tile(s0_all[starts], n),
                 lateral=np.tile(lateral_all[starts], n),
                 heading_offset=np.tile(heading_all[starts], n),
+                factors=factors,
             )
         worlds.append(world)
         cars_of.append((np.arange(n)[:, None] * s + starts[None, :]).ravel())
@@ -308,6 +338,9 @@ def drive_population(
     obs = np.zeros((total, OBSERVATION_SIZE))
     finish_step = np.full(total, -1)
     env_steps = 0
+    if disturbance is not None:  # car j drives start j mod S (L12.2)
+        start_of_car = np.arange(total) % s
+        sigma_of_car = disturbance.conditions.sigma_m[start_of_car]
     while not all(world.done for world in worlds):
         active = [r for r, world in enumerate(worlds) if not world.done]
         picked = []
@@ -331,7 +364,12 @@ def drive_population(
         obs[cars] = build_observation(
             segments, x, y, psi, v, heading, worlds[0].params.v_max, road=road
         )
-        action = np.clip(policy.act(obs), -1.0, 1.0)
+        if disturbance is None:
+            action = np.clip(policy.act(obs), -1.0, 1.0)
+        else:  # one error row per start, shared by every network's car there (L12.2)
+            z = disturbance.rng.standard_normal((s, N_RAYS))
+            seen = noisy_rays(obs, sigma_of_car, z[start_of_car])
+            action = np.clip(policy.act(seen), -1.0, 1.0)
         if group is None:
             worlds[0].step(action[cars_of[0], 0], action[cars_of[0], 1])
         else:  # every road's world in one batch (limitation L7.6; the same numbers)

@@ -12,7 +12,9 @@ of steps that are *due*. Once at least ``max(1, speed)`` steps are due it runs a
 and sends one frame, keeping the fraction. So a frame covers one step at speeds up to 1 and
 ``speed`` steps above it: frames per second = min(30, 30 * speed) on average, never more than 30,
 and the pace stays smooth even when the timer ticks unevenly (Windows timers tick every ~15 ms).
-Real time is passed in, never read, so tests can drive the clock by hand.
+Real time is passed in, never read, so tests can drive the clock by hand. ``next_frame_at`` says
+when the next frame becomes due, so the server's ticker can wake exactly then and the frames come
+evenly 1/30 s apart (limitation L12.13, ADR-145; ``server/clock.py``).
 
 Replaying a checkpoint (task 5.9, ADR-042). The ``"checkpoint"`` driver loads a saved network
 from a run folder and places one car at each of the Driving Exam's starts on the track, in the
@@ -62,6 +64,14 @@ generator per track from the run's seed). The session asks for every car's actio
 as the exam does, so the draws line up with the noisy card's and every car ends as that card
 says. Reset builds the generator again, so it drives the same nudges again.
 
+Changed conditions (limitation L12.8, ADR-144, api v1.50). ``load_scenario.conditions`` changes
+the car (grip, drag and brakes times a factor, ``env/disturb.py: changed_car``) and the sensors
+(noise sigma in metres, drawn from S12's stream ``noise_rng(seed, sigma, repeat)``) for the drive,
+exactly as Study S12 drove its tests: the world is built with the changed car, and ``_observe``
+adds the sensor errors once per step, so the driver, the drive memory, the Network view and the
+drawn rays all get the observation the driver was shown. Reset draws the same errors again. A
+replayed checkpoint under S12's conditions ends every car exactly as S12's stored drive.
+
 Rewards, values and returns (task 10.8, ADR-086, api v1.33). Every step of every driver is scored
 with the step reward of ``env/feedback.py``, and the trail points carry it. A replayed
 reinforcement-learning checkpoint uses its run's own reward and discount; an actor-critic or PPO
@@ -96,7 +106,8 @@ from neurodrive.core.nn.network import Network
 from neurodrive.core.nn.population import Population
 from neurodrive.core.nn.spec import NetworkSpec
 from neurodrive.core.rng import child_rng, make_rng
-from neurodrive.env.car import CarState, step_cars
+from neurodrive.env.car import DEFAULT_PARAMS, CarParams, CarState, step_cars
+from neurodrive.env.disturb import NoisySensors, changed_car, noise_rng
 from neurodrive.env.experts import EXPERTS, make_expert
 from neurodrive.env.feedback import step_with_feedback
 from neurodrive.env.policies import (
@@ -140,6 +151,7 @@ from neurodrive.server.runs import RunLibrary
 from neurodrive.server.schemas import (
     COMMAND_ADAPTER,
     CarColumns,
+    Conditions,
     DagExplanation,
     DagNetworkMessage,
     DagNetworkTrace,
@@ -183,12 +195,64 @@ from neurodrive.server.schemas import (
 )
 
 MAX_CATCH_UP = 0.25  # real seconds of simulation owed after a stall; the rest is dropped
+LONGEST_WAIT = 0.1  # the longest wait next_frame_at asks for, well under MAX_CATCH_UP (L12.13)
 CONSTANT_THROTTLE = 0.3  # throttle of the "constant" policy
 RANDOM_START_LATERAL = 1.0  # metres: random-start sideways range for seeded scenarios
 RANDOM_START_HEADING = 0.1  # radians: random-start heading range for seeded scenarios
 GHOST_SECONDS = 2.0  # how far ahead the what-if ghost car is drawn (slow cars need time to part)
 DRIVE_MEMORY_BYTES = 100_000_000  # the most one session's drive memory may use (ADR-114)
 MAX_POPULATION = 200  # the largest GA generation the live view races (plus the ghost)
+
+
+# Drivers that read the sensors, so sensor noise changes what they do (L12.8).
+SENSING_DRIVERS = ("neuron", "random_networks", "checkpoint")
+UNDER_CONDITIONS = (
+    "{what} under changed conditions cannot be saved: a dataset has no place to say so. "
+    "Set the conditions back to normal first"
+)
+
+
+def changed(conditions: Conditions | None) -> Conditions | None:
+    """``conditions``, or None when they change nothing (every factor 1, no noise)."""
+    if conditions is None:
+        return None
+    normal = Conditions()
+    if all(
+        getattr(conditions, name) == getattr(normal, name)
+        for name in ("grip", "drag", "brakes", "noise_m")
+    ):
+        return None
+    return conditions
+
+
+def conditions_refusal(policy: str, conditions: Conditions | None) -> str | None:
+    """Why ``policy`` cannot drive under ``conditions`` (in plain words), or None if it can."""
+    if conditions is None:
+        return None
+    if policy == "population":
+        return (
+            "a raced GA generation shows the GA's own scores, so it drives only under normal "
+            "conditions; replay its champion as a checkpoint instead"
+        )
+    if conditions.noise_m > 0.0 and policy not in SENSING_DRIVERS:
+        return (
+            "sensor noise changes only drivers that read the sensors "
+            f"({', '.join(SENSING_DRIVERS)}); the {policy} driver does not"
+        )
+    return None
+
+
+def car_params(conditions: Conditions | None) -> CarParams:
+    """The car of ``conditions``: physics v1's with the changed constants multiplied
+    (``changed_car``; only factors other than 1, as Study S12 built its cars)."""
+    if conditions is None:
+        return DEFAULT_PARAMS
+    factors = {
+        name: getattr(conditions, name)
+        for name in ("grip", "drag", "brakes")
+        if getattr(conditions, name) != 1.0
+    }
+    return changed_car(factors) if factors else DEFAULT_PARAMS
 
 
 @dataclass(frozen=True)
@@ -403,6 +467,7 @@ class LiveSession:
         # a replay with noise (ADR-134): the network, sigma, the run's seed and the unit
         self._noisy: tuple[Network, list[float], int, int, bool] | None = None
         self._returns: tuple[int, int, ReturnTrace] | None = None  # (car, end step, its returns)
+        self._sensors: NoisySensors | None = None  # the sensor noise of changed conditions (L12.8)
 
     # ── incoming messages ───────────────────────────────────────────────────────────────────
 
@@ -496,6 +561,27 @@ class LiveSession:
         self._advance(steps)
         return self._frame_and_end()
 
+    def next_frame_at(self) -> float | None:
+        """When ``tick`` will next send a frame, in the clock of its ``now`` (limitation L12.13).
+
+        None when nothing is coming (paused, ended, nothing loaded); minus infinity ("now") when
+        the clock has not started, since the first tick only starts it. Otherwise the steps still
+        missing before a frame, ``max(1, speed) - due``, take ``(max(1, speed) - due) / (30 speed)``
+        real seconds after the last tick. Example at speed 1: last tick at 10.000 s with 0.03
+        steps kept, the frame is due at 10.000 + 0.97 / 30 = 10.0323 s. A ticker that wakes at
+        these times (a little after them) gives frames evenly 1/30 s apart, whatever its clock's
+        step, because the deadline is computed from what each frame kept (ADR-145). The wait is
+        never longer than ``LONGEST_WAIT``: a tick counts at most ``MAX_CATCH_UP`` of real time,
+        and at speed 0.1 one frame is 1/3 s away; a tick in between only adds to the tally.
+        """
+        if not self.playing or self._world is None:
+            return None
+        if self._last_tick is None:
+            return float("-inf")
+        missing = max(1.0, self.speed) - self._due
+        wait = max(missing, 0.0) * self._world.dt / self.speed
+        return self._last_tick + min(wait, LONGEST_WAIT)
+
     # ── internals ───────────────────────────────────────────────────────────────────────────
 
     def _restart_clock(self) -> None:
@@ -509,6 +595,12 @@ class LiveSession:
                     message="a recording is open: save or discard it before loading another one"
                 )
             ]
+        # Checked first (L12.8): refused conditions keep the old scenario.
+        conditions = changed(command.conditions)
+        refused = conditions_refusal(command.policy, conditions)
+        if refused is not None:
+            return [ErrorMessage(message=refused)]
+        command = command.model_copy(update={"conditions": conditions})
         race: tuple[Race, Population, Track] | None = None
         if command.policy == "population":
             # Checked before anything changes: a refused generation keeps the old scenario.
@@ -560,7 +652,7 @@ class LiveSession:
         if self._race is not None:
             laps = self._race.target_laps  # the GA's own lap count, as it scored the drives
         # Per-track time limit (ADR-022); a replay uses the exam's lap count.
-        self._world = World(track, WorldConfig.for_track(track, laps))
+        self._world = World(track, WorldConfig.for_track(track, laps), car_params(conditions))
         self._segments = edge_grid(track)
         keyboard = command.policy == "keyboard"
         self._keys = KeyboardPolicy(steering=command.steering) if keyboard else None
@@ -623,6 +715,7 @@ class LiveSession:
                 if race is not None and track.name not in self.tracks.names()
                 else None
             ),
+            conditions=conditions,
             feedback=FeedbackInfo(
                 progress_scale=feedback.reward.progress_scale,
                 crash_penalty=feedback.reward.crash_penalty,
@@ -680,6 +773,14 @@ class LiveSession:
         self._action = np.zeros((scenario.n_cars, 2))
         self._end_step = np.full(scenario.n_cars, -1, dtype=np.int64)
         self._obs_step = -1
+        # Sensor noise (L12.8): a fresh generator for every drive, so Reset meets the same errors.
+        noisy = scenario.conditions is not None and scenario.conditions.noise_m > 0.0
+        self._sensors = None
+        if noisy:
+            c = scenario.conditions
+            assert c is not None and self._policy is not None
+            rng = noise_rng(c.noise_seed, c.noise_m, c.noise_repeat)
+            self._sensors = NoisySensors(self._policy, c.noise_m, rng)
         if self._keys is not None:
             self._keys.reset()  # a new drive starts with the wheel straight (smooth steering)
         if self._recorder is not None:  # a reset ends the drive in progress and opens the next
@@ -847,6 +948,8 @@ class LiveSession:
         assert world is not None
         if self._obs_step != world.step_count:
             self._obs = observe(world, self._segments)
+            if self._sensors is not None:  # what the driver is shown: one draw per step (L12.8)
+                self._obs = self._sensors.see(self._obs)
             self._obs_step = world.step_count
         return self._obs
 
@@ -1164,6 +1267,8 @@ class LiveSession:
             return [
                 ErrorMessage(message="keyboard drives are saved with Record: press it at step 0")
             ]
+        if scenario.conditions is not None:
+            return [ErrorMessage(message=UNDER_CONDITIONS.format(what="a drive"))]
         if world.track.split != "train":
             return [
                 ErrorMessage(
@@ -1261,6 +1366,8 @@ class LiveSession:
             return [ErrorMessage(message="this server has no datasets folder to save into")]
         if scenario.policy != "keyboard":
             return [ErrorMessage(message="recording needs the keyboard driver (you drive)")]
+        if scenario.conditions is not None:
+            return [ErrorMessage(message=UNDER_CONDITIONS.format(what="a recording"))]
         if world.n != 1:
             return [ErrorMessage(message="recording needs exactly one car: set Cars to 1")]
         if world.track.split != "train":

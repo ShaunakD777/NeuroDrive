@@ -8,7 +8,14 @@ import pytest
 
 from neurodrive.core.rng import make_rng
 from neurodrive.env import generate
-from neurodrive.env.generate import BANDS, LENGTH_RANGE, band_of, generate_roads, tightest_radius
+from neurodrive.env.generate import (
+    BANDS,
+    HAIRPIN_BANDS,
+    LENGTH_RANGE,
+    band_of,
+    generate_roads,
+    tightest_radius,
+)
 from neurodrive.env.track import Track
 from neurodrive.env.world import time_limit_for
 
@@ -88,6 +95,48 @@ def test_a_band_that_cannot_be_filled_stops(monkeypatch):
     monkeypatch.setattr(generate, "MAX_DRAWS", 3)
     with pytest.raises(RuntimeError, match="3 draws"):
         generate_roads(make_rng(0), 10)
+
+
+# ── the hairpin band (limitation L12.1, ADR-146) ──────────────────────────────────────────────
+
+
+def test_the_hairpin_band_lies_below_the_tight_one_and_the_old_bands_are_unchanged():
+    assert BANDS == {"gentle": (22.5, 35.0), "tight": (11.0, 18.0)}
+    assert HAIRPIN_BANDS == {**BANDS, "hairpin": (8.0, 11.0)}
+    cases = {7.9: None, 8.0: "hairpin", 10.9: "hairpin", 11.0: "tight", 22.5: "gentle"}
+    assert {r: band_of(r, HAIRPIN_BANDS) for r in cases} == cases
+    assert band_of(9.0) is None  # without the option a hairpin is thrown away, as before
+
+
+def test_the_briefs_example_a_hairpin_allows_8_5_metres_a_second():
+    assert np.sqrt(9.0 * 8.0) == pytest.approx(8.485, abs=1e-3)
+    assert np.sqrt(9.0 * 11.0) == pytest.approx(9.950, abs=1e-3)
+
+
+def test_hairpin_roads_are_in_their_band_and_the_other_bands_keep_their_draws():
+    roads = generate_roads(
+        make_rng(5), {"gentle": 1, "tight": 1, "hairpin": 2}, bands=HAIRPIN_BANDS
+    )
+    assert [r.name for r in roads][-4:] == [
+        "hairpin_01",
+        "hairpin_01_mirror",
+        "hairpin_02",
+        "hairpin_02_mirror",
+    ]
+    for road in roads:
+        radius = tightest_radius(Track.from_dict(road.track))
+        low, high = HAIRPIN_BANDS[road.band]
+        assert low <= radius < high
+    # Accepting a draw into gentle or tight does not depend on a hairpin band existing: with
+    # the same seed the first gentle and tight roads are the same as without it.
+    old = generate_roads(make_rng(5), 1)
+    assert [r.track for r in roads if r.band != "hairpin"] == [r.track for r in old]
+
+
+def test_bands_that_overlap_or_are_empty_are_refused():
+    for bad in ({"a": (8.0, 12.0), "b": (11.0, 18.0)}, {"a": (12.0, 12.0)}, {}):
+        with pytest.raises(ValueError, match="band"):
+            generate_roads(make_rng(0), 1, bands=bad)
 
 
 # ── the 40 roads of Study S11 ───────────────────────────────────────────────────────────────

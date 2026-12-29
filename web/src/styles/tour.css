@@ -96,6 +96,16 @@
   color: var(--text-3);
 }
 
+/* What setting this stop up replaced, and what Next will replace (limitation L12.12). */
+.tour-replaces {
+  color: var(--text-2);
+  font-size: var(--fs-small);
+}
+
+.tour-next-replaces {
+  margin: var(--sp-2) 0 0;
+}
+
 .tour-error {
   color: var(--bad);
 }

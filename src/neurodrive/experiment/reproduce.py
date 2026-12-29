@@ -4,9 +4,11 @@ number for number, as the run that was stored?
 A run folder (ARCHITECTURE §6) holds, per unit *k*: one line of ``metrics.jsonl``; maybe a
 checkpoint ``checkpoints/unit_k.npz`` and an exam card ``exams/unit_k.json``; lines of
 ``extra/<name>.jsonl`` that carry ``"unit": k``; and maybe ``extra/<name>/unit_k.npz``. Units depend
-only on the seed and on the units before them (no learner has a schedule tied to the total budget),
-so a run made again for only its first *K* units must give exactly the stored units 0 to *K*: the
-**prefix property**. :func:`compare_runs` checks that. "The same" means:
+only on the seed and on the units before them, so a run made again for only its first *K* units must
+give exactly the stored units 0 to *K*: the **prefix property**. :func:`compare_runs` checks that.
+Two options added since task 12.6 do read the total budget, ``policy.shrink`` and
+``reward.crash_growth`` (:func:`tied_to_budget`); such a run is started with its whole budget and
+stopped after unit *K* instead. "The same" means:
 
 * every number equal as a 64-bit float (JSON numbers are read back to the identical float), except
   the clock fields in :data:`TIMING_KEYS`; the exam card's ``policy.run`` names the run folder, so
@@ -37,6 +39,7 @@ import yaml
 
 from neurodrive.experiment.baselines import ALL_BASELINES
 from neurodrive.experiment.store import NOISY_EXAMS
+from neurodrive.experiment.threads import threads_setting
 
 TIMING_KEYS: frozenset[str] = frozenset({"wall_clock_s", "drive_s"})
 """Keys that measure the clock, not the learning; they may differ between two identical runs.
@@ -186,13 +189,14 @@ def npz_difference(stored: str | Path, again: str | Path) -> str | None:
     return None
 
 
-def _drop_path(record: dict[str, Any], path: tuple[str, ...]) -> dict[str, Any]:
+def drop_path(record: dict[str, Any], path: tuple[str, ...]) -> dict[str, Any]:
+    """``record`` without the entry at ``path``, unchanged if it has none."""
     if len(path) == 1:
         return {k: v for k, v in record.items() if k != path[0]}
     inner = record.get(path[0])
     if not isinstance(inner, dict):
         return record
-    return {**record, path[0]: _drop_path(inner, path[1:])}
+    return {**record, path[0]: drop_path(inner, path[1:])}
 
 
 def _read_lines(path: Path) -> list[Any]:
@@ -222,9 +226,10 @@ def last_unit(run: str | Path) -> int:
     return max((int(m["unit"]) for m in lines), default=0)
 
 
-def compare_runs(stored: str | Path, again: str | Path) -> Comparison:
+def compare_runs(stored: str | Path, again: str | Path, units: int | None = None) -> Comparison:
     """Compare run folder ``again`` (made again from ``stored``'s config and seed, perhaps for
-    fewer units) with ``stored``, for units 0 to K, K the last unit of ``again``.
+    fewer units) with ``stored``, for units 0 to K, K the last unit of ``again``, or ``units`` when
+    that is lower (a run stopped from outside may hold a half-written unit after it).
 
     1. ``metrics.jsonl``: the stored lines of units up to K, in order, must equal ``again``'s
        lines, timing fields left out.
@@ -240,7 +245,7 @@ def compare_runs(stored: str | Path, again: str | Path) -> Comparison:
     added only some.
     """
     stored, again = Path(stored), Path(again)
-    k = last_unit(again)
+    k = last_unit(again) if units is None else min(units, last_unit(again))
     out = Comparison(stored.name, again.name, k)
 
     def differ(file: str, unit: int | None, where: str, a: Any, b: Any) -> None:
@@ -250,6 +255,7 @@ def compare_runs(stored: str | Path, again: str | Path) -> Comparison:
     want = [_without(m, TIMING_KEYS) for m in _read_lines(stored / "metrics.jsonl")]
     want = [m for m in want if int(m["unit"]) <= k]
     got = [_without(m, TIMING_KEYS) for m in _read_lines(again / "metrics.jsonl")]
+    got = [m for m in got if int(m["unit"]) <= k]
     out.files += 1
     if len(want) != len(got):
         differ("metrics.jsonl", None, "number of lines", len(want), len(got))
@@ -296,7 +302,7 @@ def compare_runs(stored: str | Path, again: str | Path) -> Comparison:
             b_json = json.loads(b_path.read_text(encoding="utf-8"))
             if name in ("exams", NOISY_EXAMS):
                 for path in EXAM_IGNORED:
-                    a_json, b_json = _drop_path(a_json, path), _drop_path(b_json, path)
+                    a_json, b_json = drop_path(a_json, path), drop_path(b_json, path)
             out.numbers += _leaves(a_json)
             found = first_difference(a_json, b_json)
             if found is not None:
@@ -360,6 +366,9 @@ class StoredRun:
     seed: int | None
     units: int
     status: str
+    threads: str | None = None
+    """The thread setting its ``meta.json`` records (limitation L12.9, ADR-143): ``"default"``,
+    a count such as ``"1"``, or None for a run made before the record existed."""
 
 
 BASELINE_METHODS: frozenset[str] = frozenset(ALL_BASELINES)
@@ -381,7 +390,14 @@ def study_arms(runs_dir: str | Path) -> dict[str, dict[str, list[StoredRun]]]:
         seed = config.get("seed")
         arm = _SEED_SUFFIX.sub("", meta["tag"])
         run = StoredRun(
-            folder, study, meta["method"], arm, seed, last_unit(folder), meta.get("status", "")
+            folder,
+            study,
+            meta["method"],
+            arm,
+            seed,
+            last_unit(folder),
+            meta.get("status", ""),
+            threads_setting(meta.get("threads")),
         )
         found.setdefault(study, {}).setdefault(f"{meta['method']}/{arm}", []).append(run)
     for arms in found.values():
@@ -390,9 +406,25 @@ def study_arms(runs_dir: str | Path) -> dict[str, dict[str, list[StoredRun]]]:
     return found
 
 
+def retrain_threads(run: StoredRun, default_studies: frozenset[str]) -> str:
+    """The thread setting to make ``run`` again with: the one its ``meta.json`` records, or, for a
+    run made before that record (limitation L12.9), ``"default"`` when its study is one of
+    ``default_studies`` (those trained without a thread limit, task 12.6) and ``"1"`` otherwise."""
+    if run.threads is not None:
+        return run.threads
+    return "default" if run.study in default_studies else "1"
+
+
 def prefix_units(total: int, fraction: float = 0.25, minimum: int = 3) -> int:
     """How many of a run's ``total`` units to make again: a ``fraction`` of them rounded up, at
     least ``minimum``, at most all of them."""
     if total <= 0:
         return 0
     return min(total, max(minimum, math.ceil(fraction * total)))
+
+
+def tied_to_budget(config: dict[str, Any]) -> bool:
+    """Whether a run's schedule depends on its total budget (``policy.shrink``, ADR-133;
+    ``reward.crash_growth``, ADR-136), so that a smaller budget would be another run."""
+    policy, reward = config.get("policy") or {}, config.get("reward") or {}
+    return policy.get("shrink") is not None or reward.get("crash_growth") is not None

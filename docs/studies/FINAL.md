@@ -94,6 +94,11 @@ the evolved, the imitated and the reinforced networks alike.
 **Made again:** every study's analysis, and a sample run from every arm, were made again from their
 configs and seeds and gave the same numbers, bit for bit ([REPRODUCIBILITY](REPRODUCIBILITY.md)).
 
+> **Follow-up (2026-12-29):** limitations phase 12 did the same for the studies made since then, with the
+> same outcome, and trained one run of every method again from its first to its last unit. It also made
+> five studies again under Linux ([REPLICATION](REPLICATION.md)). The last digits differ there, and every
+> verdict is the same.
+
 **Terms used below:**
 - **Experience X**: the car-steps a learner drove, plus the frames of driving it was shown.
 - **Average progress** (S11's Q, S12's R): the share of two laps completed, averaged over many drives;
@@ -190,6 +195,29 @@ configs and seeds and gave the same numbers, bit for bit ([REPRODUCIBILITY](REPR
 > - Compare methods now counts both stages of a hybrid, as S10 did, and a fine-tuned run keeps the network it started from.
 >
 > What stands: a second stage keeps only what its feedback asks about, and asking about more roads is enough to keep what was imitated.
+
+> **Follow-up (2026-12-28):** limitations phase 12 drew a fresh set of test roads, because about twenty studies had read `tracks/test/` ([S11c](S11c.md)).
+>
+> - **The order of the methods held on roads nobody had seen.** The best-known setup of each method, driven on fresh roads of the same recipe, kept almost exactly its order on `tracks/test/`, and no setup's score moved clearly. Reading the old test roads had not worn them into a different ranking.
+> - **The tuned GA belongs among the leaders** on unseen roads, within the same experience budget: level with DAgger and the best imitation lesson, and clearly ahead of the default GA (the open question whether the GA's verdicts hold with its tuned setting, for this comparison).
+> - **No learned setup has learned hairpins.** On a fresh band of bends sharper than any training road, every setup fell, the best to about two thirds of the two laps, while the experts and the braking neuron wired by hand finished every road. The hairpins removed the ceiling but, with ten seeds, separated none of the best setups clearly.
+
+> **Follow-up (2026-12-28):** limitations phase 12 drove S12's networks again with the changes combined and at other sizes, and drove S13's ten-road networks under all of them ([S12b](S12b.md), part 1).
+>
+> - **Two changes at once are never kinder than the worse one alone**, and less grip with less drag is the pair that crashes the drivers that ignore their speed. Imitation and DAgger stay unbothered by it.
+> - **S12's verdicts do not depend on its sizes**; only its order of the methods with noisy sensors does, which the largest errors had set.
+> - **Ten training roads taught most methods to watch their speed**, PPO most of all, but not the GA or ES. Whether the roads or the longer training did it is the next study's question.
+>
+> **Follow-up (2026-12-28):** the same study then trained the GA, ES and PPO with practice under change, a slightly different car and noisy sensors in every practice drive ([S12b](S12b.md), part 2).
+>
+> - **Practice did not teach any of them to watch its speed**, so what the ten roads taught PPO came from the roads or the longer training, not from changed cars.
+> - **Only ES became clearly sturdier, and it was no better on new roads or circuits.** Sturdiness made on purpose did not carry to new roads here, so H5 stays a link, not a cause.
+> - **The price in lap time stayed small** for the GA and PPO; for ES too few drives finished to judge it.
+
+> **Follow-up (2026-12-29):** limitations phase 12 trained seven of the methods of the scorecard again on the training loop with fresh seeds, to test the verdicts that had passed or failed by a hair ([S11e](S11e.md)).
+>
+> - **The narrow verdicts held with twice the seeds.** DAgger stays above the hand-wired neuron on tight roads, the GA's fastest network still gives up general driving, and imitation's lead with less grip over random search and ES, a near-miss before, became clear.
+> - **Seeds were most of the story between methods on new roads.** On the fresh seeds alone, no verdict turned round and every verdict about a changed car held, but several gaps between methods on the generated roads, imitation's lead over the GA, ES and random search among them, were no longer clear. Read those comparisons as true for the seeds that were run.
 
 ## The scorecard: one set of networks, every test
 

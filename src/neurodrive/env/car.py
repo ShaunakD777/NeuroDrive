@@ -54,6 +54,46 @@ DEFAULT_PARAMS = CarParams()
 
 
 @dataclass(frozen=True)
+class CarFactors:
+    """Per-car changes of three constants (limitation L12.2, ADR-147): car i drives with grip
+    a_lat_max * ``grip[i]``, drag k * ``drag[i]`` and brakes a_brk * ``brakes[i]``; every other
+    constant of :class:`CarParams` stays shared.
+
+    Each field holds one positive number per car. Factors of 1 give the old physics bit for bit,
+    because x * 1.0 = x exactly. Example: grip 0.8 lowers the fastest speed through a bend of
+    radius 22.5 m from sqrt(9 * 22.5) = 14.2 m/s to sqrt(7.2 * 22.5) = 12.7 m/s.
+    """
+
+    grip: Array
+    drag: Array
+    brakes: Array
+
+    def __post_init__(self) -> None:
+        arrays = [np.asarray(getattr(self, f.name), dtype=np.float64) for f in fields(self)]
+        if any(a.ndim != 1 for a in arrays) or len({len(a) for a in arrays}) != 1:
+            raise ValueError("grip, drag and brakes need one number per car each")
+        for f, a in zip(fields(self), arrays, strict=True):
+            if not np.all(a > 0):
+                raise ValueError(f"car factor {f.name} must be positive")
+            object.__setattr__(self, f.name, a)
+
+    @property
+    def n(self) -> int:
+        """Number of cars."""
+        return int(self.grip.shape[0])
+
+    @classmethod
+    def ones(cls, n: int) -> "CarFactors":
+        """N cars with every factor 1: the normal car."""
+        return cls(np.ones(n), np.ones(n), np.ones(n))
+
+    @classmethod
+    def join(cls, parts: "list[CarFactors]") -> "CarFactors":
+        """The cars of several groups, one after the other."""
+        return cls(*(np.concatenate([getattr(p, f.name) for p in parts]) for f in fields(cls)))
+
+
+@dataclass(frozen=True)
 class CarState:
     """The state of N cars: position ``x``, ``y``, heading ``psi``, speed ``v`` and ``alive``.
 
@@ -109,6 +149,7 @@ def step_cars(
     throttle: ArrayLike,
     params: CarParams = DEFAULT_PARAMS,
     dt: float = DT,
+    factors: CarFactors | None = None,
 ) -> CarState:
     """Advance all cars by one time step and return the new state (the old one is unchanged).
 
@@ -124,17 +165,28 @@ def step_cars(
        psi <- psi - v * kappa * dt (positive steer turns right).
     4. Position: x <- x + v*cos(psi)*dt and y <- y + v*sin(psi)*dt, with the new v and psi.
 
+    ``factors`` (limitation L12.2, ADR-147): per-car :class:`CarFactors`; a_brk, k and a_lat_max
+    are then each car's constant times its factor. Without them the lines are the old ones.
+
     Dead cars are copied unchanged.
     """
     n = state.n
     s = _action_array(steer, n, "steer")
     u = _action_array(throttle, n, "throttle")
 
-    accel = np.where(u >= 0.0, u * params.a_acc, u * params.a_brk)
-    v = np.clip(state.v + (accel - params.drag * state.v) * dt, 0.0, params.v_max)
+    a_brk, drag, a_lat_max = params.a_brk, params.drag, params.a_lat_max
+    if factors is not None:  # each car its own grip, drag and brakes (L12.2)
+        if factors.n != n:
+            raise ValueError(f"factors for {factors.n} cars, but there are {n}")
+        a_brk = params.a_brk * factors.brakes
+        drag = params.drag * factors.drag
+        a_lat_max = params.a_lat_max * factors.grip
+
+    accel = np.where(u >= 0.0, u * params.a_acc, u * a_brk)
+    v = np.clip(state.v + (accel - drag * state.v) * dt, 0.0, params.v_max)
 
     kappa_req = np.tan(s * params.delta_max) / params.wheelbase
-    kappa_max = params.a_lat_max / np.maximum(v * v, 1.0)
+    kappa_max = a_lat_max / np.maximum(v * v, 1.0)
     kappa = np.clip(kappa_req, -kappa_max, kappa_max)
     psi = state.psi - v * kappa * dt
     psi = np.pi - np.mod(np.pi - psi, 2.0 * np.pi)  # wrap into (-pi, pi]

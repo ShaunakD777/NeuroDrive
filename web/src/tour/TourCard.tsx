@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 
 import { Button } from "../components/ui/controls";
-import { STOPS, type TourStop } from "./stops";
+import { joinAnd, replaces, STOPS, type TourStop } from "./stops";
 import { type TourPick, useTour } from "./tour";
 import { TourSpotlight } from "./TourSpotlight";
 
@@ -9,7 +9,9 @@ import { TourSpotlight } from "./TourSpotlight";
  * The guided tour's card (task 12.4, ADR-095 D3): floats over the workspace and never blocks it, so
  * the app stays usable while you read. It shows the stop's text, what to look at and one thing to
  * try, the run the stop shows, and Back / Next. A click, or a changed control, anywhere outside
- * the card hides the highlight ring; "Show me where" brings it back.
+ * the card hides the highlight ring; "Show me where" brings it back. Since limitation L12.12 the
+ * card says what setting this stop up replaced, and what Next will replace, both read from the
+ * stops' setups.
  */
 export function TourCard() {
   const open = useTour((s) => s.open);
@@ -42,6 +44,7 @@ export function TourCard() {
   const tour = useTour.getState();
   const last = index === STOPS.length - 1;
   const counter = `Stop ${index + 1} of ${STOPS.length}`;
+  const nextReplaces = last ? null : joinAnd(replaces(STOPS[index + 1].setup));
 
   return (
     <>
@@ -80,6 +83,9 @@ export function TourCard() {
         {!folded && (
           <div className="tour-body">
             {stop.setup.run && <RunLine stop={stop} pick={pick} busy={busy} />}
+            <p className="tour-replaces" data-testid="tour-replaces">
+              <span className="eyebrow">Replaces</span> {joinAnd(replaces(stop.setup))}.
+            </p>
             {stop.text.map((p, i) => (
               <p key={i}>{p}</p>
             ))}
@@ -94,6 +100,11 @@ export function TourCard() {
             {error && (
               <p className="tour-error" role="alert" data-testid="tour-error">
                 {error}
+              </p>
+            )}
+            {nextReplaces !== null && (
+              <p className="tour-replaces tour-next-replaces" data-testid="tour-next-replaces">
+                Next replaces {nextReplaces}.
               </p>
             )}
           </div>
@@ -129,7 +140,13 @@ export function TourCard() {
                 Finish
               </Button>
             ) : (
-              <Button icon="right" variant="primary" onClick={tour.next} testId="tour-next">
+              <Button
+                icon="right"
+                variant="primary"
+                onClick={tour.next}
+                testId="tour-next"
+                title={nextReplaces === null ? undefined : `Next stop: replaces ${nextReplaces}`}
+              >
                 Next
               </Button>
             )}

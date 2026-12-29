@@ -12,6 +12,7 @@ dependencies = [
     "fastapi>=0.110",
     "uvicorn>=0.29",
     "websockets>=17.2",
+    "threadpoolctl>=3.8.0",
 ]
 
 [project.scripts]

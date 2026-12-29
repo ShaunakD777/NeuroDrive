@@ -63,3 +63,15 @@ const calmLive = followCalmly(useLive);
 export function useCalmLive<T>(selector: (state: LiveState) => T): T {
   return useStore(calmLive, selector);
 }
+
+/**
+ * The network in the side drawer (limitation L12.13) moves on with every second frame: 15 times a
+ * second at 30 frames. Rebuilding it for every frame cost about 5 ms of each 33 ms, which kept
+ * the browser over half busy. 60 ms, not 66.7: frames come 33.3 ± 1 ms apart, so two of them are
+ * always more than 60 ms apart and one never is; with 66.7 a pair 66.6 ms apart would wait for a
+ * third frame, 10 updates a second instead of 15.
+ */
+export const DRAWER_MS = 60;
+
+/** The live store as the drawer's network follows it: every second frame while driving, exact when paused. */
+export const drawerLive = followCalmly(useLive, DRAWER_MS);

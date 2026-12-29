@@ -129,6 +129,7 @@ from neurodrive.core.nn.spec import NetworkSpec
 from neurodrive.core.optim import OPTIMIZERS
 from neurodrive.core.rng import make_rng
 from neurodrive.env.car import ACTION_SIZE
+from neurodrive.env.disturb import DisturbRanges
 from neurodrive.env.experts import EXPERTS
 from neurodrive.env.feedback import REWARD_V1, RewardParams
 from neurodrive.env.sensors import OBSERVATION_NAMES, OBSERVATION_SIZE
@@ -374,6 +375,48 @@ class DrivingNetworkSection(NetworkSection):
         return tuple(sorted(OBSERVATION_NAMES.index(n) for n in self.blind_inputs))
 
 
+_DISTURB = DisturbRanges()  # the practice ranges' defaults live in env/disturb.py (L12.2)
+
+
+def _range(default: tuple[float, float]) -> Any:
+    """A [lo, hi] pair, the default ``default``."""
+    return Field(default_factory=lambda: list(default), min_length=2, max_length=2)
+
+
+class DisturbSection(_Section):
+    """Practice under change (limitation L12.2, ADR-147): each practice drive gets its own sensor
+    error sigma (``noise_m``, metres) and grip, drag and brakes factors, each drawn uniformly from
+    its [lo, hi] range. Defaults: noise 0-2 m, grip 0.7-1.0, drag 0.75-1.5, brakes 0.5-1.0.
+    Stored in a run's config only when given; exams, validation and test drives stay normal."""
+
+    noise_m: list[Annotated[float, Field(ge=0.0)]] = _range(_DISTURB.noise_m)
+    grip: list[Annotated[float, Field(gt=0.0)]] = _range(_DISTURB.grip)
+    drag: list[Annotated[float, Field(gt=0.0)]] = _range(_DISTURB.drag)
+    brakes: list[Annotated[float, Field(gt=0.0)]] = _range(_DISTURB.brakes)
+
+    @model_validator(mode="after")
+    def _ordered(self) -> "DisturbSection":
+        self.ranges()  # DisturbRanges checks lo <= hi
+        return self
+
+    def ranges(self) -> DisturbRanges:
+        """The learners' ``DisturbRanges``."""
+        lo_hi = {k: (float(getattr(self, k)[0]), float(getattr(self, k)[1])) for k in _PARTS}
+        return DisturbRanges(**lo_hi)
+
+
+_PARTS = ("noise_m", "grip", "drag", "brakes")
+
+
+def _no_disturb(fitness: "FitnessSection", method: str) -> None:
+    """Refuse ``fitness.disturb`` for a method whose learner does not draw practice conditions
+    (random search, NEAT: limitation L12.2, ADR-147)."""
+    if fitness.disturb is not None:
+        raise ValueError(
+            f"fitness.disturb is not supported by {method}; the GA and ES practise under change"
+        )
+
+
 def _fixed_starts(fitness: "FitnessSection", method: str) -> None:
     """Refuse ``fitness.starts: fresh`` for a method whose learner keeps fixed starts (random
     search, ES, NEAT: limitation L7.1, ADR-123)."""
@@ -455,6 +498,9 @@ class FitnessSection(_Section):
     ``starts`` (limitation L7.1, ADR-123): ``fixed`` (the default: the starts above, the same
     every generation) or ``fresh`` (the GA only: as many new random starts every generation,
     the same for every network of it). Stored in a run's config only when fresh.
+
+    ``disturb`` (limitation L12.2, ADR-147; the GA and ES): every start of every generation gets
+    its own practice car and sensor errors (:class:`DisturbSection`), the same for every network.
     """
 
     track: str | None = TRAINING_TRACK
@@ -469,6 +515,7 @@ class FitnessSection(_Section):
     # time_bonus | finish_bonus | progress (task 7.9, ADR-062) | true_speed (L7.2, ADR-124)
     formula: str = "time_bonus"
     starts: str = "fixed"  # fixed | fresh (limitation L7.1, ADR-123; the GA only)
+    disturb: DisturbSection | None = None  # practice under change (L12.2, ADR-147; GA and ES)
 
     @field_validator("formula")
     @classmethod
@@ -532,6 +579,7 @@ class RandomSearchRunConfig(_Section):
     def _sees_everything(self) -> "RandomSearchRunConfig":
         _no_blind_inputs(self.network, "random search")
         _fixed_starts(self.fitness, "random search")
+        _no_disturb(self.fitness, "random search")
         return self
 
 
@@ -599,6 +647,8 @@ class GARunConfig(_Section):
     fitness: FitnessSection = Field(default_factory=FitnessSection)
     budget: BudgetSection
     exams: bool = True
+    # also checkpoint every k-th generation (limitation L12.2, ADR-147; stored only when given)
+    checkpoint_every: Annotated[StrictInt, Field(ge=1)] | None = None
 
 
 _ES = ESSettings()  # ES's defaults live in learn/evolution/es.py
@@ -647,6 +697,8 @@ class ESRunConfig(_Section):
     fitness: FitnessSection = Field(default_factory=FitnessSection)
     budget: BudgetSection
     exams: bool = True
+    # also checkpoint every k-th generation (limitation L12.2, ADR-147; stored only when given)
+    checkpoint_every: Annotated[StrictInt, Field(ge=1)] | None = None
 
     @model_validator(mode="after")
     def _sees_everything(self) -> "ESRunConfig":
@@ -745,6 +797,7 @@ class NeatRunConfig(_Section):
     @model_validator(mode="after")
     def _starts_fixed(self) -> "NeatRunConfig":
         _fixed_starts(self.fitness, "NEAT")
+        _no_disturb(self.fitness, "NEAT")
         return self
 
 
@@ -880,7 +933,10 @@ class EnvironmentSection(_Section):
     ``start_heading`` rad (DAgger's recipe, ADR-044), at rest.
 
     ``tracks`` (limitation L5.1a, ADR-106) lists several training roads instead of the one
-    ``track``: car i then drives road i mod K."""
+    ``track``: car i then drives road i mod K.
+
+    ``disturb`` (limitation L12.2, ADR-147): every car of every episode gets its own practice car
+    and sensor errors (:class:`DisturbSection`). Stored in a run's config only when given."""
 
     track: str | None = TRAINING_TRACK
     tracks: list[Annotated[str, Field(pattern=ROAD_NAME)]] | None = Field(None, min_length=1)
@@ -888,6 +944,7 @@ class EnvironmentSection(_Section):
     target_laps: Annotated[StrictInt, Field(ge=1)] = 2
     start_lateral: Annotated[float, Field(ge=0.0, lt=2.5)] = TRACK_START_LATERAL
     start_heading: Annotated[float, Field(ge=0.0, le=math.pi)] = TRACK_START_HEADING
+    disturb: DisturbSection | None = None  # practice under change (L12.2, ADR-147)
 
     @field_validator("track")
     @classmethod
@@ -1337,8 +1394,9 @@ def resolved(config: RunConfig) -> dict[str, Any]:
     0 (ADR-137), ``reward.finish_only`` only when true (ADR-142), ``ppo.keep_frames`` only when
     it is set (ADR-140), ``ppo.critic_warmup`` only when above 0 (ADR-141),
     ``dagger.expert`` only when a racing expert labels (ADR-112), ``fitness.starts`` only when
-    fresh (ADR-123), and ``variation.mutation_relative`` only when above 0 (ADR-126), so a run
-    without them stores the same config as before they existed.
+    fresh (ADR-123), ``variation.mutation_relative`` only when above 0 (ADR-126), and
+    ``fitness.disturb``, ``environment.disturb`` and a GA's or ES's ``checkpoint_every`` only when
+    given (ADR-147), so a run without them stores the same config as before they existed.
     """
     data = _drop_decay_defaults(config.model_dump(mode="json"))
     network = data.get("network")
@@ -1351,6 +1409,12 @@ def resolved(config: RunConfig) -> dict[str, Any]:
     fitness = data.get("fitness")
     if isinstance(fitness, dict) and fitness.get("starts") == "fixed":  # as before L7.1
         del fitness["starts"]
+    for name in ("fitness", "environment"):  # practice under change off: as before L12.2
+        section = data.get(name)
+        if isinstance(section, dict) and section.get("disturb", 0) is None:
+            del section["disturb"]
+    if data.get("method") in ("ga", "es") and data.get("checkpoint_every", 0) is None:
+        del data["checkpoint_every"]  # as before L12.2
     variation = data.get("variation")
     if isinstance(variation, dict) and variation.get("mutation_relative") == 0.0:  # before L7.4
         del variation["mutation_relative"]
@@ -1463,6 +1527,7 @@ def to_ga_settings(config: GARunConfig) -> GASettings:
         fitness_formula=config.fitness.formula,
         blind_inputs=net.blind_indices,
         starts=config.fitness.starts,
+        disturb=_ranges(config.fitness.disturb),
         breeding=BreedingSettings(
             elite=config.population.elite,
             selection=sel.method,
@@ -1494,6 +1559,7 @@ def to_es_settings(config: ESRunConfig) -> ESSettings:
         shaping=es.shaping,
         rewind_after=es.rewind_after,
         examine_final=es.examine_final,
+        disturb=_ranges(config.fitness.disturb),
         optimizer=opt.name,
         learning_rate=opt.learning_rate,
         optimizer_settings=settings,
@@ -1550,7 +1616,13 @@ def _actor_settings(config: RLRunConfig) -> dict[str, Any]:
         "shrink": shrink,
         "squash": policy.squash,
         "crash_growth": growth,
+        "disturb": _ranges(config.environment.disturb),
     }
+
+
+def _ranges(section: DisturbSection | None) -> DisturbRanges | None:
+    """A ``disturb`` section's ranges, or None when the option is off (L12.2)."""
+    return None if section is None else section.ranges()
 
 
 def _critic_settings(config: ActorCriticRunConfig | PPORunConfig) -> dict[str, Any]:

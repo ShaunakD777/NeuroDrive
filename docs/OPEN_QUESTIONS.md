@@ -32,7 +32,11 @@ that.
   S7 (imitation), S8a (ES), S8b (NEAT), S9 (PPO), S10 (hybrids), S11 and S13 (unseen roads). Those
   verdicts may understate the GA, and some may turn round.
 - **What we know:** on ten roads at 40 M steps the tuned GA reaches Q 0.987 on the test roads, the
-  default GA 0.802 ([S6b](studies/S6b.md)).
+  default GA 0.802 ([S6b](studies/S6b.md)). **Partly answered 2026-12-28 by [S11c](studies/S11c.md)**
+  (limitation L12.1) for the unseen-roads comparison. Read within 10 M of experience by the
+  validation rule, the tuned GA reaches Q 0.997 on 40 fresh roads, clearly ahead of the default GA
+  (+0.199), and is not clearly apart from DAgger, S5e's best lesson or PPO there or on hairpins.
+  The other verdicts (S7, S8a, S8b, S9, S10) were not repeated with it.
 - **What it would take:** run the tuned GA as one more arm beside the default in a repeat of the
   main comparison, keeping `configs/ga.yaml` so the old studies stay reproducible. It fits limitation
   L8.1 (the main comparison again) and L9.1 (S8a and S8b again).

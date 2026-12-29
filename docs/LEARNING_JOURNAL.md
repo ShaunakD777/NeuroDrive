@@ -4811,3 +4811,258 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   the expert is hard to copy. A sparse reward showed where a head start pays (the evolved driver
   lets PPO hear the reward at once) and where it does not (it still did not beat evolution alone).
   A network teacher is easy to copy because it has its student's own shape.
+
+### 2026-12-28 — Limitation L12.3 — Tune the GA and PPO for generality
+- What I did: nothing new was built or run. The row asked for the GA and PPO to be tuned with
+  settings chosen on validation roads. Studies S6e (GA) and S9c (PPO) already did exactly that, so
+  the row was recorded as cleared by later work, with their numbers checked against the studies.
+- What I learned: tuning on the right roads changed the GA a great deal (Q on the test roads 0.802
+  → 0.987 with stronger mutation), and PPO not at all, because its default already finishes every
+  validation drive. A score at its ceiling cannot rank settings: the validation roads are now too
+  easy to tune PPO on.
+
+### 2026-12-28 — Limitation L12.9 — Record the BLAS thread count in every run folder
+- What I did: every new run folder's `meta.json` now says how many threads NumPy's matrix library
+  used (`threads`, ADR-143): the three variables that set it, the processors, the library itself
+  read with `threadpoolctl`, and the count in use. A resumed run adds its own record. The
+  reproduction script now repeats a run with the setting its record names, and keeps its hand-made
+  list only for runs made before.
+- What I learned: a sum split between threads is added in a different order, and floating-point
+  addition is not associative, so the last bit moves. A 3-epoch imitation run on the default 12
+  threads, made again from its own record, was identical; made again on one thread it differed in
+  the last of 16 digits of one validation loss. Nothing a study reads changes, but a bit-for-bit
+  claim needs the setting written down where the run is, not in a script that knows the studies.
+  The library's record includes its file path, which can contain a user name, so it is left out.
+- Check: 10 new tests (the record, the setting from a record, resume, one thread against the
+  default in child processes, the retraining rule); the imitation check above; full Python suite
+  3,961 passed, 1 skipped.
+
+### 2026-12-28 — Limitation L12.11 — Final report check: counts too, and each number at its place
+- What I did: every number in the final report's prose now has a registered place. Each quote
+  in `final_report.py` names its value, the study sentence it comes from, and a few words of
+  FINAL.md around it. The check reads the prose with line breaks made spaces, finds every decimal
+  and every count ("79 of 90", "79 networks"), and asks whether a place registered for that value
+  covers it. A value used in two sentences, such as 0.56 (once from S7, once from S11), has two
+  entries.
+- What I learned: checking a value only by whether it exists anywhere is weak. 0.56 registered
+  once let any later 0.56 pass. Tying each number to its place turns the check into a map of the
+  report: each number in the report points to the sentence in a study it came from. Counts needed
+  one twist: "79 networks" in FINAL.md comes from S12's "the 79 of 90 networks", so for counts the
+  study's words must hold each number, not the same phrase.
+- Check: planted errors each caught exactly as intended (a changed count, a second 0.56, a place
+  given twice, a place without its number); today's FINAL.md passes; 6 new tests; full Python suite
+  3,966 passed, 1 skipped.
+
+### 2026-12-28 — Limitation L12.12 — Tour: check its numbers against the study reports, and warn before it replaces what is loaded
+- What I did: every number in the guided tour's stop texts (33 of them) is now registered in
+  `web/src/tour/quotes.json` with the file that states it, the exact words there, and its place
+  in the stop text. The final report's quote rule from L12.11 checks them, in a new test and in
+  `final_report.py --check`. The tour reads every number, whole ones too, because "108 sigmoid
+  settings" and "434 weights" are findings. Two numbers no source contained were corrected to the
+  studies' own: "about 70 %" became S5b's median 0.70, and "about 6 times sooner" became S8b's
+  5.8. Every card now says what setting its stop up replaces, and what Next will replace. The Tour
+  button's tooltip says what opening it replaces. Both lines are built from the stops' setups.
+- What I learned: a rounded number ("about 6") cannot be traced. A check that demands word-for-word
+  sources pushes the text towards the source's own figure, which is the point. Reading TypeScript
+  from Python needed only a small tokenizer (strings, comments, `key:` labels). To keep it from
+  silently missing text, it refuses any string under a key it does not know. A warning written
+  by hand on one card goes stale; a warning computed from the same setup the code runs cannot.
+- Check: planted errors each caught (a changed number, a new number, a registered number in
+  another sentence, an excerpt its source does not say, a missing source, a string under an
+  unknown key); 11 new Python tests and 3 new web unit tests; tour browser spec extended; web 425
+  unit and 129 browser tests passed; full Python suite 3,977 passed, 1 skipped.
+
+### 2026-12-28 — Limitation L12.8 — Replay a changed car in the app
+- What I did: the live view can now drive under changed conditions, as Study S12 did: the car's
+  grip, drag and brakes times a factor, and noisy distance sensors (σ in metres, with S12's seed
+  122 and a repeat number). The Timeline has a "Conditions" row under the start shift, and the
+  Environment view's scenario bar has a "Change car or sensors" box. The server builds the world
+  with `changed_car` and adds the sensor errors once per step; that noisy observation is the only
+  one the session uses, so the Network view explains what the driver actually saw and a drawn ray
+  ends where the driver believes the wall is. API v1.50 (ADR-144).
+- What I learned: reproducing a study's drive in a different program is about doing the same
+  things in the same order. S12 drew the noise inside the driver at each act; the live session
+  draws it when it computes the step's observation, once and cached. One draw per step, in the
+  same order, from the same named stream, gives the same numbers, so S12's PPO seed 26 crashes
+  at step 202 in the app exactly as in the study. Putting the noise in the observation and not
+  in the driver also kept the views honest: otherwise the Network view would explain an exact
+  reading whose answer is not the action the car took.
+- Check: S12's brakes × 0.5, noise 4 #2, grip 0.6 and unchanged drives of that network end all
+  10 cars as stored, bit for bit; the live drive equals `run_episode` for six conditions; 23 new
+  Python tests, 6 web unit tests, 2 browser tests; web 431 unit and 131 browser tests passed;
+  full Python suite 4,000 passed, 1 skipped.
+
+### 2026-12-28 — Limitation L12.13 — Live view: the network drawer under half busy, and evenly spaced frames
+- What I did: the server's live ticker is now a small thread per session that sleeps on a 1 ms
+  timer until the session's next frame is due, wakes the event loop once, and lets it tick the
+  session with `perf_counter` (ADR-145). The drawer's network follows every second frame, and its
+  value bars no longer glide. `live-fps.mjs` can measure only the drawer, with a second live
+  session beside it, and reports the share of late frames.
+- What I learned: two clocks hid behind one symptom. asyncio's 20 ms sleep ended every 31.25 ms
+  on Windows' 15.6 ms clock, and `time.monotonic()` measured in the same steps, so one tick in 16
+  found no frame due and that wait was 62.5 ms. A timer that wakes at a deadline computed from
+  what the last frame left over cannot drift, whatever its own step. The drawer taught the other
+  lesson: halving how often React rebuilt it changed almost nothing (48 → 47 % busy), and a trace
+  of the drawing thread showed why: the cost was nine bars each in a 90 ms CSS glide that never
+  ended at 15 to 30 changes a second, so the browser recomputed layout and paint at every screen
+  update. Measure before choosing the fix, and measure what the browser does, not only the script.
+- Check: medians of 5 runs, old → new: one session 39 → 27 % busy, late frames 6.7 → 0.0 %; two
+  sessions 42 → 29 %, 9.2 → 0.0 %; 30 frames a second. Planted bugs caught (the coarse clock, a
+  thread that keeps its deadline, the drawer on the live store, the glide). 17 new Python tests,
+  1 web unit test, 1 browser test; full Python suite 4,016 passed, 1 skipped; web 432 unit and
+  132 browser tests passed.
+
+### 2026-12-28 — Limitation L12.1 — Study S11c: the best setups on freshly drawn roads
+- What I did: added a hairpin band (sharpest bend 8–11 m) to the road generator as an option that
+  leaves every old set byte for byte, and wrote S11c's predictions and script before drawing
+  `tracks/final/` (seed 161: 40 roads of `tracks/test/`'s recipe and 20 hairpin roads; ADR-146).
+  The expert finished all 600 drives, then 15 stored best setups (seeds 20–29, one pick rule for
+  all, the validation rule within 10 M) and the baselines drove every road and `tracks/test/`.
+- What I learned: the worn test set had not misled us. On roads nobody had seen the order of the
+  best setups held almost exactly (Spearman's ρ 0.976), and no arm's score moved clearly; the small
+  rise of every arm came from the draw (gentler sharpest bends on the fresh tight roads, 14.3 m
+  against 13.1 m), which the intervals over roads are there to absorb. Q7.1 got its first answer:
+  the tuned GA is among the leaders on unseen roads (0.997, +0.199 over the default GA). The
+  harder band taught the second lesson: it removed the ceiling (every arm fell, the best to about
+  0.69) but did not rank the best setups, because on hairpins each network finishes some roads and
+  crashes on others, and ten seeds cannot see through that spread. A harder exam needs more
+  sittings, not only harder questions. And a two-neuron driver wired to brake for bends still
+  finishes every hairpin that no learned network of 150 but one does.
+- Check: guards first (130 picks equal their studies' own, S13's 9 test drives repeated exactly,
+  S6e's and S8f's results unchanged after the new validation records), the analysis twice with
+  byte-identical results, `db check`, `final_report.py --check`; 13 new tests; full Python suite
+  4,030 passed, 1 skipped. O1–O3 hold, O4 (REINFORCE) and O5 fail.
+
+### 2026-12-28 — Limitation L12.6 — Apply S12's changes together, and at other sizes
+- What I did: wrote Study S12b part 1's predictions and script before any drive, then drove S12's
+  103 drivers and S13's 90 ten-road validation picks on `train_loop_01` under a second set of
+  sizes of every change and five combinations at S12's sizes (15,941 conditions of 10 cars, 55
+  min). A combination uses S12's noise stream of the same σ and repeat, and its key is S12's key
+  for S12's own conditions, so S12's cache is read as it is and stays untouched.
+- What I learned: three things. Changes stack: with two at once a network does no better than with
+  the worse one (85–100 % of S12's 79 counted networks), and less grip with less drag is the pair
+  that crashes drivers who ignore their speed (median 0.34 of the progress, against 0.68 for the
+  worse single change). They stack without making each other worse than independent changes
+  would. A robustness score depends on its sizes where the methods are close: the second noise
+  set has no large errors, every method sits near 1, and the order changes (ρ 0.68), while
+  S12's verdicts H1, H2 and H3 come out the same. And variety in training teaches habits nobody
+  asked for: ten roads made seven of nine methods watch their speed clearly more, PPO from B 0.07
+  to 0.27, but not the GA or ES, which are scored only on whole drives. The failure shows the thin
+  reserve: an imitation network that finishes with each change alone enters a 25.8 m bend 1 m/s
+  faster with both and runs wide.
+- Check: guards first (all 193 unchanged drives equal their exam cards, 11 drivers × 67
+  conditions repeat S12's cache, S12's scores recomputed for all 103), the analysis twice with
+  byte-identical results, `db check`, `final_report.py --check`; 12 new tests; full Python suite
+  4,041 passed, 1 skipped (the 12th test, added after it, passed on its own). C1 holds; C2 (noise
+  order) and C3 (PPO) fail.
+
+### 2026-12-28 — Limitation L12.2 — Study S12b part 2: practising under change
+- What I did: built practice under change (ADR-147). A `disturb` section in a GA, ES or RL config
+  makes every practice drive draw its own sensor noise σ and its own car (grip, drag and brakes as
+  per-car factors, `CarFactors` in `env/car.py`). Evolution shares one condition per start among
+  all its networks, so they are ranked on the same luck; PPO gives each car its own. Switched off,
+  everything stays bit for bit: S13's seed-20 GA, ES and PPO retrained for 2 units equal the stored
+  runs file for file. Then I wrote Study S12b part 2's predictions before any run. I trained the
+  GA, ES and PPO on the ten training roads, seeds 20–29, each S13's config with only the practice
+  added, and judged each against its S13 twin (30 runs, 3 h 33 min).
+- What I learned: asking for robustness is not the same as getting it.
+  - Practice did not clearly teach any of the three to watch its speed. Easing off B moved by
+    −0.003 (GA, clearly lower), +0.004 (ES) and +0.022 (PPO). So what ten roads taught PPO in
+    part 1 came from the roads or the longer training, not from changed cars.
+  - Only ES became clearly sturdier (R₃ +0.064), mostly because it drove its unchanged loop better
+    too. It was no better on the circuits or the fresh roads. Sturdiness made on purpose did not
+    carry to new roads, so H5 stays a link, not a cause.
+  - PPO had little to gain: half of its pairs already finished every changed drive. It learned to
+    steer more calmly instead (shake −0.026, clearly).
+  - The GA got a little worse, most likely because practice made its whole-drive scores noisier.
+  - The price was at most half a second a lap where it could be judged. ES finished a training
+    start with its twin on only 3 seeds, too few to judge it.
+- Check: dry check before training; guards (every pick's unchanged drives equal its exam card, the
+  seed-20 twins driven again equal the stored drives, part 1's 30 scores recomputed); the analysis
+  twice with byte-identical results; `db check`; `final_report.py --check`; 37 new tests. A
+  planted swap of grip and brakes in `step_cars` failed 3 of them. Full Python suite: 4,079 passed,
+  1 skipped. U1–U3 fail, U4 not judgeable (ES), so ◑.
+
+### 2026-12-29 — Limitation L12.4 — More seeds where S11's and S12's verdicts are narrow
+- What I did: wrote Study S11e's predictions before any run, then trained seven of S11's methods
+  again on `train_loop_01` with ten fresh seeds, 30–39: imitation, DAgger, random search, the GA,
+  ES, REINFORCE and the actor-critic. Each run is S11's seed-20 run with only the seed, the tag and
+  (GA, ES) the 10 M budget changed, checked. That made 70 runs in 2 h 07 min. I drove them on S11's
+  40 roads and under S12's 67 conditions, and judged the four narrow verdicts on all 20 seeds.
+- What I learned: a verdict that passes by a hair is where luck sits, and fresh seeds are the way
+  to find out.
+  - Three narrow verdicts held on 20 seeds. DAgger above the neuron on tight roads stays narrow
+    (+0.125, the second interval now from +0.010). The GA's fastest network giving up general
+    driving (−0.077) also repeats on the new seeds alone. Imitation above random search and ES with
+    less grip, two near-misses, became clear (+0.159 and +0.171).
+  - The actor-critic still finishes the loop with too few networks: 13 of 20 against the 14
+    predicted. So E4 fails by one network.
+  - The clean repeat is seeds 30–39 alone, because the pooled 20 contain the seeds that made the
+    verdicts. On them every S12 verdict among these seven held. But 9 of S11's 34 contrasts that
+    were clear were not clear any more, imitation's lead over the GA, ES and random search among
+    them. None turned round. On S11's roads, gaps between methods are about as large as the spread
+    of ten seeds.
+  - A median can stay put to the last digit when new data falls evenly around the old middle pair:
+    DAgger's pooled median equals its old one because five new seeds fell on each side.
+  - The failure was an early DAgger network braking at rest at the start of a tight road.
+    It never moves, because nothing changes while it stands. That is S5h's standing clone again.
+- Check: dry check (seven twins retrained for 2–3 units equal file for file); guards (configs,
+  seed-20 drives equal S11's and S12's caches, their scores and every contrast recomputed exactly,
+  unchanged drives equal their exam cards); the analysis twice with byte-identical results;
+  `db check`; `final_report.py --check`; 13 new tests. Full Python suite: 4,092 passed, 1 skipped.
+  E1–E3 hold, E4 fails; all four judged, so ✅.
+
+### 2026-12-29 — Limitation L12.5 — Why some drivers do better on right-hand roads
+- What I did: wrote Study S11f's predictions, then drove 40 of S11's stored networks again on its 40
+  roads with the steering lean, the throttle lean, or both taken out. Nothing was trained.
+- What I learned: practice on a left-turning loop makes a network fast in left-hand bends, not safe.
+  - Networks that give more throttle on left-hand views do worse on left-turning roads (ρ −0.40).
+    Imitation → GA crashes in 87 % of its drives there and in 38 % on the mirror images.
+  - My bet that the throttle carries the gap held for imitation → GA (0.73) and failed for the
+    fastest clones, where the steering carries it (0.71). L1 holds, L2 and L3 fail.
+  - A gap of 0 can hide two opposite faults: the normal clones crash more on the originals and
+    stall more on the mirror images.
+- Check: the 40 networks as trained drove exactly as in S11; with both leans out the gap is 0 up to
+  rounding; 10 new tests. The cause is found and measured, so ✅.
+
+### 2026-12-29 — Limitations L12.10 and L12.14 — Do whole runs and the newer studies repeat?
+- What I did: trained S11's 13 methods and hybrids again, one seed whole and another for a quarter;
+  trained every arm of the limitation studies again for a quarter; ran their 52 analyses again.
+- What I learned:
+  - A run repeats to its last unit, not only in its first quarter: 26 of 26 equal. So do all 148 arms
+    of the newer studies (P4 and P5 hold).
+  - A difference is not always in the result. Two runs lacked an exam card that their study takes
+    after training. The check was incomplete, not the runs.
+  - My list of analyses had missed two, S5i part 2 and S1c's first drives. Both were added and are equal.
+  - One analysis file changed in the 17th digit (P6 fails strictly). Adding many numbers in another
+    order rounds differently, and the number of threads sets the order.
+- Check: a new test for the later exam cards; S11f run again with free threads and with one, always the
+  same two versions. Both tasks ✅.
+
+### 2026-12-29 — Limitation L12.7 — Do the studies hold under Linux?
+- What I did: trained and analysed S2b, S3, S4, S5a and S8a again from nothing in a Linux container,
+  and compared every verdict and every run with the Windows ones.
+- What I learned:
+  - All 52 verdicts are the same (P1–P3 hold).
+  - I expected the GA to turn a last-bit difference into another champion. All ten GA runs kept
+    exactly the same saved networks. The GA only asks who beat whom, so a tiny change matters only when
+    it flips an order.
+  - Imitation differs from its first step, because a gradient uses the exact numbers. The differences
+    stay around 10⁻¹⁶ at first and changed no conclusion.
+  - What moved were edges: the best learning rate where two are close, and SGD at a rate where it is
+    barely stable.
+  - My first comparison said every run differed from unit 0. That was file packing, not numbers: a
+    checksum compares bytes, and Linux compresses the same arrays differently.
+- Check: 4 tests; S2b and S3 computed twice inside the container agree, and 5 quarter runs equal their
+  first run. ✅.
+
+### 2026-12-29 — Limitations phase 12 complete — Final study and polish
+- What was done: 14 tasks, ✅ 13 and ◑ 1 (L12.2: the price of practice under change could not be judged
+  for ES).
+- The phase in four sentences:
+  - The order of the methods holds on fresh roads, but no learned driver can drive hairpins (S11c).
+  - Practising with changed cars did not teach any learner to watch its speed (S12b).
+  - On ten fresh seeds no narrow verdict turned round, though several gaps were no longer clear (S11e).
+  - Runs repeat exactly on this machine; under Linux the digits move and the conclusions stay.
+- What it teaches about AI: a conclusion has to survive three changes: new roads, new seeds and another
+  platform. Large differences between methods did, and gaps as wide as the spread of seeds did not.

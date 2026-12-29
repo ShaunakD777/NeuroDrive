@@ -603,6 +603,13 @@
   margin-top: var(--sp-2);
 }
 
+/* The compact network's bars jump to each value (limitation L12.13): their values change 15 to 30
+   times a second while driving, so a 90 ms glide never ended, and the browser laid out and painted
+   the drawer at every screen update, about 10 % of its time. Paused, a value still jumps once. */
+.cnet .vbar-fill {
+  transition: none;
+}
+
 .cnet-group {
   display: flex;
   flex-direction: column;
