@@ -5066,3 +5066,15 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   - Runs repeat exactly on this machine; under Linux the digits move and the conclusions stay.
 - What it teaches about AI: a conclusion has to survive three changes: new roads, new seeds and another
   platform. Large differences between methods did, and gaps as wide as the spread of seeds did not.
+
+### 2026-12-29 — Limitation LV.9 — Why were the real circuits missing from the menu?
+- What I did: the Track menu now lists the 23 real circuits under a heading of their own, by name.
+- What I learned:
+  - The circuits were ready, but the server only looked at the files directly in `tracks/`, not in the
+    folders under it. A finished thing nobody can find is not finished.
+  - The browser never names a file. It picks a name from a closed list the server made, like ordering
+    from a printed menu. Adding circuits means a longer list, not more freedom for the browser.
+  - They stay a test set. Watching a network on Monaco is fine; recording or training there is refused,
+    because then Monaco could no longer tell us how a network does on a road it has never seen.
+- Check: all 23 circuits load and drive; in the browser the expert and the keyboard drive Monaco; with
+  the circuits left out on purpose the test failed. ✅.

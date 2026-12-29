@@ -729,11 +729,11 @@ data/demos/<dataset_id>/
   `world_configs`); `--starts-from` drives each source episode on its own road.
 - Shown by the dataset inspector (task 6.2, ADR-045; dense coverage and the comparator, ADR-046): `GET datasets` and `GET datasets/{id}` (§7).
 
-## 7. Server API (api v1.50, ADR-144, ADR-139, ADR-134, ADR-132, ADR-130, ADR-129, ADR-127, ADR-125, ADR-118, ADR-115, ADR-114, ADR-112, ADR-110, ADR-109, ADR-108, ADR-105, ADR-089, ADR-086, ADR-085, ADR-081, ADR-080, ADR-074, ADR-070, ADR-069, ADR-068, ADR-060, ADR-059, ADR-058, ADR-057, ADR-056, ADR-051, ADR-016, ADR-018, ADR-019, ADR-023, ADR-024, ADR-025, ADR-026, ADR-027, ADR-028, ADR-031, ADR-033, ADR-035, ADR-041, ADR-042, ADR-045, ADR-046, ADR-047, ADR-048, ADR-049)
+## 7. Server API (api v1.51, ADR-148, ADR-144, ADR-139, ADR-134, ADR-132, ADR-130, ADR-129, ADR-127, ADR-125, ADR-118, ADR-115, ADR-114, ADR-112, ADR-110, ADR-109, ADR-108, ADR-105, ADR-089, ADR-086, ADR-085, ADR-081, ADR-080, ADR-074, ADR-070, ADR-069, ADR-068, ADR-060, ADR-059, ADR-058, ADR-057, ADR-056, ADR-051, ADR-016, ADR-018, ADR-019, ADR-023, ADR-024, ADR-025, ADR-026, ADR-027, ADR-028, ADR-031, ADR-033, ADR-035, ADR-041, ADR-042, ADR-045, ADR-046, ADR-047, ADR-048, ADR-049)
 
 REST (`/api/...`):
 - `GET health` → `{status: "ok", version}` (`version` is the NeuroDrive package version)
-- `GET tracks` → `{tracks: [{name, split}]}` (split `train`, `heldout`, and since api v1.35 `validation`, ADR-105); `GET tracks/{name}` → geometry for drawing:
+- `GET tracks` → `{tracks: [{name, split, group, title}]}` (split `train`, `heldout`, and since api v1.35 `validation`, ADR-105; since api v1.51, limitation LV.9, ADR-148: `group` `usual` or `circuits`, `title` the name to show, and without `--tracks-dir` the 23 files of `tracks/circuits/` follow the usual tracks); `GET tracks/{name}` → geometry for drawing:
   `{name, split, width, length, start_s0, centerline, left, right}` (the last three are lists of
   [x, y] points in metres rounded to 2 decimals; the loops are closed without repeating the first point)
 - `GET activations` → `{z, curves}`: z from −5 to 5 and, for each of tanh, sigmoid, relu and linear,

@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 
-import type { PopulationInfo } from "../../api/generated";
+import type { PopulationInfo, TrackInfo } from "../../api/generated";
 import { ConditionsControls } from "../../components/ConditionsControls";
 import { readsSensors } from "../../state/conditions";
 import { movedRoad, type ScenarioRequest, useLive } from "../../state/live";
 import { useSelection } from "../../state/selection";
 import { defaultGhost } from "./population";
+import { trackGroups } from "./trackMenu";
 
 // The scenario, in the view header (task E3, recommendation E12): track, driver, number of cars,
 // random start and seed, which car is selected, and a raced GA generation's generation, start,
@@ -116,6 +117,13 @@ export function ScenarioBar() {
   const conditions = scenario?.conditions ?? null;
   const [conditionsOpen, setConditionsOpen] = useState(false);
   const showConditions = race === null && (conditions !== null || conditionsOpen);
+  const groups = trackGroups(tracks);
+  const trackOption = (t: TrackInfo) => (
+    <option key={t.name} value={t.name}>
+      {t.title}
+      {race !== null && t.name === race.trained_road ? " (trained here)" : ""}
+    </option>
+  );
 
   return (
     <div className="scenario-bar" role="toolbar" aria-label="Scenario" data-testid="scenario-bar">
@@ -154,12 +162,14 @@ export function ScenarioBar() {
           {race !== null && away !== null && !tracks.some((t) => t.name === race.trained_road) && (
             <option value={race.trained_road}>{race.trained_road} (trained here)</option>
           )}
-          {tracks.map((t) => (
-            <option key={t.name} value={t.name}>
-              {t.name}
-              {race !== null && t.name === race.trained_road ? " (trained here)" : ""}
-            </option>
-          ))}
+          {/* Headings only when there is more than one group (LV.9): the real circuits have their own. */}
+          {groups.length > 1
+            ? groups.map((g) => (
+                <optgroup key={g.id} label={g.label}>
+                  {g.tracks.map(trackOption)}
+                </optgroup>
+              ))
+            : tracks.map(trackOption)}
         </select>
       </label>
 

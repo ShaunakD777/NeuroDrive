@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-API_VERSION = "v1.50"
+API_VERSION = "v1.51"
 
 
 class WireModel(BaseModel):
@@ -41,10 +41,14 @@ class HelloMessage(WireModel):
 
 class TrackInfo(WireModel):
     """One entry of ``GET /api/tracks``. Since api v1.35 (limitation L5.1a, ADR-105) a track v2
-    may have the split ``validation``."""
+    may have the split ``validation``. Since api v1.51 (limitation LV.9, ADR-148) ``group`` says
+    where the menu lists it, ``"usual"`` or ``"circuits"`` (the 23 real circuits), and ``title``
+    is the name to show: a circuit's as people write it ("Las Vegas"), else ``name``."""
 
     name: str
     split: Literal["train", "validation", "heldout"]
+    group: Literal["usual", "circuits"] = "usual"
+    title: str
 
 
 class TrackListResponse(WireModel):

@@ -244,7 +244,7 @@ describe("live store: commands", () => {
     useLive.getState().loadScenario({ n_cars: 3 });
     expect(sent.at(-1)).toMatchObject({ track: "train_loop_01", n_cars: 3, seed: null });
 
-    useLive.setState({ ...initialLive, tracks: [{ name: "first_track", split: "train" }] });
+    useLive.setState({ ...initialLive, tracks: [{ name: "first_track", split: "train", group: "usual", title: "first_track" }] });
     useLive.getState().loadScenario({});
     expect(sent.at(-1)).toMatchObject({ track: "first_track", policy: "keyboard", n_cars: 1 });
   });
@@ -340,9 +340,9 @@ describe("live store: commands", () => {
     useLive.setState({
       ...initialLive,
       tracks: [
-        { name: "monza_ccw", split: "heldout" },
-        { name: "monza_cw", split: "train" },
-        { name: "train_loop_01", split: "train" },
+        { name: "monza_ccw", split: "heldout", group: "usual", title: "monza_ccw" },
+        { name: "monza_cw", split: "train", group: "usual", title: "monza_cw" },
+        { name: "train_loop_01", split: "train", group: "usual", title: "train_loop_01" },
       ],
     });
     useLive.getState().loadScenario({});

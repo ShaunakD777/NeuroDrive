@@ -2406,11 +2406,15 @@ export interface TrackGeometry {
 
 /**
  * One entry of ``GET /api/tracks``. Since api v1.35 (limitation L5.1a, ADR-105) a track v2
- * may have the split ``validation``.
+ * may have the split ``validation``. Since api v1.51 (limitation LV.9, ADR-148) ``group`` says
+ * where the menu lists it, ``"usual"`` or ``"circuits"`` (the 23 real circuits), and ``title``
+ * is the name to show: a circuit's as people write it ("Las Vegas"), else ``name``.
  */
 export interface TrackInfo {
+  group: "usual" | "circuits";
   name: string;
   split: "train" | "validation" | "heldout";
+  title: string;
 }
 
 /**
@@ -2421,11 +2425,15 @@ export interface TrackListResponse {
 }
 /**
  * One entry of ``GET /api/tracks``. Since api v1.35 (limitation L5.1a, ADR-105) a track v2
- * may have the split ``validation``.
+ * may have the split ``validation``. Since api v1.51 (limitation LV.9, ADR-148) ``group`` says
+ * where the menu lists it, ``"usual"`` or ``"circuits"`` (the 23 real circuits), and ``title``
+ * is the name to show: a circuit's as people write it ("Las Vegas"), else ``name``.
  */
 export interface TrackInfo {
+  group: "usual" | "circuits";
   name: string;
   split: "train" | "validation" | "heldout";
+  title: string;
 }
 
 /**
