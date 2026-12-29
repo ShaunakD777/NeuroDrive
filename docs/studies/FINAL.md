@@ -94,6 +94,11 @@ the evolved, the imitated and the reinforced networks alike.
 **Made again:** every study's analysis, and a sample run from every arm, were made again from their
 configs and seeds and gave the same numbers, bit for bit ([REPRODUCIBILITY](REPRODUCIBILITY.md)).
 
+> **Follow-up (2026-12-29):** limitations phase 12 did the same for the studies made since then, with the
+> same outcome, and trained one run of every method again from its first to its last unit. It also made
+> five studies again under Linux ([REPLICATION](REPLICATION.md)). The last digits differ there, and every
+> verdict is the same.
+
 **Terms used below:**
 - **Experience X**: the car-steps a learner drove, plus the frames of driving it was shown.
 - **Average progress** (S11's Q, S12's R): the share of two laps completed, averaged over many drives;
