@@ -374,3 +374,32 @@ follow another schedule. Those two arms start with their whole budget and are st
 - **P6 (L12.14):** every analysis leaves its results file unchanged.
 
 "Equal" is as strict as above. A difference is reported, not repaired in the study.
+
+### Results (2026-12-29)
+
+Full record: [REPRODUCIBILITY_limitations.json](REPRODUCIBILITY_limitations.json).
+
+| What was made again | Compared | Equal | Numbers compared |
+|---|---|---|---|
+| S11's 13 arms, lowest seed, whole runs | 13 runs | 13 | 1,327,105 in both rows |
+| S11's 13 arms, highest seed, first quarter | 13 runs | 13 | |
+| The limitation studies' arms, first quarter | 148 arms | 148 (146 on the first pass) | 5,538,862 |
+| The limitation studies' analyses | 50 commands | 50 (49 on the first pass) | every results file, whole |
+
+- **P4 holds.** All 26 runs are equal. A whole run repeats to its last unit, so the first quarter was
+  not a lucky part, and another seed repeats as well as the lowest.
+- **P5 holds for the runs, after a repair of the check.** On the first pass two arms of S6c counted as
+  different, each for one missing exam card. S6's ablation arms train without exams, and their study
+  examines the chosen checkpoint afterwards. In these two that checkpoint is generation 5, inside the
+  retrained quarter. The check now takes that exam on the retrained network too, and both cards are
+  equal. Every number and every network had already been equal.
+- **P6 fails strictly, by one file.** `S11f_results.json` changed in the 17th digit of a few averages.
+  The cause is the one found above for imitation's diagnostics: the stored file was computed with the
+  matrix library free to choose its threads, the check used one thread. Run twice with free threads it
+  equals the stored file byte for byte, and on one thread it always gives the other version. No printed
+  number or verdict of S11f is touched. The study stays as it is; the check now runs it as it was made.
+
+**What was not covered.** Study S5i part 2 waits for a second person's recordings, so there is nothing
+to make again. The limitation studies' stored test drives were read, not driven again. Everything ran on
+the machine that made the originals; [REPLICATION.md](REPLICATION.md) (limitation L12.7) asks about
+another platform.

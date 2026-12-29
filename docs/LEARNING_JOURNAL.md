@@ -5024,3 +5024,16 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
     stall more on the mirror images.
 - Check: the 40 networks as trained drove exactly as in S11; with both leans out the gap is 0 up to
   rounding; 10 new tests. The cause is found and measured, so ✅.
+
+### 2026-12-29 — Limitations L12.10 and L12.14 — Do whole runs and the newer studies repeat?
+- What I did: trained S11's 13 methods and hybrids again, one seed whole and another for a quarter;
+  trained every arm of the limitation studies again for a quarter; ran their 50 analyses again.
+- What I learned:
+  - A run repeats to its last unit, not only in its first quarter: 26 of 26 equal. So do all 148 arms
+    of the newer studies (P4 and P5 hold).
+  - A difference is not always in the result. Two runs lacked an exam card that their study takes
+    after training. The check was incomplete, not the runs.
+  - One analysis file changed in the 17th digit (P6 fails strictly). Adding many numbers in another
+    order rounds differently, and the number of threads sets the order.
+- Check: a new test for the later exam cards; S11f run again with free threads and with one, always the
+  same two versions. Both tasks ✅.
