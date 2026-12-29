@@ -5037,3 +5037,20 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
     order rounds differently, and the number of threads sets the order.
 - Check: a new test for the later exam cards; S11f run again with free threads and with one, always the
   same two versions. Both tasks ✅.
+
+### 2026-12-29 — Limitation L12.7 — Do the studies hold under Linux?
+- What I did: trained and analysed S2b, S3, S4, S5a and S8a again from nothing in a Linux container,
+  and compared every verdict and every run with the Windows ones.
+- What I learned:
+  - All 52 verdicts are the same (P1–P3 hold).
+  - I expected the GA to turn a last-bit difference into another champion. All ten GA runs kept
+    exactly the same saved networks. The GA only asks who beat whom, so a tiny change matters only when
+    it flips an order.
+  - Imitation differs from its first step, because a gradient uses the exact numbers. The differences
+    stay around 10⁻¹⁶ at first and changed no conclusion.
+  - What moved were edges: the best learning rate where two are close, and SGD at a rate where it is
+    barely stable.
+  - My first comparison said every run differed from unit 0. That was file packing, not numbers: a
+    checksum compares bytes, and Linux compresses the same arrays differently.
+- Check: 4 tests; S2b and S3 computed twice inside the container agree, and 5 quarter runs equal their
+  first run. ✅.

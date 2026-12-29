@@ -17,7 +17,8 @@ for its first quarter (``--inside-check``), so a difference between the platform
 differs from itself. Results and run folders are copied to ``runs/.replicate/``.
 
 The comparison reads each study's verdicts, by the study's own rules, from both results files
-(``verdicts``), and compares every run with its twin number for number (``compare_runs``).
+(``verdicts``), and compares every run with its twin number for number (``compare_runs``). Another
+platform packs the same arrays into other bytes, so array files are compared by what they hold.
 """
 
 import argparse
@@ -31,8 +32,10 @@ from typing import Any
 
 from neurodrive.experiment.reproduce import (
     BASELINE_METHODS,
+    Difference,
     compare_runs,
     first_difference,
+    npz_difference,
     prefix_units,
     study_arms,
     without_timing,
@@ -268,6 +271,16 @@ def run_container(workers: int) -> None:
     )
 
 
+def real_differences(stored: Path, again: Path) -> list[Difference]:
+    """What differs between a run and its twin, leaving out array files that hold the same arrays:
+    another platform's compression library writes other bytes for the same numbers."""
+    return [
+        d
+        for d in compare_runs(stored, again).differences
+        if not (d.where == "SHA-256" and npz_difference(stored / d.file, again / d.file) is None)
+    ]
+
+
 def compare(runs_dir: Path) -> dict[str, Any]:
     def read(path: Path) -> dict[str, Any]:
         return json.loads(path.read_text(encoding="utf-8"))
@@ -295,19 +308,24 @@ def compare(runs_dir: Path) -> dict[str, Any]:
             twins = {r.seed: r for r in here[study][arm]}
             rows = []
             for run in made:
-                result = compare_runs(twins[run.seed].path, run.path)
-                units = [d.unit for d in result.differences if d.unit is not None]
+                found = real_differences(twins[run.seed].path, run.path)
+                units = [d.unit for d in found if d.unit is not None]
+                nets = [d.unit for d in found if d.file.startswith("checkpoints/")]
                 rows.append(
                     {
                         "seed": run.seed,
-                        "same": result.same,
+                        "same": not found,
                         "units": [twins[run.seed].units, run.units],
                         "first_unit_that_differs": min(units, default=None),
+                        "first_unit_whose_network_differs": min(nets, default=None),
                     }
                 )
             runs[f"{study} {arm}"] = {
                 "runs": len(rows),
                 "differ": sum(not r["same"] for r in rows),
+                "networks_differ": sum(
+                    r["first_unit_whose_network_differs"] is not None for r in rows
+                ),
                 "per_seed": rows,
             }
     ga = runs["S8a ga/s8a-ga"]

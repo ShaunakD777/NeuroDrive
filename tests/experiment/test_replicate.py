@@ -6,6 +6,7 @@ import importlib.util
 import json
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -58,3 +59,18 @@ def test_a_moved_verdict_and_a_moved_number_are_told_apart(replicate):
     there["hypotheses"]["G1"]["supported"] = False
     got = replicate.compare_verdicts("S8a", here, there)
     assert not got["hypotheses_same"] and got["moved"] == {"hypotheses/G1": [True, False]}
+
+
+def test_the_same_arrays_packed_differently_are_not_a_difference(replicate, tmp_path):
+    here, there = tmp_path / "here", tmp_path / "there"
+    for run, save in ((here, np.savez), (there, np.savez_compressed)):
+        (run / "checkpoints").mkdir(parents=True)
+        lines = [json.dumps({"unit": u, "loss": 1.0}) for u in (0, 1)]
+        (run / "metrics.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        for unit in (0, 1):
+            save(run / "checkpoints" / f"unit_{unit}.npz", w=np.arange(4.0))
+    assert replicate.compare_runs(here, there).differences  # the bytes differ
+    assert replicate.real_differences(here, there) == []
+    np.savez(there / "checkpoints" / "unit_1.npz", w=np.nextafter(np.arange(4.0), 9.0))
+    found = replicate.real_differences(here, there)
+    assert [d.file for d in found] == ["checkpoints/unit_1.npz"]
