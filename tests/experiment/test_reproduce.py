@@ -2,6 +2,7 @@
 seed for fewer units is exactly the stored run's first units (the prefix property), and every kind
 of planted difference is caught while clock times are not."""
 
+import importlib.util
 import json
 import math
 import shutil
@@ -23,6 +24,20 @@ from neurodrive.experiment.reproduce import (
     without_timing,
 )
 from neurodrive.experiment.runner import train_ga_run
+from neurodrive.experiment.store import RunStore
+
+SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "reproduce.py"
+
+
+class Card:
+    """A stand-in for an exam result: only what the comparison reads."""
+
+    def __init__(self, ref):
+        self.ref = ref
+
+    def save(self, path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"policy": self.ref, "score": 0.5}), encoding="utf-8")
 
 
 def ga_config(units: int, seed: int = 0, exams: bool = False):
@@ -284,3 +299,18 @@ def test_only_schedules_that_read_the_budget_are_tied_to_it():
     assert not tied_to_budget({"method": "ga"})
     assert tied_to_budget({"policy": {"shrink": {"start": 0.5}}})
     assert tied_to_budget({"reward": {"crash_growth": 0.3}})
+
+
+def test_a_run_trained_without_exams_gets_the_stored_runs_later_exam(pair, tmp_path, monkeypatch):
+    """S6's ablation arms were examined by their study after training, not while training."""
+    spec = importlib.util.spec_from_file_location("reproduce_script", SCRIPT)
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    monkeypatch.setattr(script, "run_exam", lambda policy_for, ref, **_: Card(ref))
+    stored, again = (copy_of(run, tmp_path / name) for run, name in zip(pair, "ab", strict=True))
+    unit = RunStore.open(again).checkpoint_units()[0]
+    RunStore.open(stored).save_exam(unit, Card({"kind": "checkpoint", "run": "x", "unit": unit}))
+    assert not compare_runs(stored, again).same
+    assert script.take_later_exams(stored, again, None) == [unit]
+    assert compare_runs(stored, again).same
+    assert script.take_later_exams(stored, again, None) == []  # it has its card now

@@ -70,10 +70,13 @@ from typing import Any
 
 import yaml
 
+from neurodrive.env.policies import MLPPolicy
+from neurodrive.experiment.exam import run_exam
 from neurodrive.experiment.reproduce import (
     BASELINE_METHODS,
     compare_runs,
     first_difference,
+    last_unit,
     npz_difference,
     prefix_units,
     retrain_threads,
@@ -81,6 +84,7 @@ from neurodrive.experiment.reproduce import (
     tied_to_budget,
     without_timing,
 )
+from neurodrive.experiment.store import RunStore
 from neurodrive.experiment.threads import THREAD_VARIABLES
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -148,6 +152,10 @@ ANALYSES: list[tuple[str, list[str], bool]] = [
 # made once, on one thread, and compared with every study's copy. Since limitation L12.9 (ADR-143)
 # a run's meta.json records its threads, and that record wins; this list is for older runs.
 DEFAULT_THREADS = frozenset({"S4", "S5a", "S5c", "9A2-pilot", "9B4a-first"})
+
+# Analyses written without a thread limit: made again on one thread, S11f's results differ from the
+# stored ones in the last digit of three means (found by the first pass of limitation L12.14).
+DEFAULT_THREAD_ANALYSES = frozenset({"S11f"})
 
 # Drive caches made again by the analyses above: study -> cache folder in runs/.
 CACHES = {"S5b": ".s5b", "S11": ".s11_drives", "S12": ".s12_drives"}
@@ -537,7 +545,9 @@ def _in_place(study: str, scripts: list[list[str]], workers: int) -> list[dict[s
     out = []
     for i, args in enumerate(scripts):
         argv = [*PY, f"scripts/{args[0]}", *args[1:], "--workers", str(workers)]
-        code, seconds, text = run_logged(argv, REPRO / "logs" / f"analysis-{study}-{i}.log")
+        threads = "default" if study in DEFAULT_THREAD_ANALYSES else "1"
+        log = REPRO / "logs" / f"analysis-{study}-{i}.log"
+        code, seconds, text = run_logged(argv, log, threads)
         timing: list[str] = []
         entry: dict[str, Any] = {
             "study": study,
@@ -546,6 +556,7 @@ def _in_place(study: str, scripts: list[list[str]], workers: int) -> list[dict[s
             "seconds": round(seconds, 1),
             "changed": changed(study_file(study), timing),
             "timing_only": timing,
+            "threads": threads,
         }
         judge(entry)
         if code != 0:
@@ -763,6 +774,24 @@ def _make(job: dict[str, Any]) -> tuple[int, float, str]:
     return run_logged(job["argv"], log, threads)
 
 
+def take_later_exams(stored: Path, again: Path, units: int | None) -> list[int]:
+    """Examine the retrained run where a study examined the stored one after its training.
+
+    S6's ablation arms train without exams; their study then examines only the chosen checkpoint.
+    The retraining does not do that by itself, so the stored card would have no partner. Only for
+    a retrained run without any exam card, i.e. one trained without exams. Returns the units."""
+    mine, theirs = RunStore.open(again), RunStore.open(stored)
+    if mine.exam_units():
+        return []
+    last = last_unit(again) if units is None else min(units, last_unit(again))
+    due = [u for u in theirs.exam_units() if u <= last and u in mine.checkpoint_units()]
+    for unit in due:
+        network = mine.load_checkpoint(unit)
+        ref = {"kind": "checkpoint", "run": mine.path.name, "unit": unit}
+        mine.save_exam(unit, run_exam(lambda world, net=network: MLPPolicy(net), ref))
+    return due
+
+
 def retrain(
     fraction: float,
     workers: int,
@@ -816,6 +845,7 @@ def retrain(
         if folder is None or not Path(folder).is_dir():
             row.update(same=None, note="not made")
         else:
+            take_later_exams(RUNS / job["stored"], Path(folder), job.get("stopped_after"))
             result = compare_runs(RUNS / job["stored"], folder, job.get("stopped_after"))
             row.update(result.to_json())
             row["seconds"] = timing.get(job["key"])
