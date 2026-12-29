@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
-import { chooseDriver, drivePast, pause, settled } from "./helpers";
+import { chooseDriver, drivePast, pause, settled, stepNow } from "./helpers";
 
 // Step R1 (ADR-066): these tests use the All layout, whose views are about 620 px wide in a 1920 px
 // window. In Playwright's default 1280 px window they would be about 412 px, where the Network view
@@ -190,7 +190,7 @@ test("the look-back strip hides while driving and is back, with the whole drive,
   const slider = page.getByTestId("trail-slider");
   const canvas = page.getByTestId("environment-canvas");
   const height = async () => (await canvas.boundingBox())!.height;
-  const step = async () => Number(await page.getByTestId("hud-step").textContent());
+  const step = () => stepNow(page);
   /** The strip covers the drive from its first step to now. */
   const coversAll = async () => {
     await expect(strip).toBeVisible();
@@ -277,7 +277,7 @@ test("a drive longer than a minute can be looked back on to its first step", asy
   await page.getByTestId("speed-4").click();
   await page.getByTestId("btn-play").click();
   await expect
-    .poll(async () => Number(await page.getByTestId("hud-step").textContent()), { timeout: 90_000 })
+    .poll(() => stepNow(page), { timeout: 90_000 })
     .toBeGreaterThan(2000); // 67 s of driving
   await page.getByTestId("btn-play").click(); // Pause
   await expect(page.getByTestId("btn-play")).toHaveText("Play");

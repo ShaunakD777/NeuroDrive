@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 
+import { progressNow } from "./helpers";
+
 // The real circuits in the Track menu (limitation LV.9, api v1.51, ADR-148).
 
 test("the Track menu lists the 23 circuits, and Monaco can be driven by the expert and by hand", async ({ page }) => {
@@ -10,7 +12,7 @@ test("the Track menu lists the 23 circuits, and Monaco can be driven by the expe
   await expect(menu.locator('optgroup[label="Usual tracks"] option')).toHaveCount(6);
   await expect(menu.locator('optgroup[label="Real circuits"] option')).toHaveCount(23);
 
-  const progress = async () => Number((await page.getByTestId("hud-progress").innerText()).split(" ")[0]);
+  const progress = () => progressNow(page);
   await menu.selectOption({ label: "Monaco" });
   await expect(menu).toHaveValue("circuit_monaco");
   await expect(page.getByTestId("environment-canvas").first()).toHaveAttribute("data-road", "circuit_monaco");

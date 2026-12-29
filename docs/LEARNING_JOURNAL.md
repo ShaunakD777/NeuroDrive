@@ -5104,3 +5104,16 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   - So what comes and goes belongs below what must stay still: now only the picture's bottom edge moves.
 - Check: browser tests walk through start, driving, paused and ended, and click twice on one spot to
   play and pause; with the fields always shown, or above the track, they fail. ✅.
+
+### 2026-12-29 — Limitation LV.8 — How much can you read on a moving car?
+- What I did: while driving, the panel at the bottom of the track is one line: car, status, speed,
+  steer, throttle, lap. The ray distances, the step count and Save drive come back on a pause.
+- What I learned:
+  - Some numbers are for a glance and some are for study. The step count changes 30 times a second;
+    it means something only once the car stands still.
+  - A panel costs more than its own height: the camera also kept a strip clear for it. The line had to
+    shrink both, or the car would still have been drawn as if the tall panel were there.
+  - A measurement needs the same ruler before and after. My first test measured to the panel's edge
+    but compared with a number measured to the camera's strip, and the old screen passed it.
+- Check: at 1440 x 900 the free height is 630 pixels, 1.87 times the 337 at the start of the phase;
+  with the camera's old strip, or the old panel, on purpose, the tests failed. ✅.

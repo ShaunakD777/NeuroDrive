@@ -706,6 +706,75 @@
   border-left: 0;
 }
 
+/* While driving: one slim line, as wide as its words, so the track stays free (limitation LV.8). */
+.telemetry-slim {
+  align-items: center;
+  gap: 4px 14px;
+  width: auto;
+  max-width: 100%;
+  min-height: 34px;
+  padding: 4px 12px;
+}
+
+.telemetry-slim .tele-name {
+  font-size: 12.5px;
+}
+
+.slim-speed {
+  min-width: 74px; /* three digits: the line keeps its width from 5 to 150 km/h */
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1.2;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.slim-speed small {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--hud-muted);
+}
+
+.slim-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.slim-action .gauge {
+  width: 92px;
+}
+
+.slim-action .tele-val {
+  min-width: 34px;
+}
+
+.slim-lap {
+  white-space: nowrap;
+}
+
+/* The legend's chip and a banner stand beside the slim line; the opened legends stand above it, each
+   on a row of its own (the margin fills the row), so the chip stays under the mouse. */
+.stage-bottom[data-driving="true"] {
+  flex-flow: row wrap;
+  align-items: flex-end;
+}
+
+.stage-bottom[data-driving="true"] .telemetry {
+  order: -1;
+}
+
+.stage-bottom[data-driving="true"] .stage-legends {
+  display: contents;
+}
+
+.stage-bottom[data-driving="true"] .stage-legend {
+  order: -2;
+  flex-shrink: 0;
+  max-width: min(720px, 100%);
+  margin-right: 100%;
+}
+
 .tele-id {
   min-width: 120px;
   align-items: flex-start;
@@ -1341,7 +1410,7 @@
 
 /* ── Narrow stages and views (ADR-066: by their own width, not the window's) ── */
 
-/* The legend chip shows only on a narrow stage, where the legends fold behind it. */
+/* The legend chip shows on a narrow stage and while driving, where the legends fold behind it. */
 .legend-toggle {
   display: none;
   align-items: center;
@@ -1356,6 +1425,16 @@
   font-size: 11.5px;
   cursor: pointer;
   pointer-events: auto;
+}
+
+.stage-bottom[data-driving="true"] .legend-toggle {
+  display: inline-flex;
+}
+
+/* Folded legends keep their text in the page (for screen readers and the tests); one press on the
+   chip shows them over the track. */
+.stage-bottom[data-driving="true"] .stage-legends[data-open="false"] .stage-legend {
+  display: none;
 }
 
 /* The telemetry wraps instead of hiding groups: every number stays on screen. */
@@ -1386,6 +1465,27 @@
   }
 
   .tele-word {
+    display: none;
+  }
+
+  /* The slim line in two rows: car, status, speed and lap, then the two gauges. */
+  .telemetry-slim {
+    gap: 4px 10px;
+    padding: 4px 10px;
+  }
+
+  .slim-action {
+    order: 5;
+    flex: 1 1 calc(50% - 10px);
+    gap: 5px;
+  }
+
+  .slim-action .gauge {
+    flex: 1;
+    width: auto;
+  }
+
+  .slim-action .gauge-end {
     display: none;
   }
 

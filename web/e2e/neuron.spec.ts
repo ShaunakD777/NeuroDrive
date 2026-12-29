@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 
-import { setCars, startAtRandom } from "./helpers";
+import { progressNow, setCars, startAtRandom } from "./helpers";
 
 // The Neuron driver and the Neuron view (task 1.9). Every test starts a fresh page, which opens a
 // fresh live session on the server, so tests do not affect each other.
@@ -147,7 +147,7 @@ test("weights are behaviour: all zeros crash, opposite-sign weights keep driving
   await expect(page.getByTestId("hud-step")).toHaveText("0");
   await page.getByTestId("btn-play").click();
   await expect
-    .poll(async () => Number((await page.getByTestId("hud-progress").innerText()).split(" ")[0]))
+    .poll(() => progressNow(page))
     .toBeGreaterThan(150);
   await expect(page.getByTestId("hud-status")).toHaveText("Running");
 });

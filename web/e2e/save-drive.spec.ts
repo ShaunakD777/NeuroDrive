@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 
-import { datasetsTagged, openFields } from "./helpers";
+import { datasetsTagged, openFields, stepNow } from "./helpers";
 
 // Saving a drive after it was driven (limitation L1.8, ADR-115): wire the neuron, let it drive,
 // press Save drive; the server writes a dataset with teacher "live" and the Datasets tab shows it.
@@ -40,7 +40,7 @@ test("Wire the neuron, drive, save: the Datasets tab shows the drive", async ({ 
   await page.getByTestId("input-cars").press("Enter");
   await expect(page.getByTestId("select-car")).toBeVisible();
   await page.getByTestId("btn-play").click();
-  await expect.poll(async () => Number(await page.getByTestId("hud-step").textContent())).toBeGreaterThan(60);
+  await expect.poll(() => stepNow(page)).toBeGreaterThan(60);
   await page.getByTestId("btn-play").click(); // pause
   await expect(page.getByTestId("btn-play")).toHaveText("Play");
   const step = Number(await page.getByTestId("hud-step").textContent());

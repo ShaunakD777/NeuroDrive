@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 
+import { progressNow } from "./helpers";
+
 // The scripted expert as a driver in the app (task 5.3 follow-up, api v1.12, ADR-035). The
 // expert itself lives in Python (env/experts.py); the page only picks it and draws the drive.
 
@@ -18,7 +20,7 @@ test("the expert drives through both hairpins and the Network page explains it h
   await page.getByTestId("speed-8").click();
   await page.getByTestId("btn-play").click();
   await expect
-    .poll(async () => Number((await page.getByTestId("hud-progress").innerText()).split(" ")[0]), {
+    .poll(() => progressNow(page), {
       timeout: 30_000,
     })
     .toBeGreaterThan(600);
@@ -43,7 +45,7 @@ test("the full-power racing expert laps the loop on a racing line", async ({ pag
   await page.getByTestId("btn-play").click();
   // One lap is 731 m: past it, the car has gone through every bend.
   await expect
-    .poll(async () => Number((await page.getByTestId("hud-progress").innerText()).split(" ")[0]), {
+    .poll(() => progressNow(page), {
       timeout: 30_000,
     })
     .toBeGreaterThan(750);

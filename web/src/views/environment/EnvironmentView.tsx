@@ -57,6 +57,8 @@ const TRANSITION_MS = 450; // a camera glide (task E3), the --dur-3 of tokens.cs
  */
 const FIT_MARGINS: Margins = { top: 70, right: 28, bottom: 164, left: 28 };
 const PANEL_GAP = 24;
+/** While driving the bottom holds one slim line (limitation LV.8): its 34 px and the gap. */
+const SLIM_BOTTOM = 34 + PANEL_GAP;
 const COMPACT_FIT_MARGIN = 24;
 
 /** No glides for people who asked their system for less motion (and in the browser tests). */
@@ -200,10 +202,11 @@ export function EnvironmentView({
     // Follow the selected car a little ahead of it (task E3), or the place it was at while an
     // earlier step is looked at; or show the whole track clear of the floating panels; or keep the
     // view the mouse left (free).
+    const leastBottom = drivePhase(frame, live.episodeEnd !== null) === "driving" ? SLIM_BOTTOM : FIT_MARGINS.bottom;
     const margins: number | Margins = compact
       ? COMPACT_FIT_MARGIN
       : clampMargins(
-          { ...FIT_MARGINS, bottom: Math.max(FIT_MARGINS.bottom, bottomHeightRef.current + PANEL_GAP) },
+          { ...FIT_MARGINS, bottom: Math.max(leastBottom, bottomHeightRef.current + PANEL_GAP) },
           size,
         ); // on a small stage the panels give up space, so the car and the track stay on it
     const fit = fitCamera(fitPoints, size, margins);
@@ -451,6 +454,7 @@ export function EnvironmentView({
   };
 
   const keyboard = useLive((s) => s.scenario?.policy === "keyboard");
+  const recording = useLive((s) => s.recording !== null);
   const scenarioTrack = useLive((s) => s.scenario?.track ?? null);
   const scenarioPolicy = useLive((s) => s.scenario?.policy ?? null);
   // The scenario fields: gone while driving, one line that opens with a click while paused, and all
@@ -463,7 +467,7 @@ export function EnvironmentView({
   useEffect(() => {
     if (phase === "driving") setScenarioOpen(false); // the next pause starts with the line again
   }, [phase]);
-  // On a narrow stage the legends fold behind a chip (CSS hides them below 600 px of stage).
+  // On a narrow stage (under 600 px) and while driving the legends fold behind a chip (CSS hides them).
   const [legendOpen, setLegendOpen] = useState(false);
   // The trail's colour key shows on the track only while the trail is drawn and coloured by an
   // output (step R2; it was a line under the strip); what the plain trail is, is the switch's tooltip.
@@ -527,8 +531,10 @@ export function EnvironmentView({
             <div className="stage-top">
               <div className="stage-top-left">
                 <Transport />
-                {keyboard && <RecordBar />}
-                {!keyboard && scenarioPolicy !== null && <SaveDriveBar key={scenarioPolicy} driver={scenarioPolicy} />}
+                {/* Neither can be used well while driving, so they come back at a pause (limitation LV.8,
+                    ADR-150). A running recording keeps its bar: it says that you are being recorded. */}
+                {keyboard && (phase !== "driving" || recording) && <RecordBar />}
+                {!keyboard && phase !== "driving" && scenarioPolicy !== null && <SaveDriveBar key={scenarioPolicy} driver={scenarioPolicy} />}
               </div>
               <div className="stage-top-right">
                 <CameraBar
@@ -545,7 +551,7 @@ export function EnvironmentView({
                 {mode !== "fit" && <Minimap />}
               </div>
             </div>
-            <div className="stage-bottom" ref={bottomRef}>
+            <div className="stage-bottom" ref={bottomRef} data-driving={phase === "driving" ? "true" : undefined}>
               <StageBanners compact={false} />
               {(ghost !== null || sensitivityAttribute !== "" || race !== null || trailKey) && (
               <div className="stage-legends" data-open={legendOpen ? "true" : "false"}>

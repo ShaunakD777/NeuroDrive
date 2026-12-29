@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 
-import { chooseDriver, openFields, setCars, startAtRandom } from "./helpers";
+import { chooseDriver, openFields, setCars, startAtRandom, stepNow } from "./helpers";
 
 // Every test starts from a clean browser: no saved layout, so the defaults apply.
 
@@ -119,7 +119,7 @@ async function numberOf(page: Page, testId: string, attribute = "data-value"): P
 }
 
 async function stepOf(page: Page): Promise<number> {
-  return Number(await page.getByTestId("hud-step").innerText());
+  return stepNow(page);
 }
 
 test("the Environment page loads the track and draws the car and the HUD", async ({ page }) => {

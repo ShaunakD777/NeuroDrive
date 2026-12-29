@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { openFields } from "./helpers";
+import { openFields, stepNow } from "./helpers";
 
 // Task 12.3: while driving, the standings follow the race 5 times a second (the look-back strip did
 // too, until limitation LV.6 hid it while driving) and the minimap's dots move without being
@@ -8,7 +8,6 @@ import { openFields } from "./helpers";
 
 test.use({ viewport: { width: 1600, height: 950 } });
 
-const step = async (page: Page) => Number(await page.getByTestId("hud-step").textContent());
 const dots = (page: Page): Promise<Record<string, [number, number]>> =>
   page.locator(".minimap circle").evaluateAll((all) =>
     Object.fromEntries(
@@ -31,12 +30,12 @@ test("the strip, the standings and the minimap follow the race and agree once it
   const before = await dots(page);
 
   await page.getByTestId("btn-play").click();
-  await expect.poll(() => step(page), { timeout: 15_000 }).toBeGreaterThan(90);
+  await expect.poll(() => stepNow(page), { timeout: 15_000 }).toBeGreaterThan(90);
   await expect(page.getByTestId("trail-panel")).toHaveCount(0); // hidden while driving
   await page.getByTestId("btn-play").click();
   await expect(page.getByTestId("btn-play")).toHaveText("Play");
 
-  const now = String(await step(page));
+  const now = String(await stepNow(page));
   await expect(page.getByTestId("trail-slider")).toHaveValue(now);
   await expect(page.getByTestId("trail-readout")).toContainText(`step ${now}.`);
   const progress = Number((await page.getByTestId("hud-progress").textContent())!.replace(" m", ""));

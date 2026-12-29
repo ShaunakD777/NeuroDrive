@@ -191,8 +191,9 @@ test("the drawer's network follows every second frame while driving, exactly whe
     // The view's root stays mounted; the summary inside it is replaced while a car's network loads.
     const drawer = document.querySelector('[data-testid="network-view-compact"]')!;
     new MutationObserver(() => (w.drawer += 1)).observe(drawer, { attributes: true, subtree: true, attributeFilter: ["data-value", "data-activation"] });
-    const hud = document.querySelector('[data-testid="hud-step"]')!;
-    new MutationObserver(() => (w.hud += 1)).observe(hud, { childList: true, characterData: true, subtree: true });
+    // The stage's box: the panel in it is another one while driving (limitation LV.8).
+    const stage = document.querySelector(".env-stage")!;
+    new MutationObserver(() => (w.hud += 1)).observe(stage, { attributes: true, subtree: true, attributeFilter: ["data-step"] });
   });
   await page.getByTestId("btn-play").first().click();
   await page.waitForTimeout(2000);

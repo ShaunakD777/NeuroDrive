@@ -98,10 +98,23 @@ export async function roadDrawn(canvas: Locator) {
   await settled(canvas);
 }
 
+/**
+ * The step the panel over the track shows. Read this and not `hud-step` while driving: the slim line
+ * has no step count (limitation LV.8), but carries it as an attribute.
+ */
+export async function stepNow(page: Page): Promise<number> {
+  return Number(await page.getByTestId("hud").first().getAttribute("data-step"));
+}
+
+/** The selected car's distance along the lap, in metres, also while driving (as `stepNow`). */
+export async function progressNow(page: Page): Promise<number> {
+  return Number(await page.getByTestId("hud").first().getAttribute("data-progress"));
+}
+
 /** Let the simulation run until it has passed `step`. It may have ended by itself by then. */
 export async function drivePast(page: Page, step: number, timeout = 30_000) {
   await expect
-    .poll(async () => Number(await page.getByTestId("hud-step").first().textContent()), { timeout, intervals: [50] })
+    .poll(() => stepNow(page), { timeout, intervals: [50] })
     .toBeGreaterThan(step);
 }
 

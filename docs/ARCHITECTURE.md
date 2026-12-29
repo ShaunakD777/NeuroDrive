@@ -1275,7 +1275,9 @@ them (`npm run gen:types`), so the two sides cannot drift apart.
   car, Whole track and zoom; a minimap of the circuit while not showing the whole track); along the
   bottom, the status banner, the legends (the rays' and, while the trail is coloured by an output,
   the trail's, `trail-legend`) and the telemetry strip (`Telemetry.tsx`, the former HUD with the
-  same test ids; the speed in km/h with mph under it, step R2, while `data-value` stays m/s); under
+  same test ids; the speed in km/h with mph under it, step R2, while `data-value` stays m/s; while driving one slim line with the
+  car, status, speed, steer, throttle and lap, the legends folded behind their chip beside it, and
+  neither Save drive nor, unless a recording runs, the record bar, limitation LV.8, ADR-150); under
   the stage, only while the drive is paused or has ended (`drivePhase.ts`, limitation LV.6, ADR-149;
   while driving the stage takes its place), the look-back strip, the selected car's steer and throttle over the remembered steps
   with the slider laid over them and, in its right column, the readout of the step shown and "Back
@@ -1295,7 +1297,8 @@ them (`npm run gen:types`), so the two sides cannot drift apart.
   glides between targets (`geometry.ts` `easeCamera`, 450 ms, ease-out; none with reduced
   motion, which the browser tests set), looks ahead of a followed car (`lookAhead`), and keeps
   Whole track and the followed point in the area the panels leave free (`fitCamera` margins per
-  side, `marginShift`; the bottom margin is the measured height of the bottom panels, and
+  side, `marginShift`; the bottom margin is the measured height of the bottom panels plus 24 px, at
+  least 164 px, or 58 px while driving, and
   `clampMargins` lets the panels take at most half the stage's height and width, so a followed car
   stays on a small stage). A narrow view (under 600 px, a column of All) makes its stage at least
   420 px tall and scrolls instead (a container query on the view).
