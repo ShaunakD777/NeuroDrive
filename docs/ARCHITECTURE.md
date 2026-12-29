@@ -1295,7 +1295,7 @@ them (`npm run gen:types`), so the two sides cannot drift apart.
   keep the whole drive's scale. The strip is 112 px tall, 80 px in windows up to 800 px high. Nothing is written under the strip (step R2: the help line went; a
   control's tooltip says what it does, the keyboard driver's telemetry names its keys). The camera
   glides between targets (`geometry.ts` `easeCamera`, 450 ms, ease-out; none with reduced
-  motion, which the browser tests set), looks ahead of a followed car (`lookAhead`), and keeps
+  motion, which the browser tests set, nor from one looked-at step to the next, limitation LV.5), looks ahead of a followed car (`lookAhead`), and keeps
   Whole track and the followed point in the area the panels leave free (`fitCamera` margins per
   side, `marginShift`; the bottom margin is the measured height of the bottom panels plus 24 px, at
   least 164 px, or 58 px while driving, and
@@ -1336,6 +1336,10 @@ them (`npm run gen:types`), so the two sides cannot drift apart.
   for a GA race, Run › Checkpoint › Track for a replay, Driver › Track otherwise), then Car › Neuron
   › Moment. It only reads the live scenario and frame, the selection store and the playback clock;
   each part is a button that opens the view where that part is chosen.
+- **Hints (limitation LV.5, ADR-151):** a control names its hint with `data-tip`; one `HintLayer`
+  (`components/ui/Hint.tsx`, drawn once by `App`) shows the hint of the control under the mouse above
+  every panel, placed inside the window by `placeHint` (`hintPlace.ts`), so no panel cuts it.
+  `e2e/hints.spec.ts` points at every one on every page at 1440 and 390 px.
 - **Theme (task S1, ADR-063 D4):** a `theme` setting in the layout store, light, dark or follow the
   system (`auto`, the default), remembered per browser. The app always writes the resolved theme
   to `<html data-theme>`; the colour tokens (`styles/tokens.css`) are defined per theme, and the
@@ -1390,6 +1394,8 @@ names one of its own runs, a driving run or a toy run), so the guided tour can o
 store as `viewStep` (null = now). `view(step)` (paused only) sends `inspect_step` and clears the
 what-if overrides; any frame at another step, another car, Play or a new scenario sets it back to
 null. The live store keeps the trail from the frames (`updateTrail`) and the latest `moment`.
+Since limitation LV.5 `shownStep` is the step this look-back last got an answer for: it stays on
+screen until the next answer, so the views do not turn back to the present between two steps.
 
 *As built (task 2.8, `web/src/state/selection.ts`):* `selectCar(i)` is the only way to change the
 car: it stores `carId` and sends `select_car` (the track click, the car picker and the Network

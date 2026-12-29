@@ -182,7 +182,7 @@ export function EnvironmentView({
     const selected = frame?.selected?.index ?? 0;
     const output = outputIndex(useSelection.getState().output);
     const trailColour = useSelection.getState().trailColour;
-    const moment = activeMoment(live, usePlayback.getState().viewStep);
+    const moment = activeMoment(live, usePlayback.getState().viewStep, usePlayback.getState().shownStep);
     // Emphasise the rays behind whatever is selected in the Network view (§8.2).
     const highlight = raysFor(useSelection.getState(), frame?.selected);
     const sensitivityRays = raySensitivity(
@@ -227,10 +227,11 @@ export function EnvironmentView({
             ? ahead(car.x[selected], car.y[selected], car.psi[selected], car.v[selected] ?? 0)
             : fit;
     // A change of what the camera looks at glides there instead of jumping: the mode, the car,
-    // the moment or (within one track) nothing else. Not in a free view (the mouse moves it) and
-    // not with reduced motion.
+    // or between now and looking back (within one track). From one earlier step to the next it goes
+    // directly: a new glide at every step would trail behind the car while scrubbing (limitation
+    // LV.5). Not in a free view (the mouse moves it) and not with reduced motion.
     const now = performance.now();
-    const key = `${track?.name ?? ""}:${following ? `follow:${selected}:${moment?.step ?? ""}` : mode}`;
+    const key = `${track?.name ?? ""}:${following ? `follow:${selected}:${moment === null ? "now" : "back"}` : mode}`;
     if (key !== viewKeyRef.current) {
       const sameTrack = viewKeyRef.current.startsWith(`${track?.name ?? ""}:`);
       transitionRef.current =

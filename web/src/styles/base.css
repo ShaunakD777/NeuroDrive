@@ -710,36 +710,27 @@ textarea {
   border-radius: 1px;
 }
 
-/* ── Tooltips: short hints on controls (data-tip) ──────────────────────────────── */
+/* ── The hint of the control under the mouse (data-tip; components/ui/Hint.tsx) ─── */
 
-[data-tip]:hover::after {
-  content: attr(data-tip);
-  position: absolute;
-  top: calc(100% + 7px);
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 60;
+/* One box for the whole window, above every panel; Hint.tsx sets its left and top (ADR-151). */
+.tipbox {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 100;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 16px));
   padding: 5px 9px;
   border-radius: 6px;
   background: var(--tip-bg);
   color: var(--tip-text);
   font-family: var(--font-ui);
   font-size: 11.5px;
-  font-weight: 400;
-  letter-spacing: 0;
-  text-transform: none;
   line-height: 1.35;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   box-shadow: var(--shadow-2);
   pointer-events: none;
   animation: tip var(--dur-1) var(--ease) 350ms both;
-}
-
-/* The top bar's last hints open to the left, so they stay on screen. */
-.topbar-right [data-tip]:hover::after {
-  left: auto;
-  right: 0;
-  transform: none;
 }
 
 @keyframes tip {

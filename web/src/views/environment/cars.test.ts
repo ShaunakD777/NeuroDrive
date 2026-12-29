@@ -13,6 +13,7 @@ import {
   isBraking,
   nameTag,
   placeRayLabels,
+  placeTag,
   showCarNumbers,
 } from "./cars";
 import { carCorners } from "./geometry";
@@ -276,5 +277,31 @@ describe("ray label placement", () => {
     expect(spots[0]).toBeNull();
     expect(spots[1]).toBeNull();
     expect(spots[2]).not.toBeNull();
+  });
+});
+
+describe("placeTag", () => {
+  const stage = { w: 400, h: 300 };
+  const tag = { w: 40, h: 17 };
+
+  it("leaves a tag that fits where it was wished", () => {
+    expect(placeTag([200, 150], { x: 180, y: 115, below: 185 }, tag, stage)).toEqual({ x: 180, y: 115 });
+  });
+
+  it("puts a car's tag below it when it does not fit above (the Brief's example)", () => {
+    expect(placeTag([200, 20], { x: 180, y: -15, below: 55 }, tag, stage)).toEqual({ x: 180, y: 55 });
+  });
+
+  it("moves a tag inside at each edge, 2 px from it", () => {
+    expect(placeTag([390, 150], { x: 404, y: 134 }, tag, stage)).toEqual({ x: 358, y: 134 });
+    expect(placeTag([5, 150], { x: -15, y: 115 }, tag, stage)).toEqual({ x: 2, y: 115 });
+    expect(placeTag([200, 4], { x: 214, y: -12 }, tag, stage)).toEqual({ x: 214, y: 10.5 });
+    expect(placeTag([200, 298], { x: 212, y: 314 }, tag, stage)).toEqual({ x: 212, y: 289.5 });
+  });
+
+  it("leaves the tag out when its car has left the picture", () => {
+    for (const point of [[-1, 150], [401, 150], [200, -1], [200, 301]] as [number, number][]) {
+      expect(placeTag(point, { x: 180, y: 115 }, tag, stage)).toBeNull();
+    }
   });
 });

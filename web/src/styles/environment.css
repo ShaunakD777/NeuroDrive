@@ -273,32 +273,6 @@
   width: 28px;
 }
 
-/* Hints on the stage's bars (Environment gate): the stage clips what leaves it, so a hint hangs
-   from its whole bar, not its button, opens inwards (the left bars' to the right, the right bars'
-   to the left) and wraps at the stage's inner width (100cqw is the stage's width, the nearest
-   size container). */
-.stage-top .hudbar {
-  position: relative;
-}
-
-.stage-top .hudbar .btn,
-.stage-top .hudbar .segmented button {
-  position: static;
-}
-
-.stage-top .hudbar [data-tip]:hover::after {
-  left: 0;
-  transform: none;
-  width: max-content;
-  max-width: min(300px, calc(100cqw - 24px));
-  white-space: normal;
-}
-
-.stage-top-right .hudbar [data-tip]:hover::after {
-  left: auto;
-  right: 0;
-}
-
 .hudbar-sep {
   width: 1px;
   height: 18px;

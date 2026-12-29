@@ -5117,3 +5117,17 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
     but compared with a number measured to the camera's strip, and the old screen passed it.
 - Check: at 1440 x 900 the free height is 630 pixels, 1.87 times the 337 at the start of the phase;
   with the camera's old strip, or the old panel, on purpose, the tests failed. ✅.
+
+### 2026-12-29 — Limitation LV.5 — Who decides where a hint goes?
+- What I did: the app has one hint for the whole window instead of one drawn by each button; the tags on
+  the track stay on the picture; looking back step by step no longer shakes; ADR-056 to ADR-062 are in order.
+- What I learned:
+  - A rule that lives in every place is missing in some places. Three panels had an exception so that
+    their hints were not cut; every other panel had none. One hint that knows the window's edges needs none.
+  - The fault you see may start somewhere else. The camera seemed to glide too often. In fact every view
+    turned back to "now" for an instant between asking for a step and getting it, and that changed the
+    height of a panel, which moved the picture 13 pixels. The fix belonged in the shared rule.
+  - A test sees only what it asks about. All tests passed while the hint's text was dark on dark, because
+    its class name was already in use. A screenshot showed it; now the test also measures the contrast.
+- Check: 39 of 248 hints were cut in a wide window and 96 of 234 at a phone's width; now none. Eight old
+  behaviours put back on purpose each failed a test. ✅.

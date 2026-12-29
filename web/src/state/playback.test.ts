@@ -94,7 +94,7 @@ let sent: { type: string; step?: number }[];
 beforeEach(() => {
   useLive.setState({ ...initialLive });
   useSelection.getState().reset();
-  usePlayback.setState({ viewStep: null });
+  usePlayback.setState({ viewStep: null, shownStep: null });
   sent = [];
   attachSender((text) => {
     sent.push(JSON.parse(text));
@@ -192,6 +192,32 @@ describe("the playback clock", () => {
     useLive.getState().receive(moment(2));
     expect(activeMoment(useLive.getState(), 2)?.step).toBe(2);
     expect(activeMoment(useLive.getState(), null)).toBeNull();
+  });
+
+  it("a look-back keeps its last answer until the next one, and never turns to the present between", () => {
+    const shown = () => {
+      const { viewStep, shownStep } = usePlayback.getState();
+      return activeMoment(useLive.getState(), viewStep, shownStep)?.step ?? "now";
+    };
+    usePlayback.getState().view(4);
+    usePlayback.getState().view(3);
+    expect(shown()).toBe("now");
+    useLive.getState().receive(moment(4)); // the first answer must be about the step asked for
+    expect(shown()).toBe("now");
+    useLive.getState().receive(moment(3));
+    expect(shown()).toBe(3);
+    usePlayback.getState().view(2);
+    expect(shown()).toBe(3); // asked, not answered yet
+    usePlayback.getState().view(1);
+    useLive.getState().receive(moment(2)); // one behind in a fast scrub
+    expect(shown()).toBe(2);
+    useLive.getState().receive(moment(1));
+    expect(shown()).toBe(1);
+    // The next look-back starts from the present again.
+    usePlayback.getState().backToLive();
+    expect(shown()).toBe("now");
+    usePlayback.getState().view(3);
+    expect(shown()).toBe("now");
   });
 
   it("stepping on, choosing another car or loading a scenario goes back to now", () => {

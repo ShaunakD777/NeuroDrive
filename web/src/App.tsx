@@ -4,6 +4,7 @@ import { Group, Panel, Separator } from "react-resizable-panels";
 import { useLiveConnection } from "./api/useLiveConnection";
 import { CompanionDrawer } from "./components/CompanionDrawer";
 import { TopBar } from "./components/TopBar";
+import { HintLayer } from "./components/ui/Hint";
 import { ViewPanel } from "./components/ViewPanel";
 import { ALL_PANEL_MIN_PX, SPLIT_PANEL_MIN_PX, useNarrowWindow } from "./nav/narrow";
 import { useRoute } from "./nav/route";
@@ -39,6 +40,7 @@ export function App() {
         {mode === "all" && <AllLayout current={current} />}
       </main>
       <TourCard />
+      <HintLayer />
     </div>
   );
 }

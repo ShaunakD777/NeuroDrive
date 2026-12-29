@@ -3,31 +3,47 @@
 // it, so it reads on asphalt, kerb and grass alike.
 
 import { maxAbs, rayWidth } from "../network/inspect";
-import { placeRayLabels, PILL_HEIGHT } from "./cars";
+import { placeRayLabels, PILL_HEIGHT, placeTag } from "./cars";
 import { rayEnd, worldToScreen } from "./geometry";
 import type { Scene, Theme } from "./scene";
 import { trailStyle } from "./trailLayout";
 
 const CASING = "rgba(8, 10, 14, 0.42)";
 const NUMBER_FONT = "500 11px 'IBM Plex Mono', ui-monospace, monospace";
+/** What a tag belongs to: a point on the canvas, the canvas size, and a y to take instead at the top. */
+interface PillAnchor {
+  point: [number, number];
+  size: { w: number; h: number };
+  below?: number;
+}
+
 /** Pixels over which a ray fades in from the car, so the car itself stays readable. */
 const RAY_FADE = 26;
 
 /**
  * A rounded label pill at (x, y): x is its left edge (or its middle with `align: "center"`), y its
- * vertical centre. Used for the ray labels and the cars' tags.
+ * vertical centre. Used for the ray labels and the cars' tags. With `on` (the canvas point the tag
+ * belongs to, and the canvas size) it is kept on the canvas, or left out when that point is off it
+ * (`placeTag`); `below` is the y it takes when it does not fit at the top.
  */
 export function pill(
   ctx: CanvasRenderingContext2D,
   text: string,
   x: number,
   y: number,
-  options: { bg: string; fg: string; align?: "left" | "center"; font?: string; border?: string; height?: number },
+  options: { bg: string; fg: string; align?: "left" | "center"; font?: string; border?: string; height?: number; on?: PillAnchor },
 ): void {
   ctx.font = options.font ?? NUMBER_FONT;
   const h = options.height ?? PILL_HEIGHT;
   const w = Math.max(h, Math.ceil(ctx.measureText(text).width) + (h < PILL_HEIGHT ? 8 : 10));
-  const left = options.align === "center" ? x - w / 2 : x;
+  let left = options.align === "center" ? x - w / 2 : x;
+  if (options.on !== undefined) {
+    const { point, size, below } = options.on;
+    const spot = placeTag(point, { x: left, y, below }, { w, h }, size);
+    if (spot === null) return;
+    left = spot.x;
+    y = spot.y;
+  }
   ctx.beginPath();
   ctx.roundRect(left, y - h / 2, w, h, 4);
   ctx.fillStyle = options.bg;
