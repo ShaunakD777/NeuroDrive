@@ -288,7 +288,7 @@ export function ScenarioBar() {
       {race === null && (
         <label
           className="control control-check"
-          title="Drive with a changed car (grip, drag, brakes) or noisy distance sensors, as Study S12 tested every driver"
+          title="Drive with a changed car (grip, drag, brakes, top speed, engine) or noisy distance sensors"
         >
           <input
             type="checkbox"

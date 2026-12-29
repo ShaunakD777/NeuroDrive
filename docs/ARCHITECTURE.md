@@ -729,7 +729,7 @@ data/demos/<dataset_id>/
   `world_configs`); `--starts-from` drives each source episode on its own road.
 - Shown by the dataset inspector (task 6.2, ADR-045; dense coverage and the comparator, ADR-046): `GET datasets` and `GET datasets/{id}` (§7).
 
-## 7. Server API (api v1.51, ADR-148, ADR-144, ADR-139, ADR-134, ADR-132, ADR-130, ADR-129, ADR-127, ADR-125, ADR-118, ADR-115, ADR-114, ADR-112, ADR-110, ADR-109, ADR-108, ADR-105, ADR-089, ADR-086, ADR-085, ADR-081, ADR-080, ADR-074, ADR-070, ADR-069, ADR-068, ADR-060, ADR-059, ADR-058, ADR-057, ADR-056, ADR-051, ADR-016, ADR-018, ADR-019, ADR-023, ADR-024, ADR-025, ADR-026, ADR-027, ADR-028, ADR-031, ADR-033, ADR-035, ADR-041, ADR-042, ADR-045, ADR-046, ADR-047, ADR-048, ADR-049)
+## 7. Server API (api v1.52, ADR-155, ADR-148, ADR-144, ADR-139, ADR-134, ADR-132, ADR-130, ADR-129, ADR-127, ADR-125, ADR-118, ADR-115, ADR-114, ADR-112, ADR-110, ADR-109, ADR-108, ADR-105, ADR-089, ADR-086, ADR-085, ADR-081, ADR-080, ADR-074, ADR-070, ADR-069, ADR-068, ADR-060, ADR-059, ADR-058, ADR-057, ADR-056, ADR-051, ADR-016, ADR-018, ADR-019, ADR-023, ADR-024, ADR-025, ADR-026, ADR-027, ADR-028, ADR-031, ADR-033, ADR-035, ADR-041, ADR-042, ADR-045, ADR-046, ADR-047, ADR-048, ADR-049)
 
 REST (`/api/...`):
 - `GET health` → `{status: "ok", version}` (`version` is the NeuroDrive package version)
@@ -1025,6 +1025,9 @@ WebSocket `/ws/live` (one independent session per connection):
     are what the driver was shown; Reset draws the same errors again. Under S12's conditions a
     replayed checkpoint ends every car exactly as S12's stored drive. `record_start` and
     `save_drive` are refused under changed conditions. The scenario echoes `conditions`.
+    *Since api v1.52 (limitation LV.10, ADR-155)* also `top_speed` and `engine` (0.1 to 3,
+    default 1): the top speed v_max and the full-throttle acceleration a_acc times a factor. The
+    scenario's `v_max` is the changed one, and the speed input stays v / `v_max`.
     Since api v1.22 (task 7.6, ADR-057) also `"population"` with `population {run, unit, start,
     ghost_unit}` (null for every other driver, which refuses it): generation `unit` (≥ 1) of a GA
     run races, one car per network (car i = row i of `extra/generations/unit_<unit>.npz`, as one

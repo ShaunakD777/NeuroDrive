@@ -5186,3 +5186,17 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   - A prediction can be wrong in a useful way. Mine said that the page was too busy.
 - Check: old and new server in turn, five rounds: 26.1 → 30.1 frames a second, late waits 6.2 → 0.0 %.
   Four faults put in on purpose each failed a test. ✅.
+
+### 2026-12-29 — Limitation LV.10 — What does a faster car need?
+- What I did: added a top speed and an engine multiplier to the changed conditions of the live view.
+- What I learned:
+  - Top speed is a ceiling, the engine is a push. One step at 30 m/s and full throttle gives
+    30 + (8 − 3) / 30 = 30.17, which the normal car cuts back to 30 and a car with a higher ceiling keeps.
+  - A faster car helps only where the road is straight. With both at × 1.5 the expert's slowest drive of ten took
+    187.5 s instead of 230.5 s on Monza, but 62.0 s instead of 66.0 s on the loop, where bends set the pace.
+  - A trained network did not adapt. PPO seed 26 finished all ten loop drives in the normal car and none
+    at top speed × 1.5. Two things changed at once: the car went faster than any it had practised with, and
+    its speed input read lower than the true speed. I did not test which one did it.
+  - A list that two programs share is a promise to both. Study S12b's script read the same list of car
+    changes, and adding to it would have stopped the script; the app now has a list of its own.
+- Check: hand-worked steps, S12's stored drives, three faults put in on purpose. ✅.

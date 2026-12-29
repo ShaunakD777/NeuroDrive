@@ -97,6 +97,15 @@ test("the scenario bar changes the car for any driver, sensor noise only for dri
   await expect(page.getByTestId("conditions-grip")).toHaveValue("0.6");
   await expect(page.getByTestId("conditions-noise")).toHaveCount(0);
 
+  // A faster car (limitation LV.10): both boxes reach the server's scenario, beside the grip.
+  await enter(page, "conditions-top-speed", "1.5");
+  await scenarioReady(page);
+  await enter(page, "conditions-engine", "2");
+  await scenarioReady(page);
+  await expect(page.getByTestId("conditions-top-speed")).toHaveValue("1.5");
+  await expect(page.getByTestId("conditions-engine")).toHaveValue("2");
+  await expect(page.getByTestId("conditions-grip")).toHaveValue("0.6");
+
   // Unticking the box goes back to normal conditions.
   await page.getByTestId("check-conditions").click();
   await expect(page.getByTestId("conditions-grip")).toHaveCount(0);

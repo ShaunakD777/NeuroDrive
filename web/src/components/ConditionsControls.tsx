@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 
 import type { Conditions } from "../api/generated";
-import { NORMAL, isNormal } from "../state/conditions";
+import { NORMAL, factorWords, isNormal, type Factor } from "../state/conditions";
 import { Button } from "./ui/controls";
 
-// The changed-conditions controls (limitation L12.8, ADR-144): the car's grip, drag and brakes
-// factors and the sensor noise, with its seed and repeat when noise is on. Shared by the Timeline
+// The changed-conditions controls (limitation L12.8, ADR-144): the car's grip, drag, brakes, top
+// speed and engine factors (the last two since limitation LV.10, ADR-155) and the sensor noise, with its seed and repeat when noise is on. Shared by the Timeline
 // (beside the start shift) and the Environment view's scenario bar. Every box applies its value
 // when the user finishes (Enter, leaving it, the little arrows) and only inside its range.
 
@@ -90,24 +90,26 @@ export function ConditionsControls({
     const next = { ...c, ...change };
     onChange(isNormal(next) ? null : next);
   };
-  const factor = (name: "grip" | "drag" | "brakes", what: string) => (
+  const factor = (name: Factor, what: string, note: string) => (
     <NumberBox
-      label={`${name[0].toUpperCase()}${name.slice(1)} ×`}
-      testId={`${testId}-${name}`}
+      label={`${name[0].toUpperCase()}${factorWords(name).slice(1)} ×`}
+      testId={`${testId}-${name.replace("_", "-")}`}
       value={c[name]}
       min={0.1}
       max={3}
       step={0.05}
       disabled={disabled}
-      title={`${what} times this factor (1 = the normal car, 0.1 to 3), as Study S12 changed it`}
+      title={`${what} times this factor (1 = the normal car, 0.1 to 3)${note}`}
       onCommit={(n) => set({ [name]: n })}
     />
   );
   return (
     <span className="scenario-group" data-testid={testId}>
-      {factor("grip", "The grip limit, the largest sideways acceleration (9 m/s²),")}
-      {factor("drag", "The drag, the speed lost per second as a share of speed (0.1),")}
-      {factor("brakes", "The full-brake deceleration (16 m/s²)")}
+      {factor("grip", "The grip limit, the largest sideways acceleration (9 m/s²),", ", as Study S12 changed it")}
+      {factor("drag", "The drag, the speed lost per second as a share of speed (0.1),", ", as Study S12 changed it")}
+      {factor("brakes", "The full-brake deceleration (16 m/s²)", ", as Study S12 changed it")}
+      {factor("top_speed", "The top speed (30 m/s, 108 km/h)", ". A ceiling: bends stay limited by grip, and the rays still see only 50 m")}
+      {factor("engine", "The full-throttle acceleration (8 m/s²)", ". It decides how soon the car reaches its top speed")}
       {noise && (
         <NumberBox
           label="Sensor noise σ (m)"

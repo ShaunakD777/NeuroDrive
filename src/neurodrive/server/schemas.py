@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-API_VERSION = "v1.51"
+API_VERSION = "v1.52"
 
 
 class WireModel(BaseModel):
@@ -118,11 +118,18 @@ class Conditions(CommandModel):
     clip(r + (sigma / 50) z, 0, 1) with a fresh z from the bell curve for every ray, car and step,
     drawn from the stream ``noise_rng(noise_seed, noise_m, noise_repeat)``, S12's naming: seed 122
     (the default, S12's) and repeat 2 at 4 m drive S12's "noise 4 #2". 0 means exact sensors.
+
+    Since api v1.52 (limitation LV.10, ADR-155) ``top_speed`` and ``engine`` multiply the top speed
+    v_max (30 m/s, a ceiling) and the full-throttle acceleration a_acc (8 m/s^2, the push). No study
+    tested these. The speed input stays v / v_max of the car being driven: at top_speed 2 a car
+    doing 30 m/s reads 0.5.
     """
 
     grip: float = Field(default=1.0, ge=0.1, le=3.0)
     drag: float = Field(default=1.0, ge=0.1, le=3.0)
     brakes: float = Field(default=1.0, ge=0.1, le=3.0)
+    top_speed: float = Field(default=1.0, ge=0.1, le=3.0)
+    engine: float = Field(default=1.0, ge=0.1, le=3.0)
     noise_m: float = Field(default=0.0, ge=0.0, le=20.0)
     noise_seed: int = Field(default=122, ge=0)
     noise_repeat: int = Field(default=0, ge=0)

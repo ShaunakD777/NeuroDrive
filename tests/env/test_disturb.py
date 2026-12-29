@@ -103,9 +103,39 @@ def test_the_briefs_top_speeds_of_the_neurons_throttle(factor, speed):
     assert state.v[0] == pytest.approx(speed, abs=0.01)
 
 
+@pytest.mark.parametrize(
+    ("factors", "start", "after"),
+    [
+        ({}, 30.0, 30.0),  # 30 + (8 - 3) / 30 = 30.17, cut back to the ceiling
+        ({"top_speed": 1.5}, 30.0, 30.0 + 5 / 30),
+        ({"top_speed": 1.5, "engine": 1.5}, 30.0, 30.3),  # 30 + (12 - 3) / 30
+        ({"top_speed": 1.5}, 45.0, 45.0),  # the new ceiling holds
+    ],
+)
+def test_a_faster_car_step_by_hand(factors, start, after):
+    """LV.10's worked example: one step at full throttle, v <- min(m V, v + (e A - k v) dt)."""
+    state = step_cars(CarState.from_pose(0.0, 0.0, 0.0, start), 0.0, 1.0, changed_car(factors))
+    assert state.v[0] == pytest.approx(after, abs=1e-12)
+
+
+def test_drag_is_a_second_ceiling():
+    """Top speed x 3 allows 90 m/s, but the normal engine balances drag at 8 / 0.1 = 80 m/s."""
+    state = CarState.from_pose(0.0, 0.0, 0.0)
+    for _ in range(round(120 / DT)):
+        state = step_cars(state, 0.0, 1.0, changed_car({"top_speed": 3.0}))
+    assert state.v[0] == pytest.approx(80.0, abs=0.01)
+
+
 def test_only_the_named_constant_changes():
     base = asdict(DEFAULT_PARAMS)
-    for name, field in (("grip", "a_lat_max"), ("drag", "drag"), ("brakes", "a_brk")):
+    fields = {
+        "grip": "a_lat_max",
+        "drag": "drag",
+        "brakes": "a_brk",
+        "top_speed": "v_max",
+        "engine": "a_acc",
+    }
+    for name, field in fields.items():
         made = asdict(changed_car({name: 0.5}))
         assert {k for k in base if made[k] != base[k]} == {field}
         assert made[field] == 0.5 * base[field]

@@ -268,7 +268,7 @@ describe("live store: commands", () => {
 
   it("carries changed conditions between drivers, as far as each can take them (limitation L12.8)", () => {
     const { loadScenario } = useLive.getState();
-    const weak = { grip: 1, drag: 1, brakes: 0.5, noise_m: 4, noise_seed: 122, noise_repeat: 2 };
+    const weak = { grip: 1, drag: 1, brakes: 0.5, top_speed: 1, engine: 1, noise_m: 4, noise_seed: 122, noise_repeat: 2 };
     const checkpoint = { run: "r", unit: 55, noisy: false };
     loadScenario({ track: "train_loop_01", policy: "checkpoint", checkpoint, conditions: weak });
     expect(sent.at(-1)).toMatchObject({ policy: "checkpoint", conditions: weak });

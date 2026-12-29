@@ -70,7 +70,8 @@ the car (grip, drag and brakes times a factor, ``env/disturb.py: changed_car``) 
 exactly as Study S12 drove its tests: the world is built with the changed car, and ``_observe``
 adds the sensor errors once per step, so the driver, the drive memory, the Network view and the
 drawn rays all get the observation the driver was shown. Reset draws the same errors again. A
-replayed checkpoint under S12's conditions ends every car exactly as S12's stored drive.
+replayed checkpoint under S12's conditions ends every car exactly as S12's stored drive. Since api
+v1.52 (limitation LV.10, ADR-155) the top speed and the engine can be multiplied too.
 
 Rewards, values and returns (task 10.8, ADR-086, api v1.33). Every step of every driver is scored
 with the step reward of ``env/feedback.py``, and the trail points carry it. A replayed
@@ -107,7 +108,7 @@ from neurodrive.core.nn.population import Population
 from neurodrive.core.nn.spec import NetworkSpec
 from neurodrive.core.rng import child_rng, make_rng
 from neurodrive.env.car import DEFAULT_PARAMS, CarParams, CarState, step_cars
-from neurodrive.env.disturb import NoisySensors, changed_car, noise_rng
+from neurodrive.env.disturb import LIVE_CAR_CHANGES, NoisySensors, changed_car, noise_rng
 from neurodrive.env.experts import EXPERTS, make_expert
 from neurodrive.env.feedback import step_with_feedback
 from neurodrive.env.policies import (
@@ -219,7 +220,7 @@ def changed(conditions: Conditions | None) -> Conditions | None:
     normal = Conditions()
     if all(
         getattr(conditions, name) == getattr(normal, name)
-        for name in ("grip", "drag", "brakes", "noise_m")
+        for name in (*LIVE_CAR_CHANGES, "noise_m")
     ):
         return None
     return conditions
@@ -249,7 +250,7 @@ def car_params(conditions: Conditions | None) -> CarParams:
         return DEFAULT_PARAMS
     factors = {
         name: getattr(conditions, name)
-        for name in ("grip", "drag", "brakes")
+        for name in LIVE_CAR_CHANGES
         if getattr(conditions, name) != 1.0
     }
     return changed_car(factors) if factors else DEFAULT_PARAMS
