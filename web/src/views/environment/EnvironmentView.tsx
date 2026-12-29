@@ -2,7 +2,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 
 import { useLayout } from "../../state/layout";
 import { useLive } from "../../state/live";
-import { activeMoment, useMoment, usePlayback } from "../../state/playback";
+import { useMoment, usePlayback } from "../../state/playback";
 import { raysFor, useSelection } from "../../state/selection";
 import { activeGhost, ghostGap, raySensitivity } from "../network/inspect";
 import { DRIVER_LABEL } from "../../components/Breadcrumb";
@@ -34,12 +34,13 @@ import { Minimap } from "./Minimap";
 import { RecordBar } from "./RecordBar";
 import { SaveDriveBar } from "./SaveDriveBar";
 import { ScenarioBar } from "./ScenarioBar";
-import { drawScene, readTheme } from "./scene";
+import { cameraSubject, outputIndex, sceneData, type Subject } from "./sceneData";
 import { StageBanners, Telemetry } from "./Telemetry";
+import { type SceneRenderer, topDownRenderer } from "./topDownRenderer";
 import { Transport } from "./Transport";
 import { useDrivingKeys } from "./useDrivingKeys";
 import { TrailPanel } from "./Trail";
-import { activeColour, nearestTrailStep, TRACK_TRAIL_SECONDS, trackWindow, trailValues } from "./trailLayout";
+import { activeColour, nearestTrailStep, TRACK_TRAIL_SECONDS } from "./trailLayout";
 import { ViewQuestion } from "../../components/ViewQuestion";
 
 // "free": the user moved or zoomed the view with the mouse; it stays put until Follow car /
@@ -86,6 +87,7 @@ export function EnvironmentView({
 
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const rendererRef = useRef<SceneRenderer<Camera> | null>(null);
   const cameraRef = useRef<Camera>({ cx: 0, cy: 0, scale: 1 });
   // Where each trail point was drawn (CSS pixels), for clicking a point (task 2.11).
   const trailRef = useRef<{ steps: number[]; screen: [number, number][] }>({ steps: [], screen: [] });
@@ -165,41 +167,20 @@ export function EnvironmentView({
     return () => observer.disconnect();
   }, [compact]);
 
-  // Match the canvas's pixel buffer to its size on screen (sharp on high-density displays).
+  // The renderer lives as long as the canvas; its picture follows the canvas's size on screen.
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (canvas === null) return;
-    const ratio = window.devicePixelRatio || 1;
-    canvas.width = Math.max(1, Math.round(size.w * ratio));
-    canvas.height = Math.max(1, Math.round(size.h * ratio));
+    if (canvasRef.current !== null) rendererRef.current ??= topDownRenderer(canvasRef.current);
+    rendererRef.current?.resize(size);
   }, [size]);
 
   const draw = useCallback(() => {
     const canvas = canvasRef.current;
-    const ctx = canvas?.getContext("2d");
-    if (canvas === null || !ctx || size.w === 0 || size.h === 0) return;
+    const renderer = rendererRef.current;
+    if (canvas === null || renderer === null || size.w === 0 || size.h === 0) return;
     const live = useLive.getState();
-    const { frame, scenario, geometry: track } = live;
-    const selected = frame?.selected?.index ?? 0;
-    const output = outputIndex(useSelection.getState().output);
-    const trailColour = useSelection.getState().trailColour;
-    const moment = activeMoment(live, usePlayback.getState().viewStep, usePlayback.getState().shownStep);
-    // Emphasise the rays behind whatever is selected in the Network view (§8.2).
-    const highlight = raysFor(useSelection.getState(), frame?.selected);
-    const sensitivityRays = raySensitivity(
-      moment === null ? (frame?.selected?.explain ?? frame?.selected?.dag_explain) : (moment.explain ?? moment.dag_explain),
-      output,
-    );
-    const car = frame === null ? null : frame.cars;
-    const trail = (compact || showTrail) && live.trail !== null && live.trail.car === selected ? live.trail : null;
-    // On the track only 60 s of it (the strip has the whole drive): the last ones, or those around the
-    // step being looked at. The colours keep the whole drive's scale, so they don't change with it.
-    const viewStep = usePlayback.getState().viewStep;
-    const span = Math.round(TRACK_TRAIL_SECONDS / (scenario?.dt ?? 1 / 30));
-    const [from, to] = trackWindow(trail?.steps ?? [], viewStep, span);
-    const path =
-      trail === null ? null : { steps: trail.steps.slice(from, to), x: trail.x.slice(from, to), y: trail.y.slice(from, to) };
-    const pathValues = trailValues(trail, output, trailColour)?.slice(from, to) ?? null;
+    const data = sceneData(live, useSelection.getState(), usePlayback.getState(), { compact, showRays, showTrail });
+    const { frame, geometry: track, selected, moment, trail } = data;
+    const car = frame?.cars ?? null;
     // Follow the selected car a little ahead of it (task E3), or the place it was at while an
     // earlier step is looked at; or show the whole track clear of the floating panels; or keep the
     // view the mouse left (free).
@@ -213,26 +194,19 @@ export function EnvironmentView({
     const fit = fitCamera(fitPoints, size, margins);
     fitScaleRef.current = fit.scale;
     // The followed point shows in the middle of the area the panels leave free (task E3).
-    const ahead = (x: number, y: number, psi: number, v: number) => {
+    const ahead = ({ x, y, psi, v }: Subject) => {
       const [lx, ly] = lookAhead(x, y, psi, v, zoom, size);
       const [dx, dy] = marginShift(margins, zoom);
       return followCamera(lx + dx, ly + dy, zoom);
     };
-    const following = mode === "follow" && (moment !== null || (car !== null && car.x.length > selected));
-    const target =
-      mode === "free"
-        ? freeRef.current
-        : mode === "follow" && moment !== null
-          ? ahead(moment.x, moment.y, moment.psi, 0) // a still moment: 2 m ahead
-          : mode === "follow" && car !== null && car.x.length > selected
-            ? ahead(car.x[selected], car.y[selected], car.psi[selected], car.v[selected] ?? 0)
-            : fit;
+    const subject = mode === "follow" ? cameraSubject(data) : null;
+    const target = mode === "free" ? freeRef.current : subject !== null ? ahead(subject) : fit;
     // A change of what the camera looks at glides there instead of jumping: the mode, the car,
     // or between now and looking back (within one track). From one earlier step to the next it goes
     // directly: a new glide at every step would trail behind the car while scrubbing (limitation
     // LV.5). Not in a free view (the mouse moves it) and not with reduced motion.
     const now = performance.now();
-    const key = `${track?.name ?? ""}:${following ? `follow:${selected}:${moment === null ? "now" : "back"}` : mode}`;
+    const key = `${track?.name ?? ""}:${subject !== null ? `follow:${selected}:${moment === null ? "now" : "back"}` : mode}`;
     if (key !== viewKeyRef.current) {
       const sameTrack = viewKeyRef.current.startsWith(`${track?.name ?? ""}:`);
       transitionRef.current =
@@ -249,44 +223,24 @@ export function EnvironmentView({
       else camera = easeCamera(glide.from, target, easeOut(u));
     }
     cameraRef.current = camera;
-    const ratio = window.devicePixelRatio || 1;
-    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    drawScene(ctx, readTheme(canvas), {
-      size,
-      camera,
-      geometry: track,
-      scenario,
-      frame,
-      selected,
-      compact,
-      highlight,
-      raySensitivity: sensitivityRays,
-      showRays: compact || showRays,
-      ghost: activeGhost(live, useSelection.getState().whatIf),
-      trail:
-        path === null ? null : { steps: path.steps, points: path.x.map((x, k) => [x, path.y[k]]), values: pathValues },
-      moment:
-        moment === null
-          ? null
-          : { step: moment.step, x: moment.x, y: moment.y, psi: moment.psi, rays: moment.rays },
-    });
+    renderer.draw(data, camera);
     // Where each trail point is on screen: for clicking one, so only while paused (task 12.3).
     const playing = frame?.playing ?? false;
     const trailScreen =
-      path === null || playing
+      trail === null || playing
         ? []
-        : path.x.map(
-            (x, k) => worldToScreen(camera, size, x, path.y[k]).map((v) => Math.round(v)) as [number, number],
+        : trail.points.map(
+            ([x, y]) => worldToScreen(camera, size, x, y).map((v) => Math.round(v)) as [number, number],
           );
-    trailRef.current = { steps: playing ? [] : (path?.steps ?? []), screen: trailScreen };
+    trailRef.current = { steps: playing ? [] : (trail?.steps ?? []), screen: trailScreen };
     // For browser tests, also only while paused: each trail point as step:x:y on screen, and the step being looked at.
-    canvas.dataset.trail = trailScreen.map(([sx, sy], k) => `${path?.steps[k]}:${sx}:${sy}`).join(",");
+    canvas.dataset.trail = trailScreen.map(([sx, sy], k) => `${trail?.steps[k]}:${sx}:${sy}`).join(",");
     canvas.dataset.moment = moment === null ? "" : String(moment.step);
     // The camera (centre x, centre y in metres, pixels per metre) and its mode, for browser tests.
     canvas.dataset.camera = `${camera.cx.toFixed(3)}:${camera.cy.toFixed(3)}:${camera.scale.toFixed(4)}`;
     canvas.dataset.cameraMode = mode;
-    canvas.dataset.trailValues = playing ? "" : (pathValues ?? []).join(","); // what colours it
-    canvas.dataset.rays = compact || showRays ? "shown" : "hidden"; // the camera bar's switch (R2)
+    canvas.dataset.trailValues = playing ? "" : (trail?.values ?? []).join(","); // what colours it
+    canvas.dataset.rays = data.showRays ? "shown" : "hidden"; // the camera bar's switch (R2)
     // Where each car is on screen (CSS pixels), so browser tests can click a particular car.
     canvas.dataset.cars =
       car === null
@@ -687,11 +641,6 @@ function useSelectedRays(): string {
   const neuron = useSelection((s) => s.neuron);
   const connection = useSelection((s) => s.connection);
   return useLive((s) => raysFor({ neuron, connection }, s.frame?.selected).join(","));
-}
-
-/** Index of a named output in the action (steer 0, throttle 1), or null. */
-function outputIndex(output: "steer" | "throttle" | null): number | null {
-  return output === null ? null : output === "steer" ? 0 : 1;
 }
 
 /** The open what-if ghost as a React value (re-renders when it appears or goes). */

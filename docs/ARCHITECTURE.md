@@ -173,7 +173,7 @@ neurodrive/
 │  ├─ src/api/                   REST client, WebSocket client, generated types (committed)
 │  ├─ src/nav/                   the views table and hash routing (#/environment, #/network, #/experiment)
 │  ├─ src/state/                 selection store, layout store (Page/Split/All, drawers, theme), playback clock, runs watch + `/ws/runs` hook, calm copy of the live store (task 12.3)
-│  ├─ src/views/environment/     canvas renderer, trails, HUD, population mode
+│  ├─ src/views/environment/     scene data and its renderer (task 13.1), trails, HUD, population mode
 │  ├─ src/views/network/         SVG diagram, output inspector, what-if panel, diff
 │  ├─ src/views/experiment/      toy lab (ToyLab, LossChart, ...), Compare methods (Compare, ExamStrip, MethodChart; task 8.1), Compare runs (CompareRuns, RunList, CompareChart), Training (TrainingRuns, LiveChart; task 5.8), Timeline (task 5.9), Datasets (DatasetView; task 6.2)
 │  ├─ src/components/            shared UI pieces (top bar, breadcrumb, drawer, view panel); `ui/`: the redesign's shared controls (task S0)
@@ -1370,6 +1370,13 @@ them (`npm run gen:types`), so the two sides cannot drift apart.
   arrows, boards every 100 m) and is not data. The still world is kept as a picture per canvas
   while the camera does not move. Since step X4 the Datasets map draws this same world too (the
   pre-redesign plain road, `drawMap`, is gone).
+- **What is shown and how it is drawn (task 13.1, ADR-156):** `views/environment/sceneData.ts`
+  `sceneData` collects what to show (road, cars, selected car, rays, trail, what-if paths, the
+  earlier step) from the stores in metres and radians, and `cameraSubject` says whom a following
+  camera looks at. A `SceneRenderer` (`resize`, `draw(data, view)`) turns that into a picture with a
+  camera of its own kind. `topDownRenderer.ts`, the 2D canvas, is the only one so far. The
+  mouse, zoom and glide of the top-down camera stay in `EnvironmentView.tsx`. A rule about what is
+  shown belongs in `sceneData`, never in a renderer.
 - The selection store (§8.1) and the live connection belong to the app, not to a page, so they
   survive page changes; the linking rules in §8.2 apply in every layout.
 - **Guided tour (task 12.4, ADR-095):** the top bar's **Tour** button (`tour-open`) opens a card

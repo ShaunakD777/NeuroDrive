@@ -5211,3 +5211,13 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   - The car can be made faster, and one trained network, which is not told, crashed in it (LV.10).
 - What it teaches: measure before repairing. The slow stage was the server, and nobody had looked there.
 - Open question: would a network that trains in a faster car learn to brake earlier than its 50 m of sight?
+
+### 2026-12-29 — Task 13.1 Renderer seam
+- Concept: separate what to show (facts in metres) from how it is drawn (a camera and its pixels).
+- Key equation(s) in words: none new. A car at (10, 5) m is a fact; 412 pixels across is one camera's
+  view of it: half the canvas, 400, plus (10 − 8) m times 6 pixels per metre.
+- What we observed: 22 canvas pictures, taken before and after the change, are identical to the pixel.
+- Surprise or difficulty: the first picture of the old code did not equal itself when taken twice; it
+  repeated once the script waited for the fonts and redrew. A comparison must first be tried on
+  something that did not change.
+- Open question: does the small interface hold when Three.js arrives in 13.2?
