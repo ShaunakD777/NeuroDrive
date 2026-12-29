@@ -5143,3 +5143,16 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
     the tour explain colours nobody can see, so that stop now switches the trail on and says so.
 - Check: in the browser, no seed and seed 0 show the same 112 weights and seed 7 others; both switches
   survive a reload; damaged saved values mean on. Four faults put in on purpose each failed a test. ✅.
+
+### 2026-12-29 — Limitation LV.1 — What does unused code cost?
+- What I did: the world selector, built for the redesign and never used, is gone; the rule "does this
+  what-if answer still apply?" is written once instead of three times.
+- What I learned:
+  - Unused code falls behind without anyone noticing. Looking back got a new rule in LV.5, and the
+    selector still had the old one. Its 17 tests kept passing, because they tested only itself.
+  - A passing test proves something only about the code it runs. "Draw the weights only when they are the
+    selected car's" looked tested, but the test ran the unused copy. With the check taken out of the real
+    view, seven browser tests still passed. It is now a small function with a test of its own.
+  - Count the copies before joining them. The plan said two; a search found a third in the live store.
+- Check: the full browser run passed 152 of 152 with no browser test changed; six faults put in on
+  purpose each failed a test. ✅.

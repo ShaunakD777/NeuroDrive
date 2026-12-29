@@ -172,7 +172,7 @@ neurodrive/
 │  ├─ scripts/                   gen-types.mjs: Pydantic JSON Schema → TypeScript (`npm run gen:types`); live-fps.mjs: measures the live view in a real browser (task 12.3)
 │  ├─ src/api/                   REST client, WebSocket client, generated types (committed)
 │  ├─ src/nav/                   the views table and hash routing (#/environment, #/network, #/experiment)
-│  ├─ src/state/                 selection store, layout store (Page/Split/All, drawers, theme), playback clock, runs watch + `/ws/runs` hook, world selector (task S2), calm copy of the live store (task 12.3)
+│  ├─ src/state/                 selection store, layout store (Page/Split/All, drawers, theme), playback clock, runs watch + `/ws/runs` hook, calm copy of the live store (task 12.3)
 │  ├─ src/views/environment/     canvas renderer, trails, HUD, population mode
 │  ├─ src/views/network/         SVG diagram, output inspector, what-if panel, diff
 │  ├─ src/views/experiment/      toy lab (ToyLab, LossChart, ...), Compare methods (Compare, ExamStrip, MethodChart; task 8.1), Compare runs (CompareRuns, RunList, CompareChart), Training (TrainingRuns, LiveChart; task 5.8), Timeline (task 5.9), Datasets (DatasetView; task 6.2)
@@ -1414,26 +1414,15 @@ neuron, a sensitivity row at its input) and read by the diagram, which emphasise
 then peek, then the selection; the read-out line ignores it). It is cleared by `reset`, by a new
 scenario and when the rail's rows go away; nothing else reads it and it never reaches the server.
 
-*As built (task S2, `web/src/state/world.ts`, ADR-063 D2):* the **world selector** is the one
-answer to "what is on screen for the selected car right now". A pure function `buildWorld` reads
-the live store (scenario, geometry, frame, network, what-if answer, trail, moment, episode end),
-the playback clock's `viewStep` and the selection's what-if overrides, and returns the `World`:
-the track, the scenario, step, time, playing, speed, whether the episode ended, every car's pose
-(the frame's columns as one row per car, the same list for the same frame), the selected car, and
-`shown`, that car at the moment on screen. Three rules of §8.2 are decided there once (the four components that
-apply them today keep their own copies until they switch):
-the look-back `moment` replaces the present only for the step looked at and the car on screen
-(`activeMoment`, then `lookStep` is that step); a what-if answer counts only while an input is
-changed and only for the car and step it was asked about; the trail and the network weights only
-when they are the selected car's. A derived store, subscribed once to the three stores, rebuilds the
-world only when one of these inputs is a different object; components read it with `useWorld()`,
-the canvas loop with `getWorld()`. It leaves out the network's origin (lineage, checkpoint change),
-which stays in `views/network/hooks.ts` because it comes from REST. The plan was that components
-switch to it as the redesign rebuilt them (`Hud.tsx`, now `Telemetry.tsx`, `EnvironmentView.tsx`,
-`NetworkView.tsx`, `WhatIfPanel.tsx`, in steps E1–E3 and N1–N3). *As built at the end of the
-redesign (step M1, 2026-11-30):* none did. `world.ts` and its tests exist, nothing in the app
-imports it, and the components still apply the three rules from the stores themselves. Whether a
-later step switches them over or the module is removed is an open decision.
+*What is on screen for the selected car (limitation LV.1, ADR-152):* three rules decide it, each
+applied by the views from the stores. (1) A look-back replaces the present only through
+`activeMoment` (`state/playback.ts`). (2) A what-if answer is shown only through `activeWhatIf`
+(`views/network/inspect.ts`): at least one input is changed, and the answer is about the car and
+the step on screen. That comparison is `answersNow` in the live store, which also drops an outdated
+answer when a frame arrives; the what-if panel uses `activeWhatIf`, the ghost car `activeGhost`,
+which takes its ghost from it. (3) The trail and the network weights are drawn only when they are
+the selected car's (for the weights `isNetworkOf`, also in `inspect.ts`). The world selector of task
+S2 (`state/world.ts`), written to hold all three, was never used by the app and is removed.
 
 ### 8.2 Linking behaviour
 

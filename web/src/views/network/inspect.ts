@@ -9,6 +9,7 @@ import type {
   GhostPaths,
   OutputReceipt,
 } from "../../api/generated";
+import { answersNow } from "../../state/live";
 import { type Box, curveBounds, describeSteer, offChart, plotX, plotY } from "./curve";
 import { describeThrottle, INPUT_LABELS, num, OUTPUT_LABELS } from "./networkLayout";
 
@@ -128,17 +129,33 @@ export function sliderRange(k: number): { min: number; max: number } {
 }
 
 /**
- * The what-if ghost to draw, or null: only while some input is overridden and the server's answer
- * is about the car and the step on screen (an answer for another moment is never shown).
+ * The what-if answer to show, or null: only while some input is overridden and the server's answer
+ * is about the car and the step on screen (an answer for another moment is never shown). Everything
+ * that shows a what-if asks this one function (limitation LV.1).
  */
+export function activeWhatIf(
+  live: { whatIfResult: ExplanationMessage | null; frame: FrameMessage | null },
+  overrides: Record<number, number>,
+): ExplanationMessage | null {
+  const { whatIfResult: result, frame } = live;
+  if (result === null || frame === null || Object.keys(overrides).length === 0) return null;
+  return answersNow(result, frame) ? result : null;
+}
+
+/**
+ * Whether the stored weights are the network of car `car`. They arrive once, right after a car is
+ * selected, so for a moment the store still holds the previous car's.
+ */
+export function isNetworkOf<T extends { car: number }>(network: T | null, car: number): network is T {
+  return network !== null && network.car === car;
+}
+
+/** The what-if ghost to draw, or null while no what-if answer applies. */
 export function activeGhost(
   live: { whatIfResult: ExplanationMessage | null; frame: FrameMessage | null },
   overrides: Record<number, number>,
 ): GhostPaths | null {
-  const { whatIfResult: result, frame } = live;
-  if (result === null || frame === null || Object.keys(overrides).length === 0) return null;
-  if (result.step !== frame.step || result.car !== frame.selected?.index) return null;
-  return result.ghost;
+  return activeWhatIf(live, overrides)?.ghost ?? null;
 }
 
 /** Distance in metres between where the two held-action paths end (display only). */

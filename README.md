@@ -8,7 +8,7 @@ simulator with three linked views: **Environment**, **Neural Network** and **Exp
 
 ## Status
 The 2D redesign's shell group (S0–S2: the stylesheet split, the new identity with IBM Plex, a dark
-top bar, a breadcrumb and a light / dark / system theme setting, and the world selector) is merged,
+top bar, a breadcrumb and a light / dark / system theme setting, and the world selector, removed again in limitation LV.1) is merged,
 tagged `phase-visual-shell`, and so is its Environment group (E1–E3: the track as a place with a
 day and a night palette, race cars with every car state, ray fans and trails, and the stage with
 floating bars, a minimap, a telemetry strip, a look-back strip, a gliding camera and a Standings

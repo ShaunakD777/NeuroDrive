@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { FrameMessage, NetworkMessage, ScenarioMessage, TrackGeometry } from "../api/generated";
+import type { ExplanationMessage, FrameMessage, NetworkMessage, ScenarioMessage, TrackGeometry } from "../api/generated";
 import { attachSender, initialLive, movedRoad, useLive } from "./live";
 
 function frame(step: number, playing = false): FrameMessage {
@@ -466,6 +466,23 @@ describe("live store: replaying a checkpoint (task 5.9)", () => {
     loadScenario({ track: "train_loop_01", policy: "checkpoint", checkpoint: ref });
     loadScenario({ policy: "random_networks" });
     expect(sent.at(-1)).toMatchObject({ policy: "random_networks", checkpoint: null });
+  });
+});
+
+describe("live store: a what-if answer belongs to one car at one step (limitation LV.1)", () => {
+  const answer = { type: "explanation", car: 0, step: 12 } as unknown as ExplanationMessage;
+  const kept = (next: FrameMessage) => {
+    useLive.setState({ ...initialLive });
+    useLive.getState().receive(frame(12));
+    useLive.getState().receive(answer);
+    useLive.getState().receive(next);
+    return useLive.getState().whatIfResult;
+  };
+
+  it("stays while frames repeat that step, and goes at the next step or for another car", () => {
+    expect(kept(frame(12))).toBe(answer);
+    expect(kept(frame(13))).toBeNull();
+    expect(kept({ ...frame(12), selected: { ...frame(12).selected!, index: 1 } })).toBeNull();
   });
 });
 

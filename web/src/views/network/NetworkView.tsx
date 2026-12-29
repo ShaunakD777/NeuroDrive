@@ -19,6 +19,7 @@ import { OutputInspector } from "./OutputInspector";
 import { NeuronView } from "./NeuronView";
 import { originText, randomOriginText } from "./diff";
 import { useCheckpointChange, useDagCheckpointChange, useMutation } from "./hooks";
+import { isNetworkOf } from "./inspect";
 import { lineModeShown, type LineMode } from "./networkLayout";
 import { ViewQuestion } from "../../components/ViewQuestion";
 
@@ -132,11 +133,11 @@ function MultilayerView({ compact, headerExtra }: { compact: boolean; headerExtr
   const explain = moment === null ? (selected?.explain ?? null) : moment.explain;
   const count = frame?.cars.x.length ?? 0;
   // The weights arrive once, right after a car is selected; wait until they are the right car's.
-  const ready = selected !== null && trace !== null && network !== null && network.car === selected.index;
+  const ready = selected !== null && trace !== null && isNetworkOf(network, selected.index);
   const dagTrace = moment?.dag_trace ?? selected?.dag_trace ?? null;
   const dagExplain = moment === null ? (selected?.dag_explain ?? null) : moment.dag_explain;
   const dagReady =
-    isDag && selected !== null && dagTrace !== null && dagNetwork !== null && layout !== null && dagNetwork.car === selected.index;
+    isDag && selected !== null && dagTrace !== null && layout !== null && isNetworkOf(dagNetwork, selected.index);
   const origin = useMutation(compact ? null : population, selected?.index ?? null);
   const canMutate = origin.mutation !== null && origin.mutation.origin === "child";
   const changeFrom = isDag ? dagChange.from : change.from;

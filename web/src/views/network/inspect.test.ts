@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import type { Explanation, ExplanationMessage, FrameMessage, OutputReceipt } from "../../api/generated";
 import {
   activeGhost,
+  activeWhatIf,
   describeOutput,
+  isNetworkOf,
   maxAbs,
   nudgeSentence,
   outputHeadline,
@@ -96,7 +98,15 @@ describe("what-if inputs", () => {
   });
 });
 
-describe("activeGhost", () => {
+describe("isNetworkOf", () => {
+  it("accepts only the selected car's weights, not the previous car's and not none", () => {
+    expect(isNetworkOf({ car: 1 }, 1)).toBe(true);
+    expect(isNetworkOf({ car: 0 }, 1)).toBe(false);
+    expect(isNetworkOf(null, 1)).toBe(false);
+  });
+});
+
+describe("activeWhatIf and activeGhost", () => {
   const ghost = {
     seconds: 1,
     real_action: [0.1, 0.2],
@@ -114,6 +124,13 @@ describe("activeGhost", () => {
   };
   const result = { type: "explanation", car: 4, step: 12, ghost } as unknown as ExplanationMessage;
   const frame = (step: number, car: number) => ({ step, selected: { index: car } }) as unknown as FrameMessage;
+
+  it("gives the answer about this car and step while an input is overridden, otherwise nothing", () => {
+    expect(activeWhatIf({ whatIfResult: result, frame: frame(12, 4) }, { 0: 0.5 })).toBe(result);
+    expect(activeWhatIf({ whatIfResult: result, frame: frame(13, 4) }, { 0: 0.5 })).toBeNull(); // moved on
+    expect(activeWhatIf({ whatIfResult: result, frame: frame(12, 5) }, { 0: 0.5 })).toBeNull(); // another car
+    expect(activeWhatIf({ whatIfResult: result, frame: frame(12, 4) }, {})).toBeNull(); // nothing asked
+  });
 
   it("shows the ghost for the car and step the answer is about, while an input is overridden", () => {
     expect(activeGhost({ whatIfResult: result, frame: frame(12, 4) }, { 0: 0.5 })).toBe(ghost);

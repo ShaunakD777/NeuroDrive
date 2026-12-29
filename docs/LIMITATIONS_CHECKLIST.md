@@ -49,7 +49,7 @@ Three project commands carry this out (`.claude/commands/`):
 | 10 Reinforcement learning | 8 | 5 | ✅ 8 (L10.3 by S13) · tag `limitations-phase-10` |
 | 11 Hybrids | 6 | 1 | ✅ 6 · tag `limitations-phase-11` |
 | 12 Final study | 14 | 3 | ✅ 13 · ◑ 1 (L12.2) · tag `limitations-phase-12` |
-| Visual redesign | 9 | 0 | ◐ ✅ 6 (LV.9, LV.6, LV.7, LV.8, LV.5, LV.2) · LV.6 to LV.9 added by the user 2026-12-29 |
+| Visual redesign | 9 | 0 | ◐ ✅ 7 (LV.9, LV.6, LV.7, LV.8, LV.5, LV.2, LV.1) · LV.6 to LV.9 added by the user 2026-12-29 |
 
 **Three limitations matter most, because they sit under almost every study:**
 1. **Everything was trained on one road** → L5.1
@@ -260,7 +260,7 @@ here: 12.x is added to their "From" instead.
 
 | ID | Task | Limitation it clears | From | Effect | Size | Status | Verified on / notes |
 |---|---|---|---|---|---|---|---|
-| LV.1 | Use the world selector, or remove it | It is built and tested, but only its own test uses it | S2, M1, R2 | Low | S | ☐ | Your choice |
+| LV.1 | Use the world selector, or remove it | It is built and tested, but only its own test uses it | S2, M1, R2 | Low | S | ✅ | **Cleared 2026-12-29** (D1 A, ADR-152, no API change, commit `limitation LV.1: ...` on `limitations-phase-V`). The selector and its 17 tests are removed (605 lines). The rule "does this what-if answer still apply?" stood in three places, not two; now `answersNow` alone compares the car and the step, and `activeWhatIf` adds "an input is changed". Proof: nothing in `web/` names the module; the full browser run passed 152 of 152 with no browser test changed; Vitest 443, Python 4,135. Six faults put in on purpose each fail a test. One rule that only the removed tests covered, "draw the weights only when they are the selected car's", is now a tested function, `isNetworkOf` |
 | LV.2 | Say where a random network came from; remember the ray and trail switches | Planned, never built; the switches reset on reload | M1, R2 | Low | S | ✅ | **Cleared 2026-12-29** (D2 A, D3 A, no API change, commit `limitation LV.2: ...` on `limitations-phase-V`). The Network page says, for example, "Car 5 = a random network: its weights were drawn from seed 0 and never trained", and the ray and trail switches are remembered in the browser. Proof: a browser test finds the same 112 weights for no seed and for seed 0, others for seed 7, and the right line each time; another reloads the page and finds both switches as left, and on after damaged saved values. The tour's PPO stop switches the trail on and its card says so. Four faults put in on purpose each fail a test. Vitest 457, Python 4,135; the full browser run passed 151 of 152, the other is the drawer speed test of LV.8's note, which passed 5 of 5 alone. Left: "no seed means seed 0" is written in the browser and in Python, held together by that test |
 | LV.3 | Draw the what-if in the network diagram | Only its numbers are shown | F1 | Low | M | ☐ | |
 | LV.4 | Measure drawing speed in a normal browser | Every timing came from a browser without a graphics card | E1, E2, F1 | Low | S | ☐ | From L5.6 (2026-12-19): also find out why the All layout gets only about 28 frames a second from the server in a 50-car race (task 12.3 measured 30) |
