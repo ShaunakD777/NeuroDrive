@@ -146,3 +146,36 @@ export async function expectBiasRings(page: Page, change: number[][], mutated?: 
     }
   }
 }
+
+/** The parts of a what-if answer the network picture draws (limitation LV.3); a NEAT car's are the dag ones. */
+export interface WhatIfAnswer {
+  type: string;
+  observation: number[];
+  base_outputs: number[];
+  trace: { activations: number[][] } | null;
+  explain: { contributions: number[][][] } | null;
+  dag_trace: { values: number[] } | null;
+  dag_explain: { contributions: number[] } | null;
+}
+
+/** Listen to the server's what-if answers as they arrive. Call it before the page opens. */
+export function whatIfAnswers(page: Page): WhatIfAnswer[] {
+  const answers: WhatIfAnswer[] = [];
+  page.on("websocket", (socket) =>
+    socket.on("framereceived", ({ payload }) => {
+      const text = typeof payload === "string" ? payload : payload.toString();
+      if (!text.includes('"explanation"')) return;
+      const message = JSON.parse(text) as WhatIfAnswer;
+      if (message.type === "explanation") answers.push(message);
+    }),
+  );
+  return answers;
+}
+
+/** One attribute of every element whose test id starts with `prefix`, by the rest of the test id. */
+export async function readAll(page: Page, prefix: string, attribute: string): Promise<Record<string, number>> {
+  return page.locator(`[data-testid^="${prefix}"][${attribute}]`).evaluateAll(
+    (all, [p, a]) => Object.fromEntries(all.map((e) => [e.getAttribute("data-testid")!.slice(p.length), Number(e.getAttribute(a))])),
+    [prefix, attribute] as const,
+  );
+}

@@ -6,7 +6,7 @@ import { useSelection } from "../../state/selection";
 import { ActivationPlot } from "./ActivationPlot";
 import { dagNodeLabel, type DagLayout } from "./dagLayout";
 import { maxAbs, nudgeSentence, outputHeadline, receiptScale, topAndRest } from "./inspect";
-import { INPUT_LABELS, num } from "./networkLayout";
+import { INPUT_LABELS, num, whenShown } from "./networkLayout";
 import { OutputCards } from "./OutputCards";
 import { WhatIfPanel } from "./WhatIfPanel";
 
@@ -17,20 +17,23 @@ const TOP_ROWS = 6;
  * and for the chosen one what Python computed (`selected.dag_explain`): the value in words; why,
  * every wire into it (from an input or a hidden neuron) with its w × a, largest first, the bias,
  * adding up to z, and z on the activation curve; how it reacts to each input (the exact slopes of
- * a backward pass through the DAG, every path counted). The what-if panel is not offered: the
- * server answers what-if questions for layered networks only. Pointing at a row lights its node
- * in the diagram (the selection store's `peek`, as {column, row}).
+ * a backward pass through the DAG, every path counted); and the what-if panel (limitation L9.6). It
+ * always explains the real car, as `OutputInspector` does. Pointing at a row lights its node in
+ * the diagram (the selection store's `peek`, as {column, row}).
  */
 export function DagInspector({
   msg,
   layout,
   trace,
   explain,
+  atStep,
 }: {
   msg: DagNetworkMessage;
   layout: DagLayout;
   trace: DagNetworkTrace;
   explain: DagExplanation | null;
+  /** The earlier step being looked at, or null for the present. */
+  atStep: number | null;
 }) {
   const output = useSelection((s) => s.output);
   const columns = layout.columns.length;
@@ -41,6 +44,9 @@ export function DagInspector({
   });
   return (
     <aside className="inspector" data-testid="output-inspector">
+      <span className="eyebrow" data-testid="inspector-whose">
+        The real car, {whenShown(atStep, false)}
+      </span>
       <OutputCards values={values} layers={columns} />
       {m === null || explain === null ? (
         <div className="insp-empty" data-testid="inspection-hint">

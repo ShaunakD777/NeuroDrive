@@ -5156,3 +5156,17 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   - Count the copies before joining them. The plan said two; a search found a third in the live store.
 - Check: the full browser run passed 152 of 152 with no browser test changed; six faults put in on
   purpose each failed a test. ✅.
+
+### 2026-12-29 — Limitation LV.3 — Which neurons react when one ray changes?
+- What I did: while a what-if is open, the network diagram draws the network's answer to the changed
+  inputs. Small marks stay at the real car's values, and the panel keeps explaining the real car.
+- What I learned:
+  - One changed input goes through the whole network. Car 5's Ray 0° from 0.8355 to 0.20 took Steer
+    from 0.4917 to 0.3410, and neuron 15 of the second hidden layer from −0.8231 to −0.4112.
+  - No weight changes in a what-if, only what the lines carry. The negative amounts arriving at neuron
+    15 fell from −1.21 to −0.50 together, so it answered half as strongly.
+  - The straight-line guess was 0.3733. A big change shows the bend of tanh; a small one hardly does.
+  - A line that appears above a slider pushes the slider away from the mouse. The new line takes the
+    place of words already there.
+- Check: in the browser every circle, output and Flow line equals the server's message, for a random
+  network and a NEAT one, and "Real inputs" brings every number back. ✅.

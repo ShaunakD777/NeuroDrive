@@ -229,6 +229,20 @@ export function describeThrottle(output: number): string {
   return "hard braking";
 }
 
+/**
+ * Where value `v` ends on a bar drawn from `x0`, `width` wide: a signed value (−1 to 1) counts from
+ * the bar's middle, any other (0 to 1) from its left end. A value beyond the range ends at the edge.
+ */
+export function barEnd(v: number, x0: number, width: number, signed: boolean): number {
+  return signed ? x0 + (width / 2) * (1 + Math.max(-1, Math.min(1, v))) : x0 + width * Math.max(0, Math.min(1, v));
+}
+
+/** Which moment a picture of the network shows, in the words of its legend. */
+export function whenShown(atStep: number | null, isWhatIf: boolean): string {
+  if (isWhatIf) return "in the what-if";
+  return atStep === null ? "now" : `at step ${atStep}`;
+}
+
 /** The labels of the seven inputs (observation v1), top to bottom. */
 export const INPUT_LABELS = [
   "Ray +60°",

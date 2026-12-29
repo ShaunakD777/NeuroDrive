@@ -1423,6 +1423,9 @@ answer when a frame arrives; the what-if panel uses `activeWhatIf`, the ghost ca
 which takes its ghost from it. (3) The trail and the network weights are drawn only when they are
 the selected car's (for the weights `isNetworkOf`, also in `inspect.ts`). The world selector of task
 S2 (`state/world.ts`), written to hold all three, was never used by the app and is removed.
+*Since limitation LV.3 (ADR-153)* `decisionShown` (`inspect.ts`) combines (1) and (2) for the Network
+view: the diagrams and the compact summaries draw the what-if answer while one applies, with marks at
+the real car's values; the inspector rail always explains the real car.
 
 ### 8.2 Linking behaviour
 
@@ -1431,7 +1434,7 @@ S2 (`state/world.ts`), written to hold all three, was never used by the app and 
 | Click a car | Highlight it, show its rays | Show its network with live activations | Mark its run/checkpoint |
 | Click an input neuron or a weight leaving it (2.8) | Emphasise that ray (the others fade) | Outline it; readout shows its live values | — |
 | Click an output neuron | Colour rays by sensitivity; colour trail by that output | Contribution bars; highlight strongest paths to inputs | Show the output's response curve across checkpoints |
-| Pause and drag a what-if slider | Ghost car shows the alternative action (built: 2 s of held action, ADR-026) | Recompute activations (server `what_if`, ADR-025) | — |
+| Pause and drag a what-if slider | Ghost car shows the alternative action (built: 2 s of held action, ADR-026) | Recompute activations (server `what_if`, ADR-025) and draw them, with marks at the real values (ADR-153) | — |
 | Click a point on the trail | Jump to that step (built: show the car's pose and rays then, the simulation stays put, ADR-027) | Show the trace at that step (server `inspect_step`) | — |
 | Select a run and scrub the timeline | Replay that checkpoint's exam drive | Weights at that checkpoint, changes highlighted | Cursor on all charts |
 
@@ -1627,7 +1630,7 @@ table shows now / what-if / predicted).
 outputs in the last column, hidden columns ordered by the barycentre of their sources, skip wires
 crossing columns; Lines show Weights, Flow or Change, where Change marks the neurons and wires
 grown since the previous checkpoint dashed), `DagInspector` (the receipt rows name the source
-node, an input or "Neuron 13"; the sensitivity counts every path; no what-if) and, under 560 px or
+node, an input or "Neuron 13"; the sensitivity counts every path; what-if since limitation L9.6) and, under 560 px or
 in the drawer, `DagCompact`. The layout is presentation only (`dagLayout.ts`), from the depths
 Python sends; the selection store's neuron is {layer: column, index: row} for a DAG. The Environment view colours the selected car's rays by
 that output's sensitivity (blue positive, orange negative, thicker = stronger) with a legend.

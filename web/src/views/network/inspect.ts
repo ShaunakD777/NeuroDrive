@@ -3,11 +3,16 @@
 // no network maths happens here (ADR-012).
 
 import type {
+  DagExplanation,
+  DagNetworkTrace,
   ExplanationMessage,
   Explanation,
   FrameMessage,
   GhostPaths,
+  MomentMessage,
+  NetworkTrace,
   OutputReceipt,
+  SelectedCar,
 } from "../../api/generated";
 import { answersNow } from "../../state/live";
 import { type Box, curveBounds, describeSteer, offChart, plotX, plotY } from "./curve";
@@ -140,6 +145,42 @@ export function activeWhatIf(
   const { whatIfResult: result, frame } = live;
   if (result === null || frame === null || Object.keys(overrides).length === 0) return null;
   return answersNow(result, frame) ? result : null;
+}
+
+/** One pass through a network: the values and their explanation, layered or DAG (the other pair is null). */
+export interface Decision {
+  trace: NetworkTrace | null;
+  explain: Explanation | null;
+  dagTrace: DagNetworkTrace | null;
+  dagExplain: DagExplanation | null;
+}
+
+type DecisionMessage = Pick<ExplanationMessage, "trace" | "explain" | "dag_trace" | "dag_explain">;
+
+const decisionOf = (m: DecisionMessage): Decision => ({
+  trace: m.trace,
+  explain: m.explain,
+  dagTrace: m.dag_trace,
+  dagExplain: m.dag_explain,
+});
+
+const NO_DECISION: Decision = { trace: null, explain: null, dagTrace: null, dagExplain: null };
+
+/**
+ * Which decision the network picture shows, and which is the car's own (limitation LV.3, ADR-153).
+ * `real` is the car's: at the step being looked back at, else now. `shown` is the what-if answer
+ * while one applies (`activeWhatIf`), else the same as `real`. Looking back comes first: a what-if
+ * is a question about now. The inspector rail always explains `real`.
+ */
+export function decisionShown(
+  selected: SelectedCar | null,
+  moment: MomentMessage | null,
+  whatIf: ExplanationMessage | null,
+): { shown: Decision; real: Decision; isWhatIf: boolean } {
+  const own = moment ?? selected;
+  const real = own === null ? NO_DECISION : decisionOf(own);
+  if (moment !== null || whatIf === null) return { shown: real, real, isWhatIf: false };
+  return { shown: decisionOf(whatIf), real, isWhatIf: true };
 }
 
 /**
