@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
-import { drivePast, pause, settled } from "./helpers";
+import { chooseDriver, drivePast, pause, settled } from "./helpers";
 
 // Step R1 (ADR-066): these tests use the All layout, whose views are about 620 px wide in a 1920 px
 // window. In Playwright's default 1280 px window they would be about 412 px, where the Network view
@@ -174,11 +174,59 @@ test("looking back needs a pause and ends with the next step; what-if waits for 
   await expect(page.getByTestId("whatif-6")).toBeVisible();
 
   await page.getByTestId("btn-play").click();
-  await expect(page.getByTestId("trail-slider")).toBeDisabled();
-  await expect(page.getByTestId("trail-readout")).toContainText("Pause to look back");
+  await expect(page.getByTestId("trail-panel")).toHaveCount(0); // the strip is back with the pause (LV.6)
   await page.getByTestId("btn-play").click(); // Pause
   await expect(page.getByTestId("btn-play")).toHaveText("Play");
   await expect(page.getByTestId("trail-slider")).toBeEnabled();
+});
+
+test("the look-back strip hides while driving and is back, with the whole drive, when paused or ended", async ({ page }) => {
+  // Limitation LV.6 (ADR-149): the track gets the strip's place while nobody can look back.
+  test.setTimeout(120_000);
+  await page.goto("/#/environment");
+  await expect(page.getByTestId("hud-step")).toHaveText("0");
+  await chooseDriver(page, "expert");
+  const strip = page.getByTestId("trail-panel");
+  const slider = page.getByTestId("trail-slider");
+  const canvas = page.getByTestId("environment-canvas");
+  const height = async () => (await canvas.boundingBox())!.height;
+  const step = async () => Number(await page.getByTestId("hud-step").textContent());
+  /** The strip covers the drive from its first step to now. */
+  const coversAll = async () => {
+    await expect(strip).toBeVisible();
+    await expect(slider).toBeEnabled();
+    await expect(slider).toHaveAttribute("min", "0");
+    await expect(slider).toHaveAttribute("max", String(await step()));
+    await expect(page.getByTestId("trail-forgotten")).toHaveCount(0);
+  };
+  await expect(strip).toHaveCount(0); // before the start: nothing to look back at
+
+  await page.getByTestId("speed-8").click();
+  await page.getByTestId("btn-play").click();
+  await drivePast(page, 60);
+  await expect(page.getByTestId("btn-play")).toHaveText("Pause"); // still driving
+  await expect(strip).toHaveCount(0);
+  const driving = await height();
+
+  await pause(page);
+  await coversAll();
+  await expect.poll(height).toBeLessThan(driving - 80); // the picture gives the place back
+  const paused = await step();
+
+  await page.getByTestId("btn-play").click();
+  await drivePast(page, paused + 30);
+  await expect(strip).toHaveCount(0);
+  await expect.poll(height).toBe(driving);
+
+  await expect(page.getByTestId("btn-play")).toBeDisabled({ timeout: 90_000 }); // the drive has ended
+  expect(await step()).toBeGreaterThan(paused + 30);
+  await coversAll();
+  await slider.fill("0"); // and it works there: the first step
+  await expect(canvas).toHaveAttribute("data-moment", "0");
+
+  await page.getByTestId("btn-reset").click();
+  await expect(page.getByTestId("hud-step")).toHaveText("0");
+  await expect(strip).toHaveCount(0);
 });
 
 test("while looking back the HUD shows that step: speed, status, action, progress and rays", async ({ page }) => {

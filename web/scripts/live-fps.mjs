@@ -16,8 +16,8 @@
 //   gap p95   95 % of the waits between two arriving frames were shorter than this
 //   late      the share of those waits longer than 45 ms (a frame missed: 1.5 frames' time)
 //
-// --after is how many seconds of driving come before the measurement: the look-back strip grows with
-// the drive (limitation L5.6), so a young race is easier. With --track, 50 cars drive that track
+// --after is how many seconds of driving come before the measurement: the server's memory of
+// the drive grows (limitation L5.6), so a young race is easier. With --track, 50 cars drive that track
 // with the scripted expert instead of a race, their trail coloured by the reward (the dearest one to
 // draw), and the driving before the measurement runs at speed 4. Timings depend on the machine and
 // on what else runs.
@@ -121,11 +121,15 @@ async function measure(browser, { name, layout, tab }) {
   if (layout === "All") await page.getByRole("group", { name: "Layout" }).getByRole("button", { name: "All", exact: true }).click();
   else await page.goto(`${url}/#/${layout.toLowerCase()}`); // only the hash changes: the race stays
   if (tab) await page.getByTestId(tab).click();
+  if (longTrack !== null) {
+    // the choice is in the look-back strip, which shows only while paused (limitation LV.6)
+    await page.getByTestId("btn-step").first().click();
+    await page.getByTestId("trail-colour").first().selectOption("reward");
+  }
   const fast = longTrack === null ? 1 : 4;
   await page.getByTestId(`speed-${fast}`).first().click();
   await page.getByTestId("btn-play").first().click();
   if (other !== null) await other.page.getByTestId("btn-play").first().click(); // both play from now on
-  if (longTrack !== null) await page.getByTestId("trail-colour").first().selectOption("reward");
   await page.waitForTimeout((after * 1000) / fast);
   await page.getByTestId("speed-1").first().click();
 

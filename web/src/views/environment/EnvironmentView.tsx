@@ -8,6 +8,7 @@ import { DRIVER_LABEL } from "../../components/Breadcrumb";
 import { Icon } from "../../components/ui/Icon";
 import { foldsScenario, useWidth } from "../../nav/narrow";
 import { CameraBar } from "./CameraBar";
+import { canLookBack, drivePhase } from "./drivePhase";
 import {
   type Camera,
   clampMargins,
@@ -113,6 +114,8 @@ export function EnvironmentView({
   const [showTrail, setShowTrail] = useState(true);
 
   const geometry = useLive((s) => s.geometry);
+  // Before the start, driving, paused or ended: it changes only at those moments, not per frame.
+  const phase = useLive((s) => drivePhase(s.frame, s.episodeEnd !== null));
   // Only what the page itself shows: the canvas reads each new frame from the store in `draw`, so
   // this component must not listen to the frame and rebuild the whole stage with it (task 12.3).
   const selectedCar = useLive((s) => s.frame?.selected?.index ?? 0);
@@ -463,7 +466,7 @@ export function EnvironmentView({
   const colourChoice = useSelection((s) => s.trailColour);
   const trailColour = useLive((s) => activeColour(s.trail, colourChoice));
   const trailKey = !compact && showTrail && trailShown && (trailColour !== "decision" || output !== null);
-  const trailHint = `Trail: where the selected car has been in the last ${TRACK_TRAIL_SECONDS} s, or around the step you look back at; while paused, click a point of it to look back. The strip below has the whole drive. Click Steer or Throttle on the Network page to colour it by that decision, or choose the reward or the value in the look-back strip.`;
+  const trailHint = `Trail: where the selected car has been in the last ${TRACK_TRAIL_SECONDS} s, or around the step you look back at; while paused, click a point of it to look back. Once the drive is paused or over, the strip below the track has all of it. Click Steer or Throttle on the Network page to colour it by that decision, or choose the reward or the value in that strip.`;
 
   return (
     <section
@@ -654,7 +657,8 @@ export function EnvironmentView({
           </>
         )}
       </div>
-      {!compact && <TrailPanel />}
+      {/* Hidden while driving, so the track gets its place (limitation LV.6, ADR-149). */}
+      {!compact && canLookBack(phase) && <TrailPanel />}
     </section>
   );
 }

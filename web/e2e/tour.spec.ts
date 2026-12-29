@@ -138,13 +138,15 @@ test("the tour walks from one neuron to PPO and sets every stop up", async ({ pa
   await expect(page.getByTestId("timeline-run")).toHaveValue(neat!);
   await ringAround(page, "dag-diagram");
 
-  // 11: PPO, its trail coloured by the critic's value
+  // 11: PPO, its trail coloured by the critic's value; paused, so the look-back strip shows (LV.6)
   await next(page, "ppo", 11);
   await expect(page).toHaveURL(/#\/environment$/);
   const ppo = await tourRun(page, "ppo");
   expect(ppo, "global-setup trains a PPO run").not.toBeNull();
   await expect(page.getByTestId("select-policy")).toHaveValue("checkpoint");
   await expect(page.getByTestId("trail-colour")).toHaveValue("value");
+  await expect(page.getByTestId("btn-play")).toHaveText("Play");
+  expect(Number(await page.getByTestId("hud-step").textContent())).toBeGreaterThanOrEqual(20);
   await ringAround(page, "trail-panel");
 
   // 12: Compare methods, the end

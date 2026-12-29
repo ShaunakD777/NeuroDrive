@@ -49,7 +49,7 @@ Three project commands carry this out (`.claude/commands/`):
 | 10 Reinforcement learning | 8 | 5 | ✅ 8 (L10.3 by S13) · tag `limitations-phase-10` |
 | 11 Hybrids | 6 | 1 | ✅ 6 · tag `limitations-phase-11` |
 | 12 Final study | 14 | 3 | ✅ 13 · ◑ 1 (L12.2) · tag `limitations-phase-12` |
-| Visual redesign | 9 | 0 | ◐ ✅ 1 (LV.9) · LV.6 to LV.9 added by the user 2026-12-29 |
+| Visual redesign | 9 | 0 | ◐ ✅ 2 (LV.9, LV.6) · LV.6 to LV.9 added by the user 2026-12-29 |
 
 **Three limitations matter most, because they sit under almost every study:**
 1. **Everything was trained on one road** → L5.1
@@ -265,7 +265,7 @@ here: 12.x is added to their "From" instead.
 | LV.3 | Draw the what-if in the network diagram | Only its numbers are shown | F1 | Low | M | ☐ | |
 | LV.4 | Measure drawing speed in a normal browser | Every timing came from a browser without a graphics card | E1, E2, F1 | Low | S | ☐ | From L5.6 (2026-12-19): also find out why the All layout gets only about 28 frames a second from the server in a 50-car race (task 12.3 measured 30) |
 | LV.5 | Small display fixes, and put the decision records back in order | Cut-off labels and tooltips; ADR-056 to ADR-062 are in reverse order | E2, E3, S0 | Low | S | ☐ | Re-check each one first |
-| LV.6 | Show the look-back strip only when paused or at the end | It takes space during a drive, when nobody looks back | user, 2026-12-29 | Low | S | ☐ | E1 A |
+| LV.6 | Show the look-back strip only when paused or at the end | It takes space during a drive, when nobody looks back | user, 2026-12-29 | Low | S | ✅ | **Cleared 2026-12-29** (E1 A, ADR-149, no API change, commit `limitation LV.6: ...` on `limitations-phase-V`). The strip exists only while the drive is paused or over; while driving the track takes its place, 571 → 723 px high at 1440 × 900. Proof: a browser test walks through start, driving, paused, driving and ended, and finds no strip while driving and one from step 0 to now after a pause and at the end; with the strip always shown it fails. Playwright 134 passed, Vitest 440, Python 4,135. The tour's PPO stop now pauses the drive by itself. Left: the trail's colour can be changed only while paused or ended |
 | LV.7 | Fold the track and driver fields away while driving | They are needed only before the start and at the end | user, 2026-12-29 | Low | S | ☐ | E1 A |
 | LV.8 | A larger, clearer view of the cars | The driving picture feels clouded by what lies around and on it | user, 2026-12-29 | Low | M | ☐ | E2 A, E3 A; after LV.6 and LV.7 |
 | LV.9 | The real circuits in the Track menu | The 23 circuits of L5.1a were reachable only with `--tracks-dir`, which hid the usual tracks | user, 2026-12-29 | Low | S | ✅ | **Cleared 2026-12-29** (E4 A, ADR-148, api v1.51, commit `limitation LV.9: ...` on `limitations-phase-V`). The menu has "Usual tracks" (6, unchanged) and "Real circuits" (23, by name). Proof: all 23 load and are driven by the expert in a live session (30 steps each); in the browser Monaco is driven by the expert and by keyboard; recording on a circuit is refused; leaving the circuits folder out makes the track list test fail. Left: the first drive on a circuit waits 2 to 6 s, as `monza_cw` does, and the top bar shows `circuit_monaco` |

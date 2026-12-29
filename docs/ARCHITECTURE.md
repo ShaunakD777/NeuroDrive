@@ -1274,11 +1274,12 @@ them (`npm run gen:types`), so the two sides cannot drift apart.
   bottom, the status banner, the legends (the rays' and, while the trail is coloured by an output,
   the trail's, `trail-legend`) and the telemetry strip (`Telemetry.tsx`, the former HUD with the
   same test ids; the speed in km/h with mph under it, step R2, while `data-value` stays m/s); under
-  the stage the look-back strip, the selected car's steer and throttle over the remembered steps
+  the stage, only while the drive is paused or has ended (`drivePhase.ts`, limitation LV.6, ADR-149;
+  while driving the stage takes its place), the look-back strip, the selected car's steer and throttle over the remembered steps
   with the slider laid over them and, in its right column, the readout of the step shown and "Back
   to now" while looking back. Since task 10.8 (ADR-086) the strip has two more rows: the step reward
   (a crash is a full-height mark, its penalty being some 50 times a step's reward) and the return
-  row, the critic's value V (`strip-value`) and, while paused, the real return G (`strip-return`,
+  row, the critic's value V (`strip-value`) and the real return G (`strip-return`,
   dashed from `provisional_from` on) with the gap between them, the advantage, filled by its sign;
   the readout names all four numbers of the looked-at step (`trail-score`), and "Trail colour"
   (`trail-colour`: decision, reward, or value with a critic) picks what colours the trail on the
@@ -1674,7 +1675,7 @@ into a race, `web/scripts/live-fps.mjs`, medians of 4-6 runs; this laptop's timi
 busy the browser's drawing thread is: Environment with the network in the drawer 41 at 84 % → 86 at
 57 %; with the standings 39 at 85 % → 87 at 45 %; All layout 27 at 86 % (under 30 in 4 of 6 runs)
 → 112 at 58 % (never under 75). What made the difference: components listen only to the values they
-show, the look-back strip and the standings follow 5 times a second (`web/src/state/calm.ts`), and
+show, the look-back strip (until limitation LV.6 hid it while driving) and the standings follow 5 times a second (`web/src/state/calm.ts`), and
 the network's lines have a drawing of their own that is not repainted. The server's frames are not
 perfectly even: about two waits per second last 62 ms instead of 31, because Windows' clock moves in
 15.6 ms steps.

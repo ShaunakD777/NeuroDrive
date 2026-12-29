@@ -1,4 +1,4 @@
-import { useCalmLive } from "../../state/calm";
+import { useLive } from "../../state/live";
 import { useMoment, usePlayback } from "../../state/playback";
 import { type TrailColour, useSelection } from "../../state/selection";
 import { describeOutput } from "../network/inspect";
@@ -25,19 +25,19 @@ function signed(v: number): string {
  * The look-back strip (task 2.11, restyled in task E3 as recommendation E15): the selected car's
  * steer and throttle over the steps the server remembers, drawn as filled areas, so a hard brake
  * or a steering reversal can be seen before it is looked at. A native range input lies over the
- * chart (`trail-slider`, paused only): dragging it asks the server for that moment
+ * chart (`trail-slider`): dragging it asks the server for that moment
  * (`inspect_step`); the Network view and the inspector then show the network as it was. Beside it,
  * the readout of the step being looked at and "Back to now" (step R2: the readout moved here from a
  * line under the strip, and the trail's colour key onto the track, so the track keeps the space).
  *
  * Task 10.8 (ADR-086) adds two rows and a choice. The reward row is each step's reward r; the crash
  * penalty, many times larger, is a full-height mark. The return row holds what the critic expected
- * from each step on, V (actor-critic and PPO checkpoints), and, while paused, what the car really
+ * from each step on, V (actor-critic and PPO checkpoints), and what the car really
  * collected, G, dashed where it still rests on a guess; the gap between them is the advantage,
  * filled in the colour of its sign. "Trail colour" picks what colours the trail on the track.
  *
- * Task 12.3: while driving the strip redraws 5 times a second (`useCalmLive`), not with every frame:
- * after a minute it is six shapes of 1,800 points. Paused, it is always exact.
+ * Limitation LV.6 (ADR-149): the Environment view mounts the strip only while the drive is paused or
+ * over (`drivePhase.ts`), so it costs nothing while driving; the store keeps every step meanwhile.
  *
  * Limitation L5.6 (ADR-114): the server remembers the whole drive (up to 100 MB of it), and the strip
  * covers all of it. Beyond 60 s each row draws only the largest and smallest steps of every column
@@ -45,9 +45,9 @@ function signed(v: number): string {
  * strip says so.
  */
 export function TrailPanel() {
-  const frame = useCalmLive((s) => s.frame);
-  const trail = useCalmLive((s) => s.trail);
-  const dt = useCalmLive((s) => s.scenario?.dt ?? 1 / 30);
+  const frame = useLive((s) => s.frame);
+  const trail = useLive((s) => s.trail);
+  const dt = useLive((s) => s.scenario?.dt ?? 1 / 30);
   const output = useSelection((s) => s.output);
   const colour = useSelection((s) => s.trailColour);
   const select = useSelection((s) => s.select);
@@ -80,7 +80,7 @@ export function TrailPanel() {
   const top = rewardTop(trail.reward);
   const rewardArea = area(trail.reward.map((r) => Math.max(-top / 3, r)), REWARD.mid, REWARD.half, top);
   const penalties = xs.filter((_, k) => trail.reward[k] < -top); // a crash
-  const given = frame.selected?.returns ?? null; // only while paused
+  const given = frame.selected?.returns ?? null; // sent with every frame that is not playing
   const returns = given !== null && given.steps.length === trail.steps.length ? given : null;
   const shown = [...(returns?.returns ?? []), ...(trail.value ?? []), 0];
   const hi = shown.reduce((m, v) => Math.max(m, v));
@@ -99,7 +99,7 @@ export function TrailPanel() {
   const critic = <b className="strip-key-value">critic</b>;
   const returnLabel =
     returns === null ? (
-      <>{trail.value !== null && <>{critic} · </>}return: pause to see</>
+      <>{trail.value !== null && <>{critic} · </>}return: loading…</>
     ) : (
       <>
         <b className="strip-key-return">return</b>
@@ -110,7 +110,7 @@ export function TrailPanel() {
   // What the looked-at step earned, expected and got: the server's numbers for that step.
   const at = viewStep === null ? -1 : trail.steps.indexOf(viewStep);
   let score: React.ReactNode = null;
-  if (at >= 0 && !frame.playing) {
+  if (at >= 0) {
     const got = returns?.returns[at];
     const open = returns !== null && from !== null && trail.steps[at] >= from;
     const advantage = returns?.advantage?.[at];
@@ -138,9 +138,7 @@ export function TrailPanel() {
   }
 
   let readout: React.ReactNode;
-  if (frame.playing) {
-    readout = <>Pause to look back along the trail.</>;
-  } else if (viewStep === null) {
+  if (viewStep === null) {
     readout = (
       <>
         Showing now, step {frame.step}. Drag here, or click a point of the trail on the track, to look
@@ -162,7 +160,7 @@ export function TrailPanel() {
   }
 
   return (
-    <div className="trail-panel trailstrip" data-testid="trail-panel" data-disabled={frame.playing}>
+    <div className="trail-panel trailstrip" data-testid="trail-panel">
       <div className="trailstrip-side">
         <span className="eyebrow">Look back</span>
         <span className="trailstrip-now num">
@@ -246,7 +244,7 @@ export function TrailPanel() {
           max={last}
           step={1}
           value={value}
-          disabled={frame.playing || last <= first}
+          disabled={last <= first}
           data-testid="trail-slider"
           aria-label="Step to look at"
           title="Drag to look back at any step of the drive; the arrow keys go one step at a time"

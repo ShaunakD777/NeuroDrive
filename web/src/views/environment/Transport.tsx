@@ -23,7 +23,7 @@ export function Transport() {
         variant="hud"
         icon={playing ? "pause" : "play"}
         disabled={!ready || ended}
-        title={ended ? "The episode has ended: Reset to drive again" : playing ? "Pause the simulation" : "Run the simulation (the car only moves while it runs)"}
+        title={ended ? "The episode has ended: Reset to drive again" : playing ? "Pause, and look back at any step of the drive" : "Run the simulation (the car only moves while it runs)"}
         onClick={() => send({ type: playing ? "pause" : "play" })}
         testId="btn-play"
       >

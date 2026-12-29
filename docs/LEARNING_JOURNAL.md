@@ -5078,3 +5078,16 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
     because then Monaco could no longer tell us how a network does on a road it has never seen.
 - Check: all 23 circuits load and drive; in the browser the expert and the keyboard drive Monaco; with
   the circuits left out on purpose the test failed. ✅.
+
+### 2026-12-29 — Limitation LV.6 — Does hiding the look-back strip lose anything?
+- What I did: the strip under the track now shows only when the drive is paused or over. While driving,
+  the track picture takes its place: 571 → 723 pixels high at 1440 × 900.
+- What I learned:
+  - Recording and showing are different jobs, like a dashcam that films the whole trip while its screen
+    is off. Python remembers every step either way, so the strip comes back complete, from step 0 to now.
+  - Two facts from the server, playing and step, plus "has it ended", are enough to name the moment:
+    start, driving, paused or ended. Written once, the same rule can serve the next task too.
+  - Hiding something changes whatever pointed at it. The tour's PPO stop explained a strip that would no
+    longer be there, so that stop now drives three seconds and pauses by itself.
+- Check: a browser test finds no strip while driving and the whole drive after a pause and at the end;
+  with the strip always shown on purpose, that test and four unit tests failed. ✅.

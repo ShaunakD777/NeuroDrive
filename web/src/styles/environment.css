@@ -1029,10 +1029,6 @@
   background: var(--surface-2);
 }
 
-.trailstrip[data-disabled="true"] .trailstrip-chart svg {
-  opacity: 0.75;
-}
-
 /* The range input lies over the chart: invisible, but it takes the drag, the click and the
    keyboard (arrow keys step), and it is what the browser tests drive (`trail-slider`). */
 .trailstrip-input {

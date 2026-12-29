@@ -1,8 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 
-// Task 12.3: while driving, the look-back strip and the standings follow the race 5 times a second
-// and the minimap's dots move without being rebuilt. What must not change: paused, everything on the
-// page shows the same step.
+// Task 12.3: while driving, the standings follow the race 5 times a second (the look-back strip did
+// too, until limitation LV.6 hid it while driving) and the minimap's dots move without being
+// rebuilt. What must not change: paused, everything on the page shows the same step.
 
 test.use({ viewport: { width: 1600, height: 950 } });
 
@@ -30,7 +30,7 @@ test("the strip, the standings and the minimap follow the race and agree once it
 
   await page.getByTestId("btn-play").click();
   await expect.poll(() => step(page), { timeout: 15_000 }).toBeGreaterThan(90);
-  expect(Number(await page.getByTestId("trail-slider").inputValue())).toBeGreaterThan(60); // the strip keeps up
+  await expect(page.getByTestId("trail-panel")).toHaveCount(0); // hidden while driving
   await page.getByTestId("btn-play").click();
   await expect(page.getByTestId("btn-play")).toHaveText("Play");
 
