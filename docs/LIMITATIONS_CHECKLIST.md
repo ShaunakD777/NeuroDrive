@@ -49,7 +49,7 @@ Three project commands carry this out (`.claude/commands/`):
 | 10 Reinforcement learning | 8 | 5 | ✅ 8 (L10.3 by S13) · tag `limitations-phase-10` |
 | 11 Hybrids | 6 | 1 | ✅ 6 · tag `limitations-phase-11` |
 | 12 Final study | 14 | 3 | ✅ 13 · ◑ 1 (L12.2) · tag `limitations-phase-12` |
-| Visual redesign | 10 | 0 | ◐ ✅ 10, not merged yet (LV.9, LV.6, LV.7, LV.8, LV.5, LV.2, LV.1, LV.3, LV.4, LV.10) · LV.6 to LV.10 added by the user 2026-12-29 |
+| Visual redesign | 10 | 0 | ✅ 10 · LV.6 to LV.10 added by the user 2026-12-29 · tag `limitations-phase-V` |
 
 **Three limitations matter most, because they sit under almost every study:**
 1. **Everything was trained on one road** → L5.1

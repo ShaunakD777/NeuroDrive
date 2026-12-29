@@ -5200,3 +5200,14 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   - A list that two programs share is a promise to both. Study S12b's script read the same list of car
     changes, and adding to it would have stopped the script; the app now has a list of its own.
 - Check: hand-worked steps, S12's stored drives, three faults put in on purpose. ✅.
+
+### 2026-12-29 — Limitations phase V complete — The visual redesign's open points
+- What was done: 10 tasks, ✅ 10; five of them the user's own wishes (LV.6 to LV.10). No study was made and
+  no conclusion changed.
+- The phase in four sentences:
+  - While driving, the track gets the room; the fields and the look-back strip wait for a pause (LV.6–LV.8).
+  - A what-if now shows which neurons react, not only the two new outputs (LV.3).
+  - The missing frames were lost in the server, which looked at 2,038 run folders in one go (LV.4).
+  - The car can be made faster, and one trained network, which is not told, crashed in it (LV.10).
+- What it teaches: measure before repairing. The slow stage was the server, and nobody had looked there.
+- Open question: would a network that trains in a faster car learn to brake earlier than its 50 m of sight?
