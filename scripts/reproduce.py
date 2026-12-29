@@ -176,7 +176,7 @@ LIMITATION_CHAINS: list[tuple[str, list[list[str]]]] = [
     ("S5f", [["study_s5f.py"], ["study_s5f_part2.py"]]),
     ("S5g", [["study_s5g.py"]]),
     ("S5h", [["study_s5h.py"]]),
-    ("S5i", [["study_s5i.py"]]),
+    ("S5i", [["study_s5i.py"], ["study_s5i_part2.py"]]),
     ("S6b", [["study_s6b.py"]]),
     ("S6b_part2", [["study_s6b_part2.py"]]),
     ("S6c", [["study_s6c.py"]]),
@@ -211,6 +211,7 @@ LIMITATION_CHAINS: list[tuple[str, list[list[str]]]] = [
 # Studies that need no stored run: every number computed again, each line in its own copy.
 # (results file's study, script and options, takes --workers)
 LIMITATION_COMPUTED: list[tuple[str, list[str], bool]] = [
+    ("S1c", ["study_s1c.py", "--drive"], False),
     ("S1c", ["study_s1c.py", "--physics", "--physics-extend"], False),
     ("S1c", ["study_s1c.py", "--noise", "--noise-analyse"], False),
     ("S1c", ["study_s1c.py", "--inputs", "--inputs-ceiling"], False),
