@@ -2,9 +2,9 @@
 // trail, its sensor fan and five rays, and the what-if paths. Every line has a dark casing under
 // it, so it reads on asphalt, kerb and grass alike.
 
-import { maxAbs, rayWidth } from "../network/inspect";
 import { placeRayLabels, PILL_HEIGHT, placeTag } from "./cars";
 import { rayEnd, worldToScreen } from "./geometry";
+import { rayLooks } from "./rayLooks";
 import type { Scene, Theme } from "./scene";
 import { trailStyle } from "./trailLayout";
 
@@ -62,9 +62,7 @@ export function pill(
 /**
  * The selected car's five rays: a faint fan through their ends (the field of view), then each ray
  * cased in dark and fading in from the car, a ringed dot where it hits, and a label pill placed so
- * neighbours do not stack (`placeRayLabels`). Colour by distance d of range R: d/R < 0.2 danger,
- * < 0.5 near, otherwise clear; no hit is dashed and labelled "≥50 m". With an output selected the
- * colour is the sign of its sensitivity and the width its size.
+ * neighbours do not stack (`placeRayLabels`). Colours, widths and texts come from `rayLooks`.
  */
 export function drawRays(ctx: CanvasRenderingContext2D, theme: Theme, scene: Scene): void {
   const { frame, scenario } = scene;
@@ -82,8 +80,7 @@ export function drawRays(ctx: CanvasRenderingContext2D, theme: Theme, scene: Sce
     const [ex, ey] = rayEnd(x, y, psi, scenario.ray_angles[k], distance);
     return worldToScreen(scene.camera, scene.size, ex, ey);
   });
-  const sensitivity = scene.raySensitivity;
-  const strongest = sensitivity === null ? 1 : maxAbs(sensitivity);
+  const looks = rayLooks(theme, scene, distances, scenario.ray_range);
 
   // The field of view.
   ctx.beginPath();
@@ -94,23 +91,9 @@ export function drawRays(ctx: CanvasRenderingContext2D, theme: Theme, scene: Sce
   ctx.fill();
 
   ctx.lineCap = "round";
-  const hits = distances.map((d) => d < scenario.ray_range - 1e-6);
-  distances.forEach((distance, k) => {
+  looks.forEach(({ colour, width, alpha, hit, dashed }, k) => {
     const [ex, ey] = ends[k];
-    const hit = hits[k];
-    const emphasised = scene.highlight.includes(k);
-    const s = sensitivity?.[k];
-    const fraction = distance / scenario.ray_range;
-    let colour: string;
-    let width: number;
-    if (s !== undefined) {
-      colour = s < 0 ? theme.neg : theme.pos;
-      width = rayWidth(s, strongest);
-    } else {
-      colour = !hit ? theme.rayNone : fraction < 0.2 ? theme.rayDanger : fraction < 0.5 ? theme.rayNear : theme.rayClear;
-      width = emphasised ? 4.5 : hit ? 2 : 1.2;
-    }
-    ctx.globalAlpha = scene.highlight.length > 0 && !emphasised ? 0.28 : 1;
+    ctx.globalAlpha = alpha;
     ctx.beginPath();
     ctx.moveTo(sx, sy);
     ctx.lineTo(ex, ey);
@@ -125,7 +108,7 @@ export function drawRays(ctx: CanvasRenderingContext2D, theme: Theme, scene: Sce
     gradient.addColorStop(1, colour);
     ctx.strokeStyle = gradient;
     ctx.lineWidth = width;
-    if (!hit && s === undefined) ctx.setLineDash([5, 6]);
+    if (dashed) ctx.setLineDash([5, 6]);
     ctx.stroke();
     ctx.setLineDash([]);
     if (hit) {
@@ -142,21 +125,13 @@ export function drawRays(ctx: CanvasRenderingContext2D, theme: Theme, scene: Sce
   });
 
   // The labels: the distance, or the slope "s +0.57" while an output is selected.
-  const labels = distances.map((distance, k) => {
-    const s = sensitivity?.[k];
-    if (s !== undefined) return `s ${s >= 0 ? "+" : "−"}${Math.abs(s).toFixed(2)}`;
-    return hits[k] ? `${distance.toFixed(1)} m` : `≥${scenario.ray_range.toFixed(0)} m`;
-  });
   ctx.font = NUMBER_FONT;
-  const widths = labels.map((label) => Math.ceil(ctx.measureText(label).width) + 10);
+  const widths = looks.map(({ label }) => Math.ceil(ctx.measureText(label).width) + 10);
   const spots = placeRayLabels([sx, sy], ends, widths, scene.highlight, scene.compact, scene.size);
   spots.forEach((spot, k) => {
     if (spot === null) return;
-    ctx.globalAlpha = scene.highlight.length > 0 && !scene.highlight.includes(k) ? 0.28 : 1;
-    pill(ctx, labels[k], spot.x, spot.y, {
-      bg: theme.hudBg,
-      fg: hits[k] || sensitivity !== null ? theme.hudText : theme.hudMuted,
-    });
+    ctx.globalAlpha = looks[k].alpha;
+    pill(ctx, looks[k].label, spot.x, spot.y, { bg: theme.hudBg, fg: looks[k].ink });
   });
   ctx.globalAlpha = 1;
 }

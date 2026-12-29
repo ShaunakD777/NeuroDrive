@@ -5246,3 +5246,15 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - Surprise or difficulty: frames do not arrive evenly. Blending from the previous frame would make the car
   jump whenever one comes early; blending from where the car is drawn at that moment does not.
 - Open question: can the delay be felt on the keys? Only a person at the keyboard can say.
+
+### 2026-12-30 — Task 13.4 Driver camera and rays
+- Concept: the field of view. A person's picture covers everything within an angle; a network gets five
+  distances along five lines.
+- Key equation(s) in words: a ray at angle α appears the zoom times tan α beside the middle, whatever its
+  length: 693 × tan 30° = 400 pixels, and 1,200 at 60°, which is beyond the edge of a 1,600 pixel picture.
+- What we observed: in the Driver view each ray is an upright line, because the eye is straight above the
+  point the rays start from. The two outer rays measure walls that the driver's picture does not show.
+- Surprise or difficulty: a browser test failed for a reason of its own (its recorder went on after the rays
+  were switched off), and so a planted fault first seemed caught when it was not. Rerun after the repair, it
+  was caught by the check meant for it.
+- Open question: is driving on the keys harder from the driver's seat than from above?

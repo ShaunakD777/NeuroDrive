@@ -1,7 +1,8 @@
-// The Chase camera's picture, drawn with Three.js (task 13.2, ADR-156). This is the only file that
-// imports `three`, and `EnvironmentView` loads it only when Chase is first chosen, so the top-down
-// view never downloads it. It reads the same `SceneData` as the top-down drawing and puts the road
-// (`trackMesh.ts`) and the cars where the server says; nothing here is computed about the drive.
+// The 3D picture of the Chase camera (task 13.2, ADR-156) and the Driver camera (task 13.4), drawn with
+// Three.js. Only this file and `rays.ts`, which it uses, import `three`, and `EnvironmentView` loads them
+// only when a 3D camera is first chosen, so the top-down view never downloads them. It reads the same
+// `SceneData` as the top-down drawing and puts the road (`trackMesh.ts`) and the cars where the server
+// says; nothing here is computed about the drive.
 //
 // The ground is flat, so its layers (grass, road, lines) all lie at height 0 and are painted in that
 // order without writing depth. Lifting each a little instead would make them flicker far away.
@@ -36,13 +37,19 @@ import { readTheme, type Theme } from "../scene";
 import type { SceneData } from "../sceneData";
 import type { SceneRenderer } from "../topDownRenderer";
 import { type CameraPose, FIELD_OF_VIEW, splitAlpha, toMap, toWorld3D } from "./coords";
+import { rayLayer } from "./rays";
 import { barrierMeshes, dashMesh, type Mesh3D, roadMesh, startLineMesh } from "./trackMesh";
 
 const SKY = { day: "#a9c6de", night: "#0d1420" };
 const GRASS_BEYOND = 2000; // metres of grass around the track, up to a horizon
 const STOPPED_ALPHA = 0.42; // a stopped car is faded, as in the top-down view
 
-export interface ChaseRenderer extends SceneRenderer<CameraPose> {
+/** Where the camera stands, and how long the rays are drawn (metres; null for none). */
+export interface View3D extends CameraPose {
+  rays: number[] | null;
+}
+
+export interface ChaseRenderer extends SceneRenderer<View3D> {
   /** Free the graphics memory and remove the canvas. The renderer cannot be used afterwards. */
   dispose(): void;
 }
@@ -149,6 +156,10 @@ export function chaseRenderer(host: HTMLElement, onLost: () => void): ChaseRende
   const skylight = new HemisphereLight("#ffffff", "#8a8f86", 1.8);
   scene.add(sun, skylight);
 
+  const rays = rayLayer(host);
+  scene.add(rays.group);
+  let size: Size = { w: 0, h: 0 };
+
   const oneCar = carGeometry();
   const cars: Mesh<BufferGeometry, MeshLambertMaterial>[] = [];
   let track: Group | null = null;
@@ -199,24 +210,29 @@ export function chaseRenderer(host: HTMLElement, onLost: () => void): ChaseRende
   return {
     resize({ w, h }: Size) {
       if (w === 0 || h === 0) return;
+      size = { w, h };
       gl.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       gl.setSize(w, h);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
     },
-    draw(data, { eye, target }) {
+    draw(data, { eye, target, rays: lengths }) {
       const theme = readTheme(host);
       placeTrack(data.geometry, theme);
       placeCars(data, theme);
       camera.position.set(...eye);
       camera.lookAt(...target);
+      camera.updateMatrixWorld();
+      rays.place(data, theme, lengths);
+      rays.label(camera, size);
       gl.render(scene, camera);
       // For browser tests, read back from the 3D world: the road drawn, each car as x:y:ψ on the map
-      // (metres, radians) and the camera's place.
+      // (metres, radians), each ray's end as x:y (metres) and the camera's place.
       host.dataset.road = data.geometry?.name ?? "";
       host.dataset.cars = cars
         .map(({ position, rotation }) => [...toMap(position.x, position.z), rotation.y].map((v) => v.toFixed(3)).join(":"))
         .join(",");
+      host.dataset.rays = rays.ends().map((end) => end.map((v) => v.toFixed(3)).join(":")).join(",");
       host.dataset.eye = camera.position.toArray().map((v) => v.toFixed(3)).join(":");
     },
     dispose() {
@@ -224,6 +240,7 @@ export function chaseRenderer(host: HTMLElement, onLost: () => void): ChaseRende
       if (track !== null) disposeAll(track);
       for (const car of cars) car.material.dispose();
       oneCar.dispose();
+      rays.dispose();
       gl.dispose();
       gl.forceContextLoss(); // browsers allow only a few 3D canvases at once, so give this one back now
       canvas.remove();

@@ -210,6 +210,24 @@
   display: block;
 }
 
+/* A ray's distance over the 3D picture (task 13.4): the pill the top-down canvas draws. */
+.env-ray-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 17px;
+  border-radius: 4px;
+  background: var(--hud-bg);
+  font: 500 11px/17px var(--font-num);
+  text-align: center;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.env-ray-label[hidden] {
+  display: none;
+}
+
 .stage-top {
   position: absolute;
   top: 12px;

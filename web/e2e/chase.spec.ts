@@ -2,8 +2,9 @@ import { expect, type Page, test } from "@playwright/test";
 
 import { chooseDriver, drivePast, pause, roadDrawn, setCars, startAtRandom } from "./helpers";
 
-// The Chase camera, the first 3D picture (task 13.2, ADR-156). Its box reports what stands in the 3D
-// world: data-road, data-cars ("x:y:ψ" per car, on the map) and data-eye (the camera, "X:Y:Z").
+// The 3D cameras, Chase (task 13.2, ADR-156) and Driver (task 13.4). Their box reports what stands in the
+// 3D world: data-road, data-cars ("x:y:ψ" per car, on the map), data-eye (the camera, "X:Y:Z") and
+// data-rays (where each drawn ray ends, "x:y" on the map).
 
 interface Cars {
   x: number[];
@@ -61,7 +62,7 @@ test("Chase loads 3D only when chosen and puts the road and every car where the 
   await expect(page.getByTestId("environment-view").getByTestId("environment-canvas")).toBeHidden();
   const road = await page.getByTestId("environment-canvas").first().getAttribute("data-road");
   await expect(chase).toHaveAttribute("data-road", road!);
-  for (const off of ["toggle-rays", "toggle-trail", "zoom-in", "zoom-out"]) {
+  for (const off of ["toggle-trail", "zoom-in", "zoom-out"]) {
     await expect(page.getByTestId(off)).toBeDisabled();
   }
 
@@ -92,7 +93,7 @@ test("Chase loads 3D only when chosen and puts the road and every car where the 
   await expect(chase).toHaveCount(0);
   await expect(page.getByTestId("environment-canvas").first()).toBeVisible();
   await expect(page.getByTestId("environment-canvas").first()).toHaveAttribute("data-camera-mode", "fit");
-  await expect(page.getByTestId("toggle-rays")).toBeEnabled();
+  await expect(page.getByTestId("toggle-trail")).toBeEnabled();
   await page.getByTestId("camera-chase").click();
   await expect(chase).toHaveAttribute("data-ready", "true");
   await agrees();
@@ -168,6 +169,105 @@ test("Chase draws the car between the server's frames while driving, and exactly
   });
   expect(Math.max(...trailing)).toBeGreaterThan(0.03);
   expect(Math.max(...trailing)).toBeLessThan(0.6);
+});
+
+test("both 3D cameras draw the five rays as long as the server says, and Driver looks from the driver's eyes", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.text().includes("THREE")) errors.push(message.text()); // a shader that does not compile, for example
+  });
+  const server: { frame: { cars: Cars; selected: { index: number; rays: number[] } } | null; angles: number[] } = {
+    frame: null,
+    angles: [],
+  };
+  const middle: number[] = []; // the straight-ahead ray of every frame, metres
+  page.on("websocket", (socket) =>
+    socket.on("framereceived", ({ payload }) => {
+      const message = JSON.parse(typeof payload === "string" ? payload : payload.toString());
+      if (message.type === "frame") {
+        server.frame = message;
+        middle.push(message.selected.rays[2]);
+      }
+      if (message.type === "scenario") server.angles = message.ray_angles;
+    }),
+  );
+  await open(page);
+  await chooseDriver(page, "expert");
+  await page.getByTestId("camera-driver").click();
+  const view = page.getByTestId("environment-chase");
+  await expect(view).toHaveAttribute("data-ready", "true");
+  await expect(view).toHaveAttribute("data-camera", "driver");
+  // Note every picture: how long the straight-ahead ray is drawn and what its label says.
+  await expect(view).toHaveAttribute("data-rays", /./);
+  await view.evaluate((host) => {
+    const seen: [number, string][] = ((window as unknown as { seen: [number, string][] }).seen = []);
+    new MutationObserver(() => {
+      const [x, y] = host.dataset.cars!.split(",")[0].split(":").map(Number);
+      if (host.dataset.rays === "") return; // the rays are switched off
+      const [ex, ey] = host.dataset.rays!.split(",")[2].split(":").map(Number);
+      seen.push([Math.hypot(ex - x, ey - y), host.querySelectorAll(".env-ray-label")[2].textContent!]);
+    }).observe(host, { attributes: true, attributeFilter: ["data-eye"] });
+  });
+  await page.getByTestId("btn-play").click();
+  await drivePast(page, 150);
+  await pause(page);
+
+  const pose = () => {
+    const { cars, selected } = server.frame!;
+    return { x: cars.x[selected.index], y: cars.y[selected.index], psi: cars.psi[selected.index] };
+  };
+  /** Every drawn ray starts at the car and is as long as the server's number, and the labels say it. */
+  const raysAgree = async () => {
+    const { rays } = server.frame!.selected;
+    expect(rays).toHaveLength(5);
+    await expect
+      .poll(async () => {
+        const { x, y, psi } = pose();
+        const ends = (await view.getAttribute("data-rays"))!.split(",").map((end) => end.split(":").map(Number));
+        return Math.max(
+          ...rays.map((d, k) => {
+            const angle = psi + server.angles[k];
+            return Math.hypot((ends[k]?.[0] ?? NaN) - x - d * Math.cos(angle), (ends[k]?.[1] ?? NaN) - y - d * Math.sin(angle));
+          }),
+        );
+      })
+      .toBeLessThan(0.002);
+    const labels = await view.locator(".env-ray-label").allTextContents();
+    expect(labels.map((text) => text.replace(/[◂▸]/g, "").trim())).toEqual(rays.map((d) => (d < 50 ? `${d.toFixed(1)} m` : "≥50 m")));
+    return labels;
+  };
+
+  const labels = await raysAgree();
+  // While driving the line grows and shrinks smoothly, between the server's numbers, but its label only
+  // ever says one of those numbers.
+  const seen = await page.evaluate(() => (window as unknown as { seen: [number, string][] }).seen);
+  const said = new Set(middle.map((d) => (d < 50 ? `${d.toFixed(1)} m` : "≥50 m")));
+  expect(seen.filter(([, label]) => !said.has(label))).toEqual([]);
+  expect(seen.filter(([length]) => Math.min(...middle.map((d) => Math.abs(d - length))) > 0.05).length).toBeGreaterThan(10);
+  // The outer rays point 60° to the side, beside the picture: their labels wait at its edges.
+  expect(labels[0]).toMatch(/^◂ /);
+  expect(labels[4]).toMatch(/ ▸$/);
+  const { x, y } = pose();
+  await expect(view).toHaveAttribute("data-eye", [x, 1.1, -y].map((v) => v.toFixed(3)).join(":"));
+
+  // Chase draws the same rays, in the same 3D canvas.
+  const canvas = await view.locator("canvas").elementHandle();
+  await page.getByTestId("camera-chase").click();
+  await expect(view).toHaveAttribute("data-camera", "chase");
+  await expect(view).toHaveAttribute("data-eye", /:2\.500:/);
+  await raysAgree();
+  expect(await canvas!.evaluate((c) => c.isConnected)).toBe(true);
+
+  // The rays switch works here too.
+  await page.getByTestId("toggle-rays").click();
+  await expect(view).toHaveAttribute("data-rays", "");
+  await expect(view.locator(".env-ray-label:visible")).toHaveCount(0);
+  await page.getByTestId("toggle-rays").click();
+  await raysAgree();
+  expect(errors).toEqual([]);
 });
 
 test("a browser that cannot draw in 3D stays with the top-down view and says so", async ({ page }) => {

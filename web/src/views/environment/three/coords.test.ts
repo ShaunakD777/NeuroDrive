@@ -1,6 +1,8 @@
 import { PerspectiveCamera, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
-import { chaseView, FIELD_OF_VIEW, splitAlpha, toMap, toWorld3D, type Vec3 } from "./coords";
+
+import { rayEnd } from "../geometry";
+import { chaseView, driverView, EYE_HEIGHT, FIELD_OF_VIEW, inFront, RAY_HEIGHT, splitAlpha, toMap, toWorld3D, type Vec3 } from "./coords";
 
 const near = (got: number[], want: number[]) => want.forEach((v, k) => expect(got[k]).toBeCloseTo(v, 10));
 
@@ -57,6 +59,43 @@ describe("the Chase camera", () => {
       expect(r - l).toBeGreaterThan(0.999 * width);
       expect(r - l).toBeLessThan(1.001 * width);
     }
+  });
+});
+
+describe("the Driver camera", () => {
+  it("stands 1.1 m above the car's centre and looks level ahead", () => {
+    const { eye, target } = driverView({ x: 10, y: 5, psi: Math.PI / 2 });
+    near(eye, [10, 1.1, -5]);
+    near(target, [10, 1.1, -15]);
+  });
+
+  it("shows a ray's end where the Brief's hand calculation puts it", () => {
+    const psi = Math.PI / 2;
+    const { eye, target } = driverView({ x: 10, y: 5, psi });
+    // The end of a ray `d` metres long at `degrees` to the left, on a 1600 × 800 picture.
+    const end = (degrees: number, d: number) => {
+      const [x, y] = rayEnd(10, 5, psi, (degrees * Math.PI) / 180, d);
+      return project(eye, target, 1600, 800, toWorld3D(x, y, RAY_HEIGHT));
+    };
+    near(rayEnd(10, 5, psi, Math.PI / 6, 20), [0, 5 + 10 * Math.sqrt(3)]); // (0, 22.32)
+    expect(EYE_HEIGHT - RAY_HEIGHT).toBeCloseTo(0.8, 10);
+    expect(end(30, 20)[0]).toBeCloseTo(800 - 400, 3); // 400 px left of the middle
+    expect(end(30, 20)[1]).toBeCloseTo(400 + 32, 3); // 32 px below the horizon
+    expect(end(30, 7)[0]).toBeCloseTo(400, 3); // whatever its length: the ray is an upright line
+    expect(end(0, 7)[0]).toBeCloseTo(800, 3);
+    expect(end(60, 20)[0]).toBeCloseTo(800 - 1200, 3); // outside the picture
+    expect(end(-60, 20)[0]).toBeCloseTo(800 + 1200, 3);
+  });
+});
+
+describe("inFront", () => {
+  it("keeps the part of a line at least 1 m in front of the camera", () => {
+    expect(inFront(0, 4)).toEqual([0.25, 1]);
+    expect(inFront(4, 0)).toEqual([0, 0.75]);
+    expect(inFront(4, -2)).toEqual([0, 0.5]);
+    expect(inFront(3, 9)).toEqual([0, 1]);
+    expect(inFront(5, 5)).toEqual([0, 1]);
+    expect(inFront(0.5, -3)).toBeNull();
   });
 });
 

@@ -1379,15 +1379,15 @@ them (`npm run gen:types`), so the two sides cannot drift apart.
   mouse, zoom and glide of the top-down camera stay in `EnvironmentView.tsx`. A rule about what is
   shown belongs in `sceneData`, never in a renderer.
 - **Chase camera (task 13.2, ADR-156):** the camera bar's third choice (`camera-chase`; not
-  remembered, and not in the drawer). `three/chaseRenderer.ts` is the only file that imports `three`,
-  and `EnvironmentView` loads it with a dynamic `import()` when Chase is chosen, so the top-down view
+  remembered, and not in the drawer). Only `three/chaseRenderer.ts` (and `three/rays.ts`, which it
+  uses) imports `three`, and `EnvironmentView` loads it with a dynamic `import()` when Chase is chosen, so the top-down view
   never downloads it. It draws into a canvas of its own (`environment-chase`), which goes, with its
   graphics memory, when another camera is chosen. A map point (x, y) at height h is (x, h, −y) in 3D
   and a heading ψ is a turn by ψ about the upright axis (`three/coords.ts`). The road is the surface
   between the server's two edges, with a 0.5 m barrier outside each (`three/trackMesh.ts`); cars stand
   at the server's poses, in the top-down view's colours. The flat ground is painted in order (grass,
   road, lines) without depth, so its layers cannot flicker. If 3D cannot start, or its graphics are
-  lost, the view returns to Follow car with a notice (`notice-3d`). Not there yet: rays (13.4),
+  lost, the view returns to Follow car with a notice (`notice-3d`). Not there yet:
   looking back and clicking (13.5), trail and what-if paths (13.6).
 - **Smooth motion (task 13.3, ADR-156):** `three/motion.ts` (pure, no Three.js) is told of every frame
   when it arrives and gives, for any screen refresh, the cars' poses on the way to that frame and the
@@ -1397,6 +1397,16 @@ them (`npm run gen:types`), so the two sides cannot drift apart.
   or with another number of cars the frame is shown exactly and at once. The camera's gap to the
   car's heading halves every 0.15 driven seconds; it is fixed behind the car when the system asks for
   reduced motion. Blended poses go only to the renderer: the HUD and every other view show the frame.
+- **Driver camera and rays (task 13.4, ADR-156):** the camera bar's fourth choice (`camera-driver`),
+  drawn by the same renderer in the same canvas (`data-camera` says which). The eye is 1.1 m straight
+  above the point the rays start from (the car's centre) and looks level along the car's own heading,
+  without Chase's swing; so each ray is an upright line in its picture, and the ±60° rays lie outside
+  it on a normal screen. Both 3D cameras draw the selected car's rays (`three/rays.ts`) 0.3 m above
+  the road, ending on the barrier, with their distances as labels over the picture; a ray that ends
+  outside the picture has its label at that edge with an arrow. Colour, width, dashes and text come from
+  `rayLooks.ts`, which the top-down drawing uses too. While driving, a line's length is blended like
+  the cars' places; its label only ever says a number the server sent. While an earlier step is
+  looked at, 3D shows the present moment until 13.5.
 - The selection store (§8.1) and the live connection belong to the app, not to a page, so they
   survive page changes; the linking rules in §8.2 apply in every layout.
 - **Guided tour (task 12.4, ADR-095):** the top bar's **Tour** button (`tour-open`) opens a card

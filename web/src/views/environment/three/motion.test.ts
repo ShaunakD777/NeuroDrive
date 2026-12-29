@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { FrameMessage } from "../../../api/generated";
-import { blendAngle, blendPoses, createMotion, shortTurn, swing } from "./motion";
+import { blendAngle, blendNumbers, blendPoses, createMotion, shortTurn, swing } from "./motion";
 
 const DT = 1 / 30;
 const STEP = 1000 / 30; // milliseconds of one step at speed 1
@@ -64,7 +64,7 @@ describe("a drive", () => {
     const motion = createMotion();
     expect(motion.at(0, 0, false)).toBeNull();
     motion.receive(frame(1, [[10, 0, 0]]), DT, 0);
-    expect(motion.at(0, 0, false)).toEqual({ poses: { x: [10], y: [0], psi: [0] }, heading: 0, moving: false });
+    expect(motion.at(0, 0, false)).toEqual({ poses: { x: [10], y: [0], psi: [0] }, rays: null, heading: 0, moving: false });
     motion.receive(frame(2, [[11, 0, 0]]), DT, STEP);
     expect(xAt(motion, STEP)).toBe(10);
     expect(xAt(motion, 1.5 * STEP)).toBeCloseTo(10.5, 10);
@@ -151,5 +151,47 @@ describe("a drive", () => {
     const motion = createMotion();
     motion.receive(frame(1, [[0, 0, 0]]), DT, 0);
     expect(motion.at(0, 3, false)).toBeNull();
+  });
+});
+
+describe("the drawn length of the rays (task 13.4)", () => {
+  /** `frame` with car `index` selected and its rays. */
+  const seen = (step: number, rays: number[], index = 0, options = {}) =>
+    ({ ...frame(step, [[step, 0, 0], [step, 9, 0]], options), selected: { index, rays } }) as unknown as FrameMessage;
+  const raysAt = (motion: ReturnType<typeof createMotion>, time: number, car = 0) => motion.at(time, car, true)?.rays;
+
+  it("is 19.5 m halfway from 20 m to 19 m, and exactly the server's at the end", () => {
+    expect(blendNumbers([20], [19], 0.5)).toEqual([19.5]);
+    const motion = createMotion();
+    motion.receive(seen(1, [20, 50]), DT, 0);
+    expect(raysAt(motion, 0)).toEqual([20, 50]);
+    motion.receive(seen(2, [19, 50]), DT, STEP);
+    expect(raysAt(motion, STEP)).toEqual([20, 50]);
+    expect(raysAt(motion, 1.5 * STEP)![0]).toBeCloseTo(19.5, 10);
+    expect(raysAt(motion, 2 * STEP)).toEqual([19, 50]);
+  });
+
+  it("starts the next blend from the length drawn when a frame comes early", () => {
+    const motion = createMotion();
+    motion.receive(seen(1, [20]), DT, 0);
+    motion.receive(seen(2, [18]), DT, STEP);
+    motion.receive(seen(3, [16]), DT, 1.5 * STEP); // drawn at 19 m then
+    expect(raysAt(motion, 1.5 * STEP)![0]).toBeCloseTo(19, 10);
+    expect(raysAt(motion, 2 * STEP)![0]).toBeCloseTo(17.5, 10);
+  });
+
+  it("is the server's at once when paused or when another car is chosen", () => {
+    const motion = createMotion();
+    motion.receive(seen(1, [20]), DT, 0);
+    motion.receive(seen(2, [18], 1), DT, STEP);
+    expect(raysAt(motion, STEP, 1)).toEqual([18]); // not on the way from the other car's 20 m
+    motion.receive(seen(3, [10], 1, { playing: false }), DT, 2 * STEP);
+    expect(raysAt(motion, 2 * STEP, 1)).toEqual([10]);
+  });
+
+  it("is null for a car whose rays the server did not send", () => {
+    const motion = createMotion();
+    motion.receive(seen(1, [20], 1), DT, 0);
+    expect(raysAt(motion, 0, 0)).toBeNull();
   });
 });

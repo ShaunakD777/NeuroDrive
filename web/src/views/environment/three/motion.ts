@@ -31,13 +31,17 @@ export function blendAngle(from: number, to: number, u: number): number {
   return u >= 1 ? to : from + u * shortTurn(from, to);
 }
 
+/** The share u of the way from every number of `a` to its partner in `b`. At u = 1 exactly `b`. */
+export function blendNumbers(a: number[], b: number[], u: number): number[] {
+  return u >= 1 ? b : a.map((v, i) => v + u * (b[i] - v));
+}
+
 /** The share u of the way from pose to pose, every car in a straight line. At u = 1 exactly `to`. */
 export function blendPoses(from: Poses, to: Poses, u: number): Poses {
   if (u >= 1) return to;
-  const between = (a: number[], b: number[]) => a.map((v, i) => v + u * (b[i] - v));
   return {
-    x: between(from.x, to.x),
-    y: between(from.y, to.y),
+    x: blendNumbers(from.x, to.x, u),
+    y: blendNumbers(from.y, to.y, u),
     psi: from.psi.map((psi, i) => blendAngle(psi, to.psi[i], u)),
   };
 }
@@ -55,6 +59,8 @@ export function swing(camera: number, psi: number, seconds: number): number {
 /** What is drawn at one instant. */
 export interface Shown {
   poses: Poses;
+  /** How long the selected car's rays are drawn, metres (task 13.4); null without a selected car. */
+  rays: number[] | null;
   /** The heading the camera stands behind, radians. */
   heading: number;
   /** Whether the picture still changes by itself, so the next screen refresh must draw again. */
@@ -66,7 +72,7 @@ export interface Motion {
   receive(frame: FrameMessage, dt: number, time: number): void;
   /**
    * The cars and the camera's heading at `time`, for a camera behind car `selected`; null before the first
-   * frame or without that car. With `rigid` the camera is always exactly behind it (reduced motion).
+   * frame or without that car. With `rigid` the camera has the car's own heading (the Driver camera, reduced motion).
    */
   at(time: number, selected: number, rigid: boolean): Shown | null;
 }
@@ -76,6 +82,7 @@ export function createMotion(): Motion {
   let frame: FrameMessage | null = null;
   // The blend in progress: from where the cars were drawn when `frame` arrived, to where it puts them.
   let from: Poses | null = null;
+  let fromRays: number[] | null = null; // null also when the frame before showed another car's rays
   let arrived = 0;
   let duration = 0; // milliseconds; 0 = show the frame itself at once
   let camera: { car: number; heading: number; time: number } | null = null;
@@ -83,6 +90,10 @@ export function createMotion(): Motion {
   const share = (time: number) => (duration === 0 ? 1 : Math.min(1, Math.max(0, (time - arrived) / duration)));
   const posesAt = (time: number, to: FrameMessage) =>
     from === null ? to.cars : blendPoses(from, to.cars, share(time));
+  const raysAt = (time: number, to: FrameMessage) => {
+    const rays = to.selected?.rays ?? null;
+    return rays === null || fromRays === null ? rays : blendNumbers(fromRays, rays, share(time));
+  };
 
   return {
     receive(next, dt, time) {
@@ -94,6 +105,8 @@ export function createMotion(): Motion {
         previous !== null && next.playing && steps > 0 && next.cars.x.length === previous.cars.x.length;
       // Starting from what is drawn now, not from the previous frame, keeps an early frame from making
       // the cars jump. The blend takes as long as the new steps took to drive: 1 step at speed 1 is 33 ms.
+      const sameCar = blends && next.selected?.index === previous.selected?.index;
+      fromRays = sameCar ? raysAt(time, previous) : null;
       from = blends ? posesAt(time, previous) : null;
       duration = blends ? (1000 * steps * dt) / next.speed : 0;
       arrived = time;
@@ -110,7 +123,8 @@ export function createMotion(): Motion {
         const seconds = (Math.max(0, time - camera.time) / 1000) * (frame.playing ? frame.speed : 1);
         camera = { car: selected, heading: swing(camera.heading, psi, seconds), time };
       }
-      return { poses, heading: camera.heading, moving: share(time) < 1 || camera.heading !== psi };
+      const rays = frame.selected?.index === selected ? raysAt(time, frame) : null;
+      return { poses, rays, heading: camera.heading, moving: share(time) < 1 || camera.heading !== psi };
     },
   };
 }

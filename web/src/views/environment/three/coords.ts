@@ -1,5 +1,5 @@
-// From the simulation's flat map to the 3D world, and where the Chase camera stands (task 13.2,
-// ADR-156). Pure functions with plain numbers and no Three.js, so they can be unit-tested.
+// From the simulation's flat map to the 3D world, and where the Chase camera (task 13.2, ADR-156) and
+// the Driver camera (task 13.4) stand. Pure functions with plain numbers and no Three.js, so they can be unit-tested.
 //
 // The map: metres, x to the right, y up the page, heading ψ in radians, 0 along +x and
 // counter-clockwise positive. The 3D world: metres, X to the right, Y UP from the ground, Z towards
@@ -44,6 +44,36 @@ export function chaseView({ x, y, psi }: Pick<Subject, "x" | "y" | "psi">): Came
     eye: toWorld3D(x - CHASE.behind * c, y - CHASE.behind * s, CHASE.up),
     target: toWorld3D(x + CHASE.ahead * c, y + CHASE.ahead * s, CHASE.targetHeight),
   };
+}
+
+/** The driver's eyes: metres above the ground, straight above the point the rays start from. */
+export const EYE_HEIGHT = 1.1;
+/** The rays are drawn this many metres up, so they visibly end on the 0.5 m barrier. */
+export const RAY_HEIGHT = 0.3;
+
+/**
+ * The Driver camera for a car at (x, y) with heading ψ: the eye 1.1 m above the car's centre, looking
+ * level along (cos ψ, sin ψ). Example: x = 10, y = 5, ψ = π/2 → eye (10, 1.1, −5), target 10 m ahead at
+ * (10, 1.1, −15). Because the eye is straight above the rays' start, each ray is an upright line in the
+ * picture: with f pixels at 1 m, a ray at angle α lies f·tan α beside the middle whatever its length.
+ */
+export function driverView({ x, y, psi }: Pick<Subject, "x" | "y" | "psi">): CameraPose {
+  return {
+    eye: toWorld3D(x, y, EYE_HEIGHT),
+    target: toWorld3D(x + 10 * Math.cos(psi), y + 10 * Math.sin(psi), EYE_HEIGHT),
+  };
+}
+
+/**
+ * The part of a straight line that is at least 1 m in front of the camera, as shares [t0, t1] of the
+ * way from its start (at depth `from` metres) to its end (depth `to`); null when none of it is.
+ * Points beside or behind the camera have no place in its picture. Example: from 0 m to 4 m in front,
+ * the first quarter is too near: [0.25, 1].
+ */
+export function inFront(from: number, to: number): [number, number] | null {
+  if (from < 1 && to < 1) return null;
+  const t = (1 - from) / (to - from); // where the line passes 1 m
+  return [from < 1 ? t : 0, to < 1 ? t : 1];
 }
 
 /**
