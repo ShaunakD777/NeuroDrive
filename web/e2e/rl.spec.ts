@@ -51,11 +51,9 @@ test("a replayed checkpoint shows the reward, the critic's value and the real re
   await page.goto("/#/environment"); // only the hash changes: the live session keeps the replay
   await page.getByTestId("speed-4").click();
   await page.getByTestId("btn-play").click();
-  await expect(page.getByTestId("strip-value")).toBeVisible();
-  await expect(page.getByTestId("strip-return")).toHaveCount(0); // while playing it would change every step
-  await expect(page.getByTestId("strip-return-label")).toContainText("pause to see");
   await drivePast(page, 20);
   await pause(page);
+  await expect(page.getByTestId("strip-value")).toBeVisible();
   const returns = page.getByTestId("strip-return");
   await expect(returns).toBeVisible();
   await expect(page.getByTestId("strip-advantage")).toBeVisible();

@@ -25,6 +25,13 @@ counts, are still there. Whether a run marked "running" really is running comes 
 its ``meta.json`` names (``experiment/process.py``): a run killed from outside is recognised
 wherever it was started.
 
+**Giving way to the live drive** (limitation LV.4, ADR-154). The live frames are sent by the same
+event loop that looks at the folders. Looking at 2,038 folders took about 90 ms in one go, twice a
+second, and a frame is due every 33 ms: about 4 of 30 frames a second were lost while the
+Experiment view was open. So a look is cut into pieces of one folder each
+(:meth:`RunsWatcher.pieces`), and after every millisecond of them :class:`RunsHub` lets the loop do
+whatever else is due.
+
 **The datasets folder** (limitation L6.9). The training process is a program of its own and knows
 only what its command says, so the launcher adds ``--datasets-dir`` with the folder this server
 shows: an imitation or DAgger run learns from the datasets the page lists, and DAgger saves the
@@ -40,6 +47,7 @@ import sys
 import threading
 import time
 import warnings
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -80,6 +88,7 @@ from neurodrive.server.schemas import (
 )
 
 POLL_SECONDS = 0.5  # how often the watcher looks at the run folders
+PIECE_SECONDS = 0.001  # a look at the folders lets the live frames through this often (LV.4)
 MAX_ACTIVE_RUNS = 4  # training processes this server runs at once (one CPU core each)
 LAUNCH_TIMEOUT_S = 60.0  # how long a new process may take to create its run folder
 LAUNCH_DIR = ".launches"  # <runs dir>/.launches/<time>.log: what each launched process printed
@@ -524,7 +533,15 @@ class RunsWatcher:
         self._primed = False
 
     def poll(self) -> list[WireModel]:
-        """Look at every run folder once; the messages for whatever changed since the last poll.
+        """Look at every run folder once; the messages for whatever changed since the last poll."""
+        return [event for piece in self.pieces() for event in piece]
+
+    def pieces(self) -> Iterator[list[WireModel]]:
+        """One poll, a folder at a time: yields each folder's messages (often none).
+
+        Between two pieces the caller may do other things, also call :meth:`history` or
+        :meth:`statuses`, if it has sent every piece it was given: a folder's messages and what the
+        watcher remembers of it always change together, within one piece (limitation LV.4).
 
         Steps per folder: (1) re-read ``meta.json`` only if its time or size changed; (2) a run
         whose status is running is tracked (again from scratch after a resume); (3) a tracked run's
@@ -533,14 +550,18 @@ class RunsWatcher:
         last time and no longer tracked.
         """
         exit_codes = self.launcher.exit_codes() if self.launcher else {}
-        events: list[WireModel] = []
+        known = set(self._meta)  # not at the end: `history` may meet a newer run between two pieces
         present = set()
-        for path in self._folders():
-            run_id = path.name
+        for run_id in self._names():
+            path = self.runs_dir / run_id
+            key = _file_key(path / "meta.json")
+            if key is None:  # not a run folder
+                continue
             present.add(run_id)
-            changed, meta = self._read_meta(path)
+            changed, meta = self._read_meta(path, key)
             if meta is None:
                 continue
+            events: list[WireModel] = []
             tracked = self._tracked.get(run_id)
             resumes = len(meta.get("resumed_at") or [])
             start = meta["status"] == "running" and (tracked is None or resumes != tracked.resumes)
@@ -558,13 +579,11 @@ class RunsWatcher:
                 if status != self._status.get(run_id):
                     self._status[run_id] = status
                     events.append(status)
-        for gone in set(self._meta) - present:  # a folder deleted by hand
+            yield events if self._primed else []
+        for gone in known - present:  # a folder deleted by hand
             for table in (self._meta, self._tracked, self._status):
                 table.pop(gone, None)
-        if not self._primed:
-            self._primed = True
-            return []
-        return events
+        self._primed = True
 
     def statuses(self) -> list[RunStatusMessage]:
         """What a newly connected browser is told first: every running run and every run this
@@ -584,7 +603,7 @@ class RunsWatcher:
             raise KeyError(run_id)
         tracked = self._tracked.get(run_id)
         if tracked is None:
-            _, meta = self._read_meta(path)
+            _, meta = self._read_meta(path, _file_key(path / "meta.json"))
             if meta is None:
                 raise KeyError(run_id)
             resumes = len(meta.get("resumed_at") or [])
@@ -596,18 +615,18 @@ class RunsWatcher:
                 return finished.history(run_id)
         return tracked.history(run_id)
 
-    def _folders(self) -> list[Path]:
+    def _names(self) -> list[str]:
+        """The names in the runs folder that can be a run's, sorted. One quick listing: whether
+        each holds a ``meta.json`` is asked folder by folder."""
         if not self.runs_dir.is_dir():
             return []
-        return sorted(
-            p
-            for p in self.runs_dir.iterdir()
-            if RUN_ID.fullmatch(p.name) and (p / "meta.json").is_file()
-        )
+        return sorted(name for name in os.listdir(self.runs_dir) if RUN_ID.fullmatch(name))
 
-    def _read_meta(self, path: Path) -> tuple[bool, dict[str, Any] | None]:
-        """(changed, meta): meta.json is read again only when its time or size changed."""
-        key = _file_key(path / "meta.json")
+    def _read_meta(
+        self, path: Path, key: tuple[int, int] | None
+    ) -> tuple[bool, dict[str, Any] | None]:
+        """(changed, meta): meta.json, whose :func:`_file_key` is ``key``, is read again only when
+        its time or size changed."""
         seen = self._meta.get(path.name)
         if key is None or (seen is not None and seen[0] == key):
             return False, seen[1] if seen else None
@@ -672,7 +691,8 @@ class RunsHub:
 
     Every message is put into a connection's queue synchronously, on the event loop, and one
     writer per connection sends the queue in order. So a history put in by ``watch`` can never
-    be overtaken by a later poll's messages. The loop runs only while someone is connected.
+    be overtaken by a later poll's messages. The loop runs only while someone is connected, and
+    gives way to the live drives' frames between pieces of a look (limitation LV.4, ADR-154).
     """
 
     def __init__(self, watcher: RunsWatcher, poll_seconds: float = POLL_SECONDS) -> None:
@@ -732,6 +752,17 @@ class RunsHub:
         while True:
             await asyncio.sleep(self.poll_seconds)
             try:
-                self._dispatch(self.watcher.poll())
+                await self._look()
             except Exception as exc:  # a strange folder must not end the streaming for everyone
                 warnings.warn(f"run watcher: {exc!r}", RuntimeWarning, stacklevel=1)
+
+    async def _look(self) -> None:
+        """One poll in pieces. After ``PIECE_SECONDS`` of them the loop gets a turn, in which a live
+        frame that is due goes out. Every piece is handed out before that, so a ``watch`` answered
+        in between gets a history that the following pieces continue exactly."""
+        began = time.perf_counter()
+        for events in self.watcher.pieces():
+            self._dispatch(events)
+            if time.perf_counter() - began >= PIECE_SECONDS:
+                await asyncio.sleep(0)
+                began = time.perf_counter()

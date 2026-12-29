@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { driveLoaded, settled } from "./helpers";
+import { driveLoaded, openFields, pause, settled, stepNow } from "./helpers";
 
 // Step R1 (ADR-066): these tests use the All layout, whose views are about 620 px wide in a 1920 px
 // window. In Playwright's default 1280 px window they would be about 412 px, where the Network view
@@ -59,7 +59,7 @@ test("a GA generation races from the timeline, and any car can be inspected", as
   await page.getByTestId("camera-fit").click();
   await page.getByTestId("speed-8").click();
   await page.getByTestId("btn-play").click();
-  await expect.poll(async () => Number(await page.getByTestId("hud-step").textContent()), { timeout: 20_000 }).toBeGreaterThan(300);
+  await expect.poll(() => stepNow(page), { timeout: 20_000 }).toBeGreaterThan(300);
   await expect(page.getByTestId("btn-play")).toBeDisabled({ timeout: 60_000 }); // every car has stopped
   await settled(canvas);
 
@@ -119,7 +119,9 @@ test("a GA generation races from the timeline, and any car can be inspected", as
   await expect(canvas).toHaveAttribute("data-race", "1:0:");
   await expect(track).toHaveValue("monza_cw");
   await page.getByTestId("btn-play").click();
-  await expect.poll(async () => Number(await page.getByTestId("hud-step").textContent()), { timeout: 20_000 }).toBeGreaterThan(100);
+  await expect.poll(() => stepNow(page), { timeout: 20_000 }).toBeGreaterThan(100);
+  await pause(page); // the fields are away while driving (LV.7)
+  await openFields(page);
   await track.selectOption("train_loop_01");
   await expect(track).toHaveValue("train_loop_01");
   await expect(canvas).toHaveAttribute("data-road", "train_loop_01");
@@ -171,6 +173,6 @@ test("a GA generation trained on several roads races each start on its own road"
   // The race runs on that road: play at full speed, the cars move.
   await page.getByTestId("speed-8").click();
   await page.getByTestId("btn-play").click();
-  await expect.poll(async () => Number(await page.getByTestId("hud-step").textContent()), { timeout: 20_000 }).toBeGreaterThan(100);
+  await expect.poll(() => stepNow(page), { timeout: 20_000 }).toBeGreaterThan(100);
   expect(trackRequests, "no outline fetched by name for a training road").toEqual([]);
 });

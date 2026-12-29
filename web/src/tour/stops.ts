@@ -44,7 +44,12 @@ export interface TourSetup {
   run?: RunWish;
   /** Select this output neuron once the network has arrived. */
   output?: OutputName;
-  /** What colours the trail on the track. */
+  /**
+   * Pause the drive once it has passed this many steps (1/30 s each): for a stop about the look-back
+   * strip, which shows only while paused or at the end (limitation LV.6).
+   */
+  pauseAfter?: number;
+  /** What colours the trail on the track; the stop also switches the trail on (limitation LV.2). */
   trailColour?: TrailColour;
 }
 
@@ -63,7 +68,7 @@ export interface TourStop {
   spot: string | null;
   /**
    * The control to ring instead when `spot` is not on screen: a narrow view shows a smaller
-   * version of some controls (the compact network, the folded scenario, ADR-066).
+   * version of some controls (the compact network, ADR-066).
    */
   spotElse?: string;
 }
@@ -97,7 +102,7 @@ export function replaces(setup: TourSetup): string[] {
   if (setup.drive.kind === "neuron") items.push("the neuron's settings");
   if (setup.run) items.push("the selected run");
   if (setup.output) items.push("the selected neuron");
-  if (setup.trailColour) items.push("the trail colour");
+  if (setup.trailColour) items.push("the trail colour (and switches the trail on)");
   items.push("the screen's views and layout");
   return items;
 }
@@ -215,10 +220,10 @@ export const STOPS: readonly TourStop[] = [
       "The Driving Exam is the one yardstick every method shares: the same tracks, starts and time limits, and the same scores, however a network was trained. Loss, fitness and reward cannot be compared with each other; the exam can.",
     ],
     watch: "Ten cars, one from each exam start, all lapping the training loop.",
-    tryIt: "Open the Driver menu: every driver in the project loads from here, including your own driving with the keyboard.",
+    tryIt: "Press Pause, click Scenario under the track and open the Driver menu: every driver in the project loads from here, including your own driving with the keyboard.",
     setup: { view: "environment", layout: "page", drive: { kind: "expert" } },
-    spot: "select-policy",
-    spotElse: "scenario-toggle",
+    // the Driver menu is away while the cars drive (limitation LV.7): Pause is the way to it
+    spot: "btn-play",
   },
   {
     id: "imitation",
@@ -323,9 +328,9 @@ export const STOPS: readonly TourStop[] = [
       "In Study S9 PPO found a shortcut of its own: keep to the inside of the loop, where progress is cheapest.",
     ],
     watch:
-      "The look-back strip under the track: steering and throttle, the reward of every step, and the critic's value. The trail on the track is coloured by the value.",
+      "The tour paused the drive after a few seconds, so the look-back strip shows under the track: steering and throttle, the reward of every step, and the critic's value beside the real return. The gap between those two is the advantage, filled by its sign. The trail on the track is coloured by the value.",
     tryIt:
-      "Pause the drive: the strip adds the real return beside the value, with the gap between them, the advantage, filled by its sign.",
+      "Drag along the strip to read what one step earned, what the critic expected and what the car got. Press Play to drive on: the strip steps aside until you pause again.",
     setup: {
       view: "environment",
       layout: "split",
@@ -334,6 +339,7 @@ export const STOPS: readonly TourStop[] = [
       drive: { kind: "replay" },
       run: { method: "ppo", prefer: ["s9-default-s16"], train: "uv run python -m neurodrive train --config configs/ppo.yaml" },
       trailColour: "value",
+      pauseAfter: 90,
     },
     spot: "trail-panel",
   },

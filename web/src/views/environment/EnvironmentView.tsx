@@ -1,5 +1,6 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { useLayout } from "../../state/layout";
 import { useLive } from "../../state/live";
 import { activeMoment, useMoment, usePlayback } from "../../state/playback";
 import { raysFor, useSelection } from "../../state/selection";
@@ -8,6 +9,7 @@ import { DRIVER_LABEL } from "../../components/Breadcrumb";
 import { Icon } from "../../components/ui/Icon";
 import { foldsScenario, useWidth } from "../../nav/narrow";
 import { CameraBar } from "./CameraBar";
+import { canLookBack, drivePhase, scenarioFields } from "./drivePhase";
 import {
   type Camera,
   clampMargins,
@@ -56,6 +58,8 @@ const TRANSITION_MS = 450; // a camera glide (task E3), the --dur-3 of tokens.cs
  */
 const FIT_MARGINS: Margins = { top: 70, right: 28, bottom: 164, left: 28 };
 const PANEL_GAP = 24;
+/** While driving the bottom holds one slim line (limitation LV.8): its 34 px and the gap. */
+const SLIM_BOTTOM = 34 + PANEL_GAP;
 const COMPACT_FIT_MARGIN = 24;
 
 /** No glides for people who asked their system for less motion (and in the browser tests). */
@@ -107,12 +111,14 @@ export function EnvironmentView({
   const bottomRef = useRef<HTMLDivElement>(null);
   const bottomHeightRef = useRef(0);
   const [dragging, setDragging] = useState(false);
-  // The camera bar's switches for the selected car's rays and trail (step R2): on at start, not
-  // saved. The drawer has no camera bar, so it always shows both.
-  const [showRays, setShowRays] = useState(true);
-  const [showTrail, setShowTrail] = useState(true);
+  // The camera bar's switches for the selected car's rays and trail (step R2), remembered in this
+  // browser (limitation LV.2). The drawer has no camera bar, so it always shows both.
+  const showRays = useLayout((s) => s.showRays);
+  const showTrail = useLayout((s) => s.showTrail);
 
   const geometry = useLive((s) => s.geometry);
+  // Before the start, driving, paused or ended: it changes only at those moments, not per frame.
+  const phase = useLive((s) => drivePhase(s.frame, s.episodeEnd !== null));
   // Only what the page itself shows: the canvas reads each new frame from the store in `draw`, so
   // this component must not listen to the frame and rebuild the whole stage with it (task 12.3).
   const selectedCar = useLive((s) => s.frame?.selected?.index ?? 0);
@@ -177,7 +183,7 @@ export function EnvironmentView({
     const selected = frame?.selected?.index ?? 0;
     const output = outputIndex(useSelection.getState().output);
     const trailColour = useSelection.getState().trailColour;
-    const moment = activeMoment(live, usePlayback.getState().viewStep);
+    const moment = activeMoment(live, usePlayback.getState().viewStep, usePlayback.getState().shownStep);
     // Emphasise the rays behind whatever is selected in the Network view (§8.2).
     const highlight = raysFor(useSelection.getState(), frame?.selected);
     const sensitivityRays = raySensitivity(
@@ -197,10 +203,11 @@ export function EnvironmentView({
     // Follow the selected car a little ahead of it (task E3), or the place it was at while an
     // earlier step is looked at; or show the whole track clear of the floating panels; or keep the
     // view the mouse left (free).
+    const leastBottom = drivePhase(frame, live.episodeEnd !== null) === "driving" ? SLIM_BOTTOM : FIT_MARGINS.bottom;
     const margins: number | Margins = compact
       ? COMPACT_FIT_MARGIN
       : clampMargins(
-          { ...FIT_MARGINS, bottom: Math.max(FIT_MARGINS.bottom, bottomHeightRef.current + PANEL_GAP) },
+          { ...FIT_MARGINS, bottom: Math.max(leastBottom, bottomHeightRef.current + PANEL_GAP) },
           size,
         ); // on a small stage the panels give up space, so the car and the track stay on it
     const fit = fitCamera(fitPoints, size, margins);
@@ -221,10 +228,11 @@ export function EnvironmentView({
             ? ahead(car.x[selected], car.y[selected], car.psi[selected], car.v[selected] ?? 0)
             : fit;
     // A change of what the camera looks at glides there instead of jumping: the mode, the car,
-    // the moment or (within one track) nothing else. Not in a free view (the mouse moves it) and
-    // not with reduced motion.
+    // or between now and looking back (within one track). From one earlier step to the next it goes
+    // directly: a new glide at every step would trail behind the car while scrubbing (limitation
+    // LV.5). Not in a free view (the mouse moves it) and not with reduced motion.
     const now = performance.now();
-    const key = `${track?.name ?? ""}:${following ? `follow:${selected}:${moment?.step ?? ""}` : mode}`;
+    const key = `${track?.name ?? ""}:${following ? `follow:${selected}:${moment === null ? "now" : "back"}` : mode}`;
     if (key !== viewKeyRef.current) {
       const sameTrack = viewKeyRef.current.startsWith(`${track?.name ?? ""}:`);
       transitionRef.current =
@@ -448,14 +456,20 @@ export function EnvironmentView({
   };
 
   const keyboard = useLive((s) => s.scenario?.policy === "keyboard");
+  const recording = useLive((s) => s.recording !== null);
   const scenarioTrack = useLive((s) => s.scenario?.track ?? null);
   const scenarioPolicy = useLive((s) => s.scenario?.policy ?? null);
-  // A narrow view (under 600 px, ADR-066) folds its scenario fields behind one button, so the
-  // track comes first; a wider one always shows them.
+  // The scenario fields: gone while driving, one line that opens with a click while paused, and all
+  // there before the start and at the end (limitation LV.7, ADR-149); a narrow view (under 600 px,
+  // ADR-066) keeps the line there too, so the track comes first.
   const [viewRef, viewWidth] = useWidth<HTMLElement>();
-  const folded = !compact && foldsScenario(viewWidth);
+  const narrow = !compact && foldsScenario(viewWidth);
+  const fields = compact ? "hidden" : scenarioFields(phase, narrow);
   const [scenarioOpen, setScenarioOpen] = useState(false);
-  // On a narrow stage the legends fold behind a chip (CSS hides them below 600 px of stage).
+  useEffect(() => {
+    if (phase === "driving") setScenarioOpen(false); // the next pause starts with the line again
+  }, [phase]);
+  // On a narrow stage (under 600 px) and while driving the legends fold behind a chip (CSS hides them).
   const [legendOpen, setLegendOpen] = useState(false);
   // The trail's colour key shows on the track only while the trail is drawn and coloured by an
   // output (step R2; it was a line under the strip); what the plain trail is, is the switch's tooltip.
@@ -463,37 +477,19 @@ export function EnvironmentView({
   const colourChoice = useSelection((s) => s.trailColour);
   const trailColour = useLive((s) => activeColour(s.trail, colourChoice));
   const trailKey = !compact && showTrail && trailShown && (trailColour !== "decision" || output !== null);
-  const trailHint = `Trail: where the selected car has been in the last ${TRACK_TRAIL_SECONDS} s, or around the step you look back at; while paused, click a point of it to look back. The strip below has the whole drive. Click Steer or Throttle on the Network page to colour it by that decision, or choose the reward or the value in the look-back strip.`;
+  const trailHint = `Trail: where the selected car has been in the last ${TRACK_TRAIL_SECONDS} s, or around the step you look back at; while paused, click a point of it to look back. Once the drive is paused or over, the strip below the track has all of it. Click Steer or Throttle on the Network page to colour it by that decision, or choose the reward or the value in that strip.`;
 
   return (
     <section
       ref={viewRef}
       className={compact ? "view view-compact env-view" : "view env-view"}
       data-testid={compact ? "environment-compact" : "environment-view"}
-      data-folded={folded ? "true" : undefined}
+      data-folded={narrow ? "true" : undefined}
     >
       <div className="view-header">
         <h2>{compact ? "Environment (compact)" : "Environment"}</h2>
         {!compact && <ViewQuestion view="environment" />}
         {headerExtra}
-        {folded && (
-          <button
-            type="button"
-            className="scenario-toggle"
-            data-testid="scenario-toggle"
-            aria-expanded={scenarioOpen}
-            title={scenarioOpen ? "Hide the scenario's fields" : "Track, driver, cars and start"}
-            onClick={() => setScenarioOpen(!scenarioOpen)}
-          >
-            <span className="scenario-toggle-label">Scenario</span>
-            <span className="scenario-toggle-value">
-              {scenarioTrack ?? "…"}
-              {scenarioPolicy !== null && ` · ${DRIVER_LABEL[scenarioPolicy]}`}
-            </span>
-            <Icon name="down" />
-          </button>
-        )}
-        {!compact && (!folded || scenarioOpen) && <ScenarioBar />}
       </div>
       <div className="env-stage" ref={boxRef}>
         <canvas
@@ -537,8 +533,10 @@ export function EnvironmentView({
             <div className="stage-top">
               <div className="stage-top-left">
                 <Transport />
-                {keyboard && <RecordBar />}
-                {!keyboard && scenarioPolicy !== null && <SaveDriveBar key={scenarioPolicy} driver={scenarioPolicy} />}
+                {/* Neither can be used well while driving, so they come back at a pause (limitation LV.8,
+                    ADR-150). A running recording keeps its bar: it says that you are being recorded. */}
+                {keyboard && (phase !== "driving" || recording) && <RecordBar />}
+                {!keyboard && phase !== "driving" && scenarioPolicy !== null && <SaveDriveBar key={scenarioPolicy} driver={scenarioPolicy} />}
               </div>
               <div className="stage-top-right">
                 <CameraBar
@@ -548,14 +546,14 @@ export function EnvironmentView({
                   onZoomOut={() => zoomBy(0.8)}
                   showRays={showRays}
                   showTrail={showTrail}
-                  onToggleRays={() => setShowRays(!showRays)}
-                  onToggleTrail={() => setShowTrail(!showTrail)}
+                  onToggleRays={() => useLayout.getState().setShowRays(!showRays)}
+                  onToggleTrail={() => useLayout.getState().setShowTrail(!showTrail)}
                   trailHint={trailHint}
                 />
                 {mode !== "fit" && <Minimap />}
               </div>
             </div>
-            <div className="stage-bottom" ref={bottomRef}>
+            <div className="stage-bottom" ref={bottomRef} data-driving={phase === "driving" ? "true" : undefined}>
               <StageBanners compact={false} />
               {(ghost !== null || sensitivityAttribute !== "" || race !== null || trailKey) && (
               <div className="stage-legends" data-open={legendOpen ? "true" : "false"}>
@@ -654,7 +652,32 @@ export function EnvironmentView({
           </>
         )}
       </div>
-      {!compact && <TrailPanel />}
+      {/* Under the stage, not above it: what comes and goes at Play and Pause moves only the picture's
+          bottom edge, so the Play button stays under the mouse (limitation LV.7, ADR-149). */}
+      {fields !== "hidden" && (
+        <div className="scenario-dock">
+          {fields === "folded" && (
+            <button
+              type="button"
+              className="scenario-toggle"
+              data-testid="scenario-toggle"
+              aria-expanded={scenarioOpen}
+              title={scenarioOpen ? "Hide the scenario's fields" : "Track, driver, cars and start"}
+              onClick={() => setScenarioOpen(!scenarioOpen)}
+            >
+              <span className="scenario-toggle-label">Scenario</span>
+              <span className="scenario-toggle-value">
+                {scenarioTrack ?? "…"}
+                {scenarioPolicy !== null && ` · ${DRIVER_LABEL[scenarioPolicy]}`}
+              </span>
+              <Icon name="down" />
+            </button>
+          )}
+          {(fields === "shown" || (fields === "folded" && scenarioOpen)) && <ScenarioBar />}
+        </div>
+      )}
+      {/* Hidden while driving, so the track gets its place (limitation LV.6, ADR-149). */}
+      {!compact && canLookBack(phase) && <TrailPanel />}
     </section>
   );
 }

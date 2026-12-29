@@ -166,7 +166,8 @@ let generation = 0;
 
 /**
  * Set stop `stop` up: layout and view first (instant), then pick its run, load its driver and
- * start it, and once the server has answered, select its output and trail colour.
+ * start it, and once the server has answered, select its output and trail colour; a stop about the
+ * look-back strip then waits for a few steps and pauses, because the strip shows only then (LV.6).
  */
 async function setUp(stop: TourStop): Promise<void> {
   const mine = ++generation;
@@ -224,7 +225,18 @@ async function setUp(stop: TourStop): Promise<void> {
         });
       }
     }
-    if (setup.trailColour) useSelection.getState().select({ trailColour: setup.trailColour });
+    if (setup.trailColour) {
+      // a trail switched off earlier, even on another day, would hide the colours (limitation LV.2)
+      layout.setShowTrail(true);
+      useSelection.getState().select({ trailColour: setup.trailColour });
+    }
+    if (request !== null && setup.pauseAfter !== undefined) {
+      const steps = setup.pauseAfter;
+      await waitForLive((s) => s.episodeEnd !== null || (s.frame !== null && s.frame.step >= steps));
+      if (!current()) return;
+      useLive.getState().send({ type: "pause" });
+      await waitForLive((s) => s.frame !== null && !s.frame.playing);
+    }
   } catch (e) {
     if (current()) tour.setState({ error: (e as Error).message });
   } finally {

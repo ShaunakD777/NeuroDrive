@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { openFields, pause } from "./helpers";
+
 // The guided tour (task 12.4, ADR-095). It walks every stop with Next and checks that each one
 // really set the app up: the address, the layout, the driver the server loaded, the Experiment
 // tool, the run, and the ring around the control the stop talks about. On the development machine
@@ -43,6 +45,16 @@ async function layoutIs(page: Page, mode: "page" | "split" | "all") {
   await expect(page.getByTestId(`layout-${mode}`)).toHaveAttribute("aria-pressed", "true");
 }
 
+/**
+ * The driver the server loaded, read from the Driver menu: away while driving, so this pauses and
+ * opens the fields (limitation LV.7). The click hides the tour's ring: check the ring before it.
+ */
+async function driverIs(page: Page, policy: string) {
+  await pause(page);
+  await openFields(page);
+  await expect(page.getByTestId("select-policy")).toHaveValue(policy);
+}
+
 /** The stop's run, as the card names it: its id, or null when this machine has none of its method. */
 async function tourRun(page: Page, method: string): Promise<string | null> {
   const line = page.getByTestId("tour-run");
@@ -76,18 +88,18 @@ test("the tour walks from one neuron to PPO and sets every stop up", async ({ pa
   await next(page, "neuron", 2);
   await expect(page).toHaveURL(/#\/environment$/);
   await layoutIs(page, "split");
-  await expect(page.getByTestId("select-policy")).toHaveValue("neuron");
   await expect(page.getByTestId("select-activation")).toHaveValue("tanh");
   await ringAround(page, "select-activation");
   await expect(page.getByTestId("tour-replaces")).toContainText("(now Study S1's neuron on train_loop_01), the neuron's settings");
+  await driverIs(page, "neuron");
 
   // 3 and 4: random networks, then the steer output's inspector
   await next(page, "random", 3);
-  await expect(page.getByTestId("select-policy")).toHaveValue("random_networks");
   await ringAround(page, "network-diagram");
+  await driverIs(page, "random_networks");
   await next(page, "why", 4);
-  await expect(page.getByTestId("select-policy")).toHaveValue("random_networks");
   await ringAround(page, "output-inspector");
+  await driverIs(page, "random_networks");
 
   // 5: the toy lab on an XOR run
   await next(page, "backprop", 5);
@@ -101,8 +113,8 @@ test("the tour walks from one neuron to PPO and sets every stop up", async ({ pa
   // 6: the expert
   await next(page, "expert", 6);
   await expect(page).toHaveURL(/#\/environment$/);
-  await expect(page.getByTestId("select-policy")).toHaveValue("expert");
-  await ringAround(page, "select-policy");
+  await ringAround(page, "btn-play"); // the way to the Driver menu, which is away while driving (LV.7)
+  await driverIs(page, "expert");
 
   // 7 and 8: imitation and DAgger replayed from the Timeline
   for (const [stop, n, method, spot] of [
@@ -117,8 +129,8 @@ test("the tour walks from one neuron to PPO and sets every stop up", async ({ pa
     expect(id, `global-setup trains a run of ${method}`).not.toBeNull();
     await expect(page.getByTestId("timeline-run")).toHaveValue(id!);
     await expect(page.getByTestId("timeline-replay")).toHaveText(/Replaying/);
-    await expect(page.getByTestId("select-policy")).toHaveValue("checkpoint");
     await ringAround(page, spot);
+    await driverIs(page, "checkpoint");
   }
 
   // 9: a GA generation races
@@ -127,8 +139,8 @@ test("the tour walks from one neuron to PPO and sets every stop up", async ({ pa
   expect(ga, "global-setup trains a GA run").not.toBeNull();
   await expect(page.getByTestId("timeline-run")).toHaveValue(ga!);
   await expect(page.getByTestId("timeline-race")).toHaveText(/races in the Environment view/);
-  await expect(page.getByTestId("select-policy")).toHaveValue("population");
   await ringAround(page, "timeline-race");
+  await driverIs(page, "population");
 
   // 10: a NEAT champion, drawn by depth in the Network view
   await next(page, "neat", 10);
@@ -138,14 +150,22 @@ test("the tour walks from one neuron to PPO and sets every stop up", async ({ pa
   await expect(page.getByTestId("timeline-run")).toHaveValue(neat!);
   await ringAround(page, "dag-diagram");
 
-  // 11: PPO, its trail coloured by the critic's value
+  // 11: PPO, its trail coloured by the critic's value; paused, so the look-back strip shows (LV.6).
+  // It switches the trail on, whatever was remembered, and says so (LV.2)
+  await page.evaluate(() => (window.location.hash = "#/environment"));
+  await page.getByTestId("toggle-trail").click();
+  await expect(page.getByTestId("toggle-trail")).toHaveAttribute("aria-pressed", "false");
   await next(page, "ppo", 11);
   await expect(page).toHaveURL(/#\/environment$/);
   const ppo = await tourRun(page, "ppo");
   expect(ppo, "global-setup trains a PPO run").not.toBeNull();
-  await expect(page.getByTestId("select-policy")).toHaveValue("checkpoint");
   await expect(page.getByTestId("trail-colour")).toHaveValue("value");
+  await expect(page.getByTestId("toggle-trail")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("tour-replaces")).toContainText("the trail colour (and switches the trail on)");
+  await expect(page.getByTestId("btn-play")).toHaveText("Play");
+  expect(Number(await page.getByTestId("hud-step").textContent())).toBeGreaterThanOrEqual(20);
   await ringAround(page, "trail-panel");
+  await driverIs(page, "checkpoint");
 
   // 12: Compare methods, the end
   await next(page, "compare", 12);

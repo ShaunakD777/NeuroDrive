@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { FrameMessage, NetworkMessage, ScenarioMessage, TrackGeometry } from "../api/generated";
+import type { ExplanationMessage, FrameMessage, NetworkMessage, ScenarioMessage, TrackGeometry } from "../api/generated";
 import { attachSender, initialLive, movedRoad, useLive } from "./live";
 
 function frame(step: number, playing = false): FrameMessage {
@@ -244,7 +244,7 @@ describe("live store: commands", () => {
     useLive.getState().loadScenario({ n_cars: 3 });
     expect(sent.at(-1)).toMatchObject({ track: "train_loop_01", n_cars: 3, seed: null });
 
-    useLive.setState({ ...initialLive, tracks: [{ name: "first_track", split: "train" }] });
+    useLive.setState({ ...initialLive, tracks: [{ name: "first_track", split: "train", group: "usual", title: "first_track" }] });
     useLive.getState().loadScenario({});
     expect(sent.at(-1)).toMatchObject({ track: "first_track", policy: "keyboard", n_cars: 1 });
   });
@@ -268,7 +268,7 @@ describe("live store: commands", () => {
 
   it("carries changed conditions between drivers, as far as each can take them (limitation L12.8)", () => {
     const { loadScenario } = useLive.getState();
-    const weak = { grip: 1, drag: 1, brakes: 0.5, noise_m: 4, noise_seed: 122, noise_repeat: 2 };
+    const weak = { grip: 1, drag: 1, brakes: 0.5, top_speed: 1, engine: 1, noise_m: 4, noise_seed: 122, noise_repeat: 2 };
     const checkpoint = { run: "r", unit: 55, noisy: false };
     loadScenario({ track: "train_loop_01", policy: "checkpoint", checkpoint, conditions: weak });
     expect(sent.at(-1)).toMatchObject({ policy: "checkpoint", conditions: weak });
@@ -340,9 +340,9 @@ describe("live store: commands", () => {
     useLive.setState({
       ...initialLive,
       tracks: [
-        { name: "monza_ccw", split: "heldout" },
-        { name: "monza_cw", split: "train" },
-        { name: "train_loop_01", split: "train" },
+        { name: "monza_ccw", split: "heldout", group: "usual", title: "monza_ccw" },
+        { name: "monza_cw", split: "train", group: "usual", title: "monza_cw" },
+        { name: "train_loop_01", split: "train", group: "usual", title: "train_loop_01" },
       ],
     });
     useLive.getState().loadScenario({});
@@ -466,6 +466,23 @@ describe("live store: replaying a checkpoint (task 5.9)", () => {
     loadScenario({ track: "train_loop_01", policy: "checkpoint", checkpoint: ref });
     loadScenario({ policy: "random_networks" });
     expect(sent.at(-1)).toMatchObject({ policy: "random_networks", checkpoint: null });
+  });
+});
+
+describe("live store: a what-if answer belongs to one car at one step (limitation LV.1)", () => {
+  const answer = { type: "explanation", car: 0, step: 12 } as unknown as ExplanationMessage;
+  const kept = (next: FrameMessage) => {
+    useLive.setState({ ...initialLive });
+    useLive.getState().receive(frame(12));
+    useLive.getState().receive(answer);
+    useLive.getState().receive(next);
+    return useLive.getState().whatIfResult;
+  };
+
+  it("stays while frames repeat that step, and goes at the next step or for another car", () => {
+    expect(kept(frame(12))).toBe(answer);
+    expect(kept(frame(13))).toBeNull();
+    expect(kept({ ...frame(12), selected: { ...frame(12).selected!, index: 1 } })).toBeNull();
   });
 });
 

@@ -289,6 +289,7 @@ export function drawCarLabels(ctx: CanvasRenderingContext2D, theme: Theme, scene
         font: "600 10px 'IBM Plex Sans Condensed', system-ui, sans-serif",
         border: bodyColor(theme, bodyOf(info, x.length, i, s)),
         height: 14,
+        on: { point: [px, py], size },
       });
     }
     if (info !== null && info.elite.includes(i)) {
@@ -353,6 +354,7 @@ export function drawCarLabels(ctx: CanvasRenderingContext2D, theme: Theme, scene
         align: "center",
         font: TAG_FONT,
         border: theme.select,
+        on: { point: [px, py], size, below: py + r + 14 },
       });
     }
   }
@@ -363,12 +365,19 @@ export function drawCarLabels(ctx: CanvasRenderingContext2D, theme: Theme, scene
       bg: "rgba(15, 18, 24, 0.78)",
       fg: "#d9dde4",
       font: "600 10.5px 'IBM Plex Sans Condensed', system-ui, sans-serif",
+      on: { point: [px, py], size },
     });
   }
   const m = scene.moment;
   if (m !== null) {
     const [px, py] = worldToScreen(camera, size, m.x, m.y);
-    pill(ctx, `STEP ${m.step}`, px + 14, py - 16, { bg: theme.hudBg, fg: "#ffffff", font: TAG_FONT, border: theme.select });
+    pill(ctx, `STEP ${m.step}`, px + 14, py - 16, {
+      bg: theme.hudBg,
+      fg: "#ffffff",
+      font: TAG_FONT,
+      border: theme.select,
+      on: { point: [px, py], size },
+    });
   }
   if (scene.ghost !== null) {
     const [px, py] = worldToScreen(camera, size, scene.ghost.what_if_end[0], scene.ghost.what_if_end[1]);
@@ -377,6 +386,7 @@ export function drawCarLabels(ctx: CanvasRenderingContext2D, theme: Theme, scene
       fg: "#ffffff",
       font: TAG_FONT,
       border: theme.select,
+      on: { point: [px, py], size },
     });
   }
 }

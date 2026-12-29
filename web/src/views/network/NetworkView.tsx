@@ -17,8 +17,10 @@ import { NetworkCompact } from "./NetworkCompact";
 import { NetworkDiagram } from "./NetworkDiagram";
 import { OutputInspector } from "./OutputInspector";
 import { NeuronView } from "./NeuronView";
-import { originText } from "./diff";
+import { originText, randomOriginText } from "./diff";
 import { useCheckpointChange, useDagCheckpointChange, useMutation } from "./hooks";
+import { activeWhatIf, decisionShown, isNetworkOf } from "./inspect";
+import { WhatIfNote } from "./WhatIfNote";
 import { lineModeShown, type LineMode } from "./networkLayout";
 import { ViewQuestion } from "../../components/ViewQuestion";
 
@@ -107,7 +109,10 @@ let lineModeChoice: LineMode = "change";
 function MultilayerView({ compact, headerExtra }: { compact: boolean; headerExtra?: ReactNode }) {
   // In the drawer the network follows every second frame (limitation L12.13); `compact` never
   // changes for a mounted view, so the same store is read for its whole life.
-  const frame = useStore(compact ? drawerLive : useLive, (s) => s.frame);
+  const source = compact ? drawerLive : useLive;
+  const frame = useStore(source, (s) => s.frame);
+  const overrides = useSelection((s) => s.whatIf);
+  const whatIf = useStore(source, (s) => activeWhatIf(s, overrides));
   const checkpoint = useLive((s) => s.scenario?.checkpoint ?? null);
   const startShift = useLive((s) => s.scenario?.start_shift ?? null);
   // A NEAT checkpoint (task 9B.4a, api v1.30) is a network without layers: a `dag_network`
@@ -120,21 +125,23 @@ function MultilayerView({ compact, headerExtra }: { compact: boolean; headerExtr
   const dagNetwork = useLive((s) => s.dagNetwork);
   const connected = useLive((s) => s.status === "connected");
   const population = useLive((s) => s.scenario?.population ?? null);
+  const random = useLive((s) => s.scenario?.policy === "random_networks");
+  const seed = useLive((s) => s.scenario?.seed ?? null);
   const layout = useMemo(() => (dagNetwork === null ? null : layoutDag(dagNetwork)), [dagNetwork]);
 
   // Looking at an earlier step (task 2.11): the network as it was then.
   const moment = useMoment();
   const backToLive = usePlayback((s) => s.backToLive);
   const selected = frame?.selected ?? null;
-  const trace = moment?.trace ?? selected?.trace ?? null;
-  const explain = moment === null ? (selected?.explain ?? null) : moment.explain;
+  // While a what-if applies the picture shows its answer; the rail keeps explaining the real car
+  // (limitation LV.3, ADR-153).
+  const { shown, real, isWhatIf } = decisionShown(selected, moment, whatIf);
+  const { trace, explain, dagTrace, dagExplain } = shown;
   const count = frame?.cars.x.length ?? 0;
   // The weights arrive once, right after a car is selected; wait until they are the right car's.
-  const ready = selected !== null && trace !== null && network !== null && network.car === selected.index;
-  const dagTrace = moment?.dag_trace ?? selected?.dag_trace ?? null;
-  const dagExplain = moment === null ? (selected?.dag_explain ?? null) : moment.dag_explain;
+  const ready = selected !== null && trace !== null && isNetworkOf(network, selected.index);
   const dagReady =
-    isDag && selected !== null && dagTrace !== null && dagNetwork !== null && layout !== null && dagNetwork.car === selected.index;
+    isDag && selected !== null && dagTrace !== null && layout !== null && isNetworkOf(dagNetwork, selected.index);
   const origin = useMutation(compact ? null : population, selected?.index ?? null);
   const canMutate = origin.mutation !== null && origin.mutation.origin === "child";
   const changeFrom = isDag ? dagChange.from : change.from;
@@ -152,6 +159,17 @@ function MultilayerView({ compact, headerExtra }: { compact: boolean; headerExtr
   const [viewRef, viewWidth] = useWidth<HTMLElement>();
   const summary = compact || !showsDiagram(viewWidth);
 
+  // Above the summary: where the full diagram is, or, in its place, that this is a what-if.
+  const summaryNote = selected !== null && (
+    <WhatIfNote on={isWhatIf} car={selected.index}>
+      {compact ? undefined : (
+        <p className="hint net-narrow-note" data-testid="network-narrow-note">
+          Widen this panel, or open the Network page on a wider window, for the full diagram.
+        </p>
+      )}
+    </WhatIfNote>
+  );
+
   let body: ReactNode;
   if (frame === null) {
     body = <p className="hint">{connected ? "Loading the scenario…" : "Waiting for the server…"}</p>;
@@ -160,12 +178,8 @@ function MultilayerView({ compact, headerExtra }: { compact: boolean; headerExtr
     else if (summary)
       body = (
         <>
+          {summaryNote}
           <DagCompact msg={dagNetwork} layout={layout} trace={dagTrace} openLink={compact} />
-          {!compact && (
-            <p className="hint net-narrow-note" data-testid="network-narrow-note">
-              Widen this panel, or open the Network page on a wider window, for the full diagram.
-            </p>
-          )}
         </>
       );
     else
@@ -179,6 +193,7 @@ function MultilayerView({ compact, headerExtra }: { compact: boolean; headerExtr
           atStep={moment?.step ?? null}
           mode={mode === "mutation" ? "weights" : mode}
           change={mode === "change" ? dagChange.diff : null}
+          real={isWhatIf ? real.dagTrace : null}
         />
       );
   } else if (!ready) {
@@ -186,12 +201,8 @@ function MultilayerView({ compact, headerExtra }: { compact: boolean; headerExtr
   } else if (summary) {
     body = (
       <>
+        {summaryNote}
         <NetworkCompact network={network} trace={trace} openLink={compact} />
-        {!compact && (
-          <p className="hint net-narrow-note" data-testid="network-narrow-note">
-            Widen this panel, or open the Network page on a wider window, for the full diagram.
-          </p>
-        )}
       </>
     );
   } else {
@@ -205,6 +216,7 @@ function MultilayerView({ compact, headerExtra }: { compact: boolean; headerExtr
         change={mode === "change" ? change.diff : null}
         mutation={mode === "mutation" ? origin.mutation : null}
         explain={explain}
+        real={isWhatIf ? real.trace : null}
       />
     );
   }
@@ -222,6 +234,14 @@ function MultilayerView({ compact, headerExtra }: { compact: boolean; headerExtr
           <span>
             Replaying checkpoint <strong>unit {checkpoint.unit}</strong> of {checkpoint.run}: the same network
             drives every car, from {describeStarts(startShift)}.
+          </span>
+        </div>
+      )}
+      {random && !compact && selected !== null && (
+        <div className="net-banner" data-testid="random-banner">
+          <Icon name="network" />
+          <span>
+            <strong>Car {selected.index + 1}</strong> = {randomOriginText(seed)}.
           </span>
         </div>
       )}
@@ -331,8 +351,18 @@ function MultilayerView({ compact, headerExtra }: { compact: boolean; headerExtr
             {banners}
             {body}
           </div>
-          {ready && <OutputInspector explain={explain} network={network} trace={trace} />}
-          {dagReady && <DagInspector msg={dagNetwork} layout={layout} trace={dagTrace} explain={dagExplain} />}
+          {ready && real.trace !== null && (
+            <OutputInspector explain={real.explain} network={network} trace={real.trace} atStep={moment?.step ?? null} />
+          )}
+          {dagReady && real.dagTrace !== null && (
+            <DagInspector
+              msg={dagNetwork}
+              layout={layout}
+              trace={real.dagTrace}
+              explain={real.dagExplain}
+              atStep={moment?.step ?? null}
+            />
+          )}
         </div>
       )}
     </section>

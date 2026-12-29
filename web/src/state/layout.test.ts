@@ -31,6 +31,15 @@ describe("sanitizeLayout", () => {
     expect(sanitizeLayout({}).drawerTab).toBe("network");
   });
 
+  it("keeps saved ray and trail switches; anything but true or false means on (limitation LV.2)", () => {
+    expect(defaultLayout).toMatchObject({ showRays: true, showTrail: true });
+    expect(sanitizeLayout({ showRays: false, showTrail: true })).toMatchObject({ showRays: false, showTrail: true });
+    expect(sanitizeLayout({ showRays: true, showTrail: false })).toMatchObject({ showRays: true, showTrail: false });
+    for (const bad of [undefined, null, 0, 1, "", "false", "no", {}]) {
+      expect(sanitizeLayout({ showRays: bad, showTrail: bad })).toEqual(defaultLayout);
+    }
+  });
+
   it("never restores the Experiment tool: a visit starts at the toy lab (task 12.4)", () => {
     expect(defaultLayout.experimentTab).toBe("toylab");
     expect(sanitizeLayout({ experimentTab: "timeline" }).experimentTab).toBe("toylab");
@@ -94,6 +103,14 @@ describe("layout store", () => {
     expect(useLayout.getState().theme).toBe("dark");
     useLayout.getState().setTheme("auto");
     expect(useLayout.getState().theme).toBe("auto");
+  });
+
+  it("changes each of the ray and trail switches alone", () => {
+    useLayout.getState().setShowRays(false);
+    expect(useLayout.getState()).toMatchObject({ showRays: false, showTrail: true });
+    useLayout.getState().setShowTrail(false);
+    useLayout.getState().setShowRays(true);
+    expect(useLayout.getState()).toMatchObject({ showRays: true, showTrail: false });
   });
 
   it("toggles one page's drawer without touching the others", () => {

@@ -2,7 +2,7 @@ import { Button } from "../../components/ui/controls";
 import { useLive } from "../../state/live";
 import { useMoment, usePlayback } from "../../state/playback";
 import { useSelection } from "../../state/selection";
-import { describeOutput, sliderRange } from "./inspect";
+import { activeWhatIf, describeOutput, sliderRange } from "./inspect";
 import { INPUT_LABELS, num, OUTPUT_LABELS } from "./networkLayout";
 
 /**
@@ -15,9 +15,9 @@ import { INPUT_LABELS, num, OUTPUT_LABELS } from "./networkLayout";
  */
 export function WhatIfPanel() {
   const frame = useLive((s) => s.frame);
-  const result = useLive((s) => s.whatIfResult);
   const send = useLive((s) => s.send);
   const overrides = useSelection((s) => s.whatIf);
+  const result = useLive((s) => activeWhatIf(s, overrides));
   const setWhatIf = useSelection((s) => s.setWhatIf);
   const clearWhatIf = useSelection((s) => s.clearWhatIf);
   const backToLive = usePlayback((s) => s.backToLive);
@@ -56,7 +56,6 @@ export function WhatIfPanel() {
   // Only the changed inputs travel; the server keeps the car's exact values for the rest.
   const ask = (next: Record<number, number>) => send({ type: "what_if", overrides: next });
   const changed = Object.keys(overrides).length > 0;
-  const showResult = changed && result !== null && result.car === selected.index && result.step === frame.step;
 
   return (
     <section className="insp-section whatif" data-testid="whatif-panel">
@@ -104,7 +103,7 @@ export function WhatIfPanel() {
         })}
       </div>
 
-      {showResult ? (
+      {result !== null ? (
         <table className="whatif-table" data-testid="whatif-result">
           <thead>
             <tr>

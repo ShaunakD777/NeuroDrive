@@ -1,9 +1,19 @@
 import { describe, expect, it } from "vitest";
 
-import type { Explanation, ExplanationMessage, FrameMessage, OutputReceipt } from "../../api/generated";
+import type {
+  Explanation,
+  ExplanationMessage,
+  FrameMessage,
+  MomentMessage,
+  OutputReceipt,
+  SelectedCar,
+} from "../../api/generated";
 import {
   activeGhost,
+  activeWhatIf,
+  decisionShown,
   describeOutput,
+  isNetworkOf,
   maxAbs,
   nudgeSentence,
   outputHeadline,
@@ -96,7 +106,15 @@ describe("what-if inputs", () => {
   });
 });
 
-describe("activeGhost", () => {
+describe("isNetworkOf", () => {
+  it("accepts only the selected car's weights, not the previous car's and not none", () => {
+    expect(isNetworkOf({ car: 1 }, 1)).toBe(true);
+    expect(isNetworkOf({ car: 0 }, 1)).toBe(false);
+    expect(isNetworkOf(null, 1)).toBe(false);
+  });
+});
+
+describe("activeWhatIf and activeGhost", () => {
   const ghost = {
     seconds: 1,
     real_action: [0.1, 0.2],
@@ -115,6 +133,13 @@ describe("activeGhost", () => {
   const result = { type: "explanation", car: 4, step: 12, ghost } as unknown as ExplanationMessage;
   const frame = (step: number, car: number) => ({ step, selected: { index: car } }) as unknown as FrameMessage;
 
+  it("gives the answer about this car and step while an input is overridden, otherwise nothing", () => {
+    expect(activeWhatIf({ whatIfResult: result, frame: frame(12, 4) }, { 0: 0.5 })).toBe(result);
+    expect(activeWhatIf({ whatIfResult: result, frame: frame(13, 4) }, { 0: 0.5 })).toBeNull(); // moved on
+    expect(activeWhatIf({ whatIfResult: result, frame: frame(12, 5) }, { 0: 0.5 })).toBeNull(); // another car
+    expect(activeWhatIf({ whatIfResult: result, frame: frame(12, 4) }, {})).toBeNull(); // nothing asked
+  });
+
   it("shows the ghost for the car and step the answer is about, while an input is overridden", () => {
     expect(activeGhost({ whatIfResult: result, frame: frame(12, 4) }, { 0: 0.5 })).toBe(ghost);
   });
@@ -125,6 +150,53 @@ describe("activeGhost", () => {
     expect(activeGhost({ whatIfResult: result, frame: frame(12, 5) }, { 0: 0.5 })).toBeNull();
     expect(activeGhost({ whatIfResult: null, frame: frame(12, 4) }, { 0: 0.5 })).toBeNull();
     expect(activeGhost({ whatIfResult: result, frame: null }, { 0: 0.5 })).toBeNull();
+  });
+});
+
+describe("decisionShown (limitation LV.3)", () => {
+  // Car 5 of the random networks at step 12: Ray 0° really reads 0.8355, tried at 0.20.
+  const made = (steer: number, kind: "layered" | "dag" = "layered") => {
+    const part = { steer };
+    return kind === "layered"
+      ? { trace: part, explain: part, dag_trace: null, dag_explain: null }
+      : { trace: null, explain: null, dag_trace: part, dag_explain: part };
+  };
+  const car = made(0.4917) as unknown as SelectedCar;
+  const tried = made(0.341) as unknown as ExplanationMessage;
+  const past = made(0.1) as unknown as MomentMessage;
+
+  it("shows the car's own decision while no what-if applies", () => {
+    const d = decisionShown(car, null, null);
+    expect(d.isWhatIf).toBe(false);
+    expect(d.shown).toEqual({ trace: car.trace, explain: car.explain, dagTrace: null, dagExplain: null });
+    expect(d.real).toBe(d.shown);
+  });
+
+  it("shows the what-if's circles and explanation, and keeps the car's own beside them", () => {
+    const d = decisionShown(car, null, tried);
+    expect(d.isWhatIf).toBe(true);
+    expect(d.shown.trace).toBe(tried.trace);
+    expect(d.shown.explain).toBe(tried.explain);
+    expect(d.real.trace).toBe(car.trace);
+    expect(d.real.explain).toBe(car.explain);
+  });
+
+  it("does the same for a DAG network", () => {
+    const [own, answer] = [made(0.5, "dag") as unknown as SelectedCar, made(0.2, "dag") as unknown as ExplanationMessage];
+    const d = decisionShown(own, null, answer);
+    expect([d.shown.dagTrace, d.shown.dagExplain]).toEqual([answer.dag_trace, answer.dag_explain]);
+    expect([d.real.dagTrace, d.real.dagExplain]).toEqual([own.dag_trace, own.dag_explain]);
+  });
+
+  it("looking back comes first: a what-if is about now", () => {
+    const d = decisionShown(car, past, tried);
+    expect(d.isWhatIf).toBe(false);
+    expect(d.shown.trace).toBe(past.trace);
+    expect(d.real.trace).toBe(past.trace);
+  });
+
+  it("has nothing to show before the first frame", () => {
+    expect(decisionShown(null, null, null).shown.trace).toBeNull();
   });
 });
 

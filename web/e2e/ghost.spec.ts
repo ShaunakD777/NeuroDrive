@@ -1,5 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
+import { readAll, whatIfAnswers } from "./helpers";
+
 // Step R1 (ADR-066): these tests use the All layout, whose views are about 620 px wide in a 1920 px
 // window. In Playwright's default 1280 px window they would be about 412 px, where the Network view
 // shows its compact summary instead of the diagram and the Environment folds its scenario fields.
@@ -115,4 +117,100 @@ test("clicking a car in the drawer's track view selects it on the Network page",
   await canvas.click({ position: { x: cars[alone][0], y: cars[alone][1] } });
   await expect(page.getByTestId("car-pick")).toHaveValue(String(alone));
   await expect(page.getByText(`The network of car ${alone + 1}`)).toBeVisible();
+});
+
+// Limitation LV.3 (ADR-153): while a what-if is open the network picture draws Python's answer to it.
+
+/** What the diagram shows: every circle, input, output and (in Flow) line, by layer and place. */
+async function drawn(page: Page) {
+  return {
+    circles: await readAll(page, "net-node-", "data-activation"),
+    inputs: await readAll(page, "net-input-", "data-value"),
+    outputs: await readAll(page, "net-output-", "data-value"),
+    lines: await readAll(page, "net-edge-", "data-carries"),
+  };
+}
+
+test("the diagram draws the what-if's circles, outputs and Flow; the rail keeps the real car", async ({ page }) => {
+  const answers = whatIfAnswers(page);
+  await inspectCar5(page);
+  await page.getByTestId("show-flow").click();
+  await expect(page.getByTestId("network-flow-legend")).toBeVisible();
+  const before = await drawn(page);
+  expect(Object.keys(before.circles)).toHaveLength(41);
+  expect(Object.keys(before.lines)).toHaveLength(400);
+  const headline = await page.getByTestId("inspector-headline").textContent();
+  await expect(page.getByTestId("whatif-note")).toBeHidden();
+  // the sliders lie under the diagram here: they must not move from under the mouse
+  const slider = page.getByTestId("whatif-2");
+  await slider.scrollIntoViewIfNeeded();
+  const at = await slider.boundingBox();
+
+  await slider.fill("0.2");
+  await expect(page.getByTestId("whatif-note")).toBeVisible();
+  expect((await slider.boundingBox())!.y).toBeCloseTo(at!.y, 0);
+  expect(answers).toHaveLength(1);
+  const { trace, explain, base_outputs } = answers[0]!;
+  const layers = trace!.activations;
+  const by = (rows: number[][]) => Object.fromEntries(rows.flatMap((row, l) => row.map((v, i) => [`${l}-${i}`, v])));
+  const flat = (row: number[]) => Object.fromEntries(row.map((v, i) => [String(i), v]));
+  const flow = Object.fromEntries(
+    explain!.contributions.flatMap((m, l) => m.flatMap((row, to) => row.map((c, from) => [`${l}-${from}-${to}`, c]))),
+  );
+  await expect.poll(() => drawn(page)).toEqual({
+    circles: by(layers),
+    inputs: flat(layers[0]!),
+    outputs: flat(layers[layers.length - 1]!),
+    lines: flow,
+  });
+  expect(layers[layers.length - 1]).not.toEqual(base_outputs); // it is a different decision
+
+  // The marks stand at the real car's values, on the changed input and the outputs only.
+  expect(await readAll(page, "net-real-in-", "data-value")).toEqual({ "2": before.inputs["2"] });
+  expect(await readAll(page, "net-real-out-", "data-value")).toEqual(before.outputs);
+  // Steer's mark is drawn at its place on the bar: 59 units per 1.0 from the middle of 118.
+  const steerMark = page.getByTestId("net-real-out-0");
+  const barLeft = Number(await steerMark.locator("xpath=..").locator("rect").first().getAttribute("x"));
+  expect(Number(await steerMark.getAttribute("x1")) - barLeft - 59).toBeCloseTo(59 * before.outputs["0"]!, 3);
+  await expect(page.getByTestId("net-input-2")).toHaveClass(/net-value-tried/);
+  await expect(page.getByTestId("net-input-1")).not.toHaveClass(/net-value-tried/);
+  // The rail still explains the real car, and says so.
+  await expect(page.getByTestId("inspector-whose")).toHaveText("The real car, now");
+  await expect(page.getByTestId("inspector-headline")).toHaveText(headline!);
+  await expect(page.getByTestId("inspect-steer")).toHaveAttribute("data-value", String(before.outputs["0"]));
+
+  await page.getByTestId("whatif-reset").click();
+  await expect(page.getByTestId("whatif-note")).toBeHidden();
+  await expect.poll(() => drawn(page)).toEqual(before);
+  await expect(page.locator('[data-testid^="net-real-"]')).toHaveCount(0);
+
+  // A step ends it too: the picture is the real car's again.
+  await slider.fill("0.2");
+  await expect(page.getByTestId("whatif-note")).toBeVisible();
+  await page.getByTestId("btn-step").click();
+  await expect(page.getByTestId("hud-step")).toHaveText("13");
+  await expect(page.getByTestId("whatif-note")).toBeHidden();
+});
+
+test("the short summary shows the what-if too, on a narrow page and in the drawer", async ({ page }) => {
+  const answers = whatIfAnswers(page);
+  await inspectCar5(page);
+  await page.setViewportSize({ width: 1280, height: 900 }); // the All layout's views drop under 560 px
+  await expect(page.getByTestId("network-compact")).toBeVisible();
+  await expect(page.getByTestId("network-narrow-note")).toBeVisible();
+  const steer = page.getByTestId("cnet-output-0");
+  const real = await steer.getAttribute("data-value");
+  await page.getByTestId("whatif-2").fill("0.2");
+  await expect(page.getByTestId("whatif-note")).toBeVisible();
+  await expect(steer).toHaveAttribute("data-value", String(answers[0]!.trace!.activations.at(-1)![0]));
+  expect(await steer.getAttribute("data-value")).not.toBe(real);
+
+  // the Environment page's drawer, beside the ghost car on the track
+  await page.getByTestId("layout-page").click();
+  await page.getByRole("link", { name: "Environment" }).click();
+  const drawer = page.getByTestId("network-view-compact");
+  await expect(drawer.getByTestId("whatif-note")).toBeVisible();
+  await expect(drawer.getByTestId("cnet-output-0")).not.toHaveAttribute("data-value", real!);
+  await page.getByTestId("btn-step").click();
+  await expect(drawer.getByTestId("whatif-note")).toHaveCount(0);
 });

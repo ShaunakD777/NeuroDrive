@@ -95,6 +95,15 @@ export interface Trail {
 }
 
 /**
+ * Whether a what-if answer is about the car and the step on screen now: the one place that compares
+ * them (limitation LV.1). The store drops an answer that is not; the views ask `activeWhatIf`
+ * (`views/network/inspect.ts`), which also wants an input to be changed.
+ */
+export function answersNow(answer: ExplanationMessage, frame: FrameMessage): boolean {
+  return answer.car === frame.selected?.index && answer.step === frame.step;
+}
+
+/**
  * Apply one frame's trail points: start again when the server says `replace`, otherwise add the
  * new points; then drop the steps older than `keepFrom` (the server no longer remembers them).
  */
@@ -450,9 +459,7 @@ export const useLive = create<LiveState & LiveActions>()((set, get) => ({
         set(message.step === 0 ? { frame: message, episodeEnd: null } : { frame: message });
         // A what-if answer belongs to one car at one moment.
         const result = get().whatIfResult;
-        if (result !== null && (result.step !== message.step || result.car !== message.selected?.index)) {
-          set({ whatIfResult: null });
-        }
+        if (result !== null && !answersNow(result, message)) set({ whatIfResult: null });
         // A look at the past ends when the simulation moves on or another car is chosen.
         const moved =
           previous === null || previous.step !== message.step || previous.selected?.index !== message.selected?.index;

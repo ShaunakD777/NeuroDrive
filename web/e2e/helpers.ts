@@ -32,6 +32,18 @@ export async function driveLoaded(page: Page) {
   await expect(page.getByTestId("hud-step").first()).toHaveText("0");
 }
 
+/**
+ * Open the scenario fields if they are folded behind their line: while paused, and in a narrow view
+ * (limitation LV.7). While driving there is no line either: pause first.
+ */
+export async function openFields(page: Page) {
+  const line = page.getByTestId("scenario-toggle").first();
+  const bar = page.getByTestId("scenario-bar").first();
+  await expect(line.or(bar).first()).toBeVisible();
+  if ((await bar.count()) === 0) await line.click();
+  await expect(bar).toBeVisible();
+}
+
 /** Choose the driver and wait for the server's scenario with it. */
 export async function chooseDriver(page: Page, policy: string) {
   const picker = page.getByTestId("select-policy").first();
@@ -86,10 +98,23 @@ export async function roadDrawn(canvas: Locator) {
   await settled(canvas);
 }
 
+/**
+ * The step the panel over the track shows. Read this and not `hud-step` while driving: the slim line
+ * has no step count (limitation LV.8), but carries it as an attribute.
+ */
+export async function stepNow(page: Page): Promise<number> {
+  return Number(await page.getByTestId("hud").first().getAttribute("data-step"));
+}
+
+/** The selected car's distance along the lap, in metres, also while driving (as `stepNow`). */
+export async function progressNow(page: Page): Promise<number> {
+  return Number(await page.getByTestId("hud").first().getAttribute("data-progress"));
+}
+
 /** Let the simulation run until it has passed `step`. It may have ended by itself by then. */
 export async function drivePast(page: Page, step: number, timeout = 30_000) {
   await expect
-    .poll(async () => Number(await page.getByTestId("hud-step").first().textContent()), { timeout, intervals: [50] })
+    .poll(() => stepNow(page), { timeout, intervals: [50] })
     .toBeGreaterThan(step);
 }
 
@@ -120,4 +145,37 @@ export async function expectBiasRings(page: Page, change: number[][], mutated?: 
       else await expect(node).toHaveAttribute("data-bias-ring", kind);
     }
   }
+}
+
+/** The parts of a what-if answer the network picture draws (limitation LV.3); a NEAT car's are the dag ones. */
+export interface WhatIfAnswer {
+  type: string;
+  observation: number[];
+  base_outputs: number[];
+  trace: { activations: number[][] } | null;
+  explain: { contributions: number[][][] } | null;
+  dag_trace: { values: number[] } | null;
+  dag_explain: { contributions: number[] } | null;
+}
+
+/** Listen to the server's what-if answers as they arrive. Call it before the page opens. */
+export function whatIfAnswers(page: Page): WhatIfAnswer[] {
+  const answers: WhatIfAnswer[] = [];
+  page.on("websocket", (socket) =>
+    socket.on("framereceived", ({ payload }) => {
+      const text = typeof payload === "string" ? payload : payload.toString();
+      if (!text.includes('"explanation"')) return;
+      const message = JSON.parse(text) as WhatIfAnswer;
+      if (message.type === "explanation") answers.push(message);
+    }),
+  );
+  return answers;
+}
+
+/** One attribute of every element whose test id starts with `prefix`, by the rest of the test id. */
+export async function readAll(page: Page, prefix: string, attribute: string): Promise<Record<string, number>> {
+  return page.locator(`[data-testid^="${prefix}"][${attribute}]`).evaluateAll(
+    (all, [p, a]) => Object.fromEntries(all.map((e) => [e.getAttribute("data-testid")!.slice(p.length), Number(e.getAttribute(a))])),
+    [prefix, attribute] as const,
+  );
 }

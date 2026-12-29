@@ -5066,3 +5066,148 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   - Runs repeat exactly on this machine; under Linux the digits move and the conclusions stay.
 - What it teaches about AI: a conclusion has to survive three changes: new roads, new seeds and another
   platform. Large differences between methods did, and gaps as wide as the spread of seeds did not.
+
+### 2026-12-29 — Limitation LV.9 — Why were the real circuits missing from the menu?
+- What I did: the Track menu now lists the 23 real circuits under a heading of their own, by name.
+- What I learned:
+  - The circuits were ready, but the server only looked at the files directly in `tracks/`, not in the
+    folders under it. A finished thing nobody can find is not finished.
+  - The browser never names a file. It picks a name from a closed list the server made, like ordering
+    from a printed menu. Adding circuits means a longer list, not more freedom for the browser.
+  - They stay a test set. Watching a network on Monaco is fine; recording or training there is refused,
+    because then Monaco could no longer tell us how a network does on a road it has never seen.
+- Check: all 23 circuits load and drive; in the browser the expert and the keyboard drive Monaco; with
+  the circuits left out on purpose the test failed. ✅.
+
+### 2026-12-29 — Limitation LV.6 — Does hiding the look-back strip lose anything?
+- What I did: the strip under the track now shows only when the drive is paused or over. While driving,
+  the track picture takes its place: 571 → 723 pixels high at 1440 × 900.
+- What I learned:
+  - Recording and showing are different jobs, like a dashcam that films the whole trip while its screen
+    is off. Python remembers every step either way, so the strip comes back complete, from step 0 to now.
+  - Two facts from the server, playing and step, plus "has it ended", are enough to name the moment:
+    start, driving, paused or ended. Written once, the same rule can serve the next task too.
+  - Hiding something changes whatever pointed at it. The tour's PPO stop explained a strip that would no
+    longer be there, so that stop now drives three seconds and pauses by itself.
+- Check: a browser test finds no strip while driving and the whole drive after a pause and at the end;
+  with the strip always shown on purpose, that test and four unit tests failed. ✅.
+
+### 2026-12-29 — Limitation LV.7 — What happens to the button you just pressed?
+- What I did: the track, driver, cars and seed fields are gone while driving, one line on a pause, and
+  back at the end. They moved from above the track to just under it.
+- What I learned:
+  - A control is worth its space only while it can be used well. Changing the track loads a new drive,
+    so during a drive those fields could only end it.
+  - Removing something above a button moves the button. With the fields above the track, Play slid up 35
+    pixels when pressed, and a second click on the same spot opened "Save drive" while the car drove on.
+    No test had looked for that; a screenshot showed it.
+  - So what comes and goes belongs below what must stay still: now only the picture's bottom edge moves.
+- Check: browser tests walk through start, driving, paused and ended, and click twice on one spot to
+  play and pause; with the fields always shown, or above the track, they fail. ✅.
+
+### 2026-12-29 — Limitation LV.8 — How much can you read on a moving car?
+- What I did: while driving, the panel at the bottom of the track is one line: car, status, speed,
+  steer, throttle, lap. The ray distances, the step count and Save drive come back on a pause.
+- What I learned:
+  - Some numbers are for a glance and some are for study. The step count changes 30 times a second;
+    it means something only once the car stands still.
+  - A panel costs more than its own height: the camera also kept a strip clear for it. The line had to
+    shrink both, or the car would still have been drawn as if the tall panel were there.
+  - A measurement needs the same ruler before and after. My first test measured to the panel's edge
+    but compared with a number measured to the camera's strip, and the old screen passed it.
+- Check: at 1440 x 900 the free height is 630 pixels, 1.87 times the 337 at the start of the phase;
+  with the camera's old strip, or the old panel, on purpose, the tests failed. ✅.
+
+### 2026-12-29 — Limitation LV.5 — Who decides where a hint goes?
+- What I did: the app has one hint for the whole window instead of one drawn by each button; the tags on
+  the track stay on the picture; looking back step by step no longer shakes; ADR-056 to ADR-062 are in order.
+- What I learned:
+  - A rule that lives in every place is missing in some places. Three panels had an exception so that
+    their hints were not cut; every other panel had none. One hint that knows the window's edges needs none.
+  - The fault you see may start somewhere else. The camera seemed to glide too often. In fact every view
+    turned back to "now" for an instant between asking for a step and getting it, and that changed the
+    height of a panel, which moved the picture 13 pixels. The fix belonged in the shared rule.
+  - A test sees only what it asks about. All tests passed while the hint's text was dark on dark, because
+    its class name was already in use. A screenshot showed it; now the test also measures the contrast.
+- Check: 39 of 248 hints were cut in a wide window and 96 of 234 at a phone's width; now none. Eight old
+  behaviours put back on purpose each failed a test. ✅.
+
+### 2026-12-29 — Limitation LV.2 — Where does a random network come from?
+- What I did: the Network page names the seed a random network was drawn from, and the switches for the
+  rays and the trail stay as I left them after a reload.
+- What I learned:
+  - A random network has an address: its seed and its car number. Car 5 of seed 0 always starts with the
+    weight −0.1904, whether 5 or 20 cars drive, because the networks are drawn one after another.
+  - "No seed chosen" still means a seed. Python uses 0, so the page has to say 0, not "none".
+  - Remembering a switch lets an old choice reach a new place. A trail hidden yesterday would have made
+    the tour explain colours nobody can see, so that stop now switches the trail on and says so.
+- Check: in the browser, no seed and seed 0 show the same 112 weights and seed 7 others; both switches
+  survive a reload; damaged saved values mean on. Four faults put in on purpose each failed a test. ✅.
+
+### 2026-12-29 — Limitation LV.1 — What does unused code cost?
+- What I did: the world selector, built for the redesign and never used, is gone; the rule "does this
+  what-if answer still apply?" is written once instead of three times.
+- What I learned:
+  - Unused code falls behind without anyone noticing. Looking back got a new rule in LV.5, and the
+    selector still had the old one. Its 17 tests kept passing, because they tested only itself.
+  - A passing test proves something only about the code it runs. "Draw the weights only when they are the
+    selected car's" looked tested, but the test ran the unused copy. With the check taken out of the real
+    view, seven browser tests still passed. It is now a small function with a test of its own.
+  - Count the copies before joining them. The plan said two; a search found a third in the live store.
+- Check: the full browser run passed 152 of 152 with no browser test changed; six faults put in on
+  purpose each failed a test. ✅.
+
+### 2026-12-29 — Limitation LV.3 — Which neurons react when one ray changes?
+- What I did: while a what-if is open, the network diagram draws the network's answer to the changed
+  inputs. Small marks stay at the real car's values, and the panel keeps explaining the real car.
+- What I learned:
+  - One changed input goes through the whole network. Car 5's Ray 0° from 0.8355 to 0.20 took Steer
+    from 0.4917 to 0.3410, and neuron 15 of the second hidden layer from −0.8231 to −0.4112.
+  - No weight changes in a what-if, only what the lines carry. The negative amounts arriving at neuron
+    15 fell from −1.21 to −0.50 together, so it answered half as strongly.
+  - The straight-line guess was 0.3733. A big change shows the bend of tanh; a small one hardly does.
+  - A line that appears above a slider pushes the slider away from the mouse. The new line takes the
+    place of words already there.
+- Check: in the browser every circle, output and Flow line equals the server's message, for a random
+  network and a NEAT one, and "Real inputs" brings every number back. ✅.
+
+### 2026-12-29 — Limitation LV.4 — Who loses the frames?
+- What I did: measured a 51-car race with all three views open in a visible window, found where the
+  missing frames go, and fixed it.
+- What I learned:
+  - The slow stage was not where everybody looked. The page drew 100 times a second and still showed only
+    26 new frames, because the server had never sent the others.
+  - Numbered frames tell who lost one. Steps driven minus frames received was 3.7 a second: Python woke
+    late and sent one frame for several steps.
+  - The server is one worker. Twice a second it looked at 2,038 run folders in one go, 90 ms, and a frame
+    is due every 33 ms. The check grew with every study I ran, so the fault grew with it.
+  - Cutting a long job into pieces helps although the job stays as long: only the longest piece makes
+    others wait.
+  - A prediction can be wrong in a useful way. Mine said that the page was too busy.
+- Check: old and new server in turn, five rounds: 26.1 → 30.1 frames a second, late waits 6.2 → 0.0 %.
+  Four faults put in on purpose each failed a test. ✅.
+
+### 2026-12-29 — Limitation LV.10 — What does a faster car need?
+- What I did: added a top speed and an engine multiplier to the changed conditions of the live view.
+- What I learned:
+  - Top speed is a ceiling, the engine is a push. One step at 30 m/s and full throttle gives
+    30 + (8 − 3) / 30 = 30.17, which the normal car cuts back to 30 and a car with a higher ceiling keeps.
+  - A faster car helps only where the road is straight. With both at × 1.5 the expert's slowest drive of ten took
+    187.5 s instead of 230.5 s on Monza, but 62.0 s instead of 66.0 s on the loop, where bends set the pace.
+  - A trained network did not adapt. PPO seed 26 finished all ten loop drives in the normal car and none
+    at top speed × 1.5. Two things changed at once: the car went faster than any it had practised with, and
+    its speed input read lower than the true speed. I did not test which one did it.
+  - A list that two programs share is a promise to both. Study S12b's script read the same list of car
+    changes, and adding to it would have stopped the script; the app now has a list of its own.
+- Check: hand-worked steps, S12's stored drives, three faults put in on purpose. ✅.
+
+### 2026-12-29 — Limitations phase V complete — The visual redesign's open points
+- What was done: 10 tasks, ✅ 10; five of them the user's own wishes (LV.6 to LV.10). No study was made and
+  no conclusion changed.
+- The phase in four sentences:
+  - While driving, the track gets the room; the fields and the look-back strip wait for a pause (LV.6–LV.8).
+  - A what-if now shows which neurons react, not only the two new outputs (LV.3).
+  - The missing frames were lost in the server, which looked at 2,038 run folders in one go (LV.4).
+  - The car can be made faster, and one trained network, which is not told, crashed in it (LV.10).
+- What it teaches: measure before repairing. The slow stage was the server, and nobody had looked there.
+- Open question: would a network that trains in a faster car learn to brake earlier than its 50 m of sight?

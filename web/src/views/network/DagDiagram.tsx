@@ -19,7 +19,9 @@ import {
   type DagWire,
   flowScales,
 } from "./dagLayout";
-import { DIAGRAM_FRAME as FRAME, describeThrottle, lineOpacity, nodeFill, num } from "./networkLayout";
+import { DIAGRAM_FRAME as FRAME, describeThrottle, lineOpacity, nodeFill, num, whenShown } from "./networkLayout";
+import { RealMark } from "./RealMark";
+import { WhatIfNote } from "./WhatIfNote";
 
 /** Flow and the lit routes follow the frames at most 15 times a second, as in the layered diagram (ADR-068). */
 const FLOW_INTERVAL_MS = 66;
@@ -77,14 +79,13 @@ function Legend({
   mode,
   change,
   lit,
-  atStep,
+  when,
 }: {
   mode: DagLineMode;
   change: DagCheckpointDiff | null;
   lit: string | null;
-  atStep: number | null;
+  when: string;
 }) {
-  const when = atStep === null ? "now" : `at step ${atStep}`;
   const circles = (
     <Item
       swatch={
@@ -159,6 +160,7 @@ export function DagDiagram({
   atStep = null,
   mode = "weights",
   change = null,
+  real = null,
 }: {
   msg: DagNetworkMessage;
   layout: DagLayout;
@@ -168,6 +170,8 @@ export function DagDiagram({
   atStep?: number | null;
   mode?: DagLineMode;
   change?: DagCheckpointDiff | null;
+  /** The real car's own values, given only while `trace` and `explain` answer a what-if (limitation LV.3). */
+  real?: DagNetworkTrace | null;
 }) {
   const [hover, setHover] = useState<Focus>(null);
   const [tip, setTip] = useState<{ x: number; y: number } | null>(null);
@@ -184,6 +188,7 @@ export function DagDiagram({
   const focus = pointed ?? selected;
 
   const value = (slot: number) => trace.values[slot] ?? 0;
+  const own = (slot: number) => real?.values[slot] ?? value(slot);
   const sum = (slot: number) => trace.weighted_sums[slot - msg.n_inputs] ?? 0;
   const label = (id: number) => dagNodeLabel(id, msg.n_inputs, msg.n_outputs);
 
@@ -232,13 +237,15 @@ export function DagDiagram({
     if (f.kind === "node") {
       const n = layout.byId.get(f.id);
       if (n === undefined) return { title: "", rows: [] };
-      if (n.kind === "input") return { title: label(n.id), rows: [["value", num(value(n.slot), 4)]] };
+      const ownRows: Rows = real === null ? [] : [["the real car", num(own(n.slot), 4)]];
+      if (n.kind === "input") return { title: label(n.id), rows: [["value", num(value(n.slot), 4)], ...ownRows] };
       const k = n.slot - msg.n_inputs;
       const rows: Rows = [
         ["depth", String(n.depth)],
         ["bias b", num(msg.biases[k] ?? 0, 4)],
         ["z = Σ w·a + b", num(sum(n.slot), 4)],
         [`${msg.activations[k] ?? "f"}(z)`, num(value(n.slot), 4)],
+        ...ownRows,
       ];
       if (change !== null && mode === "change") rows.push(["since unit " + change.from_unit, change.bias_new[k] ? "new neuron" : `bias ${num(change.bias_delta[k] ?? 0, 4)}`]);
       return { title: label(n.id), rows };
@@ -267,12 +274,14 @@ export function DagDiagram({
 
   return (
     <div className="net-diagram">
-      <p className="net-intro" data-testid="dag-intro">
-        The evolved network of car {car + 1}: {msg.n_inputs} inputs, {hidden} hidden neuron{hidden === 1 ? "" : "s"} and{" "}
-        {msg.n_outputs} outputs joined by {msg.weights.length} wires, {dagParameters(msg)} numbers. NEAT grew it, so it has no
-        layers: each neuron stands in the column of its depth, and a wire may skip columns. Hidden neurons keep their NEAT id
-        in every checkpoint; a circle shows its value {atStep === null ? "right now" : `at step ${atStep}`}.
-      </p>
+      <WhatIfNote on={real !== null} car={car} marks>
+        <p className="net-intro" data-testid="dag-intro">
+          The evolved network of car {car + 1}: {msg.n_inputs} inputs, {hidden} hidden neuron{hidden === 1 ? "" : "s"} and{" "}
+          {msg.n_outputs} outputs joined by {msg.weights.length} wires, {dagParameters(msg)} numbers. NEAT grew it, so it has no
+          layers: each neuron stands in the column of its depth, and a wire may skip columns. Hidden neurons keep their NEAT id
+          in every checkpoint; a circle shows its value {atStep === null ? "right now" : `at step ${atStep}`}.
+        </p>
+      </WhatIfNote>
       <svg
         viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
         className="net-svg"
@@ -281,6 +290,7 @@ export function DagDiagram({
         data-testid="dag-diagram"
         data-mode={mode}
         data-columns={columns}
+        data-whatif={real !== null || undefined}
         onMouseLeave={() => onHover(null)}
       >
         {layout.columns.map((ids, c) => {
@@ -397,7 +407,7 @@ export function DagDiagram({
               <text x={n.x - 110} y={n.y + 4.5} textAnchor="end" className="net-label">
                 {label(id)}
               </text>
-              <text x={n.x - 65} y={n.y + 4.5} textAnchor="end" className="net-value" data-testid={`dag-input-${id}`} data-value={v}>
+              <text x={n.x - 65} y={n.y + 4.5} textAnchor="end" className={own(n.slot) === v ? "net-value" : "net-value net-value-tried"} data-testid={`dag-input-${id}`} data-value={v}>
                 {num(v)}
               </text>
               <rect x={x0} y={n.y - 3} width={w} height={6} rx={1.5} className="net-bar-track" />
@@ -416,6 +426,7 @@ export function DagDiagram({
               ) : (
                 <rect x={x0} y={n.y - 3} width={Math.max(0, Math.min(1, v)) * w} height={6} rx={1.5} className="net-fill-pos" />
               )}
+              <RealMark own={own(n.slot)} shown={v} x0={x0} width={w} y={n.y} signed={signed} testId={`dag-real-in-${id}`} />
             </g>
           );
         })}
@@ -446,6 +457,7 @@ export function DagDiagram({
                 className={v < 0 ? "net-fill-neg" : "net-fill-pos"}
               />
               <line x1={x0 + w / 2} x2={x0 + w / 2} y1={n.y - 5} y2={n.y + 8} className="net-bar-zero" />
+              <RealMark own={own(n.slot)} shown={v} x0={x0} width={w} y={n.y + 1.5} signed testId={`dag-real-out-${k}`} />
               <text x={x0} y={n.y + 23} className="net-colsub">
                 {k === 0 ? describeSteer(v) : k === 1 ? describeThrottle(v) : ""}
               </text>
@@ -473,7 +485,7 @@ export function DagDiagram({
       <p className="net-readout" data-testid="dag-readout">
         {readout}
       </p>
-      <Legend mode={mode} change={change} lit={paths !== null && output !== null ? (output === "steer" ? "Steer" : "Throttle") : null} atStep={atStep} />
+      <Legend mode={mode} change={change} lit={paths !== null && output !== null ? (output === "steer" ? "Steer" : "Throttle") : null} when={whenShown(atStep, real !== null)} />
     </div>
   );
 }

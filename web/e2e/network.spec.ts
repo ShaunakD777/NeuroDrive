@@ -52,6 +52,46 @@ test("the Network page draws the selected car's network: 4 columns, 41 neurons, 
   await expect(page.getByTestId("network-legend")).toContainText("negative weight");
 });
 
+test("the page says which seed a random network was drawn from, also when none was chosen", async ({ page }) => {
+  // limitation LV.2: the browser writes the sentence, so the weights themselves must agree with it
+  await useRandomNetworks(page);
+  await chooseLayout(page, "All"); // the seed's field and the diagram side by side
+  const banner = page.getByTestId("random-banner");
+  const says = (car: number, seed: number) => `Car ${car} = a random network: its weights were drawn from seed ${seed} and never trained.`;
+  const weights = () =>
+    page.locator('[data-testid^="net-edge-0-"]').evaluateAll((lines) => lines.map((l) => l.getAttribute("data-weight")).join(","));
+
+  await expect(page.getByTestId("check-random-start")).not.toBeChecked();
+  await expect(banner).toHaveText(says(1, 0));
+  const car1 = await weights();
+  await page.getByTestId("network-view").getByTestId("car-pick").selectOption("4");
+  await expect(banner).toHaveText(says(5, 0));
+  await expect(page.getByText("The network of car 5")).toBeVisible();
+  await expect.poll(weights).not.toBe(car1);
+  const unseeded = await weights();
+
+  const seed = page.getByTestId("input-seed");
+  const chooseSeed = async (n: number) => {
+    await seed.fill(String(n));
+    await seed.press("Enter");
+    await expect(banner).toHaveText(says(1, n)); // a load selects car 1 again
+    await page.getByTestId("network-view").getByTestId("car-pick").selectOption("4");
+    await expect(banner).toHaveText(says(5, n));
+    await expect(page.getByText("The network of car 5")).toBeVisible();
+  };
+  await page.getByTestId("check-random-start").click();
+  await expect(seed).toBeVisible();
+  await chooseSeed(7);
+  await expect.poll(weights).not.toBe(unseeded);
+  await chooseSeed(0); // the same networks as without a seed
+  await expect.poll(weights).toBe(unseeded);
+
+  // only this driver's networks are random
+  await page.getByTestId("select-policy").selectOption("neuron");
+  await expect(page.getByTestId("select-policy")).toHaveValue("neuron");
+  await expect(banner).toHaveCount(0);
+});
+
 test("weights are drawn with a sign colour and a thickness that grows with the size", async ({
   page,
 }) => {
@@ -191,8 +231,9 @@ test("the drawer's network follows every second frame while driving, exactly whe
     // The view's root stays mounted; the summary inside it is replaced while a car's network loads.
     const drawer = document.querySelector('[data-testid="network-view-compact"]')!;
     new MutationObserver(() => (w.drawer += 1)).observe(drawer, { attributes: true, subtree: true, attributeFilter: ["data-value", "data-activation"] });
-    const hud = document.querySelector('[data-testid="hud-step"]')!;
-    new MutationObserver(() => (w.hud += 1)).observe(hud, { childList: true, characterData: true, subtree: true });
+    // The stage's box: the panel in it is another one while driving (limitation LV.8).
+    const stage = document.querySelector(".env-stage")!;
+    new MutationObserver(() => (w.hud += 1)).observe(stage, { attributes: true, subtree: true, attributeFilter: ["data-step"] });
   });
   await page.getByTestId("btn-play").first().click();
   await page.waitForTimeout(2000);

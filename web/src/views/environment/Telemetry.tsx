@@ -4,6 +4,7 @@ import { useMoment } from "../../state/playback";
 import { raysFor, useSelection } from "../../state/selection";
 import { describeOutput } from "../network/inspect";
 import { bodyCss, bodyOf } from "./cars";
+import { drivePhase } from "./drivePhase";
 import { carRole, roleLabel } from "./population";
 import { describeStatus, formatRayAngle, formatSpeed, speedUnits, type StatusText } from "./status";
 
@@ -13,6 +14,7 @@ import { describeStatus, formatRayAngle, formatSpeed, speedUnits, type StatusTex
 // Every number is the server's, for the selected car at the shown moment: now, or the earlier
 // step being looked at (task 2.11), as the server recomputed it. The test hooks and their text
 // formats are the HUD's (`hud`, `hud-speed`, `hud-status`, `hud-steer`, …), unchanged.
+// While driving the strip is one slim line (limitation LV.8, ADR-150): what one glance can take in.
 
 const CHIP: Record<StatusText["kind"], ChipKind> = { running: "run", good: "ok", bad: "bad", warn: "warn" };
 
@@ -94,7 +96,11 @@ function useShown() {
   };
 }
 
-/** The telemetry strip of the full view (or the one-line read-out of the compact drawer). */
+/**
+ * The telemetry strip of the full view: all of it, or the slim line while driving. `compact` is the
+ * one-line read-out of the drawer. `data-step` and `data-progress` are there in both forms of the
+ * strip, for the browser tests.
+ */
 export function Telemetry({ compact }: { compact: boolean }) {
   const shown = useShown();
   const status = useLive((s) => s.status);
@@ -102,6 +108,7 @@ export function Telemetry({ compact }: { compact: boolean }) {
   const neuron = useSelection((s) => s.neuron);
   const connection = useSelection((s) => s.connection);
   const selectedCar = useLive((s) => s.frame?.selected);
+  const driving = useLive((s) => drivePhase(s.frame, s.episodeEnd !== null) === "driving");
 
   if (shown === null) {
     return (
@@ -139,6 +146,42 @@ export function Telemetry({ compact }: { compact: boolean }) {
   const highlight = raysFor({ neuron, connection }, selectedCar);
   const count = frame.cars.x.length;
   const name = race !== null && role?.kind === "ghost" ? "Ghost" : scenario.policy === "keyboard" && count === 1 ? "You" : `Car ${i + 1}`;
+  const swatch = role?.kind !== "ghost" && (
+    <i className="tele-swatch" style={{ background: bodyCss(bodyOf(race, count, i, i)) }} />
+  );
+
+  if (driving) {
+    return (
+      <div className="telemetry telemetry-slim hud" data-testid="hud" data-slim="true" data-step={step} data-progress={progress}>
+        <span className="tele-name">
+          {swatch}
+          {name}
+        </span>
+        {chip}
+        <span className="slim-speed num" data-testid="hud-speed" data-value={speed}>
+          {kmh} <small>km/h</small>
+        </span>
+        <span className="slim-action">
+          <span className="eyebrow">Steer</span>
+          <Gauge value={steer} left="L" right="R" testId="hud-steer-bar" />
+          <span className="num tele-val" data-testid="hud-steer">
+            {steer.toFixed(2)}
+          </span>
+        </span>
+        <span className="slim-action">
+          <span className="eyebrow">Throttle</span>
+          <Gauge value={throttle} left="B" right="A" testId="hud-throttle-bar" />
+          <span className="num tele-val" data-testid="hud-throttle">
+            {throttle.toFixed(2)}
+          </span>
+        </span>
+        <span className="eyebrow slim-lap" data-testid="hud-lap">
+          Lap {lapNow} of {targetLaps}
+        </span>
+      </div>
+    );
+  }
+
   // In a race, the car's place and role always show here; the fitness group may give way on a
   // narrow stage (environment.css), and the Standings tab lists every car's F.
   const raceLine =
@@ -159,10 +202,10 @@ export function Telemetry({ compact }: { compact: boolean }) {
         : `${count} car${count === 1 ? "" : "s"} · ${scenario.track}`;
 
   return (
-    <div className="telemetry hud" data-testid="hud" data-past={moment !== null}>
+    <div className="telemetry hud" data-testid="hud" data-past={moment !== null} data-step={step} data-progress={progress}>
       <div className="tele-group tele-id">
         <span className="tele-name">
-          {role?.kind !== "ghost" && <i className="tele-swatch" style={{ background: bodyCss(bodyOf(race, count, i, i)) }} />}
+          {swatch}
           {name}
         </span>
         {sub !== null && <span className="tele-sub">{sub}</span>}

@@ -101,7 +101,7 @@ describe("the tour's stops (task 12.4)", () => {
     const changed: TourSetup = { ...neuron, drive: { kind: "random_networks", cars: 4, seed: 1 }, trailColour: "value" };
     expect(replaces(changed)).toEqual([
       `the loaded driver with its track (now 4 random networks on ${TOUR_TRACK})`,
-      "the trail colour",
+      "the trail colour (and switches the trail on)",
       "the screen's views and layout",
     ]);
   });

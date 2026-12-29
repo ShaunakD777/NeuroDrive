@@ -6,7 +6,7 @@ import { useSelection } from "../../state/selection";
 import { ActivationPlot } from "./ActivationPlot";
 import { OutputCards } from "./OutputCards";
 import { WhatIfPanel } from "./WhatIfPanel";
-import { INPUT_LABELS, num } from "./networkLayout";
+import { INPUT_LABELS, num, whenShown } from "./networkLayout";
 import { maxAbs, nudgeSentence, outputHeadline, rankedReceipt, receiptScale, topAndRest } from "./inspect";
 
 const TOP_ROWS = 6;
@@ -19,16 +19,21 @@ const TOP_ROWS = 6;
  *    the rest together, the bias, adding up to z, and z's point on the activation curve;
  * 3. how it reacts: the sensitivity to each input;
  * 4. what if: the what-if panel.
+ * It always explains the real car, also while the diagram draws a what-if (limitation LV.3, D6 A),
+ * and says so in a line that never comes or goes, so nothing below it moves.
  * Pointing at a row of 2 or 3 lights its neuron in the diagram (the selection store's `peek`).
  */
 export function OutputInspector({
   explain,
   network,
   trace,
+  atStep,
 }: {
   explain: Explanation | null;
   network: NetworkMessage;
   trace: NetworkTrace;
+  /** The earlier step being looked at, or null for the present. */
+  atStep: number | null;
 }) {
   const output = useSelection((s) => s.output);
   const layers = network.layer_sizes.length;
@@ -39,6 +44,9 @@ export function OutputInspector({
 
   return (
     <aside className="inspector" data-testid="output-inspector">
+      <span className="eyebrow" data-testid="inspector-whose">
+        The real car, {whenShown(atStep, false)}
+      </span>
       <OutputCards values={values} layers={layers} />
       {m === null || explain === null ? (
         <div className="insp-empty" data-testid="inspection-hint">

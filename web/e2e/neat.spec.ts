@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { driveLoaded } from "./helpers";
+import { driveLoaded, readAll, whatIfAnswers } from "./helpers";
 
 // The Network view of NEAT (DAG) networks (task 9B.5, ADR-081). global-setup.ts trains a
 // 9-generation NEAT run of the shipped config with seed 1 (tag "e2e"): its checkpoints 0-5 are
@@ -130,6 +130,45 @@ test("Change shows what NEAT grew since the previous checkpoint", async ({ page 
   await expect(page.getByTestId("show-change")).toBeDisabled();
   await expect(page.getByTestId("dag-legend")).toBeVisible();
   await expect(page.getByTestId("dag-diagram")).toHaveAttribute("data-columns", "2");
+});
+
+test("the DAG diagram draws the what-if's values and wires; the rail keeps the real car", async ({ page }) => {
+  // Limitation LV.3 (ADR-153), as ghost.spec.ts checks it for a layered network.
+  const answers = whatIfAnswers(page);
+  const { runId, units } = await neatRun(page);
+  await openAt(page, runId, units, 9);
+  await page.getByTestId("show-flow").click();
+  await expect(page.getByTestId("dag-flow-legend")).toBeVisible();
+  await page.getByTestId("inspect-steer").click();
+  const drawn = async () => ({
+    circles: await readAll(page, "dag-node-", "data-value"),
+    inputs: await readAll(page, "dag-input-", "data-value"),
+    outputs: await readAll(page, "dag-output-", "data-value"),
+    lines: await readAll(page, "dag-edge-", "data-carries"),
+  });
+  const before = await drawn();
+  expect(Object.keys(before.circles)).toHaveLength(11);
+  await page.getByTestId("whatif-1").fill("0.2");
+  await expect(page.getByTestId("whatif-note")).toBeVisible();
+  const { values } = answers[0]!.dag_trace!;
+  // The server lists the inputs' values first and its wires in the order of the network message;
+  // the page names circles by node id and wires by their ends, so compare them as sorted lists.
+  const sorted = (all: number[]) => all.map((v) => v + 0).sort((a, b) => a - b); // + 0: −0 counts as 0
+  await expect.poll(async () => sorted(Object.values((await drawn()).lines))).toEqual(sorted(answers[0]!.dag_explain!.contributions));
+  const now = await drawn();
+  expect(sorted(Object.values(now.circles))).toEqual(sorted(values));
+  expect(Object.values(now.inputs)).toEqual(values.slice(0, 7));
+  expect(now.outputs).toEqual({ "0": now.circles["7"], "1": now.circles["8"] });
+  const row = page.getByTestId("whatif-out-0");
+  await expect(row).toHaveAttribute("data-tried", String(now.outputs["0"]));
+  expect(now.outputs).not.toEqual(before.outputs);
+  expect(await readAll(page, "dag-real-in-", "data-value")).toEqual({ "1": before.inputs["1"] });
+  expect((await readAll(page, "dag-real-out-", "data-value"))["0"]).toBe(before.outputs["0"]);
+  await expect(page.getByTestId("inspect-steer")).toHaveAttribute("data-value", String(before.outputs["0"]));
+
+  await page.getByTestId("whatif-reset").click();
+  await expect(page.getByTestId("whatif-note")).toBeHidden();
+  await expect.poll(drawn).toEqual(before);
 });
 
 test("a narrow Network view shows the compact DAG summary", async ({ page }) => {

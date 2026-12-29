@@ -78,7 +78,12 @@ def create_app(
     from ``datasets_dir``), for tests.
     """
     app = FastAPI(title="NeuroDrive", version=__version__)
-    tracks = TrackLibrary(DEFAULT_TRACKS_DIR if tracks_dir is None else tracks_dir)
+    # Started the normal way, the real circuits are offered beside the usual tracks (LV.9, ADR-148);
+    # a folder given by hand is offered alone.
+    if tracks_dir is None:
+        tracks = TrackLibrary(DEFAULT_TRACKS_DIR, circuits=DEFAULT_TRACKS_DIR / "circuits")
+    else:
+        tracks = TrackLibrary(tracks_dir)
     datasets = DatasetLibrary(DEFAULT_DATASETS_DIR if datasets_dir is None else datasets_dir)
     # Compare methods reads a student's teacher cost from its dataset (limitation L11.5)
     runs = RunLibrary(

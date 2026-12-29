@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  barEnd,
+  whenShown,
   columnTitle,
   DIAGRAM_FRAME,
   describeThrottle,
@@ -273,5 +275,25 @@ describe("line modes and brightness (step N1, N6, N11)", () => {
     expect(lineOpacity(0.2, true, true, false)).toBe(0.45);
     expect(lineOpacity(0.9, true, true, false)).toBe(0.9);
     expect(lineOpacity(0.2, true, false, false)).toBeCloseTo(0.02, 12);
+  });
+});
+
+describe("the what-if's marks and words (limitation LV.3)", () => {
+  it("ends the Brief's Steer bar and its mark where the maths says", () => {
+    // 118 units wide, 0 in the middle: 59 units per 1.0
+    expect(barEnd(0.341, 0, 118, true) - 59).toBeCloseTo(20.1, 1);
+    expect(barEnd(0.4917, 0, 118, true) - 59).toBeCloseTo(29.0, 1);
+    expect(barEnd(-1, 10, 118, true)).toBe(10);
+  });
+
+  it("counts an unsigned value from the left end and stops at the edges", () => {
+    expect(barEnd(0.8355, 100, 40, false)).toBeCloseTo(133.42, 2);
+    expect(barEnd(1.4, 100, 40, false)).toBe(140);
+    expect(barEnd(-0.2, 100, 40, false)).toBe(100);
+    expect(barEnd(-3, 100, 40, true)).toBe(100);
+  });
+
+  it("names the moment, and a what-if as a what-if", () => {
+    expect([whenShown(null, false), whenShown(12, false), whenShown(null, true)]).toEqual(["now", "at step 12", "in the what-if"]);
   });
 });

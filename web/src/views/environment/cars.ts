@@ -182,6 +182,34 @@ export function carTransform(
   return [c * su, s * su, -s * sv, c * sv, x, y];
 }
 
+/** Free space between a tag and the edges of the track picture, CSS pixels. */
+export const TAG_BORDER = 2;
+
+/**
+ * A tag's left edge and vertical centre, kept on the track picture (limitation LV.5), or null when the
+ * point it belongs to is not on the picture: a tag held at the edge would point at nothing. Symbols:
+ * (x, y) the tag's wished left edge and centre, w × h its size, W × H the picture (`bounds`), b = 2 the
+ * border. x goes into [b, W − w − b] and y into [b + h/2, H − b − h/2]. If y does not fit and a second
+ * wish `below` is given, that is taken instead of y, so the tag does not cover its car. Example: a
+ * 40 × 17 tag wished at y = −15 for a car at y = 20, below = 55 → 55.
+ */
+export function placeTag(
+  point: [number, number],
+  wish: { x: number; y: number; below?: number },
+  size: { w: number; h: number },
+  bounds: { w: number; h: number },
+): { x: number; y: number } | null {
+  const [px, py] = point;
+  if (px < 0 || py < 0 || px > bounds.w || py > bounds.h) return null;
+  const least = TAG_BORDER + size.h / 2;
+  const most = bounds.h - TAG_BORDER - size.h / 2;
+  const y = wish.below !== undefined && wish.y < least ? wish.below : wish.y;
+  return {
+    x: Math.max(TAG_BORDER, Math.min(wish.x, bounds.w - size.w - TAG_BORDER)),
+    y: Math.max(least, Math.min(y, most)),
+  };
+}
+
 /** Height of a ray label pill and the gap kept between two, CSS pixels. */
 export const PILL_HEIGHT = 17;
 export const PILL_GAP = 2;

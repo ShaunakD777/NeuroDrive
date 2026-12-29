@@ -283,6 +283,44 @@
   color: var(--text-3);
 }
 
+/* The words above the network picture and the what-if line (limitation LV.3) share one place: the
+   taller one sets its height, so nothing below moves when a what-if opens or ends. */
+.net-swap {
+  display: grid;
+  align-items: center;
+}
+
+.net-swap > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.net-swap > .net-whatif-note,
+.net-swap-whatif > .net-swap-usual {
+  visibility: hidden;
+}
+
+.net-swap-whatif > .net-whatif-note {
+  visibility: visible;
+}
+
+.net-whatif-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 4px !important;
+  padding: 2px 8px;
+  border-radius: var(--r-1);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: 12.5px;
+}
+
+.net-whatif-note > .icon {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+
 .net-diagram {
   min-width: 0;
 }
@@ -453,6 +491,18 @@
   font-size: 13px;
   font-variant-numeric: tabular-nums;
   fill: var(--text);
+}
+
+/* an input changed in the what-if panel, coloured as the panel colours it (limitation LV.3) */
+.net-value-tried {
+  fill: var(--accent);
+  font-weight: 600;
+}
+
+/* where the real car's value ends on a bar, while the diagram draws a what-if */
+.net-real-mark {
+  stroke: var(--text);
+  stroke-width: 2;
 }
 
 .net-outname {

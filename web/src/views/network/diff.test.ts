@@ -8,6 +8,7 @@ import {
   mutationRing,
   mutationStroke,
   originText,
+  randomOriginText,
   OTHER_PARENT_STROKE,
   previousCheckpoint,
 } from "./diff";
@@ -43,6 +44,14 @@ describe("mutationStroke (task 7.8)", () => {
     expect(mutationStroke(0, false, true)).toEqual(OTHER_PARENT_STROKE);
     expect(mutationStroke(0, false, false)).toEqual({ kind: null, width: 0, opacity: 0 });
     expect(mutationStroke(0, true, false).kind).toBe("pos"); // a zero nudge is still drawn
+  });
+});
+
+describe("randomOriginText (limitation LV.2)", () => {
+  it("names the seed, which is 0 when none was chosen", () => {
+    expect(randomOriginText(null)).toBe("a random network: its weights were drawn from seed 0 and never trained");
+    expect(randomOriginText(0)).toBe(randomOriginText(null));
+    expect(randomOriginText(7)).toContain("drawn from seed 7 ");
   });
 });
 

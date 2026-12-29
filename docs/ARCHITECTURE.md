@@ -172,7 +172,7 @@ neurodrive/
 │  ├─ scripts/                   gen-types.mjs: Pydantic JSON Schema → TypeScript (`npm run gen:types`); live-fps.mjs: measures the live view in a real browser (task 12.3)
 │  ├─ src/api/                   REST client, WebSocket client, generated types (committed)
 │  ├─ src/nav/                   the views table and hash routing (#/environment, #/network, #/experiment)
-│  ├─ src/state/                 selection store, layout store (Page/Split/All, drawers, theme), playback clock, runs watch + `/ws/runs` hook, world selector (task S2), calm copy of the live store (task 12.3)
+│  ├─ src/state/                 selection store, layout store (Page/Split/All, drawers, theme), playback clock, runs watch + `/ws/runs` hook, calm copy of the live store (task 12.3)
 │  ├─ src/views/environment/     canvas renderer, trails, HUD, population mode
 │  ├─ src/views/network/         SVG diagram, output inspector, what-if panel, diff
 │  ├─ src/views/experiment/      toy lab (ToyLab, LossChart, ...), Compare methods (Compare, ExamStrip, MethodChart; task 8.1), Compare runs (CompareRuns, RunList, CompareChart), Training (TrainingRuns, LiveChart; task 5.8), Timeline (task 5.9), Datasets (DatasetView; task 6.2)
@@ -729,11 +729,11 @@ data/demos/<dataset_id>/
   `world_configs`); `--starts-from` drives each source episode on its own road.
 - Shown by the dataset inspector (task 6.2, ADR-045; dense coverage and the comparator, ADR-046): `GET datasets` and `GET datasets/{id}` (§7).
 
-## 7. Server API (api v1.50, ADR-144, ADR-139, ADR-134, ADR-132, ADR-130, ADR-129, ADR-127, ADR-125, ADR-118, ADR-115, ADR-114, ADR-112, ADR-110, ADR-109, ADR-108, ADR-105, ADR-089, ADR-086, ADR-085, ADR-081, ADR-080, ADR-074, ADR-070, ADR-069, ADR-068, ADR-060, ADR-059, ADR-058, ADR-057, ADR-056, ADR-051, ADR-016, ADR-018, ADR-019, ADR-023, ADR-024, ADR-025, ADR-026, ADR-027, ADR-028, ADR-031, ADR-033, ADR-035, ADR-041, ADR-042, ADR-045, ADR-046, ADR-047, ADR-048, ADR-049)
+## 7. Server API (api v1.52, ADR-155, ADR-148, ADR-144, ADR-139, ADR-134, ADR-132, ADR-130, ADR-129, ADR-127, ADR-125, ADR-118, ADR-115, ADR-114, ADR-112, ADR-110, ADR-109, ADR-108, ADR-105, ADR-089, ADR-086, ADR-085, ADR-081, ADR-080, ADR-074, ADR-070, ADR-069, ADR-068, ADR-060, ADR-059, ADR-058, ADR-057, ADR-056, ADR-051, ADR-016, ADR-018, ADR-019, ADR-023, ADR-024, ADR-025, ADR-026, ADR-027, ADR-028, ADR-031, ADR-033, ADR-035, ADR-041, ADR-042, ADR-045, ADR-046, ADR-047, ADR-048, ADR-049)
 
 REST (`/api/...`):
 - `GET health` → `{status: "ok", version}` (`version` is the NeuroDrive package version)
-- `GET tracks` → `{tracks: [{name, split}]}` (split `train`, `heldout`, and since api v1.35 `validation`, ADR-105); `GET tracks/{name}` → geometry for drawing:
+- `GET tracks` → `{tracks: [{name, split, group, title}]}` (split `train`, `heldout`, and since api v1.35 `validation`, ADR-105; since api v1.51, limitation LV.9, ADR-148: `group` `usual` or `circuits`, `title` the name to show, and without `--tracks-dir` the 23 files of `tracks/circuits/` follow the usual tracks); `GET tracks/{name}` → geometry for drawing:
   `{name, split, width, length, start_s0, centerline, left, right}` (the last three are lists of
   [x, y] points in metres rounded to 2 decimals; the loops are closed without repeating the first point)
 - `GET activations` → `{z, curves}`: z from −5 to 5 and, for each of tanh, sigmoid, relu and linear,
@@ -1025,6 +1025,9 @@ WebSocket `/ws/live` (one independent session per connection):
     are what the driver was shown; Reset draws the same errors again. Under S12's conditions a
     replayed checkpoint ends every car exactly as S12's stored drive. `record_start` and
     `save_drive` are refused under changed conditions. The scenario echoes `conditions`.
+    *Since api v1.52 (limitation LV.10, ADR-155)* also `top_speed` and `engine` (0.1 to 3,
+    default 1): the top speed v_max and the full-throttle acceleration a_acc times a factor. The
+    scenario's `v_max` is the changed one, and the speed input stays v / `v_max`.
     Since api v1.22 (task 7.6, ADR-057) also `"population"` with `population {run, unit, start,
     ghost_unit}` (null for every other driver, which refuses it): generation `unit` (≥ 1) of a GA
     run races, one car per network (car i = row i of `extra/generations/unit_<unit>.npz`, as one
@@ -1247,7 +1250,8 @@ WebSocket `/ws/runs`: `metrics`, `checkpoint`, `exam_done`, `run_status` events.
 - Every message goes into a per-connection queue on the event loop and one writer sends it, so a
   history is never overtaken by later news. The watcher polls only while a browser is connected; it
   re-reads `meta.json` only when its time or size changes, and reads a half-written file again on
-  the next poll.
+  the next poll. It looks at the folders in pieces of one folder each and lets the event loop send
+  live frames in between, every millisecond (limitation LV.4, ADR-154).
 
 All message shapes are Pydantic models in `server/schemas.py`. TypeScript types are generated from
 them (`npm run gen:types`), so the two sides cannot drift apart.
@@ -1265,20 +1269,26 @@ them (`npm run gen:types`), so the two sides cannot drift apart.
   every car in race order (by progress) with its body colour, status and, in a GA race, its F; a
   row click selects the car. The tab is `drawerTab` in the layout store, remembered per browser.
 - **Environment page (task E3):** the scenario (track, driver, cars, start, the selected car, a
-  race's generation, start and ghost) in the view header; on the stage, floating dark bars for
+  race's generation, start and ghost) under the stage, shown before the start and at the end, gone
+  while driving, and folded behind one line (`scenario-toggle`) while paused (`drivePhase.ts:
+  scenarioFields`, limitation LV.7, ADR-149; in the view header before); on the stage, floating dark bars for
   play, step, reset and speed (top left, with the record bar under it for the keyboard driver;
   since step R2 Step and Reset are icons and the speed is a row of buttons 0.5× to 8×,
   `speed-<factor>` in the group `select-speed`) and for the camera (top right: switches for the
-  selected car's rays and trail, `toggle-rays` and `toggle-trail`, on at start and not saved; Follow
+  selected car's rays and trail, `toggle-rays` and `toggle-trail`, `showRays` and `showTrail`
+  in the layout store, on at first and remembered per browser since limitation LV.2; Follow
   car, Whole track and zoom; a minimap of the circuit while not showing the whole track); along the
   bottom, the status banner, the legends (the rays' and, while the trail is coloured by an output,
   the trail's, `trail-legend`) and the telemetry strip (`Telemetry.tsx`, the former HUD with the
-  same test ids; the speed in km/h with mph under it, step R2, while `data-value` stays m/s); under
-  the stage the look-back strip, the selected car's steer and throttle over the remembered steps
+  same test ids; the speed in km/h with mph under it, step R2, while `data-value` stays m/s; while driving one slim line with the
+  car, status, speed, steer, throttle and lap, the legends folded behind their chip beside it, and
+  neither Save drive nor, unless a recording runs, the record bar, limitation LV.8, ADR-150); under
+  the stage, only while the drive is paused or has ended (`drivePhase.ts`, limitation LV.6, ADR-149;
+  while driving the stage takes its place), the look-back strip, the selected car's steer and throttle over the remembered steps
   with the slider laid over them and, in its right column, the readout of the step shown and "Back
   to now" while looking back. Since task 10.8 (ADR-086) the strip has two more rows: the step reward
   (a crash is a full-height mark, its penalty being some 50 times a step's reward) and the return
-  row, the critic's value V (`strip-value`) and, while paused, the real return G (`strip-return`,
+  row, the critic's value V (`strip-value`) and the real return G (`strip-return`,
   dashed from `provisional_from` on) with the gap between them, the advantage, filled by its sign;
   the readout names all four numbers of the looked-at step (`trail-score`), and "Trail colour"
   (`trail-colour`: decision, reward, or value with a critic) picks what colours the trail on the
@@ -1290,9 +1300,10 @@ them (`npm run gen:types`), so the two sides cannot drift apart.
   keep the whole drive's scale. The strip is 112 px tall, 80 px in windows up to 800 px high. Nothing is written under the strip (step R2: the help line went; a
   control's tooltip says what it does, the keyboard driver's telemetry names its keys). The camera
   glides between targets (`geometry.ts` `easeCamera`, 450 ms, ease-out; none with reduced
-  motion, which the browser tests set), looks ahead of a followed car (`lookAhead`), and keeps
+  motion, which the browser tests set, nor from one looked-at step to the next, limitation LV.5), looks ahead of a followed car (`lookAhead`), and keeps
   Whole track and the followed point in the area the panels leave free (`fitCamera` margins per
-  side, `marginShift`; the bottom margin is the measured height of the bottom panels, and
+  side, `marginShift`; the bottom margin is the measured height of the bottom panels plus 24 px, at
+  least 164 px, or 58 px while driving, and
   `clampMargins` lets the panels take at most half the stage's height and width, so a followed car
   stays on a small stage). A narrow view (under 600 px, a column of All) makes its stage at least
   420 px tall and scrolls instead (a container query on the view).
@@ -1308,8 +1319,8 @@ them (`npm run gen:types`), so the two sides cannot drift apart.
   minimum sizes of 320 and 280 px. A Network view under 560 px shows the compact summary (its rows
   still select inputs and outputs everywhere) and a note instead of the diagram and "Lines show",
   because the diagram's labels would be drawn under about 7.5 px there (12.5 of its 860 units). An
-  Environment view under 600 px folds the scenario fields behind a "Scenario" button naming the
-  track and driver. A stage under 600 px hides the minimap, stacks its top bars and folds its
+  Environment view under 600 px folds the scenario fields behind the "Scenario" button naming the
+  track and driver at the start and the end too. A stage under 600 px hides the minimap, stacks its top bars and folds its
   legends behind a "Legend" chip (they stay in the page); between 600 and 700 px the camera bar
   shows icons only, so the two top bars keep one row each (step M1); under 1120 px the telemetry
   drops its fitness group, and otherwise wraps rather than hiding a group (the step group's
@@ -1330,6 +1341,10 @@ them (`npm run gen:types`), so the two sides cannot drift apart.
   for a GA race, Run › Checkpoint › Track for a replay, Driver › Track otherwise), then Car › Neuron
   › Moment. It only reads the live scenario and frame, the selection store and the playback clock;
   each part is a button that opens the view where that part is chosen.
+- **Hints (limitation LV.5, ADR-151):** a control names its hint with `data-tip`; one `HintLayer`
+  (`components/ui/Hint.tsx`, drawn once by `App`) shows the hint of the control under the mouse above
+  every panel, placed inside the window by `placeHint` (`hintPlace.ts`), so no panel cuts it.
+  `e2e/hints.spec.ts` points at every one on every page at 1440 and 390 px.
 - **Theme (task S1, ADR-063 D4):** a `theme` setting in the layout store, light, dark or follow the
   system (`auto`, the default), remembered per browser. The app always writes the resolved theme
   to `<html data-theme>`; the colour tokens (`styles/tokens.css`) are defined per theme, and the
@@ -1368,7 +1383,8 @@ them (`npm run gen:types`), so the two sides cannot drift apart.
   made by a browser test, else any, else the command that trains one) into the selection's
   `runId`, loads and plays its driver (the neuron with Study S1's settings, random networks, the
   expert, a replay of the run's newest checkpoint or a race of its newest generation), and once
-  the server has answered selects the output and trail colour the stop names. A ring
+  the server has answered selects the output and trail colour the stop names (a trail colour also
+  switches the trail on, limitation LV.2). A ring
   (`TourSpotlight.tsx`, `tour-spot`, `data-target`) goes round the first visible element with the
   stop's test id (or its narrow-view fallback), is scrolled into view once, and steps aside at the
   first click or changed control outside the card ("Show me where" brings it back).
@@ -1384,6 +1400,8 @@ names one of its own runs, a driving run or a toy run), so the guided tour can o
 store as `viewStep` (null = now). `view(step)` (paused only) sends `inspect_step` and clears the
 what-if overrides; any frame at another step, another car, Play or a new scenario sets it back to
 null. The live store keeps the trail from the frames (`updateTrail`) and the latest `moment`.
+Since limitation LV.5 `shownStep` is the step this look-back last got an answer for: it stays on
+screen until the next answer, so the views do not turn back to the present between two steps.
 
 *As built (task 2.8, `web/src/state/selection.ts`):* `selectCar(i)` is the only way to change the
 car: it stores `carId` and sends `select_car` (the track click, the car picker and the Network
@@ -1400,26 +1418,18 @@ neuron, a sensitivity row at its input) and read by the diagram, which emphasise
 then peek, then the selection; the read-out line ignores it). It is cleared by `reset`, by a new
 scenario and when the rail's rows go away; nothing else reads it and it never reaches the server.
 
-*As built (task S2, `web/src/state/world.ts`, ADR-063 D2):* the **world selector** is the one
-answer to "what is on screen for the selected car right now". A pure function `buildWorld` reads
-the live store (scenario, geometry, frame, network, what-if answer, trail, moment, episode end),
-the playback clock's `viewStep` and the selection's what-if overrides, and returns the `World`:
-the track, the scenario, step, time, playing, speed, whether the episode ended, every car's pose
-(the frame's columns as one row per car, the same list for the same frame), the selected car, and
-`shown`, that car at the moment on screen. Three rules of §8.2 are decided there once (the four components that
-apply them today keep their own copies until they switch):
-the look-back `moment` replaces the present only for the step looked at and the car on screen
-(`activeMoment`, then `lookStep` is that step); a what-if answer counts only while an input is
-changed and only for the car and step it was asked about; the trail and the network weights only
-when they are the selected car's. A derived store, subscribed once to the three stores, rebuilds the
-world only when one of these inputs is a different object; components read it with `useWorld()`,
-the canvas loop with `getWorld()`. It leaves out the network's origin (lineage, checkpoint change),
-which stays in `views/network/hooks.ts` because it comes from REST. The plan was that components
-switch to it as the redesign rebuilt them (`Hud.tsx`, now `Telemetry.tsx`, `EnvironmentView.tsx`,
-`NetworkView.tsx`, `WhatIfPanel.tsx`, in steps E1–E3 and N1–N3). *As built at the end of the
-redesign (step M1, 2026-11-30):* none did. `world.ts` and its tests exist, nothing in the app
-imports it, and the components still apply the three rules from the stores themselves. Whether a
-later step switches them over or the module is removed is an open decision.
+*What is on screen for the selected car (limitation LV.1, ADR-152):* three rules decide it, each
+applied by the views from the stores. (1) A look-back replaces the present only through
+`activeMoment` (`state/playback.ts`). (2) A what-if answer is shown only through `activeWhatIf`
+(`views/network/inspect.ts`): at least one input is changed, and the answer is about the car and
+the step on screen. That comparison is `answersNow` in the live store, which also drops an outdated
+answer when a frame arrives; the what-if panel uses `activeWhatIf`, the ghost car `activeGhost`,
+which takes its ghost from it. (3) The trail and the network weights are drawn only when they are
+the selected car's (for the weights `isNetworkOf`, also in `inspect.ts`). The world selector of task
+S2 (`state/world.ts`), written to hold all three, was never used by the app and is removed.
+*Since limitation LV.3 (ADR-153)* `decisionShown` (`inspect.ts`) combines (1) and (2) for the Network
+view: the diagrams and the compact summaries draw the what-if answer while one applies, with marks at
+the real car's values; the inspector rail always explains the real car.
 
 ### 8.2 Linking behaviour
 
@@ -1428,7 +1438,7 @@ later step switches them over or the module is removed is an open decision.
 | Click a car | Highlight it, show its rays | Show its network with live activations | Mark its run/checkpoint |
 | Click an input neuron or a weight leaving it (2.8) | Emphasise that ray (the others fade) | Outline it; readout shows its live values | — |
 | Click an output neuron | Colour rays by sensitivity; colour trail by that output | Contribution bars; highlight strongest paths to inputs | Show the output's response curve across checkpoints |
-| Pause and drag a what-if slider | Ghost car shows the alternative action (built: 2 s of held action, ADR-026) | Recompute activations (server `what_if`, ADR-025) | — |
+| Pause and drag a what-if slider | Ghost car shows the alternative action (built: 2 s of held action, ADR-026) | Recompute activations (server `what_if`, ADR-025) and draw them, with marks at the real values (ADR-153) | — |
 | Click a point on the trail | Jump to that step (built: show the car's pose and rays then, the simulation stays put, ADR-027) | Show the trace at that step (server `inspect_step`) | — |
 | Select a run and scrub the timeline | Replay that checkpoint's exam drive | Weights at that checkpoint, changes highlighted | Cursor on all charts |
 
@@ -1494,6 +1504,9 @@ the Network view shows a banner with the selected car's origin and, for a child,
 (raised) or orange (lowered), thickness by |nudge| / D as in the checkpoint diff, genes from the
 second parent thin dashed grey, weights inherited unchanged from the main parent not drawn;
 mutated biases are counted in the legend. Generation 1, the ghost and elites have no toggle.
+The random-networks driver has a line of its own (`random-banner`, `randomOriginText`, limitation
+LV.2): the car and the seed its weights were drawn from, 0 when the scenario has none, as
+`server/live.py` draws them.
 
 *Since redesign step N1:* the diagram's connections are cubic Bézier curves
 (`networkLayout.ts` `layoutDiagram`, `edgePath`); inputs show a value bar, outputs a signed bar
@@ -1621,7 +1634,7 @@ table shows now / what-if / predicted).
 outputs in the last column, hidden columns ordered by the barycentre of their sources, skip wires
 crossing columns; Lines show Weights, Flow or Change, where Change marks the neurons and wires
 grown since the previous checkpoint dashed), `DagInspector` (the receipt rows name the source
-node, an input or "Neuron 13"; the sensitivity counts every path; no what-if) and, under 560 px or
+node, an input or "Neuron 13"; the sensitivity counts every path; what-if since limitation L9.6) and, under 560 px or
 in the drawer, `DagCompact`. The layout is presentation only (`dagLayout.ts`), from the depths
 Python sends; the selection store's neuron is {layer: column, index: row} for a DAG. The Environment view colours the selected car's rays by
 that output's sensitivity (blue positive, orange negative, thicker = stronger) with a legend.
@@ -1674,7 +1687,7 @@ into a race, `web/scripts/live-fps.mjs`, medians of 4-6 runs; this laptop's timi
 busy the browser's drawing thread is: Environment with the network in the drawer 41 at 84 % → 86 at
 57 %; with the standings 39 at 85 % → 87 at 45 %; All layout 27 at 86 % (under 30 in 4 of 6 runs)
 → 112 at 58 % (never under 75). What made the difference: components listen only to the values they
-show, the look-back strip and the standings follow 5 times a second (`web/src/state/calm.ts`), and
+show, the look-back strip (until limitation LV.6 hid it while driving) and the standings follow 5 times a second (`web/src/state/calm.ts`), and
 the network's lines have a drawing of their own that is not repainted. The server's frames are not
 perfectly even: about two waits per second last 62 ms instead of 31, because Windows' clock moves in
 15.6 ms steps.
@@ -1700,7 +1713,16 @@ one session 39 → **27 %** busy, waits over 45 ms 6.7 → **0.0 %**, gap p95 63
 frames a second; two sessions 42 → **29 %**, 9.2 → **0.0 %**, 60 → 34 ms, 29.6 → 30.0. In a slower
 state of the laptop, where the old code repeats task 12.3's 57 %, the new code was at 48 % with no
 late frame. The All layout stays about 72 % busy, and there the browser itself delays some frames
-(7.8 % of the waits over 45 ms, 12.4 % before).
+(7.8 % of the waits over 45 ms, 12.4 % before). (Limitation LV.4 found the cause: the server, below.)
+
+*As built (limitation LV.4, ADR-154, 2026-12-29):* the All layout reaches the target. Its missing frames
+were never sent: while the Experiment view is open, the run watcher looked at all 2,038 run folders
+twice a second in one go, about 90 ms each time, on the event loop that sends the frames. It now does
+so in pieces and gives way every millisecond. Same race, All layout with the full network diagram, in a
+visible Edge window, medians of 5, old and new server in turn: frames a second 26.1 → **30.1**, steps
+without a frame of their own 3.7 → **0.0** a second, waits over 45 ms 6.2 → **0.0 %** (largest of the five
+0.3 %), gap p95 111 → 37 ms, drawing thread 46 and 50 % busy. The development app kept the drawing thread
+64 to 68 % busy and the built app 43 to 46 %, but both lost the same frames, visible or hidden.
 
 ## 10. Testing layers
 See `EXPERIMENT_PROTOCOL.md` §1 for the component verification table.

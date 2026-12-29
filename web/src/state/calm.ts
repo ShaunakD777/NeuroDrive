@@ -5,9 +5,9 @@ import { createStore } from "zustand/vanilla";
 import { type LiveState, useLive } from "./live";
 
 // A calmer copy of the live store (task 12.3). Frames arrive 30 times a second, which the cars on
-// the canvas need and a person reading a table or a long chart does not: rebuilding the look-back
-// strip (10,800 points after a minute of driving) and 51 rows of standings for every frame kept the
-// browser's one drawing thread busy. Panels like these read `useCalmLive` instead of `useLive`.
+// the canvas need and a person reading a table does not: rebuilding 51 rows of standings for every
+// frame kept the browser's one drawing thread busy. Panels like this read `useCalmLive` instead of
+// `useLive`. (The look-back strip did too, until limitation LV.6 hid it while driving.)
 
 /** What changes with every frame while driving (`neuronSettings` is read again from each one). */
 const PER_FRAME = new Set<string>(["frame", "trail", "neuronSettings"]);

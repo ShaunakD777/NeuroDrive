@@ -33,6 +33,10 @@ Array = NDArray[np.float64]
 N_RAYS = len(RAY_ANGLES)  # the first five entries of an observation
 # What can be changed about the car, by its everyday name: the constant of CarParams it scales.
 CAR_CHANGES = {"grip": "a_lat_max", "drag": "drag", "brakes": "a_brk"}
+# What the live view can change (limitation LV.10, ADR-155): also the top speed, a ceiling, and the
+# engine, the push. A list of its own, because the studies take their test conditions from
+# CAR_CHANGES, which must stay as it was when they ran.
+LIVE_CAR_CHANGES = {**CAR_CHANGES, "top_speed": "v_max", "engine": "a_acc"}
 
 
 class NoisySensors:
@@ -79,14 +83,14 @@ def noise_rng(seed: int, sigma_m: float, repeat: int = 0) -> Rng:
 def changed_car(factors: dict[str, float], base: CarParams = DEFAULT_PARAMS) -> CarParams:
     """``base`` with the named constants multiplied: ``{"grip": 0.5}`` is a car with half the grip.
 
-    Names are the keys of :data:`CAR_CHANGES`. Factors must be positive (CarParams checks it).
+    Names are the keys of :data:`LIVE_CAR_CHANGES`. Factors must be positive (CarParams checks it).
     """
-    unknown = sorted(set(factors) - set(CAR_CHANGES))
+    unknown = sorted(set(factors) - set(LIVE_CAR_CHANGES))
     if unknown:
         raise ValueError(
-            f"unknown change {', '.join(unknown)}; choose from {', '.join(CAR_CHANGES)}"
+            f"unknown change {', '.join(unknown)}; choose from {', '.join(LIVE_CAR_CHANGES)}"
         )
-    fields = {CAR_CHANGES[name]: factor for name, factor in factors.items()}
+    fields = {LIVE_CAR_CHANGES[name]: factor for name, factor in factors.items()}
     return replace(base, **{f: getattr(base, f) * factor for f, factor in fields.items()})
 
 

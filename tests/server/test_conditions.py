@@ -17,7 +17,7 @@ from neurodrive.core.nn.init import init_network
 from neurodrive.core.nn.spec import NetworkSpec
 from neurodrive.core.rng import make_rng
 from neurodrive.env.car import DEFAULT_PARAMS
-from neurodrive.env.disturb import NoisySensors, changed_car, noise_rng
+from neurodrive.env.disturb import LIVE_CAR_CHANGES, NoisySensors, changed_car, noise_rng
 from neurodrive.env.episode import run_episode
 from neurodrive.env.experts import ScriptedExpert
 from neurodrive.env.policies import MLPPolicy, network_policy
@@ -74,7 +74,7 @@ def drive_to_end(session: LiveSession) -> None:
 
 def reference(network, conditions: dict, track: Track, start_shift=(0.0, 0.0)):
     """The drive S12's way: ``changed_car`` world, the exam's starts, ``NoisySensors``."""
-    factors = {k: conditions[k] for k in ("grip", "drag", "brakes") if k in conditions}
+    factors = {k: conditions[k] for k in LIVE_CAR_CHANGES if k in conditions}
     params = changed_car(factors) if factors else DEFAULT_PARAMS
     world = World(track, WorldConfig.for_track(track, EXAM_V1.target_laps), params)
     if start_shift == (0.0, 0.0):
@@ -129,6 +129,7 @@ def assert_same_drive(session: LiveSession, rec, world: World) -> None:
         {"grip": 0.6},
         {"drag": 2.0},
         {"grip": 0.8, "brakes": 0.25},
+        {"top_speed": 1.5, "engine": 1.5},
         {"noise_m": 4.0, "noise_repeat": 2},
         {"noise_m": 8.0, "noise_seed": 7, "brakes": 0.5},
     ],
@@ -261,7 +262,14 @@ def test_population_is_refused(runs: Path) -> None:
 
 def test_out_of_range_factors_are_invalid(runs: Path) -> None:
     session = LiveSession(TrackLibrary(TRACKS), RunLibrary(runs))
-    for bad in ({"brakes": 0.0}, {"grip": 5.0}, {"noise_m": -1.0}, {"wind": 2.0}):
+    for bad in (
+        {"brakes": 0.0},
+        {"grip": 5.0},
+        {"top_speed": 3.5},
+        {"engine": 0.0},
+        {"noise_m": -1.0},
+        {"wind": 2.0},
+    ):
         out = send(session, type="load_scenario", track=LOOP, policy="expert", conditions=bad)
         assert isinstance(out[0], ErrorMessage) and "conditions" in out[0].message
 
@@ -276,6 +284,31 @@ def test_saving_and_recording_are_refused_under_changed_conditions(runs: Path, t
     out = send(session, type="save_drive", tag="cond")
     assert isinstance(out[0], ErrorMessage) and "changed conditions" in out[0].message
     assert not any(tmp_path.iterdir())
+
+
+def test_a_faster_car_passes_the_old_top_speed(runs: Path) -> None:
+    """LV.10: the expert, told of its car, passes 30 m/s and never 45; the speed input is the
+    share of the car's own top speed, and factors of 1 are the normal car exactly."""
+    session = LiveSession(TrackLibrary(TRACKS), RunLibrary(runs))
+    tops = {}
+    for factor in (1.0, 1.5):
+        out = send(
+            session,
+            type="load_scenario",
+            track="monza_cw",
+            policy="expert",
+            conditions={"top_speed": factor, "engine": factor},
+        )
+        assert out[0].v_max == 30.0 * factor
+        assert (out[0].conditions is None) == (factor == 1.0)
+        drive_to_end(session)
+        memory = session._memory
+        v = memory.v[: memory.end]
+        tops[factor] = v.max()
+        assert np.array_equal(memory.observation[: memory.end, :, 5], v / (30.0 * factor))
+        if factor == 1.0:
+            assert session._world.params == DEFAULT_PARAMS
+    assert tops[1.0] <= 30.0 < tops[1.5] <= 45.0
 
 
 # ── S12's own drives (need the stored runs) ───────────────────────────────────────────────────

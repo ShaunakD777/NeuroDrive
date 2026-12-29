@@ -70,7 +70,8 @@ the car (grip, drag and brakes times a factor, ``env/disturb.py: changed_car``) 
 exactly as Study S12 drove its tests: the world is built with the changed car, and ``_observe``
 adds the sensor errors once per step, so the driver, the drive memory, the Network view and the
 drawn rays all get the observation the driver was shown. Reset draws the same errors again. A
-replayed checkpoint under S12's conditions ends every car exactly as S12's stored drive.
+replayed checkpoint under S12's conditions ends every car exactly as S12's stored drive. Since api
+v1.52 (limitation LV.10, ADR-155) the top speed and the engine can be multiplied too.
 
 Rewards, values and returns (task 10.8, ADR-086, api v1.33). Every step of every driver is scored
 with the step reward of ``env/feedback.py``, and the trail points carry it. A replayed
@@ -107,7 +108,7 @@ from neurodrive.core.nn.population import Population
 from neurodrive.core.nn.spec import NetworkSpec
 from neurodrive.core.rng import child_rng, make_rng
 from neurodrive.env.car import DEFAULT_PARAMS, CarParams, CarState, step_cars
-from neurodrive.env.disturb import NoisySensors, changed_car, noise_rng
+from neurodrive.env.disturb import LIVE_CAR_CHANGES, NoisySensors, changed_car, noise_rng
 from neurodrive.env.experts import EXPERTS, make_expert
 from neurodrive.env.feedback import step_with_feedback
 from neurodrive.env.policies import (
@@ -219,7 +220,7 @@ def changed(conditions: Conditions | None) -> Conditions | None:
     normal = Conditions()
     if all(
         getattr(conditions, name) == getattr(normal, name)
-        for name in ("grip", "drag", "brakes", "noise_m")
+        for name in (*LIVE_CAR_CHANGES, "noise_m")
     ):
         return None
     return conditions
@@ -249,7 +250,7 @@ def car_params(conditions: Conditions | None) -> CarParams:
         return DEFAULT_PARAMS
     factors = {
         name: getattr(conditions, name)
-        for name in ("grip", "drag", "brakes")
+        for name in LIVE_CAR_CHANGES
         if getattr(conditions, name) != 1.0
     }
     return changed_car(factors) if factors else DEFAULT_PARAMS
@@ -374,41 +375,67 @@ class DriveMemory:
 
 
 class TrackLibrary:
-    """The tracks the server can load: every ``*.json`` file in one folder, by file name.
+    """The tracks the server can load: every ``*.json`` file in one folder, by file name, and
+    after them those of ``circuits``, a second folder with the real circuits (api v1.51,
+    limitation LV.9, ADR-148; None: only the first folder).
 
-    Names are looked up in the listing of the folder, never turned into paths, so a request can
-    only ever reach a file that is in that folder.
+    Names are looked up in the listing of the folders, never turned into paths, so a request can
+    only ever reach a file that is in one of them. A name in both means the first folder's file.
     """
 
-    def __init__(self, directory: Path) -> None:
+    def __init__(self, directory: Path, circuits: Path | None = None) -> None:
         self.directory = Path(directory)
+        self.circuits = None if circuits is None else Path(circuits)
         self._cache: dict[str, Track] = {}
 
+    def _files(self) -> dict[str, Path]:
+        """Every available track's file by name: the first folder's, then the circuits', each
+        sorted by name."""
+        files = {p.stem: p for p in sorted(self.directory.glob("*.json"))}
+        if self.circuits is not None:
+            for p in sorted(self.circuits.glob("*.json")):
+                files.setdefault(p.stem, p)
+        return files
+
     def names(self) -> list[str]:
-        """Names of all available tracks, sorted."""
-        return sorted(p.stem for p in self.directory.glob("*.json"))
+        """Names of all available tracks: the first folder's sorted, then the circuits' sorted."""
+        return list(self._files())
 
     def get(self, name: str) -> Track:
         """Load a track by name (cached). Raises ``KeyError`` for a name that is not available."""
-        if name not in self.names():
+        files = self._files()
+        if name not in files:
             raise KeyError(name)
         if name not in self._cache:
-            self._cache[name] = Track.from_json(self.directory / f"{name}.json")
+            self._cache[name] = Track.from_json(files[name])
         return self._cache[name]
 
     def info(self) -> list[TrackInfo]:
-        """Name and split of every track."""
+        """Name, split, group and title of every track."""
         # Only the "split" field is needed, so read it from the file instead of building the
         # whole track (a long track takes a moment to build).
         infos = []
-        for n in self.names():
-            data = json.loads((self.directory / f"{n}.json").read_text(encoding="utf-8"))
-            infos.append(TrackInfo(name=n, split=data["split"]))
+        for n, path in self._files().items():
+            data = json.loads(path.read_text(encoding="utf-8"))
+            circuit = self.circuits is not None and path.parent == self.circuits
+            infos.append(
+                TrackInfo(
+                    name=n,
+                    split=data["split"],
+                    group="circuits" if circuit else "usual",
+                    title=circuit_title(n) if circuit else n,
+                )
+            )
         return infos
 
     def geometry(self, name: str) -> TrackGeometry:
         """Everything the browser needs to draw a track (see :class:`TrackGeometry`)."""
         return track_geometry(self.get(name))
+
+
+def circuit_title(name: str) -> str:
+    """A circuit's name as people write it: ``circuit_las_vegas`` gives ``Las Vegas``."""
+    return name.removeprefix("circuit_").replace("_", " ").title()
 
 
 def track_geometry(track: Track) -> TrackGeometry:

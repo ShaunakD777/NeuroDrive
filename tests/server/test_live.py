@@ -332,6 +332,27 @@ def test_track_library_lists_loads_and_refuses_unknown_names(tmp_path):
         library.get("../tracks/train_loop_01")
 
 
+def test_a_tracks_folder_given_by_hand_is_offered_alone():
+    client = TestClient(create_app(tracks_dir=TRACKS / "circuits"))
+    listing = client.get("/api/tracks").json()["tracks"]
+    assert len(listing) == 23 and {t["group"] for t in listing} == {"usual"}
+    assert client.get(f"/api/tracks/{TRACK}").status_code == 404
+
+
+def test_the_first_folder_wins_a_name_that_is_in_both(tmp_path):
+    shutil.copy(TRACKS / "train_loop_01.json", tmp_path / "circuit_monaco.json")
+    library = TrackLibrary(tmp_path, circuits=TRACKS / "circuits")
+    assert library.get("circuit_monaco").name == TRACK and len(library.names()) == 23
+
+
+def test_recording_on_a_circuit_is_refused(tmp_path):
+    library = TrackLibrary(TRACKS, circuits=TRACKS / "circuits")
+    session = LiveSession(library, datasets_dir=tmp_path)
+    session.handle_text(json.dumps({"type": "load_scenario", "track": "circuit_monaco"}))
+    (reply,) = session.handle_text(json.dumps({"type": "record_start"}))
+    assert reply.type == "error" and "held-out track" in reply.message
+
+
 def test_track_geometry_has_matching_closed_loops():
     geometry = TrackLibrary(TRACKS).geometry(TRACK)
     n = len(geometry.centerline)
@@ -348,16 +369,23 @@ def test_track_geometry_has_matching_closed_loops():
 def test_rest_track_endpoints():
     client = TestClient(create_app())
     listing = client.get("/api/tracks").json()
-    assert listing == {
-        "tracks": [
-            {"name": "hairpins_01", "split": "heldout"},
-            {"name": "monza_ccw", "split": "heldout"},
-            {"name": "monza_cw", "split": "train"},
-            {"name": "sweeper_01", "split": "heldout"},
-            {"name": TRACK, "split": "train"},
-            {"name": "train_loop_01_mirror", "split": "heldout"},
-        ]
-    }
+    usual = [t for t in listing["tracks"] if t["group"] == "usual"]
+    assert [(t["name"], t["split"], t["title"]) for t in usual] == [
+        ("hairpins_01", "heldout", "hairpins_01"),
+        ("monza_ccw", "heldout", "monza_ccw"),
+        ("monza_cw", "train", "monza_cw"),
+        ("sweeper_01", "heldout", "sweeper_01"),
+        (TRACK, "train", TRACK),
+        ("train_loop_01_mirror", "heldout", "train_loop_01_mirror"),
+    ]
+    # limitation LV.9: the 23 real circuits follow, all held out, by the name people use
+    circuits = listing["tracks"][len(usual) :]
+    assert len(circuits) == 23
+    assert {(t["group"], t["split"]) for t in circuits} == {("circuits", "heldout")}
+    titles = {t["name"]: t["title"] for t in circuits}
+    assert titles["circuit_monaco"] == "Monaco" and titles["circuit_las_vegas"] == "Las Vegas"
+    assert client.get("/api/tracks/circuit_monaco").json()["name"] == "circuit_monaco"
+    assert client.get("/api/tracks/circuits/circuit_monaco").status_code == 404
     geometry = client.get(f"/api/tracks/{TRACK}").json()
     assert set(geometry) == {
         "name", "split", "width", "length", "start_s0", "centerline", "left", "right",
@@ -369,7 +397,7 @@ def test_rest_track_endpoints():
 def test_websocket_session_end_to_end():
     client = TestClient(create_app())
     with client.websocket_connect("/ws/live") as ws:
-        assert json.loads(ws.receive_text())["api"] == API_VERSION == "v1.50"
+        assert json.loads(ws.receive_text())["api"] == API_VERSION == "v1.52"
         ws.send_text(json.dumps({"type": "load_scenario", "track": TRACK, "policy": "constant"}))
         assert json.loads(ws.receive_text())["type"] == "scenario"
         assert json.loads(ws.receive_text())["step"] == 0

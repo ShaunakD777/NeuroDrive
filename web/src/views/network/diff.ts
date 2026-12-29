@@ -149,3 +149,12 @@ export function originText(m: {
   const fromMain = m.n_genes - m.n_from_other;
   return `${parents} (${ranks}crossed: ${fromMain} genes from row ${m.main_parent}, ${m.n_from_other} from row ${m.other_parent}), ${genes}`;
 }
+
+/**
+ * Where a network of the random-networks driver came from (limitation LV.2). Without a seed Python
+ * draws the networks from seed 0 (`server/live.py`), so the sentence says 0.
+ * Example, no seed: "a random network: its weights were drawn from seed 0 and never trained".
+ */
+export function randomOriginText(seed: number | null): string {
+  return `a random network: its weights were drawn from seed ${seed ?? 0} and never trained`;
+}

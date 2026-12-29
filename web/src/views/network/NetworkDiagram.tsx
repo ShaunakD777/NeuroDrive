@@ -4,6 +4,8 @@ import type { CheckpointDiff, Explanation, MutationView, NetworkMessage, Network
 import { useSelection } from "../../state/selection";
 import { describeSteer } from "./curve";
 import { changeRing, changeStroke, mutatedCounts, mutationRing, mutationStroke, type BiasRing } from "./diff";
+import { RealMark } from "./RealMark";
+import { WhatIfNote } from "./WhatIfNote";
 import {
   columnTitle,
   DIAGRAM_FRAME as FRAME,
@@ -27,6 +29,7 @@ import {
   signOf,
   strongestInto,
   strongestRoutes,
+  whenShown,
 } from "./networkLayout";
 
 /**
@@ -326,17 +329,16 @@ const Legend = memo(function Legend({
   change,
   mutation,
   lit,
-  atStep,
+  when,
 }: {
   mode: LineMode;
   change: CheckpointDiff | null;
   mutation: MutationView | null;
   /** The selected output's name while its strongest routes are lit, else null. */
   lit: string | null;
-  /** The earlier step being looked at, or null for the present: the words "now" follow it. */
-  atStep: number | null;
+  /** Which moment the values belong to (`whenShown`): "now", "at step 12" or "in the what-if". */
+  when: string;
 }) {
-  const when = atStep === null ? "now" : `at step ${atStep}`;
   const circles = (
     <Item
       swatch={
@@ -435,6 +437,7 @@ export function NetworkDiagram({
   change = null,
   mutation = null,
   explain = null,
+  real = null,
 }: {
   network: NetworkMessage;
   trace: NetworkTrace;
@@ -449,6 +452,11 @@ export function NetworkDiagram({
   mutation?: MutationView | null;
   /** The explanation of the shown step (task 2.10, F1), for Flow, the lit routes and the card. */
   explain?: Explanation | null;
+  /**
+   * Given only while `trace` and `explain` answer a what-if (limitation LV.3): the real car's own
+   * values, for the marks on the bars and the floating card.
+   */
+  real?: NetworkTrace | null;
 }) {
   const [hover, setHover] = useState<Focus>(null);
   const [tip, setTip] = useState<{ x: number; y: number } | null>(null);
@@ -544,12 +552,16 @@ export function NetworkDiagram({
     if (f.kind === "node") {
       const a = trace.activations[f.layer]?.[f.index] ?? 0;
       const title = nodeLabel(f.layer, f.index, layers);
-      if (f.layer === 0) return { title, rows: [["value", num(a, 4)]] };
+      // In a what-if the card also says what the real car has there.
+      const own = real?.activations[f.layer]?.[f.index];
+      const ownRows: Rows = own === undefined ? [] : [["the real car", num(own, 4)]];
+      if (f.layer === 0) return { title, rows: [["value", num(a, 4)], ...ownRows] };
       const fn = network.activations[f.layer - 1] ?? "f";
       const rows: Rows = [
         ["bias b", num(network.biases[f.layer - 1]?.[f.index] ?? 0, 4)],
         ["z = Σ w·a + b", num(trace.weighted_sums[f.layer - 1]?.[f.index] ?? 0, 4)],
         [`${fn}(z)`, num(a, 4)],
+        ...ownRows,
       ];
       if (mode === "mutation" && mutation !== null) {
         if (mutation.bias_mutated[f.layer - 1]?.[f.index]) rows.push(["bias nudged by", num(mutation.bias_delta[f.layer - 1]?.[f.index] ?? 0, 4)]);
@@ -595,10 +607,12 @@ export function NetworkDiagram({
 
   return (
     <div className="net-diagram">
-      <p className="net-intro">
-        The network of car {car + 1}: {sizes.join(" → ")} neurons, {parameters} numbers. Each line is one weight, each
-        circle one neuron; a circle shows its value {atStep === null ? "right now" : `at step ${atStep}`}.
-      </p>
+      <WhatIfNote on={real !== null} car={car} marks>
+        <p className="net-intro">
+          The network of car {car + 1}: {sizes.join(" → ")} neurons, {parameters} numbers. Each line is one weight, each
+          circle one neuron; a circle shows its value {atStep === null ? "right now" : `at step ${atStep}`}.
+        </p>
+      </WhatIfNote>
       <div className="net-stack">
       {/* The lines lie in a drawing of their own, under the neurons (task 12.3): they rarely change,
           and in one shared drawing the browser painted all 434 again for every new frame. */}
@@ -623,6 +637,7 @@ export function NetworkDiagram({
         aria-label={`The network of car ${car + 1}`}
         data-testid="network-diagram"
         data-mode={mode}
+        data-whatif={real !== null || undefined}
         onMouseLeave={() => onHover(null)}
       >
         {sizes.map((size, layer) => (
@@ -714,12 +729,13 @@ export function NetworkDiagram({
           const signed = k === 6; // the heading error, in (−1, 1]; the rays and the speed are in [0, 1]
           const x0 = p.x - 58;
           const w = 40;
+          const own = real?.activations[0]?.[k] ?? v;
           return (
             <g key={`in-${k}`} className="net-io">
               <text x={p.x - 110} y={p.y + 4.5} textAnchor="end" className="net-label">
                 {nodeLabel(0, k, layers)}
               </text>
-              <text x={p.x - 65} y={p.y + 4.5} textAnchor="end" className="net-value" data-testid={`net-input-${k}`} data-value={v}>
+              <text x={p.x - 65} y={p.y + 4.5} textAnchor="end" className={own === v ? "net-value" : "net-value net-value-tried"} data-testid={`net-input-${k}`} data-value={v}>
                 {num(v)}
               </text>
               <rect x={x0} y={p.y - 3} width={w} height={6} rx={1.5} className="net-bar-track" />
@@ -738,6 +754,7 @@ export function NetworkDiagram({
               ) : (
                 <rect x={x0} y={p.y - 3} width={Math.max(0, Math.min(1, v)) * w} height={6} rx={1.5} className="net-fill-pos" />
               )}
+              <RealMark own={own} shown={v} x0={x0} width={w} y={p.y} signed={signed} testId={`net-real-in-${k}`} />
             </g>
           );
         })}
@@ -747,6 +764,7 @@ export function NetworkDiagram({
           const v = trace.activations[layers - 1]?.[k] ?? 0;
           const x0 = p.x + 24;
           const w = 118;
+          const own = real?.activations[layers - 1]?.[k] ?? v;
           const words = k === 0 ? describeSteer(v) : k === 1 ? describeThrottle(v) : "";
           return (
             <g key={`out-${k}`} className="net-io">
@@ -773,6 +791,7 @@ export function NetworkDiagram({
                 className={v < 0 ? "net-fill-neg" : "net-fill-pos"}
               />
               <line x1={x0 + w / 2} x2={x0 + w / 2} y1={p.y - 5} y2={p.y + 8} className="net-bar-zero" />
+              <RealMark own={own} shown={v} x0={x0} width={w} y={p.y + 1.5} signed testId={`net-real-out-${k}`} />
               <text x={x0} y={p.y + 23} className="net-colsub" data-testid={`net-words-${k}`}>
                 {words}
               </text>
@@ -801,7 +820,7 @@ export function NetworkDiagram({
       <p className="net-readout" data-testid="network-readout">
         {hoverText}
       </p>
-      <Legend mode={mode} change={change} mutation={mutation} lit={paths !== null && output !== null ? (output === "steer" ? "Steer" : "Throttle") : null} atStep={atStep} />
+      <Legend mode={mode} change={change} mutation={mutation} lit={paths !== null && output !== null ? (output === "steer" ? "Steer" : "Throttle") : null} when={whenShown(atStep, real !== null)} />
     </div>
   );
 }
