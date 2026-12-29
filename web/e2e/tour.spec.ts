@@ -150,12 +150,18 @@ test("the tour walks from one neuron to PPO and sets every stop up", async ({ pa
   await expect(page.getByTestId("timeline-run")).toHaveValue(neat!);
   await ringAround(page, "dag-diagram");
 
-  // 11: PPO, its trail coloured by the critic's value; paused, so the look-back strip shows (LV.6)
+  // 11: PPO, its trail coloured by the critic's value; paused, so the look-back strip shows (LV.6).
+  // It switches the trail on, whatever was remembered, and says so (LV.2)
+  await page.evaluate(() => (window.location.hash = "#/environment"));
+  await page.getByTestId("toggle-trail").click();
+  await expect(page.getByTestId("toggle-trail")).toHaveAttribute("aria-pressed", "false");
   await next(page, "ppo", 11);
   await expect(page).toHaveURL(/#\/environment$/);
   const ppo = await tourRun(page, "ppo");
   expect(ppo, "global-setup trains a PPO run").not.toBeNull();
   await expect(page.getByTestId("trail-colour")).toHaveValue("value");
+  await expect(page.getByTestId("toggle-trail")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("tour-replaces")).toContainText("the trail colour (and switches the trail on)");
   await expect(page.getByTestId("btn-play")).toHaveText("Play");
   expect(Number(await page.getByTestId("hud-step").textContent())).toBeGreaterThanOrEqual(20);
   await ringAround(page, "trail-panel");

@@ -225,7 +225,11 @@ async function setUp(stop: TourStop): Promise<void> {
         });
       }
     }
-    if (setup.trailColour) useSelection.getState().select({ trailColour: setup.trailColour });
+    if (setup.trailColour) {
+      // a trail switched off earlier, even on another day, would hide the colours (limitation LV.2)
+      layout.setShowTrail(true);
+      useSelection.getState().select({ trailColour: setup.trailColour });
+    }
     if (request !== null && setup.pauseAfter !== undefined) {
       const steps = setup.pauseAfter;
       await waitForLive((s) => s.episodeEnd !== null || (s.frame !== null && s.frame.step >= steps));

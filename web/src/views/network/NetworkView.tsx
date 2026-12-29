@@ -17,7 +17,7 @@ import { NetworkCompact } from "./NetworkCompact";
 import { NetworkDiagram } from "./NetworkDiagram";
 import { OutputInspector } from "./OutputInspector";
 import { NeuronView } from "./NeuronView";
-import { originText } from "./diff";
+import { originText, randomOriginText } from "./diff";
 import { useCheckpointChange, useDagCheckpointChange, useMutation } from "./hooks";
 import { lineModeShown, type LineMode } from "./networkLayout";
 import { ViewQuestion } from "../../components/ViewQuestion";
@@ -120,6 +120,8 @@ function MultilayerView({ compact, headerExtra }: { compact: boolean; headerExtr
   const dagNetwork = useLive((s) => s.dagNetwork);
   const connected = useLive((s) => s.status === "connected");
   const population = useLive((s) => s.scenario?.population ?? null);
+  const random = useLive((s) => s.scenario?.policy === "random_networks");
+  const seed = useLive((s) => s.scenario?.seed ?? null);
   const layout = useMemo(() => (dagNetwork === null ? null : layoutDag(dagNetwork)), [dagNetwork]);
 
   // Looking at an earlier step (task 2.11): the network as it was then.
@@ -222,6 +224,14 @@ function MultilayerView({ compact, headerExtra }: { compact: boolean; headerExtr
           <span>
             Replaying checkpoint <strong>unit {checkpoint.unit}</strong> of {checkpoint.run}: the same network
             drives every car, from {describeStarts(startShift)}.
+          </span>
+        </div>
+      )}
+      {random && !compact && selected !== null && (
+        <div className="net-banner" data-testid="random-banner">
+          <Icon name="network" />
+          <span>
+            <strong>Car {selected.index + 1}</strong> = {randomOriginText(seed)}.
           </span>
         </div>
       )}

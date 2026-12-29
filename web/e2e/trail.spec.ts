@@ -331,3 +331,31 @@ test("the camera bar's switches hide the selected car's rays and its trail, and 
   await expect(canvas).toHaveAttribute("data-rays", "shown");
   await expect.poll(async () => ((await canvas.getAttribute("data-trail")) ?? "").split(",").length).toBe(5);
 });
+
+test("the ray and trail switches are remembered, and damaged saved values mean on", async ({ page }) => {
+  // limitation LV.2: until then both were on again after every reload
+  const rays = page.getByTestId("toggle-rays");
+  const trail = page.getByTestId("toggle-trail");
+  const are = async (raysOn: boolean, trailOn: boolean) => {
+    await expect(rays).toHaveAttribute("aria-pressed", String(raysOn));
+    await expect(trail).toHaveAttribute("aria-pressed", String(trailOn));
+    await expect(page.getByTestId("environment-canvas")).toHaveAttribute("data-rays", raysOn ? "shown" : "hidden");
+  };
+  await page.goto("/#/environment");
+  await are(true, true);
+  await rays.click();
+  await are(false, true);
+  await page.reload();
+  await are(false, true); // each on its own
+  await trail.click();
+  await page.reload();
+  await are(false, false);
+
+  await page.evaluate(() => {
+    const key = "neurodrive.layout.v1";
+    const saved = JSON.parse(localStorage.getItem(key)!);
+    localStorage.setItem(key, JSON.stringify({ ...saved, showRays: "false", showTrail: 0 }));
+  });
+  await page.reload();
+  await are(true, true);
+});

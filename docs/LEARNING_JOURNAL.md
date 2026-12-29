@@ -5131,3 +5131,15 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
     its class name was already in use. A screenshot showed it; now the test also measures the contrast.
 - Check: 39 of 248 hints were cut in a wide window and 96 of 234 at a phone's width; now none. Eight old
   behaviours put back on purpose each failed a test. ✅.
+
+### 2026-12-29 — Limitation LV.2 — Where does a random network come from?
+- What I did: the Network page names the seed a random network was drawn from, and the switches for the
+  rays and the trail stay as I left them after a reload.
+- What I learned:
+  - A random network has an address: its seed and its car number. Car 5 of seed 0 always starts with the
+    weight −0.1904, whether 5 or 20 cars drive, because the networks are drawn one after another.
+  - "No seed chosen" still means a seed. Python uses 0, so the page has to say 0, not "none".
+  - Remembering a switch lets an old choice reach a new place. A trail hidden yesterday would have made
+    the tour explain colours nobody can see, so that stop now switches the trail on and says so.
+- Check: in the browser, no seed and seed 0 show the same 112 weights and seed 7 others; both switches
+  survive a reload; damaged saved values mean on. Four faults put in on purpose each failed a test. ✅.

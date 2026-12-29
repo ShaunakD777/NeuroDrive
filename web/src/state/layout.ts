@@ -28,6 +28,9 @@ export interface LayoutState {
   theme: ThemeChoice;
   /** The Environment page's drawer tab (task E3). */
   drawerTab: DrawerTab;
+  /** The camera bar's switches: the selected car's rays, and its trail (limitation LV.2). */
+  showRays: boolean;
+  showTrail: boolean;
   /**
    * The Experiment page's tool (task 12.4). Not remembered: every visit to the app starts at the
    * toy lab, as before the tool moved into the store.
@@ -41,6 +44,8 @@ export interface LayoutActions {
   toggleDrawer: (view: ViewId) => void;
   setTheme: (theme: ThemeChoice) => void;
   setDrawerTab: (tab: DrawerTab) => void;
+  setShowRays: (show: boolean) => void;
+  setShowTrail: (show: boolean) => void;
   setExperimentTab: (tab: ExperimentTab) => void;
 }
 
@@ -52,6 +57,8 @@ export const defaultLayout: LayoutState = {
   drawerOpen: { environment: true, network: true, experiment: true },
   theme: "auto",
   drawerTab: "network",
+  showRays: true,
+  showTrail: true,
   experimentTab: "toylab",
 };
 
@@ -79,6 +86,8 @@ export function sanitizeLayout(raw: unknown): LayoutState {
     drawerTab: DRAWER_TABS.includes(saved.drawerTab as DrawerTab)
       ? (saved.drawerTab as DrawerTab)
       : defaultLayout.drawerTab,
+    showRays: typeof saved.showRays === "boolean" ? saved.showRays : defaultLayout.showRays,
+    showTrail: typeof saved.showTrail === "boolean" ? saved.showTrail : defaultLayout.showTrail,
     experimentTab: defaultLayout.experimentTab,
   };
 }
@@ -129,10 +138,10 @@ function loadLayout(): LayoutState {
 
 function saveLayout(state: LayoutState): void {
   try {
-    const { mode, splitPartner, drawerOpen, theme, drawerTab } = state;
+    const { mode, splitPartner, drawerOpen, theme, drawerTab, showRays, showTrail } = state;
     globalThis.localStorage?.setItem(
       STORAGE_KEY,
-      JSON.stringify({ mode, splitPartner, drawerOpen, theme, drawerTab }),
+      JSON.stringify({ mode, splitPartner, drawerOpen, theme, drawerTab, showRays, showTrail }),
     );
   } catch {
     // Storage unavailable: the layout still works, it just is not remembered.
@@ -147,6 +156,8 @@ export const useLayout = create<LayoutState & LayoutActions>()((set) => ({
     set((s) => ({ drawerOpen: { ...s.drawerOpen, [view]: !s.drawerOpen[view] } })),
   setTheme: (theme) => set({ theme }),
   setDrawerTab: (drawerTab) => set({ drawerTab }),
+  setShowRays: (showRays) => set({ showRays }),
+  setShowTrail: (showTrail) => set({ showTrail }),
   setExperimentTab: (experimentTab) => set({ experimentTab }),
 }));
 

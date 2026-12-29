@@ -161,7 +161,7 @@ Add a term the first time a task uses it. Keep definitions short and concrete.
 | Clip fraction | The share of rows whose gradient the clip switched off in a minibatch step: how often the leash bites. |
 | Approximate KL | The mean of (ρ − 1) − log ρ over the rollout's rows: an estimate of how far one update moved the policy (the Kullback–Leibler divergence between the old and new policy). 0 when nothing moved; never negative. |
 | Entropy bonus | c_H × H added to the objective. For NeuroDrive's Gaussian policy it adds c_H to the gradient of every log σ, a steady push against the policy narrowing too early. |
-| Seed | The starting number for a random generator; the same seed gives the same "random" numbers. |
+| Seed | The starting number for a random generator; the same seed gives the same "random" numbers. So a random network needs no saving: "car 5 of seed 0" names all of its 434 numbers (its first weight is −0.1904), and the Network page says it that way (limitation LV.2). |
 | Driving Exam | The fixed test (tracks, starts, limits, metrics) that every network takes, however it was trained. |
 | Held-out track | A track never used during training or tuning; it tests generalisation. |
 | Training, validation and test roads | Three separate sets of roads (limitation L5.1a, ADR-105). A learner practises on the **training** roads; the **validation** roads are used only to choose (which checkpoint, which setting); the **test** roads are driven once to report. If the roads used to choose were also the roads reported on, the report would be flattered by the choice, so no road is in two sets. NeuroDrive: 10 training, 8 validation, 40 test roads, plus 23 real circuits as a second test. |

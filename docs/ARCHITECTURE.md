@@ -1271,7 +1271,8 @@ them (`npm run gen:types`), so the two sides cannot drift apart.
   play, step, reset and speed (top left, with the record bar under it for the keyboard driver;
   since step R2 Step and Reset are icons and the speed is a row of buttons 0.5× to 8×,
   `speed-<factor>` in the group `select-speed`) and for the camera (top right: switches for the
-  selected car's rays and trail, `toggle-rays` and `toggle-trail`, on at start and not saved; Follow
+  selected car's rays and trail, `toggle-rays` and `toggle-trail`, `showRays` and `showTrail`
+  in the layout store, on at first and remembered per browser since limitation LV.2; Follow
   car, Whole track and zoom; a minimap of the circuit while not showing the whole track); along the
   bottom, the status banner, the legends (the rays' and, while the trail is coloured by an output,
   the trail's, `trail-legend`) and the telemetry strip (`Telemetry.tsx`, the former HUD with the
@@ -1378,7 +1379,8 @@ them (`npm run gen:types`), so the two sides cannot drift apart.
   made by a browser test, else any, else the command that trains one) into the selection's
   `runId`, loads and plays its driver (the neuron with Study S1's settings, random networks, the
   expert, a replay of the run's newest checkpoint or a race of its newest generation), and once
-  the server has answered selects the output and trail colour the stop names. A ring
+  the server has answered selects the output and trail colour the stop names (a trail colour also
+  switches the trail on, limitation LV.2). A ring
   (`TourSpotlight.tsx`, `tour-spot`, `data-target`) goes round the first visible element with the
   stop's test id (or its narrow-view fallback), is scrolled into view once, and steps aside at the
   first click or changed control outside the card ("Show me where" brings it back).
@@ -1506,6 +1508,9 @@ the Network view shows a banner with the selected car's origin and, for a child,
 (raised) or orange (lowered), thickness by |nudge| / D as in the checkpoint diff, genes from the
 second parent thin dashed grey, weights inherited unchanged from the main parent not drawn;
 mutated biases are counted in the legend. Generation 1, the ghost and elites have no toggle.
+The random-networks driver has a line of its own (`random-banner`, `randomOriginText`, limitation
+LV.2): the car and the seed its weights were drawn from, 0 when the scenario has none, as
+`server/live.py` draws them.
 
 *Since redesign step N1:* the diagram's connections are cubic Bézier curves
 (`networkLayout.ts` `layoutDiagram`, `edgePath`); inputs show a value bar, outputs a signed bar

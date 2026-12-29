@@ -4,7 +4,8 @@ import type { CameraMode } from "./EnvironmentView";
 // Follow the car, the whole track, the free-view note and zoom, floating at the top right of the
 // stage (task E3, recommendation E12). The mode lives in EnvironmentView, which owns the camera.
 // Step R2: before them, two switches for the selected car's rays and its trail on the track
-// (the prototype's `toggle-rays` and `toggle-trail`); EnvironmentView holds both, on at start.
+// (the prototype's `toggle-rays` and `toggle-trail`); the layout store remembers
+// both (limitation LV.2).
 
 export function CameraBar({
   mode,

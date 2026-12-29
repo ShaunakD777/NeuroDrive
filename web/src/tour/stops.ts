@@ -49,7 +49,7 @@ export interface TourSetup {
    * strip, which shows only while paused or at the end (limitation LV.6).
    */
   pauseAfter?: number;
-  /** What colours the trail on the track. */
+  /** What colours the trail on the track; the stop also switches the trail on (limitation LV.2). */
   trailColour?: TrailColour;
 }
 
@@ -102,7 +102,7 @@ export function replaces(setup: TourSetup): string[] {
   if (setup.drive.kind === "neuron") items.push("the neuron's settings");
   if (setup.run) items.push("the selected run");
   if (setup.output) items.push("the selected neuron");
-  if (setup.trailColour) items.push("the trail colour");
+  if (setup.trailColour) items.push("the trail colour (and switches the trail on)");
   items.push("the screen's views and layout");
   return items;
 }

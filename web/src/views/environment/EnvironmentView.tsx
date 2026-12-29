@@ -1,5 +1,6 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { useLayout } from "../../state/layout";
 import { useLive } from "../../state/live";
 import { activeMoment, useMoment, usePlayback } from "../../state/playback";
 import { raysFor, useSelection } from "../../state/selection";
@@ -110,10 +111,10 @@ export function EnvironmentView({
   const bottomRef = useRef<HTMLDivElement>(null);
   const bottomHeightRef = useRef(0);
   const [dragging, setDragging] = useState(false);
-  // The camera bar's switches for the selected car's rays and trail (step R2): on at start, not
-  // saved. The drawer has no camera bar, so it always shows both.
-  const [showRays, setShowRays] = useState(true);
-  const [showTrail, setShowTrail] = useState(true);
+  // The camera bar's switches for the selected car's rays and trail (step R2), remembered in this
+  // browser (limitation LV.2). The drawer has no camera bar, so it always shows both.
+  const showRays = useLayout((s) => s.showRays);
+  const showTrail = useLayout((s) => s.showTrail);
 
   const geometry = useLive((s) => s.geometry);
   // Before the start, driving, paused or ended: it changes only at those moments, not per frame.
@@ -545,8 +546,8 @@ export function EnvironmentView({
                   onZoomOut={() => zoomBy(0.8)}
                   showRays={showRays}
                   showTrail={showTrail}
-                  onToggleRays={() => setShowRays(!showRays)}
-                  onToggleTrail={() => setShowTrail(!showTrail)}
+                  onToggleRays={() => useLayout.getState().setShowRays(!showRays)}
+                  onToggleTrail={() => useLayout.getState().setShowTrail(!showTrail)}
                   trailHint={trailHint}
                 />
                 {mode !== "fit" && <Minimap />}
