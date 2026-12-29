@@ -5170,3 +5170,19 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
     place of words already there.
 - Check: in the browser every circle, output and Flow line equals the server's message, for a random
   network and a NEAT one, and "Real inputs" brings every number back. ✅.
+
+### 2026-12-29 — Limitation LV.4 — Who loses the frames?
+- What I did: measured a 51-car race with all three views open in a visible window, found where the
+  missing frames go, and fixed it.
+- What I learned:
+  - The slow stage was not where everybody looked. The page drew 100 times a second and still showed only
+    26 new frames, because the server had never sent the others.
+  - Numbered frames tell who lost one. Steps driven minus frames received was 3.7 a second: Python woke
+    late and sent one frame for several steps.
+  - The server is one worker. Twice a second it looked at 2,038 run folders in one go, 90 ms, and a frame
+    is due every 33 ms. The check grew with every study I ran, so the fault grew with it.
+  - Cutting a long job into pieces helps although the job stays as long: only the longest piece makes
+    others wait.
+  - A prediction can be wrong in a useful way. Mine said that the page was too busy.
+- Check: old and new server in turn, five rounds: 26.1 → 30.1 frames a second, late waits 6.2 → 0.0 %.
+  Four faults put in on purpose each failed a test. ✅.

@@ -1,7 +1,9 @@
 """Tests for the run watcher (task 5.8, ADR-041): a run folder is written step by step by the
 test, the way a training process writes it, and each poll must report exactly what is new."""
 
+import asyncio
 import json
+import time
 
 import pytest
 
@@ -9,7 +11,7 @@ from neurodrive.core.nn.init import init_network
 from neurodrive.core.nn.spec import NetworkSpec
 from neurodrive.core.rng import make_rng
 from neurodrive.experiment.store import RunStore
-from neurodrive.server.runs_watch import RunsWatcher
+from neurodrive.server.runs_watch import PIECE_SECONDS, RunsHub, RunsWatcher
 from neurodrive.server.schemas import (
     CheckpointMessage,
     ExamDoneMessage,
@@ -238,3 +240,76 @@ def test_a_half_written_meta_is_ignored_until_it_is_complete(running):
     meta["status"] = "completed"
     (store.path / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
     assert watcher.poll()[-1].status == "completed"
+
+
+# ── giving way to the live drive (limitation LV.4, ADR-154) ─────────────────────────────────────
+
+
+def new_run(folder, tag: str) -> RunStore:
+    return RunStore.create(folder, "walk", tag, {"seed": 0})
+
+
+def test_a_look_comes_in_pieces_of_one_folder_each(running, tmp_path):
+    watcher, _ = running
+    stores = [running[1], *(new_run(tmp_path, f"b{k}") for k in range(3))]
+    pieces = list(watcher.pieces())
+    assert len(pieces) == 4  # no folder shares a piece with another
+    assert [{e.run_id for e in piece} for piece in pieces] == [
+        {name} for name in sorted(s.path.name for s in stores)
+    ]
+    assert [e for piece in watcher.pieces() for e in piece] == []  # nothing new
+
+
+def test_a_history_asked_between_two_pieces_is_continued_exactly(running, tmp_path):
+    watcher, first = running
+    second = new_run(tmp_path, "zz")
+    watcher.poll()
+    write(first, line(1))
+    write(second, line(1))
+    look = watcher.pieces()
+    # The first folder's line is out; the second's has not been read yet.
+    assert [r["unit"] for r in metrics_of(next(look))[0].records] == [1]
+    assert [r["unit"] for r in metrics_of(watcher.history(first.path.name))[0].records] == [1]
+    assert metrics_of(watcher.history(second.path.name))[0].records == []
+    (rest,) = metrics_of([e for piece in look for e in piece])
+    assert rest.run_id == second.path.name and [r["unit"] for r in rest.records] == [1]
+
+
+def test_a_run_first_met_between_two_pieces_is_not_forgotten(running, tmp_path):
+    watcher, _ = running
+    look = watcher.pieces()
+    next(look)
+    late = new_run(tmp_path, "zz")  # made after this look listed the folders
+    write(late, line(1))
+    watcher.history(late.path.name)  # a browser watches it: tracked from here on
+    list(look)
+    (sent,) = metrics_of(watcher.poll())
+    assert not sent.replace and [r["unit"] for r in sent.records] == [1]  # goes on, no fresh start
+
+
+def test_a_long_look_lets_the_event_loop_work_in_between():
+    """100 pieces of 1 ms and another task that only counts its turns: in one go it had none."""
+
+    class Slow:
+        def pieces(self):
+            for _ in range(100):
+                until = time.perf_counter() + PIECE_SECONDS
+                while time.perf_counter() < until:
+                    pass
+                yield []
+
+    async def body() -> int:
+        turns = 0
+
+        async def other() -> None:
+            nonlocal turns
+            while True:
+                turns += 1
+                await asyncio.sleep(0)
+
+        task = asyncio.create_task(other())
+        await RunsHub(Slow())._look()
+        task.cancel()
+        return turns
+
+    assert asyncio.run(body()) >= 90

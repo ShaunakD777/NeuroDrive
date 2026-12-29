@@ -1247,7 +1247,8 @@ WebSocket `/ws/runs`: `metrics`, `checkpoint`, `exam_done`, `run_status` events.
 - Every message goes into a per-connection queue on the event loop and one writer sends it, so a
   history is never overtaken by later news. The watcher polls only while a browser is connected; it
   re-reads `meta.json` only when its time or size changes, and reads a half-written file again on
-  the next poll.
+  the next poll. It looks at the folders in pieces of one folder each and lets the event loop send
+  live frames in between, every millisecond (limitation LV.4, ADR-154).
 
 All message shapes are Pydantic models in `server/schemas.py`. TypeScript types are generated from
 them (`npm run gen:types`), so the two sides cannot drift apart.
@@ -1709,7 +1710,16 @@ one session 39 → **27 %** busy, waits over 45 ms 6.7 → **0.0 %**, gap p95 63
 frames a second; two sessions 42 → **29 %**, 9.2 → **0.0 %**, 60 → 34 ms, 29.6 → 30.0. In a slower
 state of the laptop, where the old code repeats task 12.3's 57 %, the new code was at 48 % with no
 late frame. The All layout stays about 72 % busy, and there the browser itself delays some frames
-(7.8 % of the waits over 45 ms, 12.4 % before).
+(7.8 % of the waits over 45 ms, 12.4 % before). (Limitation LV.4 found the cause: the server, below.)
+
+*As built (limitation LV.4, ADR-154, 2026-12-29):* the All layout reaches the target. Its missing frames
+were never sent: while the Experiment view is open, the run watcher looked at all 2,038 run folders
+twice a second in one go, about 90 ms each time, on the event loop that sends the frames. It now does
+so in pieces and gives way every millisecond. Same race, All layout with the full network diagram, in a
+visible Edge window, medians of 5, old and new server in turn: frames a second 26.1 → **30.1**, steps
+without a frame of their own 3.7 → **0.0** a second, waits over 45 ms 6.2 → **0.0 %** (largest of the five
+0.3 %), gap p95 111 → 37 ms, drawing thread 46 and 50 % busy. The development app kept the drawing thread
+64 to 68 % busy and the built app 43 to 46 %, but both lost the same frames, visible or hidden.
 
 ## 10. Testing layers
 See `EXPERIMENT_PROTOCOL.md` §1 for the component verification table.

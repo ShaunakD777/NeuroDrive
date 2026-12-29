@@ -27,6 +27,20 @@
 // of its own, playing beside the measured one but not measured, and --repeat N measures N times
 // and prints each case's median, as the criterion reads it. The target then also asks for at
 // most 1 % late frames.
+//
+// Since limitation LV.4:
+//   --visible          a normal window, maximised, as a person has it (its size and pixel density are the
+//                      screen's); leave it in front while it runs, a covered window is not drawn
+//   --browser msedge   an installed browser instead of Playwright's Chromium
+//   --size 1528x779    the hidden window's size (default 1920x1080)
+//   --density 1.25     pixels per point (default: 1 when hidden, the screen's own when visible). It matters:
+//                      on a 1920-pixel screen scaled by 1.25 a window is 1528 points wide, and the All layout
+//                      then shows the network's short summary; with 1 it shows the full diagram
+//   --cases drawer,standings,all-layout   any of the three layouts (default: all three)
+//   --url http://127.0.0.1:5174   another address, such as the built app's
+//   merged    driving steps per second that never had a frame of their own. Every frame carries its step
+//             number, so this says who lost a frame: many merged steps = the server sent fewer frames;
+//             none, but many late waits = it sent them all and the page took them late
 import { chromium } from "@playwright/test";
 
 const args = process.argv.slice(2);
@@ -40,15 +54,24 @@ const seconds = Number(option("seconds", "10"));
 const longTrack = option("track", null);
 const sessions = Number(option("sessions", "1"));
 const repeat = Number(option("repeat", "1"));
+const visible = args.includes("--visible");
+const channel = option("browser", "chromium");
+const [width, height] = option("size", "1920x1080").split("x").map(Number);
+const density = option("density", null); // null: 1 when hidden, the screen's own when visible
 const TARGET = 30;
 const LATE_MS = 45;
 const LATE_SHARE = 0.01;
 
 const CASES = [
-  { name: "Environment, network in the drawer", layout: "Environment", tab: "drawer-tab-network" },
-  { name: "Environment, standings in the drawer", layout: "Environment", tab: "drawer-tab-standings" },
-  { name: "All three views", layout: "All" },
+  { id: "drawer", name: "Environment, network in the drawer", layout: "Environment", tab: "drawer-tab-network" },
+  { id: "standings", name: "Environment, standings in the drawer", layout: "Environment", tab: "drawer-tab-standings" },
+  { id: "all-layout", name: "All three views", layout: "All" },
 ];
+
+const launch = () => chromium.launch({ channel, headless: !visible, args: visible ? ["--start-maximized", ...(density === null ? [] : [`--force-device-scale-factor=${density}`])] : [] });
+/** A page of its own; a visible one fills its window instead of pretending to a size. */
+const newPage = (browser) =>
+  browser.newPage(visible ? { viewport: null } : { viewport: { width, height }, deviceScaleFactor: Number(density ?? 1) });
 
 async function gaRun(page) {
   const { runs } = await (await page.request.get(`${url}/api/runs`)).json();
@@ -85,8 +108,8 @@ async function longDrive(page) {
 
 /** A second live session (--sessions 2): its own browser, the same race, paused on the Environment page. */
 async function secondSession() {
-  const browser = await chromium.launch({ channel: "chromium" });
-  const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+  const browser = await launch();
+  const page = await newPage(browser);
   if (longTrack === null) await raceGeneration(page);
   else await longDrive(page);
   await page.goto(`${url}/#/environment`);
@@ -96,9 +119,10 @@ async function secondSession() {
 
 async function measure(browser, { name, layout, tab }) {
   const other = sessions > 1 ? await secondSession() : null;
-  const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+  const page = await newPage(browser);
   await page.addInitScript(() => {
     window.arrived = [];
+    window.steps = [];
     window.updates = 0;
     const Socket = window.WebSocket;
     window.WebSocket = class extends Socket {
@@ -106,7 +130,9 @@ async function measure(browser, { name, layout, tab }) {
         super(...a);
         if (!String(a[0]).includes("/ws/live")) return;
         this.addEventListener("message", (e) => {
-          if (e.data.startsWith('{"type":"frame"')) window.arrived.push(performance.now());
+          if (!e.data.startsWith('{"type":"frame","step":')) return;
+          window.arrived.push(performance.now());
+          window.steps.push(parseInt(e.data.slice(23), 10));
         });
       }
     };
@@ -139,11 +165,18 @@ async function measure(browser, { name, layout, tab }) {
   const busyBefore = await worked();
   const t0 = await page.evaluate(() => {
     window.arrived = [];
+    window.steps = [];
     window.updates = 0;
     return performance.now();
   });
   await page.waitForTimeout(seconds * 1000);
-  const { t1, arrived, updates } = await page.evaluate(() => ({ t1: performance.now(), arrived: window.arrived, updates: window.updates }));
+  const { t1, arrived, steps, updates, screen } = await page.evaluate(() => ({
+    t1: performance.now(),
+    arrived: window.arrived,
+    steps: window.steps,
+    updates: window.updates,
+    screen: `${window.innerWidth}x${window.innerHeight} at ${window.devicePixelRatio}`,
+  }));
   const busy = (await worked()) - busyBefore;
   const span = (t1 - t0) / 1000;
   const cars = await page.getByTestId("environment-canvas").first().getAttribute("data-cars");
@@ -156,6 +189,8 @@ async function measure(browser, { name, layout, tab }) {
     frames: arrived.length / span,
     updates: updates / span,
     busy: busy / span,
+    merged: (steps.at(-1) - steps[0] - (steps.length - 1)) / span,
+    screen,
     gap: gaps[Math.floor(0.95 * gaps.length)] ?? NaN,
     late: gaps.length > 0 ? gaps.filter((g) => g > LATE_MS).length / gaps.length : NaN,
   };
@@ -169,12 +204,14 @@ const median = (values) => {
 
 const line = (r) =>
   `${r.name.padEnd(38)} ${r.cars} cars  frames ${r.frames.toFixed(1)}/s  updates ${r.updates.toFixed(1)}/s  ` +
-  `busy ${(100 * r.busy).toFixed(0)} %  gap p95 ${r.gap.toFixed(0)} ms  late ${(100 * r.late).toFixed(1)} %`;
+  `busy ${(100 * r.busy).toFixed(0)} %  merged ${r.merged.toFixed(1)}/s  gap p95 ${r.gap.toFixed(0)} ms  late ${(100 * r.late).toFixed(1)} %`;
 
 const meets = (r) => r.updates >= TARGET && r.frames >= TARGET - 1 && r.late <= LATE_SHARE; // the server's clock rounds: 29.8 is 30
 
-const cases = option("cases", "all") === "drawer" ? CASES.slice(0, 1) : CASES;
-const browser = await chromium.launch({ channel: "chromium" });
+const wantedCases = option("cases", "drawer,standings,all-layout").split(",");
+const cases = CASES.filter((c) => wantedCases.includes(c.id));
+if (cases.length !== wantedCases.length) throw new Error(`--cases takes ${CASES.map((c) => c.id).join(", ")}, separated by commas`);
+const browser = await launch();
 console.log(`${sessions} live session${sessions > 1 ? "s" : ""}, ${repeat} run${repeat > 1 ? "s" : ""}`);
 const results = cases.map(() => []);
 for (let k = 0; k < repeat; k++) {
@@ -186,11 +223,12 @@ for (let k = 0; k < repeat; k++) {
 }
 let met = true;
 for (const runs of results) {
-  const keys = ["frames", "updates", "busy", "gap", "late"];
+  const keys = ["frames", "updates", "busy", "merged", "gap", "late"];
   const r = { name: runs[0].name, cars: runs[0].cars, ...Object.fromEntries(keys.map((key) => [key, median(runs.map((x) => x[key]))])) };
   met &&= meets(r);
   if (repeat > 1) console.log(`median ${line(r)}  ${meets(r) ? "meets" : "MISSES"} the target`);
 }
+console.log(`window: ${visible ? "visible" : "hidden"} ${channel}, ${results[0][0].screen} pixels per point`);
 console.log(`target: ${TARGET} frames and screen updates per second, at most ${100 * LATE_SHARE} % of waits over ${LATE_MS} ms`);
 await browser.close();
 process.exitCode = met ? 0 : 1;
