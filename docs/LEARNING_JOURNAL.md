@@ -5027,12 +5027,13 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 
 ### 2026-12-29 — Limitations L12.10 and L12.14 — Do whole runs and the newer studies repeat?
 - What I did: trained S11's 13 methods and hybrids again, one seed whole and another for a quarter;
-  trained every arm of the limitation studies again for a quarter; ran their 50 analyses again.
+  trained every arm of the limitation studies again for a quarter; ran their 52 analyses again.
 - What I learned:
   - A run repeats to its last unit, not only in its first quarter: 26 of 26 equal. So do all 148 arms
     of the newer studies (P4 and P5 hold).
   - A difference is not always in the result. Two runs lacked an exam card that their study takes
     after training. The check was incomplete, not the runs.
+  - My list of analyses had missed two, S5i part 2 and S1c's first drives. Both were added and are equal.
   - One analysis file changed in the 17th digit (P6 fails strictly). Adding many numbers in another
     order rounds differently, and the number of threads sets the order.
 - Check: a new test for the later exam cards; S11f run again with free threads and with one, always the
@@ -5054,3 +5055,14 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
     checksum compares bytes, and Linux compresses the same arrays differently.
 - Check: 4 tests; S2b and S3 computed twice inside the container agree, and 5 quarter runs equal their
   first run. ✅.
+
+### 2026-12-29 — Limitations phase 12 complete — Final study and polish
+- What was done: 14 tasks, ✅ 13 and ◑ 1 (L12.2: the price of practice under change could not be judged
+  for ES).
+- The phase in four sentences:
+  - The order of the methods holds on fresh roads, but no learned driver can drive hairpins (S11c).
+  - Practising with changed cars did not teach any learner to watch its speed (S12b).
+  - On ten fresh seeds no narrow verdict turned round, though several gaps were no longer clear (S11e).
+  - Runs repeat exactly on this machine; under Linux the digits move and the conclusions stay.
+- What it teaches about AI: a conclusion has to survive three changes: new roads, new seeds and another
+  platform. Large differences between methods did, and gaps as wide as the spread of seeds did not.

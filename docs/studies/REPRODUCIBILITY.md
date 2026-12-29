@@ -384,7 +384,7 @@ Full record: [REPRODUCIBILITY_limitations.json](REPRODUCIBILITY_limitations.json
 | S11's 13 arms, lowest seed, whole runs | 13 runs | 13 | 1,327,105 in both rows |
 | S11's 13 arms, highest seed, first quarter | 13 runs | 13 | |
 | The limitation studies' arms, first quarter | 148 arms | 148 (146 on the first pass) | 5,538,862 |
-| The limitation studies' analyses | 50 commands | 50 (49 on the first pass) | every results file, whole |
+| The limitation studies' analyses | 52 commands | 52 (49 of 50 on the first pass) | every results file, whole |
 
 - **P4 holds.** All 26 runs are equal. A whole run repeats to its last unit, so the first quarter was
   not a lucky part, and another seed repeats as well as the lowest.
@@ -399,7 +399,10 @@ Full record: [REPRODUCIBILITY_limitations.json](REPRODUCIBILITY_limitations.json
   equals the stored file byte for byte, and on one thread it always gives the other version. No printed
   number or verdict of S11f is touched. The study stays as it is; the check now runs it as it was made.
 
-**What was not covered.** Study S5i part 2 waits for a second person's recordings, so there is nothing
-to make again. The limitation studies' stored test drives were read, not driven again. Everything ran on
+**Two analyses were added after the first pass**, because the check's list had missed them: S5i part 2
+and the first part of S1c. Both are
+equal; in S1c's, two entries that hold dated folder names and a "file written" note are left out.
+
+**What was not covered.** The limitation studies' stored test drives were read, not driven again. Everything ran on
 the machine that made the originals; [REPLICATION.md](REPLICATION.md) (limitation L12.7) asks about
 another platform.

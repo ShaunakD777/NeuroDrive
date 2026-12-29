@@ -111,10 +111,19 @@
     },
     {
       "changed": [],
+      "command": "python study_s1c.py --drive --baselines --analyse",
+      "exit": 0,
+      "same": true,
+      "seconds": 147.3,
+      "study": "S1c",
+      "written_again": true
+    },
+    {
+      "changed": [],
       "command": "python study_s1c.py --inputs --inputs-ceiling",
       "exit": 0,
       "same": true,
-      "seconds": 414.2,
+      "seconds": 396.4,
       "study": "S1c",
       "written_again": true
     },
@@ -123,7 +132,7 @@
       "command": "python study_s1c.py --noise --noise-analyse",
       "exit": 0,
       "same": true,
-      "seconds": 314.6,
+      "seconds": 313.7,
       "study": "S1c",
       "written_again": true
     },
@@ -132,7 +141,7 @@
       "command": "python study_s1c.py --physics --physics-extend",
       "exit": 0,
       "same": true,
-      "seconds": 391.7,
+      "seconds": 390.0,
       "study": "S1c",
       "written_again": true
     },
@@ -141,7 +150,7 @@
       "command": "python study_s1c.py --radius",
       "exit": 0,
       "same": true,
-      "seconds": 12.4,
+      "seconds": 12.5,
       "study": "S1c",
       "written_again": true
     },
@@ -150,7 +159,7 @@
       "command": "python study_s1c.py --sigmoid",
       "exit": 0,
       "same": true,
-      "seconds": 136.3,
+      "seconds": 129.9,
       "study": "S1c",
       "written_again": true
     },
@@ -159,7 +168,7 @@
       "command": "python study_s1c.py --speeds",
       "exit": 0,
       "same": true,
-      "seconds": 38.9,
+      "seconds": 36.9,
       "study": "S1c",
       "written_again": true
     },
@@ -303,8 +312,19 @@
       "command": "python study_s5i.py",
       "exit": 0,
       "same": true,
-      "seconds": 15.7,
+      "seconds": 13.7,
       "study": "S5i",
+      "threads": "1",
+      "timing_only": []
+    },
+    {
+      "changed": [],
+      "command": "python study_s5i_part2.py",
+      "exit": 0,
+      "same": true,
+      "seconds": 18.1,
+      "study": "S5i",
+      "threads": "1",
       "timing_only": []
     },
     {
@@ -3791,8 +3811,8 @@
     }
   },
   "written": {
-    "at": "2026-12-29T00:25:16Z",
-    "commit": "f3a01197",
+    "at": "2026-12-29T02:09:24Z",
+    "commit": "06cfe66f",
     "dirty": false
   }
 }
