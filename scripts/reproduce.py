@@ -75,6 +75,7 @@ from neurodrive.experiment.exam import run_exam
 from neurodrive.experiment.reproduce import (
     BASELINE_METHODS,
     compare_runs,
+    drop_path,
     first_difference,
     last_unit,
     npz_difference,
@@ -211,7 +212,7 @@ LIMITATION_CHAINS: list[tuple[str, list[list[str]]]] = [
 # Studies that need no stored run: every number computed again, each line in its own copy.
 # (results file's study, script and options, takes --workers)
 LIMITATION_COMPUTED: list[tuple[str, list[str], bool]] = [
-    ("S1c", ["study_s1c.py", "--drive"], False),
+    ("S1c", ["study_s1c.py", "--drive", "--baselines", "--analyse"], False),
     ("S1c", ["study_s1c.py", "--physics", "--physics-extend"], False),
     ("S1c", ["study_s1c.py", "--noise", "--noise-analyse"], False),
     ("S1c", ["study_s1c.py", "--inputs", "--inputs-ceiling"], False),
@@ -227,6 +228,14 @@ LIMITATION_COMPUTED: list[tuple[str, list[str], bool]] = [
     ("S3b", ["study_s3b.py", "--rmsprop", "--decay", "--decay-posthoc"], True),
     ("S3b", ["study_s3b.py", "--spirals", "--validation", "--spirals-posthoc"], True),
 ]
+# Entries of a results file that record names, not results: the dated folders of S1c's baselines,
+# and whether its config file was written or, as it exists now, checked.
+NAMES_ONLY: dict[str, tuple[tuple[str, ...], ...]] = {
+    "S1c": (
+        ("parts", "part1_braking", "baselines", "runs"),
+        ("parts", "part1_braking", "drive", "config_file"),
+    )
+}
 # L12.10: the arms whose lowest seed is trained again in full and whose highest seed for its first
 # quarter: S11's nine methods from scratch and four hybrids, from the studies that trained them.
 WHOLE: dict[str, tuple[str, ...]] = {
@@ -584,10 +593,10 @@ def _in_a_copy(
     argv += ["--workers", str(workers)] if takes_workers else []
     log = REPRO / "logs" / f"analysis-{index:02d}-{study}.log"
     code, seconds, text = run_logged(argv, log, cwd=folder)
-    found = first_difference(
-        without_timing(before),
-        without_timing(json.loads((folder / name).read_text(encoding="utf-8"))),
-    )
+    after = json.loads((folder / name).read_text(encoding="utf-8"))
+    for path in NAMES_ONLY.get(study, ()):
+        before, after = drop_path(before, path), drop_path(after, path)
+    found = first_difference(without_timing(before), without_timing(after))
     entry: dict[str, Any] = {
         "study": study,
         "command": " ".join(["python", *args]),

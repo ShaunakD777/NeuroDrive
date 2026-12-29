@@ -189,13 +189,14 @@ def npz_difference(stored: str | Path, again: str | Path) -> str | None:
     return None
 
 
-def _drop_path(record: dict[str, Any], path: tuple[str, ...]) -> dict[str, Any]:
+def drop_path(record: dict[str, Any], path: tuple[str, ...]) -> dict[str, Any]:
+    """``record`` without the entry at ``path``, unchanged if it has none."""
     if len(path) == 1:
         return {k: v for k, v in record.items() if k != path[0]}
     inner = record.get(path[0])
     if not isinstance(inner, dict):
         return record
-    return {**record, path[0]: _drop_path(inner, path[1:])}
+    return {**record, path[0]: drop_path(inner, path[1:])}
 
 
 def _read_lines(path: Path) -> list[Any]:
@@ -301,7 +302,7 @@ def compare_runs(stored: str | Path, again: str | Path, units: int | None = None
             b_json = json.loads(b_path.read_text(encoding="utf-8"))
             if name in ("exams", NOISY_EXAMS):
                 for path in EXAM_IGNORED:
-                    a_json, b_json = _drop_path(a_json, path), _drop_path(b_json, path)
+                    a_json, b_json = drop_path(a_json, path), drop_path(b_json, path)
             out.numbers += _leaves(a_json)
             found = first_difference(a_json, b_json)
             if found is not None:
