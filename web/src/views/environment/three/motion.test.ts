@@ -98,6 +98,26 @@ describe("a drive", () => {
     expect(xAt(motion, 2.6 * STEP + 0.001)).toBe(12);
   });
 
+  it("follows the server's places when frames come in a bunch, instead of cutting the corner (task 13.8)", () => {
+    const motion = createMotion();
+    const poseAt = (time: number) => {
+      const { step, poses, metres } = motion.at(time, 0, true)!;
+      return [step, poses.x[0], poses.y[0], metres[0]];
+    };
+    const near = (values: number[]) => values.map((v) => expect.closeTo(v, 9));
+    motion.receive(frame(1, [[0, 0, 0]]), DT, 0, 2.5);
+    motion.receive(frame(2, [[1, 0, 0]]), DT, 100, 2.5); // both at once: 1 m ahead, then 1 m to the side
+    motion.receive(frame(3, [[1, 1, 0]]), DT, 100, 2.5);
+    expect(poseAt(100)).toEqual(near([1, 0, 0, 0]));
+    expect(poseAt(100 + STEP / 4)).toEqual(near([1.5, 0.5, 0, 0.5]));
+    expect(poseAt(100 + STEP / 2)).toEqual(near([2, 1, 0, 1])); // the corner itself, not (0.5, 0.5)
+    expect(poseAt(100 + (3 * STEP) / 4)).toEqual(near([2.5, 1, 0.5, 1.5]));
+    // One more frame there: the corner lies behind and is not driven to again.
+    motion.receive(frame(4, [[1, 2, 0]]), DT, 100 + (3 * STEP) / 4, 2.5);
+    expect(poseAt(100 + (5 * STEP) / 4)).toEqual(near([3.25, 1, 1.25, 2.25]));
+    expect(poseAt(100 + 2 * STEP)).toEqual([4, 1, 2, 3]);
+  });
+
   it("takes as long as the steps took to drive: slow motion, fast forward and merged steps", () => {
     for (const [steps, speed, milliseconds] of [
       [1, 0.25, 4 * STEP],

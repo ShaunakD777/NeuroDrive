@@ -130,6 +130,7 @@ function distanceToLine([px, py]: number[], [ax, ay]: number[], [bx, by]: number
 test("Chase draws the car between the server's frames while driving, and exactly on the last one when paused", async ({
   page,
 }) => {
+  test.setTimeout(120_000); // it checks where the car is drawn, not how fast the machine is
   await page.emulateMedia({ reducedMotion: "no-preference" }); // the camera swings only without the wish for less motion
   const sent: number[][] = []; // the first car of every frame, [x, y, ψ]
   page.on("websocket", (socket) =>
@@ -147,7 +148,7 @@ test("Chase draws the car between the server's frames while driving, and exactly
   await watchDrawn(page);
   const first = sent.length - 1; // the frame the drive starts from
   await page.getByTestId("btn-play").click();
-  await drivePast(page, 300); // through the loop's first bend
+  await drivePast(page, 300, 75_000); // through the loop's first bend; 10 s, or far longer on a busy machine without a graphics card
   await pause(page);
 
   // Paused: the exact frame, and once the swing is over the camera is exactly behind the car.
@@ -161,9 +162,10 @@ test("Chase draws the car between the server's frames while driving, and exactly
 
   const drawn = await page.evaluate(() => (window as unknown as { drawn: number[][] }).drawn);
   const path = sent.slice(first);
-  // Every picture has the car on the server's path: never beside it, never ahead of the last frame.
+  // Every picture has the car on the server's path: never beside it, never ahead of the last frame. That holds
+  // on a busy computer too, where frames come in bunches (task 13.8), so the limit is 1 cm.
   const offPath = drawn.map((p) => Math.min(...path.slice(1).map((b, k) => distanceToLine(p, path[k], b))));
-  expect(Math.max(...offPath)).toBeLessThan(0.05);
+  expect(Math.max(...offPath)).toBeLessThan(0.01);
   // Many pictures lie between two frames, not on one (an unblended car would always be on one).
   const between = drawn.filter((p) => Math.min(...path.map((f) => Math.hypot(p[0] - f[0], p[1] - f[1]))) > 0.05);
   expect(between.length).toBeGreaterThan(20);
@@ -501,19 +503,22 @@ test("a click on the selected car in 3D means back to now", async ({ page }) => 
 /** What the server sent about the selected car's trail: one entry per remembered step. */
 interface Told {
   points: Map<number, { x: number; y: number; action: number[]; reward: number }>;
+  /** The step of every frame that brought trail points. */
+  frames: number[];
   /** The newest what-if answer's paths. */
   ghost: { seconds: number; real: number[][]; what_if: number[][]; real_end: number[]; what_if_end: number[] } | null;
 }
 
 /** Collect it from the messages as they arrive. Call it before the page opens. */
 function trailTold(page: Page): Told {
-  const told: Told = { points: new Map(), ghost: null };
+  const told: Told = { points: new Map(), frames: [], ghost: null };
   page.on("websocket", (socket) =>
     socket.on("framereceived", ({ payload }) => {
       const message = JSON.parse(typeof payload === "string" ? payload : payload.toString());
       if (message.type === "explanation") told.ghost = message.ghost;
       const trail = message.type === "frame" ? message.selected?.trail : null;
       if (!trail) return;
+      told.frames.push(message.step);
       if (trail.replace) told.points.clear();
       trail.steps.forEach((step: number, i: number) =>
         told.points.set(step, { x: trail.x[i], y: trail.y[i], action: trail.action[i], reward: trail.reward[i] }),
@@ -597,12 +602,14 @@ test("both 3D cameras draw the trail where the server says the car was, in the t
   expect(drawn.length).toBeGreaterThan(10);
   // The trail ends under the car, never ahead of it. Not exactly at its middle: the car is drawn moving
   // evenly from frame to frame, while a braking car covers the steps between them unevenly (a·T²/8, so
-  // 0.03 m for 4 steps at 12 m/s² and 0.24 m for 12, when a busy machine merges frames). Half the car is 2.25 m.
+  // 0.03 m for 4 steps at 12 m/s² and 0.24 m for 12, when a busy machine merges frames; 0.97 m was seen in a full
+  // run, as 24 merged steps give). So the limit is 0.5 m, or what the longest gap between two frames allows.
   const ahead = drawn.map(({ car: [x, y, psi], end }) => {
     const point = told.points.get(end)!;
     return (point.x - x) * Math.cos(psi) + (point.y - y) * Math.sin(psi);
   });
-  expect(Math.max(...ahead)).toBeLessThan(0.5);
+  const longest = Math.max(...told.frames.slice(1).map((step, k) => step - told.frames[k])) / 30; // seconds
+  expect(Math.max(...ahead)).toBeLessThan(Math.max(0.5, (12 * longest ** 2) / 8 + 0.1));
   // And it follows the car closely: at most about one step (1 m) and the piece to the next behind it.
   expect(Math.min(...ahead)).toBeGreaterThan(-2.5);
 

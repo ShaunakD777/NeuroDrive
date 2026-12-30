@@ -5294,3 +5294,18 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   more than half a spoke gap between two pictures, so it is drawn smeared. And one planted camera fault passed
   every unit test, because the test car faced along an axis on which the fault was zero.
 - Open question: is the picture as quick on other computers? That belongs to 13.8.
+
+### 2026-12-30 — Task 13.8 Speed check and polish
+- Concept: a time budget. 30 pictures a second leave 33.3 ms for each, and the slowest of server, browser and
+  graphics chip sets the pace.
+- Key equation(s) in words: time per picture is 1,000 over pictures per second: 95 a second is 10.5 ms, 55 a second is
+  18 ms. The step drawn now is start plus share times (newest minus start), and the car stands between the two
+  known places around that step.
+- What we observed: 86 to 144 pictures a second in Chase and 55 to 144 in Driver with 50 cars, shadows on. The Driver
+  camera in a pack is slowest although it does the least work in the browser (39 % busy). Probably cars close to the camera
+  fill much of the picture, and the graphics chip has to colour all of it (not checked).
+- Surprise or difficulty: a test that "only fails on a busy machine" was right. Three frames arriving together made the
+  car take the straight line to the last one, up to 13 cm beside its path. The drawing was wrong, not the test's limit.
+- A second one: Enter in a number box applied the number twice (once for the key, once for leaving the box), and the
+  second load swallowed the next click. Tests that fail "at random" had pointed at it since 13.3.
+- Open question: how fast is it on a computer with weaker graphics than this one? Only this laptop was measured.

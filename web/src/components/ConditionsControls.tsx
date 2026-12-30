@@ -58,10 +58,9 @@ function NumberBox({
         onChange={(e) => setText(e.target.value)}
         onBlur={commit}
         onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            commit();
-            e.currentTarget.blur(); // hand the arrow keys back to driving
-          }
+          // Leaving the box applies the number and hands the arrow keys back to driving. Applying it here too
+          // would load the scenario twice (task 13.8).
+          if (e.key === "Enter") e.currentTarget.blur();
         }}
       />
     </label>

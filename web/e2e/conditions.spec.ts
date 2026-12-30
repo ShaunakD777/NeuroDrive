@@ -72,6 +72,14 @@ test("the Timeline replays a checkpoint with weak brakes and noisy sensors, and 
 });
 
 test("the scenario bar changes the car for any driver, sensor noise only for drivers that sense", async ({ page }) => {
+  // The conditions of the newest scenario the server sent: a typed number stands in its box before that.
+  let loaded: Record<string, number> | null = null;
+  page.on("websocket", (socket) =>
+    socket.on("framereceived", ({ payload }) => {
+      const message = JSON.parse(payload.toString());
+      if (message.type === "scenario") loaded = message.conditions;
+    }),
+  );
   await page.goto("/#/environment");
   await driveLoaded(page);
   // The keyboard: a changed car can be driven, but not recorded.
@@ -99,8 +107,10 @@ test("the scenario bar changes the car for any driver, sensor noise only for dri
 
   // A faster car (limitation LV.10): both boxes reach the server's scenario, beside the grip.
   await enter(page, "conditions-top-speed", "1.5");
+  await expect.poll(() => loaded?.top_speed).toBe(1.5);
   await scenarioReady(page);
   await enter(page, "conditions-engine", "2");
+  await expect.poll(() => loaded?.engine).toBe(2);
   await scenarioReady(page);
   await expect(page.getByTestId("conditions-top-speed")).toHaveValue("1.5");
   await expect(page.getByTestId("conditions-engine")).toHaveValue("2");

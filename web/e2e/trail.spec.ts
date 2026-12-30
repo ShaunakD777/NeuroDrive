@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
-import { chooseDriver, drivePast, pause, settled, stepNow } from "./helpers";
+import { chooseDriver, drivePast, pause, scenarioReady, setCars, settled, stepNow } from "./helpers";
 
 // Step R1 (ADR-066): these tests use the All layout, whose views are about 620 px wide in a 1920 px
 // window. In Playwright's default 1280 px window they would be about 412 px, where the Network view
@@ -265,11 +265,10 @@ test("a drive longer than a minute can be looked back on to its first step", asy
   await page.goto("/#/environment");
   await expect(page.getByTestId("hud-step")).toHaveText("0");
   await page.getByTestId("select-track").selectOption("monza_cw");
-  await page.getByTestId("select-policy").selectOption("expert");
-  const cars = page.getByTestId("input-cars");
-  await cars.fill("10");
-  await cars.press("Enter");
-  await expect(page.getByTestId("select-car").locator("option")).toHaveCount(10);
+  await expect(page.getByTestId("select-track")).toHaveValue("monza_cw"); // the server's scenario, not the click
+  await scenarioReady(page);
+  await chooseDriver(page, "expert");
+  await setCars(page, 10);
   await expect(page.getByTestId("hud-step")).toHaveText("0");
   const rays = () => Promise.all([0, 1, 2, 3, 4].map((k) => page.getByTestId(`ray-${k}`).getAttribute("data-value")));
   const start = await rays();

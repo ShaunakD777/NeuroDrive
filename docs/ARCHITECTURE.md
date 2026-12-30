@@ -170,7 +170,7 @@ neurodrive/
 ├─ scripts/                      one-off scripts: schema export for type generation, track generation, study figure export
 ├─ web/
 │  ├─ e2e/                       Playwright smoke tests (playwright.config.ts starts both servers)
-│  ├─ scripts/                   gen-types.mjs: Pydantic JSON Schema → TypeScript (`npm run gen:types`); live-fps.mjs: measures the live view in a real browser (task 12.3)
+│  ├─ scripts/                   gen-types.mjs: Pydantic JSON Schema → TypeScript (`npm run gen:types`); live-fps.mjs: measures the live view in a real browser (task 12.3; the 3D cameras since task 13.8)
 │  ├─ src/api/                   REST client, WebSocket client, generated types (committed)
 │  ├─ src/nav/                   the views table and hash routing (#/environment, #/network, #/experiment)
 │  ├─ src/state/                 selection store, layout store (Page/Split/All, drawers, theme), playback clock, runs watch + `/ws/runs` hook, calm copy of the live store (task 12.3)
@@ -1392,7 +1392,8 @@ them (`npm run gen:types`), so the two sides cannot drift apart.
   when it arrives and gives, for any screen refresh, the cars' poses on the way to that frame and the
   heading the Chase camera stands behind. A blend starts from what is drawn when the frame arrives
   and lasts as long as its steps took to drive (steps × dt ÷ speed), so an early frame makes no jump
-  and a late one makes the car wait; nothing is guessed ahead. Paused, after a reset, in a new scenario
+  and a late one makes the car wait; nothing is guessed ahead. When frames come in a bunch, the blend runs
+  through each of their places in turn, so a car never cuts a corner (task 13.8). Paused, after a reset, in a new scenario
   or with another number of cars the frame is shown exactly and at once. The camera's gap to the
   car's heading halves every 0.15 driven seconds; it is fixed behind the car when the system asks for
   reduced motion. Blended poses go only to the renderer: the HUD and every other view show the frame.
@@ -1800,6 +1801,21 @@ visible Edge window, medians of 5, old and new server in turn: frames a second 2
 without a frame of their own 3.7 → **0.0** a second, waits over 45 ms 6.2 → **0.0 %** (largest of the five
 0.3 %), gap p95 111 → 37 ms, drawing thread 46 and 50 % busy. The development app kept the drawing thread
 64 to 68 % busy and the built app 43 to 46 %, but both lost the same frames, visible or hidden.
+
+*As built (task 13.8, 2026-12-30):* the 3D cameras reach the target on both of the development laptop's
+graphics chips, with shadows on. `live-fps.mjs --cases chase,driver,all-chase`, 1920 × 1080, the development
+app, no late frame in any case; pictures of the 3D world drawn a second (30 are asked for):
+
+| | Chase | Driver | All layout with Chase |
+|---|---|---|---|
+| Race of 51 cars (S8a's GA seed 20), Intel UHD, day | 95 | 99 | 114 |
+| The same race, NVIDIA RTX 3050, night (the screen's limit is 144) | 144 | 144 | 138 |
+| 50 expert cars in a pack on `monza_cw`, 60 s driven, Intel UHD, night | 86 | **55** (median of 3) | 111 |
+
+The first 3D picture is there 0.35 to 0.65 s after the button is pressed. Without `--graphics` the browser takes the
+Intel chip. The Driver camera in a pack is the tightest case: 95 % of its pictures come within 36 ms, and
+there the drawing thread is only 39 % busy, so the graphics chip sets the pace. Nothing was cut from the look, and
+there is no lower quality level for slower graphics chips; without any, the plain version of task 13.7 is drawn.
 
 ## 10. Testing layers
 See `EXPERIMENT_PROTOCOL.md` §1 for the component verification table.

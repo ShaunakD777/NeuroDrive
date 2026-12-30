@@ -104,35 +104,52 @@ export interface Motion {
   at(time: number, selected: number, rigid: boolean): Shown | null;
 }
 
+/** Everything drawn at one step: a frame of the server's, or a place between two of them. */
+interface Place extends Pick<Shown, "poses" | "wheels" | "metres" | "rays" | "step"> {
+  /** The car the rays belong to; null without one. */
+  car: number | null;
+}
+
+/** The place at `step`, between place `a` and the later place `b`. Another car's rays are never blended: `b`'s at once. */
+function blendPlaces(a: Place, b: Place, step: number): Place {
+  const u = (step - a.step) / (b.step - a.step);
+  return {
+    step,
+    poses: blendPoses(a.poses, b.poses, u),
+    wheels: blendNumbers(a.wheels, b.wheels, u),
+    metres: blendNumbers(a.metres, b.metres, u),
+    car: b.car,
+    rays: a.rays === null || b.rays === null || a.car !== b.car ? b.rays : blendNumbers(a.rays, b.rays, u),
+  };
+}
+
 /** So many frames' wheel angles are kept for looking back: more than two minutes of driving. */
 const REMEMBERED = 4000;
 
 /** Follows one drive. Start a new one for a new scenario, so nothing is blended across the two. */
 export function createMotion(): Motion {
   let frame: FrameMessage | null = null;
-  // The blend in progress: from where the cars were drawn when `frame` arrived, to where it puts them.
-  let from: Poses | null = null;
-  let fromRays: number[] | null = null; // null also when the frame before showed another car's rays
+  // The blend in progress. `way` starts with what was drawn when `frame` arrived, then come the server's
+  // frames the cars have not reached yet, and `frame` last. The cars are drawn along it, so when several
+  // frames arrive in a bunch (a busy computer), they follow the road's bend instead of cutting the corner.
+  let way: Place[] = [];
   let wheels: number[] = []; // at `frame`
-  let fromWheels: number[] | null = null; // as drawn when `frame` arrived
   let metres: number[] = []; // driven until `frame`
-  let fromMetres: number[] | null = null;
   let past: { step: number; wheels: number[]; metres: number[] }[] = []; // of this drive, oldest first
-  let fromStep = 0; // the step that was drawn when `frame` arrived
   let arrived = 0;
   let duration = 0; // milliseconds; 0 = show the frame itself at once
   let camera: { car: number; heading: number; time: number } | null = null;
 
   const share = (time: number) => (duration === 0 ? 1 : Math.min(1, Math.max(0, (time - arrived) / duration)));
-  const posesAt = (time: number, to: FrameMessage) =>
-    from === null ? to.cars : blendPoses(from, to.cars, share(time));
-  const raysAt = (time: number, to: FrameMessage) => {
-    const rays = to.selected?.rays ?? null;
-    return rays === null || fromRays === null ? rays : blendNumbers(fromRays, rays, share(time));
+  /** What is drawn at `time`: between the two places of `way` around the step due then, and at the end exactly the last. */
+  const placeAt = (time: number): Place => {
+    const [start, end] = [way[0], way[way.length - 1]];
+    const step = start.step + share(time) * (end.step - start.step);
+    if (step >= end.step) return end;
+    const next = way.findIndex((place) => place.step > step);
+    return blendPlaces(way[next - 1], way[next], step);
   };
 
-  const wheelsNow = (time: number) => (fromWheels === null ? wheels : blendNumbers(fromWheels, wheels, share(time)));
-  const metresNow = (time: number) => (fromMetres === null ? metres : blendNumbers(fromMetres, metres, share(time)));
   /** Every car's wheel angle at `next`, from the way it moved since the frame before; a stopped car's stays. */
   const turned = ({ step, cars }: FrameMessage, previous: FrameMessage | null, dt: number, wheelbase: number) => {
     const steps = previous === null ? 0 : step - previous.step;
@@ -147,9 +164,6 @@ export function createMotion(): Motion {
     });
   };
 
-  const stepAt = (time: number, to: FrameMessage) =>
-    from === null ? to.step : fromStep + share(time) * (to.step - fromStep);
-
   return {
     receive(next, dt, time, wheelbase) {
       if (next === frame) return;
@@ -160,11 +174,7 @@ export function createMotion(): Motion {
         previous !== null && next.playing && steps > 0 && next.cars.x.length === previous.cars.x.length;
       // Starting from what is drawn now, not from the previous frame, keeps an early frame from making
       // the cars jump. The blend takes as long as the new steps took to drive: 1 step at speed 1 is 33 ms.
-      const sameCar = blends && next.selected?.index === previous.selected?.index;
-      fromRays = sameCar ? raysAt(time, previous) : null;
-      const drawn = blends ? { step: stepAt(time, previous), poses: posesAt(time, previous) } : null;
-      fromWheels = blends ? wheelsNow(time) : null;
-      fromMetres = blends ? metresNow(time) : null;
+      const drawn = blends ? placeAt(time) : null;
       wheels = turned(next, previous, dt, wheelbase);
       const goesOn = previous !== null && steps >= 0 && next.cars.x.length === previous.cars.x.length;
       metres = next.cars.x.map((x, i) =>
@@ -173,8 +183,8 @@ export function createMotion(): Motion {
       if (!goesOn) past = [];
       if (past.at(-1)?.step !== next.step) past.push({ step: next.step, wheels, metres });
       if (past.length > REMEMBERED) past.shift();
-      fromStep = drawn?.step ?? next.step;
-      from = drawn?.poses ?? null;
+      const place: Place = { step: next.step, poses: next.cars, wheels, metres, car: next.selected?.index ?? null, rays: next.selected?.rays ?? null };
+      way = drawn === null ? [place] : [drawn, ...way.filter(({ step }) => step > drawn.step), place];
       duration = blends ? (1000 * steps * dt) / next.speed : 0;
       arrived = time;
       frame = next;
@@ -192,7 +202,7 @@ export function createMotion(): Motion {
     },
     at(time, selected, rigid) {
       if (frame === null || selected >= frame.cars.x.length) return null;
-      const poses = posesAt(time, frame);
+      const { step, poses, wheels, metres, car, rays } = placeAt(time);
       const psi = poses.psi[selected];
       if (rigid || camera === null || camera.car !== selected) {
         camera = { car: selected, heading: psi, time };
@@ -201,8 +211,7 @@ export function createMotion(): Motion {
         const seconds = (Math.max(0, time - camera.time) / 1000) * (frame.playing ? frame.speed : 1);
         camera = { car: selected, heading: swing(camera.heading, psi, seconds), time };
       }
-      const rays = frame.selected?.index === selected ? raysAt(time, frame) : null;
-      return { poses, rays, wheels: wheelsNow(time), metres: metresNow(time), step: stepAt(time, frame), heading: camera.heading, moving: share(time) < 1 || camera.heading !== psi };
+      return { poses, rays: car === selected ? rays : null, wheels, metres, step, heading: camera.heading, moving: share(time) < 1 || camera.heading !== psi };
     },
   };
 }
