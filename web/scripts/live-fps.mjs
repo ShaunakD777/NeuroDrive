@@ -5,6 +5,7 @@
 //   node scripts/live-fps.mjs --run <run_id> --unit 45 --after 35 --seconds 10
 //   node scripts/live-fps.mjs --track monza_cw --after 180   # a long drive (limitation L5.6)
 //   node scripts/live-fps.mjs --cases drawer --sessions 2 --repeat 5   # limitation L12.13
+//   node scripts/live-fps.mjs --cases chase,driver --after 10 --seconds 8   # the 3D cameras (task 13.8)
 //
 // It opens Chromium (in its headless mode that paints like the normal one), races one whole GA generation (50 cars, plus the ghost) at normal
 // speed and prints, per layout:
@@ -36,7 +37,17 @@
 //   --density 1.25     pixels per point (default: 1 when hidden, the screen's own when visible). It matters:
 //                      on a 1920-pixel screen scaled by 1.25 a window is 1528 points wide, and the All layout
 //                      then shows the network's short summary; with 1 it shows the full diagram
-//   --cases drawer,standings,all-layout   any of the three layouts (default: all three)
+//   --cases drawer,standings,all-layout   any of the layouts (default: these and the 3D ones below)
+//
+// Since task 13.8, the 3D cameras (about 1 min: --cases chase,driver --after 10 --seconds 8):
+//   --cases chase,driver,all-chase   the Chase and the Driver camera with the network in the drawer, and Chase
+//                      in the All layout. Their target also asks for 30 pictures drawn a second:
+//   pictures  pictures of the 3D world drawn per second. The screen's rate is the most there can be
+//   slowest   95 % of the waits between two pictures were shorter than this (33 ms = 30 a second)
+//   first     how long after pressing the camera's button its first picture was there (loading included)
+//   --graphics low     on a laptop with two graphics chips the weaker one (what a browser takes by itself on
+//                      the development machine), or high for the stronger one; the chip used is printed
+//   --theme dark       night, with headlights and stars (default: light)
 //   --url http://127.0.0.1:5174   another address, such as the built app's
 //   merged    driving steps per second that never had a frame of their own. Every frame carries its step
 //             number, so this says who lost a frame: many merged steps = the server sent fewer frames;
@@ -58,6 +69,10 @@ const visible = args.includes("--visible");
 const channel = option("browser", "chromium");
 const [width, height] = option("size", "1920x1080").split("x").map(Number);
 const density = option("density", null); // null: 1 when hidden, the screen's own when visible
+const graphics = option("graphics", null); // null: the browser's own choice
+if (![null, "low", "high"].includes(graphics)) throw new Error("--graphics takes low or high");
+const theme = option("theme", "light");
+if (!["light", "dark"].includes(theme)) throw new Error("--theme takes light or dark");
 const TARGET = 30;
 const LATE_MS = 45;
 const LATE_SHARE = 0.01;
@@ -66,9 +81,16 @@ const CASES = [
   { id: "drawer", name: "Environment, network in the drawer", layout: "Environment", tab: "drawer-tab-network" },
   { id: "standings", name: "Environment, standings in the drawer", layout: "Environment", tab: "drawer-tab-standings" },
   { id: "all-layout", name: "All three views", layout: "All" },
+  { id: "chase", name: "Chase camera, network in the drawer", layout: "Environment", tab: "drawer-tab-network", camera: "chase" },
+  { id: "driver", name: "Driver camera, network in the drawer", layout: "Environment", tab: "drawer-tab-network", camera: "driver" },
+  { id: "all-chase", name: "All three views, Chase camera", layout: "All", camera: "chase" },
 ];
 
-const launch = () => chromium.launch({ channel, headless: !visible, args: visible ? ["--start-maximized", ...(density === null ? [] : [`--force-device-scale-factor=${density}`])] : [] });
+const flags = [
+  ...(visible ? ["--start-maximized", ...(density === null ? [] : [`--force-device-scale-factor=${density}`])] : []),
+  ...(graphics === null ? [] : [graphics === "high" ? "--force_high_performance_gpu" : "--force_low_power_gpu"]),
+];
+const launch = () => chromium.launch({ channel, headless: !visible, args: flags });
 /** A page of its own; a visible one fills its window instead of pretending to a size. */
 const newPage = (browser) =>
   browser.newPage(visible ? { viewport: null } : { viewport: { width, height }, deviceScaleFactor: Number(density ?? 1) });
@@ -98,8 +120,17 @@ async function raceGeneration(page) {
 /** 50 expert cars on --track, the trail coloured by the step reward. */
 async function longDrive(page) {
   await page.goto(`${url}/#/environment`);
+  // The menus show the server's scenario and are off while it loads, when an input would be lost: wait each time.
+  const chosen = (menu, value) =>
+    page.waitForFunction(([id, v]) => {
+      const box = document.querySelector(`[data-testid="${id}"]`);
+      return box !== null && !box.disabled && box.value === v;
+    }, [menu, value]);
+  await page.waitForFunction(() => document.querySelector('[data-testid="hud-step"]')?.textContent === "0");
   await page.getByTestId("select-track").selectOption(longTrack);
+  await chosen("select-track", longTrack);
   await page.getByTestId("select-policy").selectOption("expert");
+  await chosen("select-policy", "expert");
   const cars = page.getByTestId("input-cars");
   await cars.fill("50");
   await cars.press("Enter");
@@ -117,10 +148,34 @@ async function secondSession() {
   return { browser, page };
 }
 
-async function measure(browser, { name, layout, tab }) {
+/**
+ * Choose a 3D camera, count its pictures from now on in `window.pictures` (each one ends by writing where the
+ * camera stands into data-eye) and give the milliseconds until the first one and the graphics chip's name.
+ */
+async function choose3D(page, camera) {
+  const first = await page.evaluate(async (testId) => {
+    const pressed = performance.now();
+    document.querySelector(`[data-testid="${testId}"]`).click();
+    const host = () => document.querySelector('[data-testid="environment-chase"]');
+    while (!host()?.dataset.eye) await new Promise((next) => requestAnimationFrame(next));
+    const time = performance.now() - pressed;
+    new MutationObserver(() => window.pictures.push(performance.now())).observe(host(), { attributes: true, attributeFilter: ["data-eye"] });
+    return time;
+  }, `camera-${camera}`);
+  const chip = await page.evaluate(() => {
+    const gl = document.querySelector('[data-testid="environment-chase"] canvas[data-engine]').getContext("webgl2");
+    const info = gl.getExtension("WEBGL_debug_renderer_info");
+    return info === null ? "unknown" : gl.getParameter(info.UNMASKED_RENDERER_WEBGL);
+  });
+  return { first, chip };
+}
+
+async function measure(browser, { name, layout, tab, camera }) {
   const other = sessions > 1 ? await secondSession() : null;
   const page = await newPage(browser);
+  await page.emulateMedia({ colorScheme: theme });
   await page.addInitScript(() => {
+    window.pictures = [];
     window.arrived = [];
     window.steps = [];
     window.updates = 0;
@@ -147,6 +202,7 @@ async function measure(browser, { name, layout, tab }) {
   if (layout === "All") await page.getByRole("group", { name: "Layout" }).getByRole("button", { name: "All", exact: true }).click();
   else await page.goto(`${url}/#/${layout.toLowerCase()}`); // only the hash changes: the race stays
   if (tab) await page.getByTestId(tab).click();
+  const in3D = camera ? await choose3D(page, camera) : null;
   if (longTrack !== null) {
     // the choice is in the look-back strip, which shows only while paused (limitation LV.6)
     await page.getByTestId("btn-step").first().click();
@@ -167,22 +223,27 @@ async function measure(browser, { name, layout, tab }) {
     window.arrived = [];
     window.steps = [];
     window.updates = 0;
+    window.pictures = [];
     return performance.now();
   });
   await page.waitForTimeout(seconds * 1000);
-  const { t1, arrived, steps, updates, screen } = await page.evaluate(() => ({
+  const { t1, arrived, steps, updates, pictures, screen } = await page.evaluate(() => ({
     t1: performance.now(),
     arrived: window.arrived,
     steps: window.steps,
     updates: window.updates,
+    pictures: window.pictures,
     screen: `${window.innerWidth}x${window.innerHeight} at ${window.devicePixelRatio}`,
   }));
   const busy = (await worked()) - busyBefore;
   const span = (t1 - t0) / 1000;
-  const cars = await page.getByTestId("environment-canvas").first().getAttribute("data-cars");
+  const cars = await page.getByTestId(camera ? "environment-chase" : "environment-canvas").first().getAttribute("data-cars");
+  const shadows = camera ? await page.getByTestId("environment-chase").getAttribute("data-shadows") : null;
   await page.close();
   if (other !== null) await other.browser.close();
-  const gaps = arrived.slice(1).map((t, i) => t - arrived[i]).sort((a, b) => a - b);
+  const waits = (times) => times.slice(1).map((t, i) => t - times[i]).sort((a, b) => a - b);
+  const p95 = (sorted) => sorted[Math.floor(0.95 * sorted.length)] ?? NaN;
+  const gaps = waits(arrived);
   return {
     name,
     cars: cars.split(",").length,
@@ -191,8 +252,9 @@ async function measure(browser, { name, layout, tab }) {
     busy: busy / span,
     merged: (steps.at(-1) - steps[0] - (steps.length - 1)) / span,
     screen,
-    gap: gaps[Math.floor(0.95 * gaps.length)] ?? NaN,
+    gap: p95(gaps),
     late: gaps.length > 0 ? gaps.filter((g) => g > LATE_MS).length / gaps.length : NaN,
+    ...(in3D === null ? {} : { ...in3D, shadows, pictures: pictures.length / span, slowest: p95(waits(pictures)) }),
   };
 }
 
@@ -204,11 +266,12 @@ const median = (values) => {
 
 const line = (r) =>
   `${r.name.padEnd(38)} ${r.cars} cars  frames ${r.frames.toFixed(1)}/s  updates ${r.updates.toFixed(1)}/s  ` +
-  `busy ${(100 * r.busy).toFixed(0)} %  merged ${r.merged.toFixed(1)}/s  gap p95 ${r.gap.toFixed(0)} ms  late ${(100 * r.late).toFixed(1)} %`;
+  `busy ${(100 * r.busy).toFixed(0)} %  merged ${r.merged.toFixed(1)}/s  gap p95 ${r.gap.toFixed(0)} ms  late ${(100 * r.late).toFixed(1)} %` +
+  (r.pictures === undefined ? "" : `  pictures ${r.pictures.toFixed(1)}/s  slowest ${r.slowest.toFixed(0)} ms  first ${r.first.toFixed(0)} ms`);
 
-const meets = (r) => r.updates >= TARGET && r.frames >= TARGET - 1 && r.late <= LATE_SHARE; // the server's clock rounds: 29.8 is 30
+const meets = (r) => r.updates >= TARGET && r.frames >= TARGET - 1 && r.late <= LATE_SHARE && (r.pictures ?? TARGET) >= TARGET; // the server's clock rounds: 29.8 is 30
 
-const wantedCases = option("cases", "drawer,standings,all-layout").split(",");
+const wantedCases = option("cases", CASES.map((c) => c.id).join(",")).split(",");
 const cases = CASES.filter((c) => wantedCases.includes(c.id));
 if (cases.length !== wantedCases.length) throw new Error(`--cases takes ${CASES.map((c) => c.id).join(", ")}, separated by commas`);
 const browser = await launch();
@@ -223,12 +286,15 @@ for (let k = 0; k < repeat; k++) {
 }
 let met = true;
 for (const runs of results) {
-  const keys = ["frames", "updates", "busy", "merged", "gap", "late"];
+  const keys = ["frames", "updates", "busy", "merged", "gap", "late", ...(runs[0].pictures === undefined ? [] : ["pictures", "slowest", "first"])];
   const r = { name: runs[0].name, cars: runs[0].cars, ...Object.fromEntries(keys.map((key) => [key, median(runs.map((x) => x[key]))])) };
   met &&= meets(r);
   if (repeat > 1) console.log(`median ${line(r)}  ${meets(r) ? "meets" : "MISSES"} the target`);
 }
 console.log(`window: ${visible ? "visible" : "hidden"} ${channel}, ${results[0][0].screen} pixels per point`);
+for (const { chip, shadows } of results.flat().filter((r, i, all) => r.chip !== undefined && all.findIndex((x) => x.chip === r.chip) === i)) {
+  console.log(`3D drawn by: ${chip}, shadows ${shadows}${shadows === "off" ? " (no graphics chip: the plain version)" : ""}`);
+}
 console.log(`target: ${TARGET} frames and screen updates per second, at most ${100 * LATE_SHARE} % of waits over ${LATE_MS} ms`);
 await browser.close();
 process.exitCode = met ? 0 : 1;

@@ -30,9 +30,9 @@ let textures: { key: string; value: Textures } | null = null;
 /**
  * A square tile of `dots` light and dark specks. The positions come from a linear congruential
  * generator with a fixed seed (state ← (1664525·state + 1013904223) mod 2³²), so the grain is the
- * same on every load and in every screenshot.
+ * same on every load and in every screenshot. The 3D cameras use it too (`three/world.ts`, task 13.7).
  */
-function noiseTile(size: number, dots: number, seed: number, light: number, dark: number): HTMLCanvasElement {
+export function noiseTile(size: number, dots: number, seed: number, light: number, dark: number): HTMLCanvasElement {
   const tile = document.createElement("canvas");
   tile.width = size;
   tile.height = size;

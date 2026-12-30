@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { chooseDriver, drivePast, pause } from "./helpers";
+import { chooseDriver, driveLoaded, drivePast, openFields, pause, scenarioReady, setCars } from "./helpers";
 
 // Limitation LV.7 (ADR-149): the scenario fields (track, driver, cars, start) show before the start
 // and at the end, are gone while driving, and are one line that opens with a click while paused.
@@ -124,4 +124,30 @@ test("a phone keeps the line at the start, and hides it too while driving", asyn
   await pause(page);
   await expect(line).toBeVisible();
   await expect(bar).toHaveCount(0);
+});
+
+test("Enter in a number box loads the scenario once, not again when the box loses focus", async ({ page }) => {
+  // Twice was a fault (task 13.8): the second load, a moment later, switched the bar off and swallowed the next click.
+  const sent: string[] = [];
+  page.on("websocket", (socket) =>
+    socket.on("framesent", ({ payload }) => {
+      if (JSON.parse(payload.toString()).type === "load_scenario") sent.push(payload.toString());
+    }),
+  );
+  await page.goto("/#/environment");
+  await driveLoaded(page);
+  await openFields(page);
+  sent.length = 0;
+  await setCars(page, 3);
+  expect(sent).toHaveLength(1);
+  await page.getByTestId("check-conditions").click();
+  await page.getByTestId("conditions-grip").fill("0.6");
+  await page.getByTestId("conditions-grip").press("Enter");
+  await expect(page.getByTestId("conditions-normal")).toBeVisible();
+  expect(sent).toHaveLength(2);
+  // Leaving the box still applies it, without Enter.
+  await scenarioReady(page);
+  await page.getByTestId("conditions-drag").fill("1.5");
+  await page.getByTestId("conditions-drag").blur();
+  await expect.poll(() => sent.length).toBe(3);
 });

@@ -11,11 +11,12 @@
 // 4.5 × 2.0 m car) and placed by `carTransform`: a translation to its position, a turn by its
 // heading and a stretch to the scenario's car size.
 
-import type { ScenarioMessage } from "../../api/generated";
+import type { PopulationInfo, ScenarioMessage } from "../../api/generated";
 import {
   BADGES,
   bodyColor,
   bodyOf,
+  carAlpha,
   carTransform,
   DETAIL_SCALE,
   drawOrder,
@@ -27,7 +28,7 @@ import {
   showCarNumbers,
 } from "./cars";
 import { pill } from "./drawOverlays";
-import { worldToScreen } from "./geometry";
+import { type Size, worldToScreen } from "./geometry";
 import type { Scene, Theme } from "./scene";
 
 const CAR_LENGTH_EXTRA = 2.0; // car length = wheelbase + this, metres (display only)
@@ -36,10 +37,12 @@ const LIGHT = "#f3f4f1"; // helmets, the ghost's outline
 const OUTLINE = "rgba(10, 12, 16, 0.7)";
 const CASING = "rgba(8, 10, 14, 0.55)";
 const BRAKE = "#ff4338";
+const NUMBER_FONT = "600 10px 'IBM Plex Sans Condensed', system-ui, sans-serif";
+const GHOST_FONT = "600 10.5px 'IBM Plex Sans Condensed', system-ui, sans-serif";
 const TAG_FONT = "600 11px 'IBM Plex Sans Condensed', system-ui, sans-serif";
 
 /** The car's length and width in metres, from the scenario (4.5 × 2.0 with today's car). */
-function carSize(scenario: ScenarioMessage): { length: number; width: number } {
+export function carSize(scenario: ScenarioMessage): { length: number; width: number } {
   return { length: scenario.wheelbase + CAR_LENGTH_EXTRA, width: 2 * scenario.car_half_width };
 }
 
@@ -215,7 +218,7 @@ export function drawCars(ctx: CanvasRenderingContext2D, theme: Theme, scene: Sce
   const ghost = info?.ghost_car ?? null;
   const ghostLook = (helmet: string): CarLook => ({
     body: theme.ghostBody,
-    alpha: 0.75,
+    alpha: carAlpha({ kind: "ghost" }, 0, false),
     detail,
     braking: false,
     helmet,
@@ -224,9 +227,10 @@ export function drawCars(ctx: CanvasRenderingContext2D, theme: Theme, scene: Sce
   });
   const carLook = (i: number, selected: boolean): CarLook => {
     const running = status[i] === 0;
+    const body = bodyOf(info, count, i, s);
     return {
-      body: bodyColor(theme, bodyOf(info, count, i, s)),
-      alpha: running || selected ? 1 : 0.42,
+      body: bodyColor(theme, body),
+      alpha: carAlpha(body, status[i], selected),
       detail,
       braking: isBraking(status[i], action[i]),
       helmet: selected ? theme.select : LIGHT,
@@ -265,6 +269,60 @@ export function drawCars(ctx: CanvasRenderingContext2D, theme: Theme, scene: Sce
   }
 }
 
+// The marks and tags over the cars, each at a point of the picture in CSS pixels. The 3D cameras draw
+// the same ones over their picture (`three/carLabels.ts`, task 13.5).
+
+/** The canvas point a tag belongs to, the canvas size, and a y to take instead at the top. */
+type Anchor = { point: [number, number]; size: Size; below?: number };
+
+/** A car's number, outlined in its livery (ADR-065): colour alone cannot tell every pair of liveries apart. */
+export function numberTag(ctx: CanvasRenderingContext2D, theme: Theme, i: number, livery: string, x: number, y: number, on: Anchor): void {
+  pill(ctx, `${i + 1}`, x, y, {
+    bg: theme.hudBg,
+    fg: theme.hudText,
+    align: "center",
+    font: NUMBER_FONT,
+    border: livery,
+    height: 14,
+    on,
+  });
+}
+
+/** A stopped car's badge around (x, y). */
+export function statusBadge(ctx: CanvasRenderingContext2D, glyph: string, colour: string, x: number, y: number): void {
+  ctx.beginPath();
+  ctx.arc(x, y, 7.5, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(15, 18, 24, 0.92)";
+  ctx.fill();
+  ctx.strokeStyle = colour;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.fillStyle = colour;
+  ctx.font = "700 10px 'IBM Plex Sans', system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(glyph, x, y + 0.5);
+  ctx.textAlign = "left";
+}
+
+/** A stopped car seen from far away: a small dot in its badge's colour. */
+export function statusDot(ctx: CanvasRenderingContext2D, colour: string, x: number, y: number): void {
+  ctx.beginPath();
+  ctx.arc(x, y, 2.2, 0, Math.PI * 2);
+  ctx.fillStyle = colour;
+  ctx.fill();
+}
+
+/** A tag in the selection colour: the selected car's name (centred), the step looked back at, the what-if. */
+export function selectionTag(ctx: CanvasRenderingContext2D, theme: Theme, text: string, x: number, y: number, on: Anchor, align: "left" | "center" = "left"): void {
+  pill(ctx, text, x, y, { bg: theme.hudBg, fg: "#ffffff", align, font: TAG_FONT, border: theme.select, on });
+}
+
+/** The tag of a race's ghost. */
+export function raceGhostTag(ctx: CanvasRenderingContext2D, info: PopulationInfo, x: number, y: number, on: Anchor): void {
+  pill(ctx, ghostTag(info), x, y, { bg: "rgba(15, 18, 24, 0.78)", fg: "#d9dde4", font: GHOST_FONT, on });
+}
+
 /** Elite rings, status badges, the selection reticle and the name tags, in CSS pixels. */
 export function drawCarLabels(ctx: CanvasRenderingContext2D, theme: Theme, scene: Scene): void {
   const { frame, scenario, camera, size } = scene;
@@ -280,17 +338,9 @@ export function drawCarLabels(ctx: CanvasRenderingContext2D, theme: Theme, scene
     if (!onScreen(scene, x[i], y[i], 30)) continue;
     const [px, py] = worldToScreen(camera, size, x[i], y[i]);
     if (numbers && i !== s) {
-      // The car's number below it, outlined in its livery (ADR-065): colour alone cannot tell
-      // every pair of liveries apart.
-      pill(ctx, `${i + 1}`, px, py + Math.max(13, 2.4 * camera.scale), {
-        bg: theme.hudBg,
-        fg: theme.hudText,
-        align: "center",
-        font: "600 10px 'IBM Plex Sans Condensed', system-ui, sans-serif",
-        border: bodyColor(theme, bodyOf(info, x.length, i, s)),
-        height: 14,
-        on: { point: [px, py], size },
-      });
+      // The car's number, below it.
+      const livery = bodyColor(theme, bodyOf(info, x.length, i, s));
+      numberTag(ctx, theme, i, livery, px, py + Math.max(13, 2.4 * camera.scale), { point: [px, py], size });
     }
     if (info !== null && info.elite.includes(i)) {
       ctx.beginPath();
@@ -306,27 +356,10 @@ export function drawCarLabels(ctx: CanvasRenderingContext2D, theme: Theme, scene
     if (badge === undefined || i === ghost) continue;
     const colour = theme[badge.colour];
     if (!showBadges && i !== s) {
-      // Zoomed out: a small dot in the badge's colour.
-      ctx.beginPath();
-      ctx.arc(px, py, 2.2, 0, Math.PI * 2);
-      ctx.fillStyle = colour;
-      ctx.fill();
+      statusDot(ctx, colour, px, py); // zoomed out
       continue;
     }
-    const by = py - Math.max(13, 2.2 * camera.scale);
-    ctx.beginPath();
-    ctx.arc(px, by, 7.5, 0, Math.PI * 2);
-    ctx.fillStyle = "rgba(15, 18, 24, 0.92)";
-    ctx.fill();
-    ctx.strokeStyle = colour;
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-    ctx.fillStyle = colour;
-    ctx.font = "700 10px 'IBM Plex Sans', system-ui, sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(badge.glyph, px, by + 0.5);
-    ctx.textAlign = "left";
+    statusBadge(ctx, badge.glyph, colour, px, py - Math.max(13, 2.2 * camera.scale));
   }
 
   // The selection reticle: a ring broken into four arcs, in the selection colour over a dark casing.
@@ -348,45 +381,22 @@ export function drawCarLabels(ctx: CanvasRenderingContext2D, theme: Theme, scene
     }
     ctx.setLineDash([]);
     if (!scene.compact) {
-      pill(ctx, nameTag(scenario.policy, info, s), px, py - r - 14, {
-        bg: theme.hudBg,
-        fg: "#ffffff",
-        align: "center",
-        font: TAG_FONT,
-        border: theme.select,
-        on: { point: [px, py], size, below: py + r + 14 },
-      });
+      const on = { point: [px, py] as [number, number], size, below: py + r + 14 };
+      selectionTag(ctx, theme, nameTag(scenario.policy, info, s), px, py - r - 14, on, "center");
     }
   }
   if (scene.compact) return;
   if (info !== null && ghost !== null && ghost < x.length && ghost !== s) {
     const [px, py] = worldToScreen(camera, size, x[ghost], y[ghost]);
-    pill(ctx, ghostTag(info), px + 12, py + 16, {
-      bg: "rgba(15, 18, 24, 0.78)",
-      fg: "#d9dde4",
-      font: "600 10.5px 'IBM Plex Sans Condensed', system-ui, sans-serif",
-      on: { point: [px, py], size },
-    });
+    raceGhostTag(ctx, info, px + 12, py + 16, { point: [px, py], size });
   }
   const m = scene.moment;
   if (m !== null) {
     const [px, py] = worldToScreen(camera, size, m.x, m.y);
-    pill(ctx, `STEP ${m.step}`, px + 14, py - 16, {
-      bg: theme.hudBg,
-      fg: "#ffffff",
-      font: TAG_FONT,
-      border: theme.select,
-      on: { point: [px, py], size },
-    });
+    selectionTag(ctx, theme, `STEP ${m.step}`, px + 14, py - 16, { point: [px, py], size });
   }
   if (scene.ghost !== null) {
     const [px, py] = worldToScreen(camera, size, scene.ghost.what_if_end[0], scene.ghost.what_if_end[1]);
-    pill(ctx, `WHAT-IF · ${scene.ghost.seconds} s`, px + 14, py - 16, {
-      bg: theme.hudBg,
-      fg: "#ffffff",
-      font: TAG_FONT,
-      border: theme.select,
-      on: { point: [px, py], size },
-    });
+    selectionTag(ctx, theme, `WHAT-IF · ${scene.ghost.seconds} s`, px + 14, py - 16, { point: [px, py], size });
   }
 }

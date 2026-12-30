@@ -40,6 +40,7 @@ Status: v1 (planning). Changes to §6 contracts require an ADR in `DECISIONS.md`
 | Web app | Vite + React + TypeScript | Library (display only) |
 | Web state | Zustand | Library |
 | Track drawing | HTML Canvas 2D | Our drawing code |
+| 3D cameras | Three.js, loaded only when one is chosen (ADR-156) | Library; the road and cars are our own triangles |
 | Network diagram | SVG (every neuron/edge clickable) | Our drawing code |
 | Charts | SVG with our own helpers (`web/src/views/experiment/charts.ts`, ADR-033) | Our drawing code |
 | Web→Python type sharing | Pydantic JSON Schema → `json-schema-to-typescript` | Generated |
@@ -169,11 +170,11 @@ neurodrive/
 ├─ scripts/                      one-off scripts: schema export for type generation, track generation, study figure export
 ├─ web/
 │  ├─ e2e/                       Playwright smoke tests (playwright.config.ts starts both servers)
-│  ├─ scripts/                   gen-types.mjs: Pydantic JSON Schema → TypeScript (`npm run gen:types`); live-fps.mjs: measures the live view in a real browser (task 12.3)
+│  ├─ scripts/                   gen-types.mjs: Pydantic JSON Schema → TypeScript (`npm run gen:types`); live-fps.mjs: measures the live view in a real browser (task 12.3; the 3D cameras since task 13.8)
 │  ├─ src/api/                   REST client, WebSocket client, generated types (committed)
 │  ├─ src/nav/                   the views table and hash routing (#/environment, #/network, #/experiment)
 │  ├─ src/state/                 selection store, layout store (Page/Split/All, drawers, theme), playback clock, runs watch + `/ws/runs` hook, calm copy of the live store (task 12.3)
-│  ├─ src/views/environment/     canvas renderer, trails, HUD, population mode
+│  ├─ src/views/environment/     scene data and its renderers (task 13.1; `three/`: the 3D one, task 13.2), trails, HUD, population mode
 │  ├─ src/views/network/         SVG diagram, output inspector, what-if panel, diff
 │  ├─ src/views/experiment/      toy lab (ToyLab, LossChart, ...), Compare methods (Compare, ExamStrip, MethodChart; task 8.1), Compare runs (CompareRuns, RunList, CompareChart), Training (TrainingRuns, LiveChart; task 5.8), Timeline (task 5.9), Datasets (DatasetView; task 6.2)
 │  ├─ src/components/            shared UI pieces (top bar, breadcrumb, drawer, view panel); `ui/`: the redesign's shared controls (task S0)
@@ -1370,6 +1371,83 @@ them (`npm run gen:types`), so the two sides cannot drift apart.
   arrows, boards every 100 m) and is not data. The still world is kept as a picture per canvas
   while the camera does not move. Since step X4 the Datasets map draws this same world too (the
   pre-redesign plain road, `drawMap`, is gone).
+- **What is shown and how it is drawn (task 13.1, ADR-156):** `views/environment/sceneData.ts`
+  `sceneData` collects what to show (road, cars, selected car, rays, trail, what-if paths, the
+  earlier step) from the stores in metres and radians, and `cameraSubject` says whom a following
+  camera looks at. A `SceneRenderer` (`resize`, `draw(data, view)`) turns that into a picture with a
+  camera of its own kind: `topDownRenderer.ts` (the 2D canvas) and `three/chaseRenderer.ts`. The
+  mouse, zoom and glide of the top-down camera stay in `EnvironmentView.tsx`. A rule about what is
+  shown belongs in `sceneData`, never in a renderer.
+- **Chase camera (task 13.2, ADR-156):** the camera bar's third choice (`camera-chase`; not
+  remembered, and not in the drawer). Only `three/chaseRenderer.ts` (and `rays.ts`,
+  `carLayer.ts`, `carModel.ts`, `paths.ts`, `world.ts` and `light.ts` beside it, which it uses) imports `three`, and `EnvironmentView` loads it with a dynamic `import()` when Chase is chosen, so the top-down view
+  never downloads it. It draws into a canvas of its own (`environment-chase`), which goes, with its
+  graphics memory, when another camera is chosen. A map point (x, y) at height h is (x, h, −y) in 3D
+  and a heading ψ is a turn by ψ about the upright axis (`three/coords.ts`). The road is the surface
+  between the server's two edges, with a 0.5 m barrier outside each (`three/trackMesh.ts`); cars stand
+  at the server's poses, in the top-down view's colours. The flat ground is painted in order (grass,
+  road, lines) without depth, so its layers cannot flicker. If 3D cannot start, or its graphics are
+  lost, the view returns to Follow car with a notice (`notice-3d`).
+- **Smooth motion (task 13.3, ADR-156):** `three/motion.ts` (pure, no Three.js) is told of every frame
+  when it arrives and gives, for any screen refresh, the cars' poses on the way to that frame and the
+  heading the Chase camera stands behind. A blend starts from what is drawn when the frame arrives
+  and lasts as long as its steps took to drive (steps × dt ÷ speed), so an early frame makes no jump
+  and a late one makes the car wait; nothing is guessed ahead. When frames come in a bunch, the blend runs
+  through each of their places in turn, so a car never cuts a corner (task 13.8). Paused, after a reset, in a new scenario
+  or with another number of cars the frame is shown exactly and at once. The camera's gap to the
+  car's heading halves every 0.15 driven seconds; it is fixed behind the car when the system asks for
+  reduced motion. Blended poses go only to the renderer: the HUD and every other view show the frame.
+- **Driver camera and rays (task 13.4, ADR-156):** the camera bar's fourth choice (`camera-driver`),
+  drawn by the same renderer in the same canvas (`data-camera` says which). Since task 13.7 (chosen by
+  the user) it stands where a real race car's onboard camera does: over the helmet, 0.8 m behind the car's centre
+  and 1.45 m up, looking 16° down along the car's own heading, without Chase's swing. Before, it was level at the
+  driver's eyes. The ends of the ±60° rays lie outside its picture on a normal screen. Both 3D cameras draw the selected car's rays (`three/rays.ts`) 0.3 m above
+  the road, ending on the barrier, with their distances as labels over the picture; a ray that ends
+  outside the picture has its label at that edge with an arrow. Colour, width, dashes and text come from
+  `rayLooks.ts`, which the top-down drawing uses too. While driving, a line's length is blended like
+  the cars' places; its label only ever says a number the server sent.
+- **Looking back, clicking and races in 3D (task 13.5, ADR-156):** while an earlier step is looked at,
+  the 3D camera and the rays are exactly where the server says the car was then, without blending or
+  swing; a violet see-through car marks the place and every other car stays where it is now, as from
+  above. `sceneData.ts: raySource` says whose rays are drawn, for both views. A click takes the first car
+  that the line through the clicked pixel hits, and without a hit the car whose middle is nearest on
+  screen within 24 px (`three/pick.ts`); the selected car means back to now. `three/carLayer.ts` draws
+  the cars in the top-down view's colours, fading (`cars.ts: carAlpha`) and painting order, the race's ghost
+  see-through with a dashed outline, and a 2.9 m ring on the road round every elite. Numbers, badges and
+  tags lie on a 2D canvas over the picture (`three/carLabels.ts`), drawn by the same functions as from
+  above; the selected car has its name tag only while looking back, because in front of the camera it
+  would cover the road.
+- **Trail and what-if paths in 3D (task 13.6, ADR-156):** `pathLooks.ts` says how the trail and the two
+  held-action paths look, for the top-down drawing and the 3D one. `three/ribbons.ts` (pure) turns a path
+  into flat strips on the road, 0.1 m wide per pixel of the top-down line (1/6 m until task 13.7), and
+  cuts dashes; `three/paths.ts` paints them without depth in the top-down order: trail, rays, what-if
+  paths, cars. The what-if car and its tag are in `carLayer.ts` and `carLabels.ts`. While driving,
+  `motion.ts` also gives the step being drawn and `sceneData.ts: trailUntil` ends the trail there, so it
+  never runs ahead of the blended car. A click while paused (`pick.ts: pickAny`) means a car the line hits;
+  else another car's middle within 24 px; else the trail, first the tape under the pixel, then a point
+  within 12 px; the selected car's middle wins only when it is nearer than that point. In 3D the legends
+  fold behind their chip on a stage under 1,120 px, because the camera cannot move clear of them.
+- **The look of the 3D cameras (task 13.7, ADR-156):** everything is built in code. `three/world.ts` draws the
+  still track from `trackMesh.ts` and `scenery.ts` (both pure): the flat ground in the top-down view's own
+  colours, painted without light; the barrier, which carries the kerbs' red and white exactly where `trackArt`
+  has kerbs, because both lie just outside the edge; the distance boards; and trees from a fixed seed, at
+  least 10 m clear of every piece of road. `three/light.ts` makes day or night from the page's theme:
+  sun or moon from the upper left of the map (a point h m up throws its shadow 0.6·h right and 0.4·h
+  down the map), sky, haze and a shadow map of 80 × 80 m around the car, moved in whole pixels. Shade
+  on the ground is a layer under the trail; haze never tints cars, rays or paths. `three/carModel.ts` is
+  the car. Its front wheels show the bend it really drives, not the steering asked for: from the server's last
+  two poses, κ = Δψ / distance and the angle is atan(wheelbase · κ) (`motion.ts: drivenWheelAngle`; under 1 m/s,
+  where grip never limits, the asked −steer · 0.5 rad), so they turn less at speed. `motion.ts` therefore
+  listens to every frame in the top-down views too, and remembers the angles for looking back. The
+  tyres roll by the metres driven over their radius; above 7 m/s on screen they wear a smeared picture, because a
+  sharp one would seem to roll backwards at 60 pictures a second, and paused they are sharp. In the Driver camera
+  only, `three/drivingHands.ts` shows the steering wheel in the driver's hands, inside the open cockpit, turned 3
+  times as far. The slick
+  tyres wear a picture painted in code (`three/tyrePicture.ts`). The tail lamps of a running car glow faintly and
+  brighten while `isBraking`; headlights shine at night. Another car between the Chase camera and its car is drawn
+  almost clear (`coords.ts: solidity`) and is no target for a click. Without a graphics card (`light.ts:
+  drawnByProcessor`, which is how the browser tests run) shadows, grain, trees and the sky's shading are left out. A
+  change of theme redraws both pictures also while paused.
 - The selection store (§8.1) and the live connection belong to the app, not to a page, so they
   survive page changes; the linking rules in §8.2 apply in every layout.
 - **Guided tour (task 12.4, ADR-095):** the top bar's **Tour** button (`tour-open`) opens a card
@@ -1723,6 +1801,21 @@ visible Edge window, medians of 5, old and new server in turn: frames a second 2
 without a frame of their own 3.7 → **0.0** a second, waits over 45 ms 6.2 → **0.0 %** (largest of the five
 0.3 %), gap p95 111 → 37 ms, drawing thread 46 and 50 % busy. The development app kept the drawing thread
 64 to 68 % busy and the built app 43 to 46 %, but both lost the same frames, visible or hidden.
+
+*As built (task 13.8, 2026-12-30):* the 3D cameras reach the target on both of the development laptop's
+graphics chips, with shadows on. `live-fps.mjs --cases chase,driver,all-chase`, 1920 × 1080, the development
+app, no late frame in any case; pictures of the 3D world drawn a second (30 are asked for):
+
+| | Chase | Driver | All layout with Chase |
+|---|---|---|---|
+| Race of 51 cars (S8a's GA seed 20), Intel UHD, day | 95 | 99 | 114 |
+| The same race, NVIDIA RTX 3050, night (the screen's limit is 144) | 144 | 144 | 138 |
+| 50 expert cars in a pack on `monza_cw`, 60 s driven, Intel UHD, night | 86 | **55** (median of 3) | 111 |
+
+The first 3D picture is there 0.35 to 0.65 s after the button is pressed. Without `--graphics` the browser takes the
+Intel chip. The Driver camera in a pack is the tightest case: 95 % of its pictures come within 36 ms, and
+there the drawing thread is only 39 % busy, so the graphics chip sets the pace. Nothing was cut from the look, and
+there is no lower quality level for slower graphics chips; without any, the plain version of task 13.7 is drawn.
 
 ## 10. Testing layers
 See `EXPERIMENT_PROTOCOL.md` §1 for the component verification table.

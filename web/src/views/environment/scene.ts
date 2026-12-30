@@ -17,11 +17,12 @@
 // inside the two white edge lines. Cars, rays and labels have one set of colours in both themes,
 // because the asphalt under them is dark in both (DESIGN_SPEC §2.4).
 
-import type { FrameMessage, GhostPaths, ScenarioMessage, TrackGeometry } from "../../api/generated";
+import type { TrackGeometry } from "../../api/generated";
 import { drawCarLabels, drawCars } from "./drawCars";
 import { drawGhostPaths, drawRays, drawTrail } from "./drawOverlays";
 import { drawBoards, drawWorld } from "./drawWorld";
 import type { Camera, Size } from "./geometry";
+import type { SceneData } from "./sceneData";
 import { trackArt } from "./trackArt";
 
 export interface Theme {
@@ -138,42 +139,10 @@ export function readTheme(el: Element): Theme {
   };
 }
 
-export interface Scene {
+/** What to show (`sceneData.ts`), and the top-down camera and canvas size it is drawn with. */
+export interface Scene extends SceneData {
   size: Size;
   camera: Camera;
-  geometry: TrackGeometry | null;
-  scenario: ScenarioMessage | null;
-  frame: FrameMessage | null;
-  /** Index of the selected car. */
-  selected: number;
-  /** The small drawer version: no distance labels or boards. */
-  compact: boolean;
-  /** Indices of rays to emphasise (the ones the selected neuron reads); empty for none. */
-  highlight: number[];
-  /**
-   * The selected output's sensitivity to each of the five rays (task 2.10), or null. When set,
-   * each ray is coloured by its sign (`--track-pos` = the output rises as the ray gets longer,
-   * `--track-neg` = it falls) and drawn thicker the stronger it is, instead of the distance colours.
-   */
-  raySensitivity: number[] | null;
-  /** Whether the selected car's rays and their labels are drawn (the camera bar's switch, step R2). */
-  showRays: boolean;
-  /**
-   * The what-if ghost (ADR-026), or null: the selected car's next second if it held its real
-   * action (dashed path) or the what-if action (solid path, ending in a see-through ghost car).
-   */
-  ghost: GhostPaths | null;
-  /**
-   * The selected car's decision trail (task 2.11), or null: where it was at each remembered step
-   * (`steps[i]` at `points[i]`), and, when an output is selected, that output's value there
-   * (`values`), which colours the trail; null values draw it plain.
-   */
-  trail: { steps: number[]; points: number[][]; values: number[] | null } | null;
-  /**
-   * The earlier moment being looked at (task 2.11), or null: the car's pose and rays then. Its rays
-   * replace the live ones and an outlined car marks where it was.
-   */
-  moment: { step: number; x: number; y: number; psi: number; rays: number[] } | null;
 }
 
 /**

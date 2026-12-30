@@ -1,11 +1,12 @@
 import { Button, Segmented } from "../../components/ui/controls";
-import type { CameraMode } from "./EnvironmentView";
+import { type CameraMode, is3D } from "./cameraMode";
 
 // Follow the car, the whole track, the free-view note and zoom, floating at the top right of the
 // stage (task E3, recommendation E12). The mode lives in EnvironmentView, which owns the camera.
 // Step R2: before them, two switches for the selected car's rays and its trail on the track
 // (the prototype's `toggle-rays` and `toggle-trail`); the layout store remembers
 // both (limitation LV.2).
+// Tasks 13.2 and 13.4: Chase and Driver, the 3D cameras. They have no zoom, so those buttons are off there.
 
 export function CameraBar({
   mode,
@@ -19,7 +20,7 @@ export function CameraBar({
   trailHint,
 }: {
   mode: CameraMode;
-  onModeChange: (mode: "follow" | "fit") => void;
+  onModeChange: (mode: "follow" | "fit" | "chase" | "driver") => void;
   onZoomIn: () => void;
   onZoomOut: () => void;
   showRays: boolean;
@@ -29,6 +30,7 @@ export function CameraBar({
   /** What the trail is, for its switch's tooltip. */
   trailHint: string;
 }) {
+  const in3D = is3D(mode);
   return (
     <div className="hudbar" role="toolbar" aria-label="Camera">
       <Button
@@ -56,15 +58,17 @@ export function CameraBar({
         options={[
           { id: "follow", label: "Follow car", icon: "follow", hint: "Follow the selected car (or double-click the track)", testId: "camera-follow" },
           { id: "fit", label: "Whole track", icon: "fit", hint: "Show the whole track", testId: "camera-fit" },
+          { id: "chase", label: "Chase", icon: "chase", hint: "3D: from behind the selected car", testId: "camera-chase" },
+          { id: "driver", label: "Driver", icon: "driver", hint: "3D: over the driver's helmet in the selected car", testId: "camera-driver" },
         ]}
       />
       {mode === "free" && (
-        <span className="hudbar-note" data-testid="camera-free" title="You moved the view: it stays put until Follow car, Whole track or a double-click">
+        <span className="hudbar-note" data-testid="camera-free" title="You moved the view: it stays put until you choose a camera or double-click">
           Free view
         </span>
       )}
-      <Button variant="hud" icon="minus" title="Zoom out (or scroll over the track)" onClick={onZoomOut} testId="zoom-out" />
-      <Button variant="hud" icon="plus" title="Zoom in (or scroll over the track)" onClick={onZoomIn} testId="zoom-in" />
+      <Button variant="hud" icon="minus" disabled={in3D} title="Zoom out (or scroll over the track)" onClick={onZoomOut} testId="zoom-out" />
+      <Button variant="hud" icon="plus" disabled={in3D} title="Zoom in (or scroll over the track)" onClick={onZoomIn} testId="zoom-in" />
     </div>
   );
 }

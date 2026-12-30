@@ -87,6 +87,15 @@ export function bodyColor(colours: BodyColours, body: Body): string {
 }
 
 /**
+ * How solid a car is drawn, 1 for fully: a race's ghost 0.75 (its colour is see-through as well), a
+ * running car (status 0) or the selected one 1, and a stopped car 0.42.
+ */
+export function carAlpha(body: Body, status: number, selected: boolean): number {
+  if (body.kind === "ghost") return 0.75;
+  return status === 0 || selected ? 1 : 0.42;
+}
+
+/**
  * The cars of the main pass, in drawing order. In a race the worst rank comes first, so the best
  * end up on top; otherwise by index. The ghost and the selected car are left out: they are drawn
  * after the others, the selected one last, so it is never hidden in a pack.
@@ -227,10 +236,11 @@ export const PILL_PUSHES = [12, 26, 40];
  * outwards; in the compact drawer only emphasised rays get a label. With `bounds` (the canvas, w × h
  * px) each tried spot is first moved inside it, 2 px from every edge (Environment gate): x into
  * [2, w − w_k − 2], y into [8.5 + 2, h − 8.5 − 2]. Example: a 46 px pill tried at x = 380 on a
- * 400 px canvas moves to x = 352, so its right edge is at 398.
+ * 400 px canvas moves to x = 352, so its right edge is at 398. In a 3D picture (task 13.4) every ray has a
+ * start S_k of its own, given as a list.
  */
 export function placeRayLabels(
-  start: [number, number],
+  start: [number, number] | [number, number][],
   ends: [number, number][],
   widths: number[],
   highlight: number[],
@@ -253,9 +263,10 @@ export function placeRayLabels(
   for (const k of order) {
     if (compact && !highlight.includes(k)) continue;
     const [ex, ey] = ends[k];
-    const len = Math.hypot(ex - start[0], ey - start[1]) || 1;
-    const ux = (ex - start[0]) / len;
-    const uy = (ey - start[1]) / len;
+    const [sx, sy] = typeof start[0] === "number" ? (start as [number, number]) : (start as [number, number][])[k];
+    const len = Math.hypot(ex - sx, ey - sy) || 1;
+    const ux = (ex - sx) / len;
+    const uy = (ey - sy) / len;
     const w = widths[k];
     const shift = ux > 0.35 ? 0 : ux < -0.35 ? -w : -w / 2;
     for (const push of PILL_PUSHES) {

@@ -62,7 +62,10 @@ central question: the kind of feedback, not the network, decided what each car l
 labels gave the cheapest and most general drivers within what the teacher showed, while scores and
 rewards found what they paid for on the one training loop. The final validation
 (`docs/studies/REPRODUCIBILITY.md`) made every study's analysis and a sample run from every arm again
-from their configs and seeds, and got the same numbers, bit for bit. Every phase of the roadmap is
+from their configs and seeds, and got the same numbers, bit for bit. Phase 13, "3D driving views", is
+complete, tagged `phase-13`: two more cameras in the Environment view, Chase (behind the car) and Driver
+(over the driver's helmet), drawn with Three.js, with the rays, the trail, looking back and races; the top-down
+view stays the default. Every phase of the roadmap is
 complete (see `docs/CHECKLIST.md`).
 
 ## Prerequisites

@@ -6,6 +6,7 @@ import {
   bodyColor,
   bodyCss,
   bodyOf,
+  carAlpha,
   carTransform,
   drawOrder,
   ghostTag,
@@ -83,6 +84,13 @@ describe("car bodies", () => {
     expect(bodyColor(colours, { kind: "rank", band: 4 })).toBe("r5");
     expect(bodyColor(colours, { kind: "livery", k: 2 })).toBe("l3");
     expect(bodyColor(colours, { kind: "ghost" })).toBe("ghost");
+  });
+});
+
+describe("how solid a car is drawn", () => {
+  it("fades stopped cars except the selected one; a ghost is 0.75 whatever happens to it", () => {
+    expect([carAlpha({ kind: "solo" }, 0, false), carAlpha({ kind: "solo" }, 1, false), carAlpha({ kind: "solo" }, 1, true)]).toEqual([1, 0.42, 1]);
+    expect([carAlpha({ kind: "ghost" }, 0, true), carAlpha({ kind: "ghost" }, 1, false)]).toEqual([0.75, 0.75]);
   });
 });
 

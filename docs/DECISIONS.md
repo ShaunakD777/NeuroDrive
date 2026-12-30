@@ -19,7 +19,7 @@ Alternatives considered · Consequences. Add new records at the bottom. Never de
   is sent once and scrubbed locally. Claude Code writes the web code; the user focuses on Python.
 
 ### ADR-002 — 2D top-down simulation
-- **Status:** accepted · **Decision:** 2D Canvas rendering. **Alternative:** 3D (as in the reference
+- **Status:** superseded in part by ADR-156 (2026-12-29: 3D cameras as an extra view; 2D stays the default) · **Decision:** 2D Canvas rendering. **Alternative:** 3D (as in the reference
   video). **Why:** 3D adds no learning value and much effort; 2D shows rays, trails and populations
   more clearly.
 
@@ -1106,3 +1106,10 @@ Alternatives considered · Consequences. Add new records at the bottom. Never de
 - **Decision:** `conditions` gets two more factors, `top_speed` and `engine`, 0.1 to 3 and 1 by default, with the same rules as the other car factors: refused for a raced generation, no recording or saving, normal conditions echoed as null. `env/disturb.py` lists them in `LIVE_CAR_CHANGES`; `CAR_CHANGES`, from which Study S12b's script takes its conditions, stays at grip, drag and brakes. The speed input stays v / v_max of the car being driven, so observation v1 is unchanged. Only the live view uses the two factors: training, exams and studies keep the normal car.
 - **Alternatives:** training configs too (D1 B, left for a later task); always dividing the speed input by 30 m/s (D2 B: the input would pass 1 above 30 m/s, and observation v1 would need a new version); one "Speed ×" box (it hides that a ceiling and a push are different things).
 - **Consequences:** api v1.51 → v1.52, two fields added, every older message valid as before. A network in a car with a higher top speed reads a smaller speed than it was trained to read: at `top_speed` 2, 30 m/s reads 0.5. A full-brake stop from 45 m/s takes 52.6 m, more than the 50 m the rays see. Drag limits the normal engine to 80 m/s, whatever the top speed.
+
+### ADR-156 — 3D cameras as an extra view, drawn with Three.js (2026-12-29, Phase 13; supersedes ADR-002 in part, no contract change)
+- **Status:** accepted (chosen by the user on 2026-12-29: Three.js, D1 A, D2 B, D3 A and D4 A of the Phase 13 plan); nothing is built yet
+- **Context:** the user wants to drive and watch from behind the car and from the driver's seat. ADR-002 chose 2D because 3D "adds no learning value and much effort". The driver's seat does add something: with the five rays drawn in, it shows how little a network is given compared with a person.
+- **Decision:** the Environment view gets two more cameras, Chase and Driver, drawn with Three.js used directly. It is loaded only when one of them is chosen. Top-down stays the default, and the drawer's small picture stays 2D. A pause stays in 3D, and looking back moves the camera to that step. Rays, trail and what-if paths are drawn in 3D too. A low barrier marks the road edge, where physics v1 ends a drive and the rays stop. Cars and scenery are built in code. The browser may derive only what changes the look (poses between two frames, wheel turn, camera swing) and never shows or sends it as data; a paused picture is always an exact frame.
+- **Alternatives:** our own perspective maths on the 2D canvas (no dependency, but flat, and thrown away if 3D grows); React Three Fiber (more dependencies, and the per-frame path would go round React anyway); Babylon.js (an engine whose physics and interface we must not or need not use); top-down on a pause (D1 B); rays only (D2 A, recommended but not chosen); no barrier (D3 B); a downloaded car model (D4 B).
+- **Consequences:** one new runtime dependency in `web/`. No change to Python, physics, tracks, runs or the API. The world is flat, as in physics v1. Blending shows a car about one frame (33 ms) late.

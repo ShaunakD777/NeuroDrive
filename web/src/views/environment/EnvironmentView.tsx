@@ -2,13 +2,14 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 
 import { useLayout } from "../../state/layout";
 import { useLive } from "../../state/live";
-import { activeMoment, useMoment, usePlayback } from "../../state/playback";
+import { useMoment, usePlayback } from "../../state/playback";
 import { raysFor, useSelection } from "../../state/selection";
 import { activeGhost, ghostGap, raySensitivity } from "../network/inspect";
 import { DRIVER_LABEL } from "../../components/Breadcrumb";
 import { Icon } from "../../components/ui/Icon";
 import { foldsScenario, useWidth } from "../../nav/narrow";
 import { CameraBar } from "./CameraBar";
+import { type CameraMode, is3D } from "./cameraMode";
 import { canLookBack, drivePhase, scenarioFields } from "./drivePhase";
 import {
   type Camera,
@@ -34,17 +35,17 @@ import { Minimap } from "./Minimap";
 import { RecordBar } from "./RecordBar";
 import { SaveDriveBar } from "./SaveDriveBar";
 import { ScenarioBar } from "./ScenarioBar";
-import { drawScene, readTheme } from "./scene";
+import { cameraSubject, outputIndex, sceneData, type Subject, trailUntil } from "./sceneData";
 import { StageBanners, Telemetry } from "./Telemetry";
+import { type SceneRenderer, topDownRenderer } from "./topDownRenderer";
 import { Transport } from "./Transport";
 import { useDrivingKeys } from "./useDrivingKeys";
+import type { ChaseRenderer } from "./three/chaseRenderer";
+import { chaseView, driverView } from "./three/coords";
+import { createMotion, type Motion } from "./three/motion";
 import { TrailPanel } from "./Trail";
-import { activeColour, nearestTrailStep, TRACK_TRAIL_SECONDS, trackWindow, trailValues } from "./trailLayout";
+import { activeColour, nearestTrailStep, TRACK_TRAIL_SECONDS } from "./trailLayout";
 import { ViewQuestion } from "../../components/ViewQuestion";
-
-// "free": the user moved or zoomed the view with the mouse; it stays put until Follow car /
-// Whole track or a double-click (task 4.10).
-export type CameraMode = "follow" | "fit" | "free";
 
 const DEFAULT_ZOOM = 6; // pixels per metre when following the car
 const COMPACT_ZOOM = 4;
@@ -86,6 +87,7 @@ export function EnvironmentView({
 
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const rendererRef = useRef<SceneRenderer<Camera> | null>(null);
   const cameraRef = useRef<Camera>({ cx: 0, cy: 0, scale: 1 });
   // Where each trail point was drawn (CSS pixels), for clicking a point (task 2.11).
   const trailRef = useRef<{ steps: number[]; screen: [number, number][] }>({ steps: [], screen: [] });
@@ -115,6 +117,20 @@ export function EnvironmentView({
   // browser (limitation LV.2). The drawer has no camera bar, so it always shows both.
   const showRays = useLayout((s) => s.showRays);
   const showTrail = useLayout((s) => s.showTrail);
+
+  // The 3D cameras, Chase and Driver (tasks 13.2 and 13.4, ADR-156): Three.js draws into `chaseHostRef`,
+  // over the top-down canvas, which stays in the picture until the first 3D picture can be drawn.
+  const in3D = is3D(mode);
+  const chaseHostRef = useRef<HTMLDivElement>(null);
+  const chaseRef = useRef<ChaseRenderer | null>(null);
+  // The cars' and the camera's motion between two frames in 3D (task 13.3).
+  const motionRef = useRef<Motion | null>(null);
+  const [chaseReady, setChaseReady] = useState(false);
+  const [notice3D, setNotice3D] = useState<string | null>(null);
+  const chooseMode = (next: CameraMode) => {
+    setNotice3D(null);
+    setMode(next);
+  };
 
   const geometry = useLive((s) => s.geometry);
   // Before the start, driving, paused or ended: it changes only at those moments, not per frame.
@@ -165,41 +181,99 @@ export function EnvironmentView({
     return () => observer.disconnect();
   }, [compact]);
 
-  // Match the canvas's pixel buffer to its size on screen (sharp on high-density displays).
+  // The renderer lives as long as the canvas; its picture follows the canvas's size on screen.
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (canvas === null) return;
-    const ratio = window.devicePixelRatio || 1;
-    canvas.width = Math.max(1, Math.round(size.w * ratio));
-    canvas.height = Math.max(1, Math.round(size.h * ratio));
+    if (canvasRef.current !== null) rendererRef.current ??= topDownRenderer(canvasRef.current);
+    rendererRef.current?.resize(size);
   }, [size]);
 
-  const draw = useCallback(() => {
+  // Load the 3D drawing when a 3D camera is chosen (the first time also over the network) and free it when
+  // a top-down one is. If it cannot start, or its graphics are lost later, go back to Follow car.
+  useEffect(() => {
+    if (!in3D) return;
+    let left = false;
+    const giveUp = (text: string) => {
+      if (left) return;
+      setNotice3D(text);
+      setMode("follow");
+    };
+    import("./three/chaseRenderer")
+      .then((module) => {
+        if (left || chaseHostRef.current === null) return;
+        chaseRef.current = module.chaseRenderer(chaseHostRef.current, () =>
+          giveUp("The 3D picture stopped, so you are back at the top-down view. Choose Chase or Driver to try again."),
+        );
+        setChaseReady(true);
+      })
+      .catch((error: unknown) => {
+        console.warn("The 3D picture could not start:", error);
+        giveUp("This browser could not start the 3D picture, so you are back at the top-down view.");
+      });
+    return () => {
+      left = true;
+      chaseRef.current?.dispose();
+      chaseRef.current = null;
+      setChaseReady(false);
+    };
+  }, [in3D]);
+
+  useEffect(() => {
+    if (chaseReady) chaseRef.current?.resize(size);
+  }, [size, chaseReady]);
+
+  // Tell the motion of every frame when it arrives, not when it is next drawn: a blend is timed from there.
+  // A new scenario gets a new motion, so nothing glides from one drive to the next. It listens in the top-down
+  // views too: how far the wheels are turned follows from two frames, so a 3D camera chosen while paused needs the last ones.
+  useEffect(() => {
+    let scenario = useLive.getState().scenario;
+    motionRef.current = createMotion();
+    const note = () => {
+      const live = useLive.getState();
+      if (live.scenario !== scenario) {
+        scenario = live.scenario;
+        motionRef.current = createMotion();
+      }
+      if (live.frame !== null && scenario !== null) motionRef.current?.receive(live.frame, scenario.dt, performance.now(), scenario.wheelbase);
+    };
+    note();
+    const unsubscribe = useLive.subscribe(note);
+    return () => {
+      unsubscribe();
+      motionRef.current = null;
+    };
+  }, []);
+
+  /** Draw the picture of the screen refresh at `time` (milliseconds, as `performance.now()`). */
+  const draw = useCallback((time: number) => {
     const canvas = canvasRef.current;
-    const ctx = canvas?.getContext("2d");
-    if (canvas === null || !ctx || size.w === 0 || size.h === 0) return;
+    const renderer = rendererRef.current;
+    if (canvas === null || renderer === null || size.w === 0 || size.h === 0) return;
     const live = useLive.getState();
-    const { frame, scenario, geometry: track } = live;
-    const selected = frame?.selected?.index ?? 0;
-    const output = outputIndex(useSelection.getState().output);
-    const trailColour = useSelection.getState().trailColour;
-    const moment = activeMoment(live, usePlayback.getState().viewStep, usePlayback.getState().shownStep);
-    // Emphasise the rays behind whatever is selected in the Network view (§8.2).
-    const highlight = raysFor(useSelection.getState(), frame?.selected);
-    const sensitivityRays = raySensitivity(
-      moment === null ? (frame?.selected?.explain ?? frame?.selected?.dag_explain) : (moment.explain ?? moment.dag_explain),
-      output,
-    );
-    const car = frame === null ? null : frame.cars;
-    const trail = (compact || showTrail) && live.trail !== null && live.trail.car === selected ? live.trail : null;
-    // On the track only 60 s of it (the strip has the whole drive): the last ones, or those around the
-    // step being looked at. The colours keep the whole drive's scale, so they don't change with it.
-    const viewStep = usePlayback.getState().viewStep;
-    const span = Math.round(TRACK_TRAIL_SECONDS / (scenario?.dt ?? 1 / 30));
-    const [from, to] = trackWindow(trail?.steps ?? [], viewStep, span);
-    const path =
-      trail === null ? null : { steps: trail.steps.slice(from, to), x: trail.x.slice(from, to), y: trail.y.slice(from, to) };
-    const pathValues = trailValues(trail, output, trailColour)?.slice(from, to) ?? null;
+    const data = sceneData(live, useSelection.getState(), usePlayback.getState(), { compact, showRays, showTrail });
+    if (chaseReady && chaseRef.current !== null) {
+      const { frame, selected, moment } = data;
+      const shown = motionRef.current?.at(time, selected, mode === "driver" || reducedMotion()) ?? null;
+      if (frame === null || shown === null) return;
+      const { poses, rays, wheels, metres, step, heading, moving } = shown;
+      const { x, y, psi } = poses;
+      // While an earlier step is looked at the camera and the rays are there, exactly (task 13.5).
+      const subject = moment ?? { x: x[selected], y: y[selected], psi: heading };
+      chaseRef.current.draw(
+        { ...data, trail: trailUntil(data.trail, step), frame: { ...frame, cars: { ...frame.cars, x, y, psi } } },
+        {
+          ...(mode === "driver" ? driverView(subject) : chaseView(subject)),
+          rays: moment?.rays ?? rays,
+          turn: wheels,
+          metres,
+          then: moment === null ? null : (motionRef.current?.wheelsAt(moment.step, selected) ?? null),
+          inside: mode === "driver",
+        },
+      );
+      if (moving) scheduleRef.current(); // between two frames, or the camera is still swinging
+      return;
+    }
+    const { frame, geometry: track, selected, moment, trail } = data;
+    const car = frame?.cars ?? null;
     // Follow the selected car a little ahead of it (task E3), or the place it was at while an
     // earlier step is looked at; or show the whole track clear of the floating panels; or keep the
     // view the mouse left (free).
@@ -213,26 +287,19 @@ export function EnvironmentView({
     const fit = fitCamera(fitPoints, size, margins);
     fitScaleRef.current = fit.scale;
     // The followed point shows in the middle of the area the panels leave free (task E3).
-    const ahead = (x: number, y: number, psi: number, v: number) => {
+    const ahead = ({ x, y, psi, v }: Subject) => {
       const [lx, ly] = lookAhead(x, y, psi, v, zoom, size);
       const [dx, dy] = marginShift(margins, zoom);
       return followCamera(lx + dx, ly + dy, zoom);
     };
-    const following = mode === "follow" && (moment !== null || (car !== null && car.x.length > selected));
-    const target =
-      mode === "free"
-        ? freeRef.current
-        : mode === "follow" && moment !== null
-          ? ahead(moment.x, moment.y, moment.psi, 0) // a still moment: 2 m ahead
-          : mode === "follow" && car !== null && car.x.length > selected
-            ? ahead(car.x[selected], car.y[selected], car.psi[selected], car.v[selected] ?? 0)
-            : fit;
+    const subject = mode === "follow" || is3D(mode) ? cameraSubject(data) : null; // 3D: still loading
+    const target = mode === "free" ? freeRef.current : subject !== null ? ahead(subject) : fit;
     // A change of what the camera looks at glides there instead of jumping: the mode, the car,
     // or between now and looking back (within one track). From one earlier step to the next it goes
     // directly: a new glide at every step would trail behind the car while scrubbing (limitation
     // LV.5). Not in a free view (the mouse moves it) and not with reduced motion.
     const now = performance.now();
-    const key = `${track?.name ?? ""}:${following ? `follow:${selected}:${moment === null ? "now" : "back"}` : mode}`;
+    const key = `${track?.name ?? ""}:${subject !== null ? `follow:${selected}:${moment === null ? "now" : "back"}` : mode}`;
     if (key !== viewKeyRef.current) {
       const sameTrack = viewKeyRef.current.startsWith(`${track?.name ?? ""}:`);
       transitionRef.current =
@@ -249,44 +316,24 @@ export function EnvironmentView({
       else camera = easeCamera(glide.from, target, easeOut(u));
     }
     cameraRef.current = camera;
-    const ratio = window.devicePixelRatio || 1;
-    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    drawScene(ctx, readTheme(canvas), {
-      size,
-      camera,
-      geometry: track,
-      scenario,
-      frame,
-      selected,
-      compact,
-      highlight,
-      raySensitivity: sensitivityRays,
-      showRays: compact || showRays,
-      ghost: activeGhost(live, useSelection.getState().whatIf),
-      trail:
-        path === null ? null : { steps: path.steps, points: path.x.map((x, k) => [x, path.y[k]]), values: pathValues },
-      moment:
-        moment === null
-          ? null
-          : { step: moment.step, x: moment.x, y: moment.y, psi: moment.psi, rays: moment.rays },
-    });
+    renderer.draw(data, camera);
     // Where each trail point is on screen: for clicking one, so only while paused (task 12.3).
     const playing = frame?.playing ?? false;
     const trailScreen =
-      path === null || playing
+      trail === null || playing
         ? []
-        : path.x.map(
-            (x, k) => worldToScreen(camera, size, x, path.y[k]).map((v) => Math.round(v)) as [number, number],
+        : trail.points.map(
+            ([x, y]) => worldToScreen(camera, size, x, y).map((v) => Math.round(v)) as [number, number],
           );
-    trailRef.current = { steps: playing ? [] : (path?.steps ?? []), screen: trailScreen };
+    trailRef.current = { steps: playing ? [] : (trail?.steps ?? []), screen: trailScreen };
     // For browser tests, also only while paused: each trail point as step:x:y on screen, and the step being looked at.
-    canvas.dataset.trail = trailScreen.map(([sx, sy], k) => `${path?.steps[k]}:${sx}:${sy}`).join(",");
+    canvas.dataset.trail = trailScreen.map(([sx, sy], k) => `${trail?.steps[k]}:${sx}:${sy}`).join(",");
     canvas.dataset.moment = moment === null ? "" : String(moment.step);
     // The camera (centre x, centre y in metres, pixels per metre) and its mode, for browser tests.
     canvas.dataset.camera = `${camera.cx.toFixed(3)}:${camera.cy.toFixed(3)}:${camera.scale.toFixed(4)}`;
     canvas.dataset.cameraMode = mode;
-    canvas.dataset.trailValues = playing ? "" : (pathValues ?? []).join(","); // what colours it
-    canvas.dataset.rays = compact || showRays ? "shown" : "hidden"; // the camera bar's switch (R2)
+    canvas.dataset.trailValues = playing ? "" : (trail?.values ?? []).join(","); // what colours it
+    canvas.dataset.rays = data.showRays ? "shown" : "hidden"; // the camera bar's switch (R2)
     // Where each car is on screen (CSS pixels), so browser tests can click a particular car.
     canvas.dataset.cars =
       car === null
@@ -296,16 +343,16 @@ export function EnvironmentView({
             .join(",");
     // While a glide runs, draw again next display frame even if nothing else changes.
     if (transitionRef.current !== null) scheduleRef.current();
-  }, [size, mode, zoom, compact, fitPoints, showRays, showTrail]);
+  }, [size, mode, zoom, compact, fitPoints, showRays, showTrail, chaseReady]);
 
   // Redraw when anything the picture depends on changes, at most once per display frame.
   useEffect(() => {
     let pending = 0;
     const schedule = () => {
       if (pending === 0) {
-        pending = requestAnimationFrame(() => {
+        pending = requestAnimationFrame((time) => {
           pending = 0;
-          draw();
+          draw(time);
         });
       }
     };
@@ -313,11 +360,15 @@ export function EnvironmentView({
     const unsubscribeLive = useLive.subscribe(schedule);
     const unsubscribeSelection = useSelection.subscribe(schedule);
     const unsubscribePlayback = usePlayback.subscribe(schedule);
+    // Day or night: the page's theme is an attribute of <html>, and a paused drive brings no frame to redraw it (task 13.7).
+    const themeWatch = new MutationObserver(schedule);
+    themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     schedule();
     return () => {
       unsubscribeLive();
       unsubscribeSelection();
       unsubscribePlayback();
+      themeWatch.disconnect();
       cancelAnimationFrame(pending);
     };
   }, [draw]);
@@ -444,6 +495,21 @@ export function EnvironmentView({
     else if (step !== null) usePlayback.getState().view(step);
   };
 
+  // The same in the 3D picture: another car is selected, the selected one means back to now (task 13.5), and
+  // the trail means that step (task 13.6). A press that moved is no click, as above.
+  const press3D = useRef<[number, number] | null>(null);
+  const onClick3D = (event: React.MouseEvent<HTMLDivElement>) => {
+    const start = press3D.current;
+    press3D.current = null;
+    if (start === null || Math.hypot(event.clientX - start[0], event.clientY - start[1]) >= DRAG_THRESHOLD) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const clicked = chaseRef.current?.clicked(event.clientX - rect.left, event.clientY - rect.top) ?? null;
+    if (clicked === null) return;
+    if ("step" in clicked) usePlayback.getState().view(clicked.step);
+    else if (clicked.car === useLive.getState().frame?.selected?.index) usePlayback.getState().backToLive();
+    else useSelection.getState().selectCar(clicked.car);
+  };
+
   // The +/− buttons: the zoom level while following, otherwise around the centre of the view.
   const zoomBy = (factor: number) => {
     if (mode === "follow") {
@@ -469,7 +535,7 @@ export function EnvironmentView({
   useEffect(() => {
     if (phase === "driving") setScenarioOpen(false); // the next pause starts with the line again
   }, [phase]);
-  // On a narrow stage (under 600 px) and while driving the legends fold behind a chip (CSS hides them).
+  // On a narrow stage (under 600 px, in 3D under 1,120 px) and while driving the legends fold behind a chip (CSS hides them).
   const [legendOpen, setLegendOpen] = useState(false);
   // The trail's colour key shows on the track only while the trail is drawn and coloured by an
   // output (step R2; it was a line under the strip); what the plain trail is, is the switch's tooltip.
@@ -477,6 +543,7 @@ export function EnvironmentView({
   const colourChoice = useSelection((s) => s.trailColour);
   const trailColour = useLive((s) => activeColour(s.trail, colourChoice));
   const trailKey = !compact && showTrail && trailShown && (trailColour !== "decision" || output !== null);
+  const rayKey = sensitivityAttribute !== "";
   const trailHint = `Trail: where the selected car has been in the last ${TRACK_TRAIL_SECONDS} s, or around the step you look back at; while paused, click a point of it to look back. Once the drive is paused or over, the strip below the track has all of it. Click Steer or Throttle on the Network page to colour it by that decision, or choose the reward or the value in that strip.`;
 
   return (
@@ -501,7 +568,7 @@ export function EnvironmentView({
           data-ghost={ghostAttribute}
           data-race={race === null ? "" : `${race.unit}:${race.start}:${race.ghost_unit ?? ""}`}
           data-road={geometry?.name ?? ""}
-          style={{ width: size.w, height: size.h }}
+          style={{ width: size.w, height: size.h, visibility: chaseReady ? "hidden" : undefined }}
           data-dragging={dragging ? "true" : undefined}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
@@ -511,6 +578,19 @@ export function EnvironmentView({
           aria-label="Top-down view of the track and the cars"
           role="img"
         />
+        {in3D && (
+          <div
+            ref={chaseHostRef}
+            className="env-chase"
+            data-testid="environment-chase"
+            data-ready={chaseReady ? "true" : "false"}
+            data-camera={mode}
+            onPointerDown={(event) => (press3D.current = event.button === 0 ? [event.clientX, event.clientY] : null)}
+            onClick={onClick3D}
+            role="img"
+            aria-label={mode === "driver" ? "3D view from above the driver's helmet" : "3D view from behind the selected car"}
+          />
+        )}
         {compact ? (
           <>
             <Telemetry compact />
@@ -541,7 +621,7 @@ export function EnvironmentView({
               <div className="stage-top-right">
                 <CameraBar
                   mode={mode}
-                  onModeChange={setMode}
+                  onModeChange={chooseMode}
                   onZoomIn={() => zoomBy(1.25)}
                   onZoomOut={() => zoomBy(0.8)}
                   showRays={showRays}
@@ -555,8 +635,13 @@ export function EnvironmentView({
             </div>
             <div className="stage-bottom" ref={bottomRef} data-driving={phase === "driving" ? "true" : undefined}>
               <StageBanners compact={false} />
-              {(ghost !== null || sensitivityAttribute !== "" || race !== null || trailKey) && (
-              <div className="stage-legends" data-open={legendOpen ? "true" : "false"}>
+              {notice3D !== null && (
+                <div className="banner stage-banner" data-kind="warn" role="alert" data-testid="notice-3d">
+                  {notice3D}
+                </div>
+              )}
+              {(ghost !== null || rayKey || race !== null || trailKey) && (
+              <div className="stage-legends" data-open={legendOpen ? "true" : "false"} data-camera={in3D ? "3d" : "2d"}>
                 <button
                   type="button"
                   className="legend-toggle"
@@ -605,7 +690,7 @@ export function EnvironmentView({
                     network would really decide again every step.
                   </div>
                 )}
-                {sensitivityAttribute !== "" && (
+                {rayKey && (
                   <div className="stage-legend" data-testid="ray-legend">
                     Rays coloured by how {output} reacts to them:{" "}
                     <i className="legend-line" style={{ background: "var(--track-pos)" }} aria-hidden="true" />{" "}
@@ -687,11 +772,6 @@ function useSelectedRays(): string {
   const neuron = useSelection((s) => s.neuron);
   const connection = useSelection((s) => s.connection);
   return useLive((s) => raysFor({ neuron, connection }, s.frame?.selected).join(","));
-}
-
-/** Index of a named output in the action (steer 0, throttle 1), or null. */
-function outputIndex(output: "steer" | "throttle" | null): number | null {
-  return output === null ? null : output === "steer" ? 0 : 1;
 }
 
 /** The open what-if ghost as a React value (re-renders when it appears or goes). */

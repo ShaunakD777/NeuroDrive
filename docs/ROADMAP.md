@@ -587,3 +587,30 @@ tracks.
 **12.4 Guided tour mode:** a step-by-step walkthrough in the UI from the neuron to PPO.
 **12.5 Final report:** `docs/studies/FINAL.md` answering the central question.
 **12.6 Final validation:** full test suite, all studies reproducible from their configs and seeds.
+
+---
+
+## Phase 13 — 3D driving views
+
+**Goal:** drive and watch from behind the car (Chase) or from the driver's seat (Driver), drawn with
+Three.js beside the top-down view, which stays the default (ADR-156).
+**Learn:** how a perspective camera makes a picture; how motion is blended between two pictures; how
+little of the road a network's five rays see compared with a person.
+**Depends on:** the Environment view as limitations phase V left it. No Python, physics or API change.
+**13.1 Renderer seam:** in `web/src/views/environment/`, what to show is separated from how it is
+drawn; the 2D drawing is the only renderer so far. *Verify:* every existing web test passes unchanged.
+**13.2 Road, cars, first Chase camera:** `three` as a dependency, loaded only when a 3D camera is
+chosen; road and barriers from the track geometry; simple cars; back to top-down with a notice if 3D
+cannot start. *Verify:* unit tests of the coordinates and the road; a browser test of the switch.
+**13.3 Smooth motion:** poses blended between the last two frames, exact when paused; a Chase camera
+that swings gently. *Verify:* hand-worked angle blend; the delay felt with the keyboard is tried.
+**13.4 Driver camera and rays:** the picture from the driver's eyes, and the five rays in both 3D
+cameras. *Verify:* ray lengths equal the server's.
+**13.5 Looking back, clicking, races:** a pause stays in 3D and an earlier step moves the camera there;
+cars can be clicked; rank colours, elites and the race ghost. *Verify:* the same as top-down.
+**13.6 Trail and what-if paths:** both drawn on the 3D road. *Verify:* points and colours equal 2D's.
+**13.7 Look:** cars built in code, light, shadows, kerbs, day and night. *Verify:* the user's approval.
+**13.8 Speed and polish:** `live-fps.mjs` measures the 3D cameras. *Verify:* 50 cars at 30 frames a
+second on the development laptop, and the full test suites.
+**Phase done when:** both cameras work for the keyboard, the expert, a checkpoint and a raced
+generation, 13.8's target is met, and the phase is released.

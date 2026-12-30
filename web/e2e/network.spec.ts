@@ -209,9 +209,9 @@ test("the drawer's network follows every second frame while driving, exactly whe
   // Limitation L12.13: the drawer's network is rebuilt 15 times a second, not 30, and its bars jump
   // to each value (a 90 ms glide never ended at that rate and kept the browser laying out the page).
   await useRandomNetworks(page);
-  await page.getByTestId("select-car").selectOption("4"); // a seed-0 brain that moves
+  await page.getByTestId("select-car").selectOption("15"); // the seed-0 brain that drives longest: 287 steps
   const compact = page.getByTestId("network-view-compact");
-  await expect(compact.getByTestId("car-pick")).toHaveValue("4"); // car 5's network is drawn
+  await expect(compact.getByTestId("car-pick")).toHaveValue("15"); // car 16's network is drawn
   await expect(compact.getByTestId("cnet-input-0")).toBeVisible();
   // The property, not the duration: these tests ask for reduced motion, which shortens every
   // transition to 0.001 ms anyway; elsewhere the bars glide over `left, width`. Polled: a bar
@@ -223,32 +223,37 @@ test("the drawer's network follows every second frame while driving, exactly whe
       .evaluate((bar) => getComputedStyle(bar).transitionProperty);
   await expect.poll(glide).toBe("none");
 
-  // Count the drawer's updates (a batch of attribute changes) and the HUD's steps while driving.
+  // Note the times of the drawer's updates (a batch of attribute changes) and of the HUD's steps while driving.
   await page.evaluate(() => {
-    const w = window as unknown as { drawer: number; hud: number };
-    w.drawer = 0;
-    w.hud = 0;
+    const w = window as unknown as { drawer: number[]; hud: number[] };
+    w.drawer = [];
+    w.hud = [];
     // The view's root stays mounted; the summary inside it is replaced while a car's network loads.
     const drawer = document.querySelector('[data-testid="network-view-compact"]')!;
-    new MutationObserver(() => (w.drawer += 1)).observe(drawer, { attributes: true, subtree: true, attributeFilter: ["data-value", "data-activation"] });
+    new MutationObserver(() => w.drawer.push(performance.now())).observe(drawer, { attributes: true, subtree: true, attributeFilter: ["data-value", "data-activation"] });
     // The stage's box: the panel in it is another one while driving (limitation LV.8).
     const stage = document.querySelector(".env-stage")!;
-    new MutationObserver(() => (w.hud += 1)).observe(stage, { attributes: true, subtree: true, attributeFilter: ["data-step"] });
+    new MutationObserver(() => w.hud.push(performance.now())).observe(stage, { attributes: true, subtree: true, attributeFilter: ["data-step"] });
   });
   await page.getByTestId("btn-play").first().click();
-  await page.waitForTimeout(2000);
+  // Until enough frames came, however long that takes: a busy machine sends fewer a second.
+  await expect.poll(() => page.evaluate(() => (window as unknown as { hud: number[] }).hud.length), { timeout: 30_000 }).toBeGreaterThan(50);
   await page.getByTestId("btn-play").first().click(); // now "Pause"
   await expect(page.getByTestId("btn-play").first()).toHaveText("Play");
   const { drawer, hud } = await page.evaluate(() => {
-    const w = window as unknown as { drawer: number; hud: number };
+    const w = window as unknown as { drawer: number[]; hud: number[] };
     return { drawer: w.drawer, hud: w.hud };
   });
-  expect(hud).toBeGreaterThan(20);
-  expect(drawer).toBeGreaterThan(hud * 0.3); // it does follow...
-  expect(drawer).toBeLessThan(hud * 0.65 + 2); // ...about every second frame
+  expect(drawer.length).toBeGreaterThan(hud.length * 0.3); // it does follow...
+  // ...but not every frame: its updates are at least 60 ms apart (`DRAWER_MS`), which at 30 frames a second is
+  // every second frame. When frames come further apart than that, it rightly follows each. The median, because
+  // a pause updates it at once and drawing may shift one update by some milliseconds.
+  const waits = drawer.slice(1).map((time, k) => time - drawer[k]).sort((a, b) => a - b);
+  expect(waits[Math.floor(waits.length / 2)]).toBeGreaterThan(50);
 
   // Paused, the drawer follows at once: a step shows there without waiting for the next update.
-  const value = () => compact.getByTestId("cnet-input-0").getAttribute("data-value");
+  // Every input, not one: a ray that sees nothing within 50 m stays at 1 while the car drives on.
+  const value = () => compact.locator('[data-testid^="cnet-input-"]').evaluateAll((all) => all.map((x) => (x as HTMLElement).dataset.value).join(" "));
   const before = await value();
   for (let i = 0; i < 3; i++) await page.getByTestId("btn-step").first().click();
   await expect.poll(value).not.toBe(before);

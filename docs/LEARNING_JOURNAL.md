@@ -5211,3 +5211,115 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   - The car can be made faster, and one trained network, which is not told, crashed in it (LV.10).
 - What it teaches: measure before repairing. The slow stage was the server, and nobody had looked there.
 - Open question: would a network that trains in a faster car learn to brake earlier than its 50 m of sight?
+
+### 2026-12-29 — Task 13.1 Renderer seam
+- Concept: separate what to show (facts in metres) from how it is drawn (a camera and its pixels).
+- Key equation(s) in words: none new. A car at (10, 5) m is a fact; 412 pixels across is one camera's
+  view of it: half the canvas, 400, plus (10 − 8) m times 6 pixels per metre.
+- What we observed: 22 canvas pictures, taken before and after the change, are identical to the pixel.
+- Surprise or difficulty: the first picture of the old code did not equal itself when taken twice; it
+  repeated once the script waited for the fonts and redrew. A comparison must first be tried on
+  something that did not change.
+- Open question: does the small interface hold when Three.js arrives in 13.2?
+
+### 2026-12-29 — Task 13.2 Road, cars and a first Chase camera
+- Concept: a perspective camera. The road and the cars are placed once in a small model world; moving
+  the camera gives a new picture.
+- Key equation(s) in words: size on screen is the zoom in pixels times the real size, divided by the
+  distance: 800 × 12 ÷ 50 = 192 pixels for a 12 m road 50 m away.
+- What we observed: Three.js's own camera gives the hand-worked 960 and 192 pixels, and every car in the
+  3D world stands where the server's message says.
+- Surprise or difficulty: the centre dashes came out solid white. The build had shortened
+  rgba(255, 255, 255, 0.3) to #ffffff4d, and my code did not read that form. All tests passed; the
+  picture showed it.
+- Open question: with the camera fixed to the car, does the picture feel stiff in bends? 13.3 tries a
+  camera that swings.
+
+### 2026-12-29 — Task 13.3 Smooth motion
+- Concept: blending. The cars are drawn on the way between two server pictures, and the camera closes its
+  gap to the car's heading little by little.
+- Key equation(s) in words: shown = old plus u times (new minus old); headings take the short way round, so
+  halfway from 3.1 to −3.1 is 3.14. The camera's gap halves every 0.15 s: 0.4, 0.2, 0.1.
+- What we observed: on the laptop's own graphics about 60 pictures a second are drawn from 30 frames. A
+  frame's exact place is on screen 40 ms after it arrives (median); a key press shows in the picture 5 to 17 ms
+  after the first frame that contains it, because the blend starts moving at once.
+- Surprise or difficulty: frames do not arrive evenly. Blending from the previous frame would make the car
+  jump whenever one comes early; blending from where the car is drawn at that moment does not.
+- Open question: can the delay be felt on the keys? Only a person at the keyboard can say.
+
+### 2026-12-30 — Task 13.4 Driver camera and rays
+- Concept: the field of view. A person's picture covers everything within an angle; a network gets five
+  distances along five lines.
+- Key equation(s) in words: a ray at angle α appears the zoom times tan α beside the middle, whatever its
+  length: 693 × tan 30° = 400 pixels, and 1,200 at 60°, which is beyond the edge of a 1,600 pixel picture.
+- What we observed: in the Driver view each ray is an upright line, because the eye is straight above the
+  point the rays start from. The two outer rays measure walls that the driver's picture does not show.
+- Surprise or difficulty: a browser test failed for a reason of its own (its recorder went on after the rays
+  were switched off), and so a planted fault first seemed caught when it was not. Rerun after the repair, it
+  was caught by the check meant for it.
+- Open question: is driving on the keys harder from the driver's seat than from above?
+
+### 2026-12-30 — Task 13.5 Looking back, clicking and races in 3D
+- Concept: picking. A click on a flat picture is a line into the world, and the first car on it is meant.
+- Key equation(s) in words: size on screen is zoom times metres over distance: 693 × 2 ÷ 20 = 69 pixels for
+  a car 20 m away, 693 × 2 ÷ 100 = 14 at 100 m. That is why a near miss must count as well.
+- What we observed: a raced generation seen from behind one of its cars at the end of the race: most of the
+  stopped cars line both barriers within the first 60 m, and the elite went on to 335 m.
+- Surprise or difficulty: a planted fault (a drag counted as a click) passed the browser test twice. The test
+  asked too early, and then too late: the faulty drag had already moved the camera, so the real click hit
+  nothing and the total still came out as one. The check belongs right after the drag.
+- Open question: in a dense pack the Chase camera stands inside the cars behind. Should those fade?
+
+### 2026-12-30 — Task 13.6 Trail and what-if paths in 3D
+- Concept: a ribbon. A line has no width, so a path in a 3D world is a flat strip of four-cornered pieces
+  lying on the road, wide near the camera and narrow far away.
+- Key equation(s) in words: width in metres is the top-down width in pixels over 6: steering 0.5 gives 3.5
+  pixels, so 0.58 m, which is 693 × 0.58 ÷ 10 = 40 pixels on screen at 10 m and 8 at 50 m.
+- What we observed: looking back, the trail runs along the road ahead to where the car is now, so the line a
+  driver took through a bend is seen as the driver would see it. From the driver's seat it is behind the car
+  while driving and cannot be seen.
+- Surprise or difficulty: at speed 4 a frame brings 4 steps at once while the car is still drawn on its way
+  through them. Without a cut the trail ended 4 m ahead of the car's middle. And three legends covered the
+  very road the paths lie on, because a 3D camera cannot move clear of them.
+- Open question: is a trail as wide as from above too much paint near the camera? That belongs to 13.7.
+
+### 2026-12-30 — Task 13.7 Look: cars, light, shadows, day and night
+- Concept: asked against real. The steering asks for a wheel angle, but at speed grip allows less bend, and the
+  picture now shows what the car really does.
+- Key equation(s) in words: bend is change of heading over distance; the wheel angle is the arctangent of the
+  axle distance times the bend. At 20 m/s grip allows 9 / 400 = 0.0225 per metre, so 0.056 rad (3°), although full
+  steer asks for 0.5 rad (29°). A tyre has rolled the metres driven over its radius: 0.51 / 0.34 = 1.5 rad.
+- What we observed: with the left key held down the wheels stood at 0.39 rad at 27 km/h and at 0.067 rad at 66 km/h.
+- Surprise or difficulty: a fast wheel drawn sharp seems to stand still or roll backwards, because it turns by
+  more than half a spoke gap between two pictures, so it is drawn smeared. And one planted camera fault passed
+  every unit test, because the test car faced along an axis on which the fault was zero.
+- Open question: is the picture as quick on other computers? That belongs to 13.8.
+
+### 2026-12-30 — Task 13.8 Speed check and polish
+- Concept: a time budget. 30 pictures a second leave 33.3 ms for each, and the slowest of server, browser and
+  graphics chip sets the pace.
+- Key equation(s) in words: time per picture is 1,000 over pictures per second: 95 a second is 10.5 ms, 55 a second is
+  18 ms. The step drawn now is start plus share times (newest minus start), and the car stands between the two
+  known places around that step.
+- What we observed: 86 to 144 pictures a second in Chase and 55 to 144 in Driver with 50 cars, shadows on. The Driver
+  camera in a pack is slowest although it does the least work in the browser (39 % busy). Probably cars close to the camera
+  fill much of the picture, and the graphics chip has to colour all of it (not checked).
+- Surprise or difficulty: a test that "only fails on a busy machine" was right. Three frames arriving together made the
+  car take the straight line to the last one, up to 13 cm beside its path. The drawing was wrong, not the test's limit.
+- A second one: Enter in a number box applied the number twice (once for the key, once for leaving the box), and the
+  second load swallowed the next click. Tests that fail "at random" had pointed at it since 13.3.
+- Open question: how fast is it on a computer with weaker graphics than this one? Only this laptop was measured.
+
+### 2026-12-30 — Phase 13 complete (tag `phase-13`)
+- What was built: two 3D cameras beside the top-down view, Chase behind the car and Driver over its helmet
+  (ADR-156, Three.js, loaded only when one is chosen). They show the road with its barriers, the cars, the five
+  rays, the trail, the what-if paths, looking back, clicking and raced generations, by day and by night. Python,
+  the physics and the API did not change.
+- What was learned: a perspective camera divides by distance, so a car 20 m away is 69 pixels wide and one 100 m
+  away 14. Motion between two server pictures is a blend, never a guess ahead. A network gets five distances,
+  and two of them end outside what a driver's picture shows. At speed the wheels turn far less than the steering asks.
+- Measured: 50 cars at 55 to 144 pictures a second on the development laptop; the target was 30.
+- What went wrong on the way: a browser test that failed "only on a busy machine" was right, and so were the ones
+  that lost a click: cars cut corners when frames came in a bunch, and Enter in a number box loaded a scenario twice.
+- Open questions: is driving on the keys harder from the driver's seat than from above, and can the delay of about
+  one frame be felt? How fast is it on weaker graphics chips?
