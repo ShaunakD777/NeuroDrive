@@ -5309,3 +5309,17 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
 - A second one: Enter in a number box applied the number twice (once for the key, once for leaving the box), and the
   second load swallowed the next click. Tests that fail "at random" had pointed at it since 13.3.
 - Open question: how fast is it on a computer with weaker graphics than this one? Only this laptop was measured.
+
+### 2026-12-30 — Phase 13 complete (tag `phase-13`)
+- What was built: two 3D cameras beside the top-down view, Chase behind the car and Driver over its helmet
+  (ADR-156, Three.js, loaded only when one is chosen). They show the road with its barriers, the cars, the five
+  rays, the trail, the what-if paths, looking back, clicking and raced generations, by day and by night. Python,
+  the physics and the API did not change.
+- What was learned: a perspective camera divides by distance, so a car 20 m away is 69 pixels wide and one 100 m
+  away 14. Motion between two server pictures is a blend, never a guess ahead. A network gets five distances,
+  and two of them end outside what a driver's picture shows. At speed the wheels turn far less than the steering asks.
+- Measured: 50 cars at 55 to 144 pictures a second on the development laptop; the target was 30.
+- What went wrong on the way: a browser test that failed "only on a busy machine" was right, and so were the ones
+  that lost a click: cars cut corners when frames came in a bunch, and Enter in a number box loaded a scenario twice.
+- Open questions: is driving on the keys harder from the driver's seat than from above, and can the delay of about
+  one frame be felt? How fast is it on weaker graphics chips?
