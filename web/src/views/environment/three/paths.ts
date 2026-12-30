@@ -21,7 +21,7 @@ import { ghostLooks, type LineLook, trailCasing, trailJoined, trailLook } from "
 import type { Theme } from "../scene";
 import type { SceneData } from "../sceneData";
 import { splitAlpha, toMap, toWorld3D } from "./coords";
-import { dashes, METRES_PER_PIXEL, type Strips, strips } from "./ribbons";
+import { DASH_METRES_PER_PIXEL, dashes, METRES_PER_PIXEL, type Strips, strips } from "./ribbons";
 
 const TRAIL_ORDER = 2.1; // painted after the ground's layers (0 to 2) and before the elites' rings and the rays (3 to 6)
 const GHOST_ORDER = 7; // after the rays, before the cars (10)
@@ -38,7 +38,7 @@ export interface Piece {
 /** A mesh of quads with a colour each, whose memory on the graphics card is reused from picture to picture. */
 class Ribbon {
   private readonly geometry = new BufferGeometry();
-  private readonly material = new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: DoubleSide });
+  private readonly material = new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: DoubleSide, fog: false });
   readonly mesh = new Mesh(this.geometry, this.material);
   private room = 0; // quads that fit
   private count = 0;
@@ -139,7 +139,7 @@ export function pathLayer(): PathLayer {
 
   const disc = new CircleGeometry(1, 24).rotateX(-Math.PI / 2); // flat on the ground
   const dots = [0.4, 0.5].map((above) => {
-    const dot = new Mesh(disc, new MeshBasicMaterial({ transparent: true, depthWrite: false }));
+    const dot = new Mesh(disc, new MeshBasicMaterial({ transparent: true, depthWrite: false, fog: false }));
     dot.renderOrder = GHOST_ORDER + above;
     dot.visible = false;
     group.add(dot);
@@ -167,7 +167,7 @@ export function pathLayer(): PathLayer {
       if (ghost !== null) {
         const { real, whatIf, end } = ghostLooks(theme);
         whole(realEdge, ghost.real, real.casing);
-        const [on, off] = real.dash.map((pixels) => pixels * METRES_PER_PIXEL);
+        const [on, off] = real.dash.map((pixels) => pixels * DASH_METRES_PER_PIXEL);
         const cut = dashes(ghost.real, on, off).map((dash) => strips(dash, () => real.line.width * METRES_PER_PIXEL));
         realLine.show({ positions: cut.flatMap((s) => s.positions), pieces: cut.flatMap((s) => s.pieces) }, () => real.line);
         whole(whatIfEdge, ghost.what_if, whatIf.casing);

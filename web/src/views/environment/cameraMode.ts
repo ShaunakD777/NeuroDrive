@@ -1,7 +1,7 @@
 /**
  * What the Environment view's camera does. "free": the user moved or zoomed the view with the mouse; it
  * stays put until Follow car / Whole track or a double-click (task 4.10). "chase" and "driver": the 3D
- * cameras behind the car (task 13.2) and at the driver's eyes (task 13.4).
+ * cameras behind the car (task 13.2) and over the driver's helmet (task 13.4).
  */
 export type CameraMode = "follow" | "fit" | "free" | "chase" | "driver";
 

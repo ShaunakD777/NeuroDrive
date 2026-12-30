@@ -4,8 +4,13 @@
 
 import { toWorld3D } from "./coords";
 
-/** Metres per pixel of the top-down view at its usual zoom (6 px per metre): its line widths, on the road. */
-export const METRES_PER_PIXEL = 1 / 6;
+/**
+ * Metres on the road per pixel of the top-down view's line widths. At its usual zoom a pixel is 1/6 m, but seen
+ * from 7 m behind the car lines that wide hide too much of the road, so they are drawn at 1/10 m (task 13.7).
+ */
+export const METRES_PER_PIXEL = 1 / 10;
+/** The same for the lengths of dashes, which keep their size on the road: 1/6 m. */
+export const DASH_METRES_PER_PIXEL = 1 / 6;
 /** A step shorter than this (metres) has no direction of its own: positions come rounded to 1 mm. */
 const STANDING = 0.02;
 /** Two pieces that turn by more than about 120° are not mitred: the corner would reach far out. */

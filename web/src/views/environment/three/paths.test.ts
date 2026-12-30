@@ -19,7 +19,7 @@ describe("the trail", () => {
     const { trail } = layer.read();
     expect(trail.map(({ colour }) => colour)).toEqual(["#6aa2ff", "#ff9a4a", "#6aa2ff"]);
     trail.forEach(({ from, to }, k) => expect([from, to]).toEqual([points[k], points[k + 1]]));
-    [3.5 / 6, 5.5 / 6, 1.5 / 6].forEach((width, k) => expect(trail[k].width).toBeCloseTo(width, 5));
+    [3.5 / 10, 5.5 / 10, 1.5 / 10].forEach((width, k) => expect(trail[k].width).toBeCloseTo(width, 5));
     [0.675, 1, 0.35].forEach((alpha, k) => expect(trail[k].alpha).toBeCloseTo(alpha, 5));
   });
 
@@ -64,7 +64,7 @@ describe("the what-if paths", () => {
     expect(real[0].alpha).toBeCloseTo(0.85, 5);
     expect(whatIf.map(({ from, to }) => [from, to])).toEqual([[[0, 0], [3, 0]], [[3, 0], [3, 3]]]);
     expect(whatIf[0].colour).toBe("#b9a6ff");
-    expect(whatIf[0].width).toBeCloseTo(0.5, 5);
+    expect(whatIf[0].width).toBeCloseTo(0.3, 5);
     expect(layer.end()).toEqual([5, 0]);
     layer.place(scene({}), theme);
     expect([layer.read().real, layer.read().whatIf, layer.end()]).toEqual([[], [], null]);

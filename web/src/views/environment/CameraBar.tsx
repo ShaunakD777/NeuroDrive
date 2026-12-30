@@ -59,7 +59,7 @@ export function CameraBar({
           { id: "follow", label: "Follow car", icon: "follow", hint: "Follow the selected car (or double-click the track)", testId: "camera-follow" },
           { id: "fit", label: "Whole track", icon: "fit", hint: "Show the whole track", testId: "camera-fit" },
           { id: "chase", label: "Chase", icon: "chase", hint: "3D: from behind the selected car", testId: "camera-chase" },
-          { id: "driver", label: "Driver", icon: "driver", hint: "3D: from the driver's eyes in the selected car", testId: "camera-driver" },
+          { id: "driver", label: "Driver", icon: "driver", hint: "3D: over the driver's helmet in the selected car", testId: "camera-driver" },
         ]}
       />
       {mode === "free" && (

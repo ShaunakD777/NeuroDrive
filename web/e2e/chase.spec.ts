@@ -9,7 +9,9 @@ import { chooseDriver, driveLoaded, drivePast, pause, roadDrawn, setCars, startA
 // data-rings (the cars with an elite's ring) and data-screen (each car's middle, "px:py", empty behind the
 // camera). Task 13.6 adds, while paused, data-trail, data-real and data-what-if (the pieces of the trail and
 // of the two what-if paths, "x:y:x:y:#colour:opacity:width") and data-trail-screen ("step:px:py"), and always
-// data-trail-end (the trail's last step), data-real-end and data-what-if-car. Three.js marks its own canvas with data-engine; the one with the cars' tags lies over it.
+// data-trail-end (the trail's last step), data-real-end and data-what-if-car. Task 13.7 adds data-sky ("day" or
+// "night") and, while paused, data-gear (per car its front wheels' turn in radians, then "b" braking, "l" headlights,
+// "w" see-through because it is in the camera's way). Three.js marks its own canvas with data-engine; the one with the cars' tags lies over it.
 
 interface Cars {
   x: number[];
@@ -175,7 +177,7 @@ test("Chase draws the car between the server's frames while driving, and exactly
   expect(Math.max(...trailing)).toBeLessThan(0.6);
 });
 
-test("both 3D cameras draw the five rays as long as the server says, and Driver looks from the driver's eyes", async ({
+test("both 3D cameras draw the five rays as long as the server says, and Driver looks from over the helmet", async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -254,8 +256,13 @@ test("both 3D cameras draw the five rays as long as the server says, and Driver 
   // The outer rays point 60° to the side, beside the picture: their labels wait at its edges.
   expect(labels[0]).toMatch(/^◂ /);
   expect(labels[4]).toMatch(/ ▸$/);
-  const { x, y } = pose();
-  await expect(view).toHaveAttribute("data-eye", [x, 1.1, -y].map((v) => v.toFixed(3)).join(":"));
+  const { x, y, psi } = pose();
+  await expect
+    .poll(async () => {
+      const eye = (await view.getAttribute("data-eye"))!.split(":").map(Number);
+      return Math.max(...[x - 0.8 * Math.cos(psi), 1.45, -(y - 0.8 * Math.sin(psi))].map((v, k) => Math.abs(eye[k] - v)));
+    })
+    .toBeLessThan(0.002);
 
   // Chase draws the same rays, in the same 3D canvas.
   const canvas = await view.locator("canvas[data-engine]").elementHandle();
@@ -327,7 +334,7 @@ test("looking back stays in 3D: the camera and the rays go to that step, exactly
     expect(labels.map((text) => text.replace(/[◂▸]/g, "").trim())).toEqual(m.rays.map((d) => (d < 50 ? `${d.toFixed(1)} m` : "≥50 m")));
   };
   const behind = (m: Moment) => [m.x - 7 * Math.cos(m.psi), 2.5, -(m.y - 7 * Math.sin(m.psi))];
-  const inside = (m: Moment) => [m.x, 1.1, -m.y];
+  const inside = ({ x, y, psi }: Moment) => [x - 0.8 * Math.cos(psi), 1.45, -(y - 0.8 * Math.sin(psi))];
 
   await page.getByTestId("trail-slider").fill("100");
   await shows(100, behind);
@@ -552,7 +559,7 @@ async function trailAgrees(page: Page, view: Locator, told: Told, valueOf: ((ste
     const v = valueOf?.(steps[k]) ?? null;
     expect(colour).toBe(v === null ? select : v >= 0 ? pos : neg);
     expect(alpha).toBeCloseTo(v === null ? 1 : 0.35 + 0.65 * Math.min(1, Math.abs(v)), 2);
-    expect(width).toBeCloseTo((v === null ? 2.25 : 1.5 + 4 * Math.min(1, Math.abs(v))) / 6, 1);
+    expect(width).toBeCloseTo((v === null ? 2.25 : 1.5 + 4 * Math.min(1, Math.abs(v))) / 10, 2); // 0.1 m per pixel (task 13.7)
   });
   return drawn;
 }
@@ -608,7 +615,7 @@ test("both 3D cameras draw the trail where the server says the car was, in the t
   await expect.poll(async () => new Set((await pieces(view, "data-trail")).map((p) => p.width)).size).toBeGreaterThan(5);
   const chase = await trailAgrees(page, view, told, share);
   await page.getByTestId("camera-driver").click();
-  await expect(view).toHaveAttribute("data-eye", /:1\.100:/);
+  await expect(view).toHaveAttribute("data-eye", /:1\.450:/);
   expect(await trailAgrees(page, view, told, share)).toEqual(chase);
 
   // Looking back, the trail runs on ahead. Click the tape 25 pixels beside its lowest free point, so more
@@ -704,7 +711,7 @@ test("the what-if paths and car stand in 3D where the server says, beside a trai
   await expect(view).not.toHaveAttribute("data-what-if-car", first!);
   await agrees();
   await page.getByTestId("camera-driver").first().click();
-  await expect(view).toHaveAttribute("data-eye", /:1\.100:/);
+  await expect(view).toHaveAttribute("data-eye", /:1\.450:/);
   await agrees();
 
   await page.getByTestId("whatif-reset").click();
@@ -712,6 +719,86 @@ test("the what-if paths and car stand in 3D where the server says, beside a trai
   await expect(view).toHaveAttribute("data-what-if", "");
   await expect(view).toHaveAttribute("data-real", "");
   await expect(view).toHaveAttribute("data-real-end", "");
+});
+
+test("the wheels turn as far as the car really bends, the brake lamps show braking, and the theme makes day and night", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.text().includes("THREE")) errors.push(message.text());
+  });
+  const newest: { action: number[] | null; step: number; pose: number[]; wheels: number; metres: number } = { action: null, step: -1, pose: [], wheels: 0, metres: 0 };
+  page.on("websocket", (socket) =>
+    socket.on("framereceived", ({ payload }) => {
+      const message = JSON.parse(typeof payload === "string" ? payload : payload.toString());
+      if (message.type !== "frame") return;
+      const { x, y, psi, action } = message.cars;
+      const pose = [x[0], y[0], psi[0]];
+      if (message.step < newest.step) newest.metres = 0; // a reset
+      if (message.step > newest.step && newest.step >= 0) {
+        // The bend the server drove since the frame before, as the angle of a car 2.5 m between its axles.
+        const metres = Math.hypot(pose[0] - newest.pose[0], pose[1] - newest.pose[1]);
+        const turn = Math.atan2(Math.sin(pose[2] - newest.pose[2]), Math.cos(pose[2] - newest.pose[2]));
+        newest.metres += metres;
+        newest.wheels = metres > 0.1 ? Math.atan((2.5 * turn) / metres) : -0.5 * action[0][0];
+      }
+      Object.assign(newest, { action: action[0], step: message.step, pose });
+    }),
+  );
+  await open(page);
+  await page.getByTestId("theme-light").click();
+  await chooseDriver(page, "expert");
+  await page.getByTestId("camera-chase").click();
+  const view = page.getByTestId("environment-chase");
+  await expect(view).toHaveAttribute("data-ready", "true");
+  await expect(view).toHaveAttribute("data-sky", "day");
+
+  /** What the picture must show for the server's newest two frames. */
+  const gear = (lights: string) => {
+    const throttle = newest.action![1];
+    return `${newest.wheels.toFixed(3).replace(/^-(0\.000)$/, "$1")}${throttle < -0.08 ? "b" : ""}${lights}`;
+  };
+  const shown = async () => ((await view.getAttribute("data-gear")) ?? "").replace(/^-(0\.000)/, "$1");
+  await page.getByTestId("btn-play").click();
+  await drivePast(page, 90);
+  let braked = false;
+  let turned = 0;
+  for (let stop = 0; stop < 25; stop++) {
+    // Pause while it brakes, if it does within half a second; either way the picture must agree.
+    await expect.poll(() => (newest.action?.[1] ?? 0) < -0.08, { timeout: 500, intervals: [20] }).toBe(true).catch(() => undefined);
+    await pause(page);
+    await expect.poll(async () => (await shown()) === gear("")).toBe(true);
+    braked ||= (await shown()).endsWith("b");
+    turned = Math.max(turned, Math.abs(parseFloat(await shown())));
+    if (braked && turned > 0.02) break;
+    await page.getByTestId("btn-play").click();
+    await expect(page.getByTestId("btn-play")).toHaveText("Pause"); // the server drives again
+  }
+  expect(braked, "a pause while the car braked").toBe(true);
+  expect(turned).toBeGreaterThan(0.02);
+
+  // The tyres have rolled as far as the car has driven.
+  await expect.poll(async () => Math.abs(Number(await view.getAttribute("data-rolled")) - newest.metres) < 0.01).toBe(true);
+  expect(newest.metres).toBeGreaterThan(20);
+  // The Driver camera shows the steering wheel, turned 3 times as far; the Chase camera does not.
+  await expect(view).toHaveAttribute("data-steering", "");
+  await page.getByTestId("camera-driver").click();
+  await expect.poll(async () => Math.abs(Number((await view.getAttribute("data-steering")) || NaN) - 3 * newest.wheels) < 0.002).toBe(true);
+  await page.getByTestId("camera-chase").click();
+  await expect(view).toHaveAttribute("data-steering", "");
+  // Chosen while paused, after a top-down view, the camera still knows how far the wheels were turned.
+  await page.getByTestId("camera-follow").click();
+  await expect(view).toHaveCount(0);
+  await page.getByTestId("camera-chase").click();
+  await expect.poll(async () => (await shown()) === gear("")).toBe(true);
+
+  await page.getByTestId("theme-dark").click();
+  await expect(view).toHaveAttribute("data-sky", "night");
+  await expect.poll(async () => `${await shown()} for ${gear("l")}`).toBe(`${gear("l")} for ${gear("l")}`);
+  await page.getByTestId("theme-light").click();
+  await expect(view).toHaveAttribute("data-sky", "day");
+  await expect.poll(async () => (await shown()) === gear("")).toBe(true);
+  expect(errors).toEqual([]);
 });
 
 test("a browser that cannot draw in 3D stays with the top-down view and says so", async ({ page }) => {

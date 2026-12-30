@@ -7,6 +7,7 @@
 // Pure: numbers in, numbers out, with the time (milliseconds) given by the caller. No Three.js.
 
 import type { FrameMessage } from "../../../api/generated";
+import { LARGEST_WHEEL_ANGLE, wheelAngle } from "./coords";
 
 /** The gap between the car's heading and the camera's halves every 0.15 driven seconds. */
 export const SWING_HALF_LIFE = 0.15;
@@ -56,11 +57,33 @@ export function swing(camera: number, psi: number, seconds: number): number {
   return Math.abs(gap) < SETTLED ? psi : psi + gap;
 }
 
+/** One car's place on the map at one step. */
+type Pose = Record<"x" | "y" | "psi", number>;
+
+/**
+ * How far the front wheels really were turned (radians, left positive) while the server moved a car from pose
+ * `a` to pose `b` in `seconds`. Over d metres it turned by Δψ, so its bend was κ = Δψ / d, and a car with
+ * `wheelbase` Lw drives that bend with its wheels at atan(Lw · κ). At speed the tyres' grip allows less bend than
+ * the steering asks for, so this is less than the asked angle. Example: 0.6667 m and 0.015 rad in one step at
+ * 20 m/s → κ = 0.0225, atan(2.5 · 0.0225) = 0.056 rad (3°), although full steer asks for 0.5 rad (29°).
+ * Below 1 m/s a pose's rounding would show, and grip never limits there: the asked angle for `steer`.
+ */
+export function drivenWheelAngle(a: Pose, b: Pose, seconds: number, wheelbase: number, steer: number): number {
+  const d = Math.hypot(b.x - a.x, b.y - a.y);
+  if (d < seconds * 1) return wheelAngle(steer);
+  const angle = Math.atan((wheelbase * shortTurn(a.psi, b.psi)) / d);
+  return Math.max(-LARGEST_WHEEL_ANGLE, Math.min(LARGEST_WHEEL_ANGLE, angle));
+}
+
 /** What is drawn at one instant. */
 export interface Shown {
   poses: Poses;
   /** How long the selected car's rays are drawn, metres (task 13.4); null without a selected car. */
   rays: number[] | null;
+  /** How far every car's front wheels are turned, radians, left positive (task 13.7). */
+  wheels: number[];
+  /** How far every car has driven since the first frame, metres: its tyres have rolled that far. */
+  metres: number[];
   /** The step whose place the cars are drawn at; between two steps while blending (task 13.6). */
   step: number;
   /** The heading the camera stands behind, radians. */
@@ -70,8 +93,10 @@ export interface Shown {
 }
 
 export interface Motion {
-  /** Note a frame the moment it arrives; `dt` is the seconds of one step. The same frame again does nothing. */
-  receive(frame: FrameMessage, dt: number, time: number): void;
+  /** Note a frame the moment it arrives; `dt` is the seconds of one step, `wheelbase` the cars' in metres. The same frame again does nothing. */
+  receive(frame: FrameMessage, dt: number, time: number, wheelbase: number): void;
+  /** How far car `car`'s front wheels were turned and its tyres had rolled at an earlier step, or null when no frame told. */
+  wheelsAt(step: number, car: number): { turn: number; metres: number } | null;
   /**
    * The cars and the camera's heading at `time`, for a camera behind car `selected`; null before the first
    * frame or without that car. With `rigid` the camera has the car's own heading (the Driver camera, reduced motion).
@@ -79,12 +104,20 @@ export interface Motion {
   at(time: number, selected: number, rigid: boolean): Shown | null;
 }
 
+/** So many frames' wheel angles are kept for looking back: more than two minutes of driving. */
+const REMEMBERED = 4000;
+
 /** Follows one drive. Start a new one for a new scenario, so nothing is blended across the two. */
 export function createMotion(): Motion {
   let frame: FrameMessage | null = null;
   // The blend in progress: from where the cars were drawn when `frame` arrived, to where it puts them.
   let from: Poses | null = null;
   let fromRays: number[] | null = null; // null also when the frame before showed another car's rays
+  let wheels: number[] = []; // at `frame`
+  let fromWheels: number[] | null = null; // as drawn when `frame` arrived
+  let metres: number[] = []; // driven until `frame`
+  let fromMetres: number[] | null = null;
+  let past: { step: number; wheels: number[]; metres: number[] }[] = []; // of this drive, oldest first
   let fromStep = 0; // the step that was drawn when `frame` arrived
   let arrived = 0;
   let duration = 0; // milliseconds; 0 = show the frame itself at once
@@ -98,11 +131,27 @@ export function createMotion(): Motion {
     return rays === null || fromRays === null ? rays : blendNumbers(fromRays, rays, share(time));
   };
 
+  const wheelsNow = (time: number) => (fromWheels === null ? wheels : blendNumbers(fromWheels, wheels, share(time)));
+  const metresNow = (time: number) => (fromMetres === null ? metres : blendNumbers(fromMetres, metres, share(time)));
+  /** Every car's wheel angle at `next`, from the way it moved since the frame before; a stopped car's stays. */
+  const turned = ({ step, cars }: FrameMessage, previous: FrameMessage | null, dt: number, wheelbase: number) => {
+    const steps = previous === null ? 0 : step - previous.step;
+    const known = previous !== null && steps >= 0 && previous.cars.x.length === cars.x.length;
+    if (known && steps === 0) return wheels;
+    const pose = ({ x, y, psi }: Poses, i: number) => ({ x: x[i], y: y[i], psi: psi[i] });
+    return cars.x.map((_, i) => {
+      const steer = cars.action?.[i]?.[0] ?? 0;
+      if (!known) return wheelAngle(steer);
+      if (previous.cars.status?.[i] > 0) return wheels[i];
+      return drivenWheelAngle(pose(previous.cars, i), pose(cars, i), steps * dt, wheelbase, steer);
+    });
+  };
+
   const stepAt = (time: number, to: FrameMessage) =>
     from === null ? to.step : fromStep + share(time) * (to.step - fromStep);
 
   return {
-    receive(next, dt, time) {
+    receive(next, dt, time, wheelbase) {
       if (next === frame) return;
       const previous = frame;
       const steps = previous === null ? 0 : next.step - previous.step;
@@ -114,11 +163,32 @@ export function createMotion(): Motion {
       const sameCar = blends && next.selected?.index === previous.selected?.index;
       fromRays = sameCar ? raysAt(time, previous) : null;
       const drawn = blends ? { step: stepAt(time, previous), poses: posesAt(time, previous) } : null;
+      fromWheels = blends ? wheelsNow(time) : null;
+      fromMetres = blends ? metresNow(time) : null;
+      wheels = turned(next, previous, dt, wheelbase);
+      const goesOn = previous !== null && steps >= 0 && next.cars.x.length === previous.cars.x.length;
+      metres = next.cars.x.map((x, i) =>
+        goesOn ? metres[i] + Math.hypot(x - previous.cars.x[i], next.cars.y[i] - previous.cars.y[i]) : 0,
+      );
+      if (!goesOn) past = [];
+      if (past.at(-1)?.step !== next.step) past.push({ step: next.step, wheels, metres });
+      if (past.length > REMEMBERED) past.shift();
       fromStep = drawn?.step ?? next.step;
       from = drawn?.poses ?? null;
       duration = blends ? (1000 * steps * dt) / next.speed : 0;
       arrived = time;
       frame = next;
+    },
+    wheelsAt(step, car) {
+      // A frame that covers several steps tells their one average bend, so the first frame not before `step`.
+      let [low, high] = [0, past.length];
+      while (low < high) {
+        const middle = (low + high) >> 1;
+        if (past[middle].step < step) low = middle + 1;
+        else high = middle;
+      }
+      const then = past[low];
+      return then === undefined ? null : { turn: then.wheels[car], metres: then.metres[car] };
     },
     at(time, selected, rigid) {
       if (frame === null || selected >= frame.cars.x.length) return null;
@@ -132,7 +202,7 @@ export function createMotion(): Motion {
         camera = { car: selected, heading: swing(camera.heading, psi, seconds), time };
       }
       const rays = frame.selected?.index === selected ? raysAt(time, frame) : null;
-      return { poses, rays, step: stepAt(time, frame), heading: camera.heading, moving: share(time) < 1 || camera.heading !== psi };
+      return { poses, rays, wheels: wheelsNow(time), metres: metresNow(time), step: stepAt(time, frame), heading: camera.heading, moving: share(time) < 1 || camera.heading !== psi };
     },
   };
 }

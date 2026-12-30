@@ -1379,8 +1379,8 @@ them (`npm run gen:types`), so the two sides cannot drift apart.
   mouse, zoom and glide of the top-down camera stay in `EnvironmentView.tsx`. A rule about what is
   shown belongs in `sceneData`, never in a renderer.
 - **Chase camera (task 13.2, ADR-156):** the camera bar's third choice (`camera-chase`; not
-  remembered, and not in the drawer). Only `three/chaseRenderer.ts` (and `three/rays.ts`,
-  `three/carLayer.ts` and `three/paths.ts`, which it uses) imports `three`, and `EnvironmentView` loads it with a dynamic `import()` when Chase is chosen, so the top-down view
+  remembered, and not in the drawer). Only `three/chaseRenderer.ts` (and `rays.ts`,
+  `carLayer.ts`, `carModel.ts`, `paths.ts`, `world.ts` and `light.ts` beside it, which it uses) imports `three`, and `EnvironmentView` loads it with a dynamic `import()` when Chase is chosen, so the top-down view
   never downloads it. It draws into a canvas of its own (`environment-chase`), which goes, with its
   graphics memory, when another camera is chosen. A map point (x, y) at height h is (x, h, −y) in 3D
   and a heading ψ is a turn by ψ about the upright axis (`three/coords.ts`). The road is the surface
@@ -1397,10 +1397,10 @@ them (`npm run gen:types`), so the two sides cannot drift apart.
   car's heading halves every 0.15 driven seconds; it is fixed behind the car when the system asks for
   reduced motion. Blended poses go only to the renderer: the HUD and every other view show the frame.
 - **Driver camera and rays (task 13.4, ADR-156):** the camera bar's fourth choice (`camera-driver`),
-  drawn by the same renderer in the same canvas (`data-camera` says which). The eye is 1.1 m straight
-  above the point the rays start from (the car's centre) and looks level along the car's own heading,
-  without Chase's swing; so each ray is an upright line in its picture, and the ±60° rays lie outside
-  it on a normal screen. Both 3D cameras draw the selected car's rays (`three/rays.ts`) 0.3 m above
+  drawn by the same renderer in the same canvas (`data-camera` says which). Since task 13.7 (chosen by
+  the user) it stands where a real race car's onboard camera does: over the helmet, 0.8 m behind the car's centre
+  and 1.45 m up, looking 16° down along the car's own heading, without Chase's swing. Before, it was level at the
+  driver's eyes. The ends of the ±60° rays lie outside its picture on a normal screen. Both 3D cameras draw the selected car's rays (`three/rays.ts`) 0.3 m above
   the road, ending on the barrier, with their distances as labels over the picture; a ray that ends
   outside the picture has its label at that edge with an arrow. Colour, width, dashes and text come from
   `rayLooks.ts`, which the top-down drawing uses too. While driving, a line's length is blended like
@@ -1418,7 +1418,7 @@ them (`npm run gen:types`), so the two sides cannot drift apart.
   would cover the road.
 - **Trail and what-if paths in 3D (task 13.6, ADR-156):** `pathLooks.ts` says how the trail and the two
   held-action paths look, for the top-down drawing and the 3D one. `three/ribbons.ts` (pure) turns a path
-  into flat strips on the road, as wide in metres as the top-down line is at 6 px per metre (px ÷ 6), and
+  into flat strips on the road, 0.1 m wide per pixel of the top-down line (1/6 m until task 13.7), and
   cuts dashes; `three/paths.ts` paints them without depth in the top-down order: trail, rays, what-if
   paths, cars. The what-if car and its tag are in `carLayer.ts` and `carLabels.ts`. While driving,
   `motion.ts` also gives the step being drawn and `sceneData.ts: trailUntil` ends the trail there, so it
@@ -1426,6 +1426,27 @@ them (`npm run gen:types`), so the two sides cannot drift apart.
   else another car's middle within 24 px; else the trail, first the tape under the pixel, then a point
   within 12 px; the selected car's middle wins only when it is nearer than that point. In 3D the legends
   fold behind their chip on a stage under 1,120 px, because the camera cannot move clear of them.
+- **The look of the 3D cameras (task 13.7, ADR-156):** everything is built in code. `three/world.ts` draws the
+  still track from `trackMesh.ts` and `scenery.ts` (both pure): the flat ground in the top-down view's own
+  colours, painted without light; the barrier, which carries the kerbs' red and white exactly where `trackArt`
+  has kerbs, because both lie just outside the edge; the distance boards; and trees from a fixed seed, at
+  least 10 m clear of every piece of road. `three/light.ts` makes day or night from the page's theme:
+  sun or moon from the upper left of the map (a point h m up throws its shadow 0.6·h right and 0.4·h
+  down the map), sky, haze and a shadow map of 80 × 80 m around the car, moved in whole pixels. Shade
+  on the ground is a layer under the trail; haze never tints cars, rays or paths. `three/carModel.ts` is
+  the car. Its front wheels show the bend it really drives, not the steering asked for: from the server's last
+  two poses, κ = Δψ / distance and the angle is atan(wheelbase · κ) (`motion.ts: drivenWheelAngle`; under 1 m/s,
+  where grip never limits, the asked −steer · 0.5 rad), so they turn less at speed. `motion.ts` therefore
+  listens to every frame in the top-down views too, and remembers the angles for looking back. The
+  tyres roll by the metres driven over their radius; above 7 m/s on screen they wear a smeared picture, because a
+  sharp one would seem to roll backwards at 60 pictures a second, and paused they are sharp. In the Driver camera
+  only, `three/drivingHands.ts` shows the steering wheel in the driver's hands, inside the open cockpit, turned 3
+  times as far. The slick
+  tyres wear a picture painted in code (`three/tyrePicture.ts`). The tail lamps of a running car glow faintly and
+  brighten while `isBraking`; headlights shine at night. Another car between the Chase camera and its car is drawn
+  almost clear (`coords.ts: solidity`) and is no target for a click. Without a graphics card (`light.ts:
+  drawnByProcessor`, which is how the browser tests run) shadows, grain, trees and the sky's shading are left out. A
+  change of theme redraws both pictures also while paused.
 - The selection store (§8.1) and the live connection belong to the app, not to a page, so they
   survive page changes; the linking rules in §8.2 apply in every layout.
 - **Guided tour (task 12.4, ADR-095):** the top bar's **Tour** button (`tour-open`) opens a card

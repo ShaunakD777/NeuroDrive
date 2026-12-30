@@ -65,7 +65,7 @@ export function rayLayer(host: HTMLElement): RayLayer {
   let highlight: number[] = [];
 
   const line = (order: number) => {
-    const material = new LineMaterial({ transparent: true, depthWrite: false, dashSize: DASHES.on, gapSize: DASHES.off });
+    const material = new LineMaterial({ transparent: true, depthWrite: false, dashSize: DASHES.on, gapSize: DASHES.off, fog: false });
     const mesh = new Line2(oneMetre, material);
     mesh.computeLineDistances();
     mesh.renderOrder = order;
@@ -73,7 +73,7 @@ export function rayLayer(host: HTMLElement): RayLayer {
     return mesh;
   };
   const dot = (order: number) => {
-    const mesh = new Mesh(ball, new MeshBasicMaterial({ transparent: true, depthWrite: false }));
+    const mesh = new Mesh(ball, new MeshBasicMaterial({ transparent: true, depthWrite: false, fog: false }));
     mesh.renderOrder = order;
     return mesh;
   };

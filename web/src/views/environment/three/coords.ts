@@ -46,21 +46,25 @@ export function chaseView({ x, y, psi }: Pick<Subject, "x" | "y" | "psi">): Came
   };
 }
 
-/** The driver's eyes: metres above the ground, straight above the point the rays start from. */
-export const EYE_HEIGHT = 1.1;
+/**
+ * The Driver camera, like the one on a real race car: metres behind the car's centre (where the rays start) and
+ * above the ground, over the driver's helmet, and how far it looks down, radians (16°).
+ */
+export const ONBOARD = { behind: 0.8, up: 1.45, down: (16 * Math.PI) / 180 };
 /** The rays are drawn this many metres up, so they visibly end on the 0.5 m barrier. */
 export const RAY_HEIGHT = 0.3;
 
 /**
- * The Driver camera for a car at (x, y) with heading ψ: the eye 1.1 m above the car's centre, looking
- * level along (cos ψ, sin ψ). Example: x = 10, y = 5, ψ = π/2 → eye (10, 1.1, −5), target 10 m ahead at
- * (10, 1.1, −15). Because the eye is straight above the rays' start, each ray is an upright line in the
- * picture: with f pixels at 1 m, a ray at angle α lies f·tan α beside the middle whatever its length.
+ * The Driver camera for a car at (x, y) with heading ψ: 0.8 m behind the car's centre and 1.45 m up, looking along
+ * (cos ψ, sin ψ) and 16° down. Example: x = 10, y = 5, ψ = π/2 → eye above map point (10, 4.2), so
+ * (10, 1.45, −4.2); the target 10 m ahead is 10 · tan 16° = 2.87 m lower: (10, −1.42, −14.2).
  */
 export function driverView({ x, y, psi }: Pick<Subject, "x" | "y" | "psi">): CameraPose {
+  const [c, s] = [Math.cos(psi), Math.sin(psi)];
+  const [ex, ey] = [x - ONBOARD.behind * c, y - ONBOARD.behind * s];
   return {
-    eye: toWorld3D(x, y, EYE_HEIGHT),
-    target: toWorld3D(x + 10 * Math.cos(psi), y + 10 * Math.sin(psi), EYE_HEIGHT),
+    eye: toWorld3D(ex, ey, ONBOARD.up),
+    target: toWorld3D(ex + 10 * c, ey + 10 * s, ONBOARD.up - 10 * Math.tan(ONBOARD.down)),
   };
 }
 
@@ -90,4 +94,48 @@ export function splitAlpha(css: string): { colour: string; alpha: number } {
   const parts = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)[\s,/]+([\d.]+)\s*\)$/.exec(css.trim());
   if (parts === null) return { colour: css.trim(), alpha: 1 };
   return { colour: `rgb(${parts[1]}, ${parts[2]}, ${parts[3]})`, alpha: Number(parts[4]) };
+}
+
+/**
+ * The direction from the ground to the sun (or the moon), in the 3D world: from the upper left of the map, as in
+ * the top-down view. A point h metres up at map point (x, y) throws its shadow at (x + 0.6·h, y − 0.4·h).
+ * Example: a wing 1 m up at (10, 5) → (10.6, 4.6).
+ */
+export const SUN: Vec3 = [-0.6, 1, -0.4];
+
+/** The car's largest wheel angle, radians (δ_max of the car model). Only for the picture of the wheels. */
+export const LARGEST_WHEEL_ANGLE = 0.5;
+
+/**
+ * How far the steering asks the front wheels to turn, radians, counter-clockwise positive like a heading:
+ * −steer · 0.5, because steer is positive to the right. Example: steer 0.4 → −0.2 rad, 11° to the right. At speed
+ * the car turns less than that (`motion.ts: drivenWheelAngle`), and that is what the picture shows.
+ */
+export function wheelAngle(steer: number): number {
+  return -Math.max(-1, Math.min(1, steer)) * LARGEST_WHEEL_ANGLE;
+}
+
+/** The steering wheel turns 3 times as far as the front wheels: 0.5 rad there is 1.5 rad (86°) in the driver's hands. */
+export const STEERING_RATIO = 3;
+
+/** How solid a car that stands in the camera's way is still drawn. */
+export const IN_THE_WAY = 0.06;
+
+/**
+ * How solid a car at map point (x, y) may be drawn (0.06 to 1) so that it does not hide the car `subject` from
+ * a camera at `eye` (3D world). With b its distance behind the subject towards the camera and a its distance
+ * beside that line, it is in the way for b > 4 and a < 1.8 m, and not at all for b < 2 or a > 2.8 m; in between it
+ * fades evenly. Example: camera 7 m behind, a car 5 m behind and in line → 0.06; one 3 m to the side → 1.
+ */
+export function solidity(eye: Vec3, subject: { x: number; y: number }, x: number, y: number): number {
+  const [ex, ey] = toMap(eye[0], eye[2]);
+  const [dx, dy] = [ex - subject.x, ey - subject.y];
+  const reach = Math.hypot(dx, dy);
+  if (reach < 1) return 1; // the Driver camera, which is in the car
+  const [cx, cy] = [x - subject.x, y - subject.y];
+  const behind = (cx * dx + cy * dy) / reach;
+  const beside = Math.abs(cx * dy - cy * dx) / reach;
+  if (behind > reach + 3) return 1; // behind the camera
+  const share = (v: number) => Math.min(1, Math.max(0, v));
+  return 1 - (1 - IN_THE_WAY) * share((behind - 2) / 2) * share(2.8 - beside);
 }

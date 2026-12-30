@@ -1,34 +1,11 @@
 // The 3D picture of the Chase camera (task 13.2, ADR-156) and the Driver camera (task 13.4), drawn with
-// Three.js. Only this file, `rays.ts`, `carLayer.ts` and `paths.ts`, which it uses, import `three`, and
-// `EnvironmentView` loads them only when a 3D camera is first chosen, so the top-down view never downloads
-// them. It reads the same `SceneData` as the top-down drawing and puts the road (`trackMesh.ts`), the
-// cars (`carLayer.ts`) and their paths (`paths.ts`) where the server says; nothing here is computed about the drive.
-//
-// The ground is flat, so its layers (grass, road, lines) all lie at height 0 and are painted in that
-// order without writing depth. Lifting each a little instead would make them flicker far away.
+// Three.js. Only this file and the ones it uses (`world.ts`, `light.ts`, `carLayer.ts`, `carModel.ts`,
+// `paths.ts`, `rays.ts`) import `three`, and `EnvironmentView` loads them only when a 3D camera is first
+// chosen, so the top-down view never downloads them. It reads the same `SceneData` as the top-down drawing and
+// puts the track (`world.ts`), the cars (`carLayer.ts`) and their paths (`paths.ts`) where the server says;
+// nothing here is computed about the drive.
 
-import {
-  BufferGeometry,
-  Color,
-  DirectionalLight,
-  DoubleSide,
-  Float32BufferAttribute,
-  Group,
-  HemisphereLight,
-  type Material,
-  MathUtils,
-  Mesh,
-  MeshBasicMaterial,
-  MeshLambertMaterial,
-  PerspectiveCamera,
-  Plane,
-  PlaneGeometry,
-  Raycaster,
-  Scene,
-  Vector2,
-  Vector3,
-  WebGLRenderer,
-} from "three";
+import { type Group, MathUtils, PCFShadowMap, PerspectiveCamera, Plane, Raycaster, Scene, Vector2, Vector3, WebGLRenderer } from "three";
 
 import type { TrackGeometry } from "../../../api/generated";
 import type { Size } from "../geometry";
@@ -37,19 +14,17 @@ import { trailCasing } from "../pathLooks";
 import type { SceneData } from "../sceneData";
 import type { SceneRenderer } from "../topDownRenderer";
 import { carLabels, type Spot } from "./carLabels";
-import { carLayer } from "./carLayer";
-import { type CameraPose, FIELD_OF_VIEW, splitAlpha, toMap, toWorld3D } from "./coords";
+import { carLayer, type Wheels } from "./carLayer";
+import { type CameraPose, FIELD_OF_VIEW, toMap, toWorld3D } from "./coords";
+import { drawnByProcessor, lightLayer } from "./light";
 import { type Piece, pathLayer } from "./paths";
 import { type Clicked, pickAny } from "./pick";
 import { rayLayer } from "./rays";
 import { METRES_PER_PIXEL } from "./ribbons";
-import { barrierMeshes, dashMesh, type Mesh3D, roadMesh, startLineMesh } from "./trackMesh";
+import { buildWorld, disposeAll } from "./world";
 
-const SKY = { day: "#a9c6de", night: "#0d1420" };
-const GRASS_BEYOND = 2000; // metres of grass around the track, up to a horizon
-
-/** Where the camera stands, and how long the rays are drawn (metres; null for none). */
-export interface View3D extends CameraPose {
+/** Where the camera stands, how long the rays are drawn (metres; null for none), and what the wheels show. */
+export interface View3D extends CameraPose, Wheels {
   rays: number[] | null;
 }
 
@@ -60,47 +35,11 @@ export interface ChaseRenderer extends SceneRenderer<View3D> {
   dispose(): void;
 }
 
-/** The geometry of `mesh` as Three.js wants it. */
-function geometryOf(mesh: Mesh3D): BufferGeometry {
-  const geometry = new BufferGeometry();
-  geometry.setAttribute("position", new Float32BufferAttribute(mesh.positions, 3));
-  geometry.setIndex(mesh.indices);
-  return geometry;
-}
-
-/** A flat, unlit layer of the ground, painted as number `order`. */
-function groundLayer(geometry: BufferGeometry, css: string, order: number): Mesh {
-  const { colour, alpha } = splitAlpha(css);
-  const material = new MeshBasicMaterial({ color: colour, opacity: alpha, transparent: alpha < 1, depthWrite: false });
-  const mesh = new Mesh(geometry, material);
-  mesh.renderOrder = order;
-  return mesh;
-}
-
-/** The still world of one track: grass, road, lines, barriers. */
-function buildTrack(track: TrackGeometry, theme: Theme): Group {
-  const group = new Group();
-  const xs = track.centerline.map(([x]) => x);
-  const ys = track.centerline.map(([, y]) => y);
-  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-  const plane = new PlaneGeometry(x1 - x0 + 2 * GRASS_BEYOND, y1 - y0 + 2 * GRASS_BEYOND).rotateX(-Math.PI / 2);
-  const grass = groundLayer(plane, theme.grass, 0);
-  grass.position.set(...toWorld3D((x0 + x1) / 2, (y0 + y1) / 2));
-  group.add(
-    grass,
-    groundLayer(geometryOf(roadMesh(track)), theme.asphalt, 1),
-    groundLayer(geometryOf(dashMesh(track)), theme.marking, 2),
-    groundLayer(geometryOf(startLineMesh(track)), theme.line, 2),
-  );
-  barrierMeshes(track).forEach((mesh, tone) => {
-    const material = new MeshLambertMaterial({
-      color: tone === 0 ? theme.line : theme.asphalt2,
-      side: DoubleSide,
-      flatShading: true, // a face's direction comes from its corners, so the mesh needs no normals
-    });
-    group.add(new Mesh(geometryOf(mesh), material));
-  });
-  return group;
+/** The name of what draws the picture, such as "ANGLE (Intel, Intel(R) UHD Graphics …)", or "" when it is kept secret. */
+function rendererName(gl: WebGLRenderer): string {
+  const context = gl.getContext();
+  const info = context.getExtension("WEBGL_debug_renderer_info");
+  return info === null ? "" : String(context.getParameter(info.UNMASKED_RENDERER_WEBGL));
 }
 
 /** A path's pieces for the browser tests: "x:y:x:y:#rrggbb:opacity:width" each, in metres. */
@@ -108,15 +47,6 @@ function written(pieces: Piece[]): string {
   return pieces
     .map(({ from, to, colour, alpha, width }) => [...[...from, ...to].map((v) => v.toFixed(3)), colour, alpha.toFixed(3), width.toFixed(3)].join(":"))
     .join(",");
-}
-
-/** Free the graphics memory of everything in `group`. */
-function disposeAll(group: Group): void {
-  group.traverse((object) => {
-    if (!(object instanceof Mesh)) return;
-    object.geometry.dispose();
-    (object.material as Material).dispose();
-  });
 }
 
 /**
@@ -131,10 +61,12 @@ export function chaseRenderer(host: HTMLElement, onLost: () => void): ChaseRende
 
   const scene = new Scene();
   const camera = new PerspectiveCamera(FIELD_OF_VIEW, 1, 0.5, 4000);
-  const sun = new DirectionalLight("#ffffff", 1.6);
-  sun.position.set(-0.6, 1, -0.4); // a direction only: from the upper left of the map
-  const skylight = new HemisphereLight("#ffffff", "#8a8f86", 1.8);
-  scene.add(sun, skylight);
+  // Without a graphics card the processor draws every pixel itself, and shadows and fine grain would make it stutter.
+  const plain = drawnByProcessor(rendererName(gl));
+  gl.shadowMap.enabled = !plain;
+  gl.shadowMap.type = PCFShadowMap; // soft edges
+  const light = lightLayer(!plain);
+  scene.add(light.group);
 
   const rays = rayLayer(host);
   scene.add(rays.group);
@@ -154,9 +86,9 @@ export function chaseRenderer(host: HTMLElement, onLost: () => void): ChaseRende
       scene.remove(track);
       disposeAll(track);
     }
-    track = geometry === null ? null : buildTrack(geometry, theme);
+    track = geometry === null ? null : buildWorld(geometry, theme, plain);
     if (track !== null) scene.add(track);
-    scene.background = new Color(theme.night ? SKY.night : SKY.day);
+    light.dress(scene, theme);
     shown = { geometry, key: theme.key };
   };
 
@@ -210,15 +142,16 @@ export function chaseRenderer(host: HTMLElement, onLost: () => void): ChaseRende
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
     },
-    draw(data, { eye, target, rays: lengths }) {
+    draw(data, { eye, target, rays: lengths, ...wheels }) {
       const theme = readTheme(host);
       last = data;
       placeTrack(data.geometry, theme);
-      cars.place(data, theme);
+      cars.place(data, theme, eye, wheels);
       paths.place(data, theme);
       camera.position.set(...eye);
       camera.lookAt(...target);
       camera.updateMatrixWorld();
+      light.follow({ eye, target });
       rays.place(data, theme, lengths);
       rays.label(camera, size);
       labels.draw(data, theme, spot);
@@ -250,12 +183,22 @@ export function chaseRenderer(host: HTMLElement, onLost: () => void): ChaseRende
       host.dataset.whatIfCar = cars.whatIf()?.map((v) => v.toFixed(3)).join(":") ?? "";
       // The last step the trail reaches, also while driving.
       host.dataset.trailEnd = String(data.trail?.steps.at(-1) ?? "");
+      // The look (task 13.7): day or night, and per car its front wheels' turn (radians), "b" while its brake
+      // lamps are on, "l" with headlights and "w" when it is see-through because it stands in the camera's way.
+      host.dataset.shadows = plain ? "off" : "on";
+      host.dataset.sky = theme.night ? "night" : "day";
+      host.dataset.gear = playing ? "" : cars.gear().join(",");
+      // How far each car's tyres have rolled, metres.
+      host.dataset.rolled = playing ? "" : cars.rolled().map((v) => v.toFixed(3)).join(",");
+      // The steering wheel in the driver's hands (radians, left positive), only in the Driver camera.
+      host.dataset.steering = playing ? "" : (cars.steering()?.toFixed(3) ?? "");
       host.dataset.eye = camera.position.toArray().map((v) => v.toFixed(3)).join(":");
     },
     dispose() {
       canvas.removeEventListener("webglcontextlost", onLost);
       if (track !== null) disposeAll(track);
       cars.dispose();
+      light.dispose();
       paths.dispose();
       labels.dispose();
       rays.dispose();

@@ -5282,3 +5282,15 @@ Claude Code drafts each entry; the user may edit or add notes in their own words
   through them. Without a cut the trail ended 4 m ahead of the car's middle. And three legends covered the
   very road the paths lie on, because a 3D camera cannot move clear of them.
 - Open question: is a trail as wide as from above too much paint near the camera? That belongs to 13.7.
+
+### 2026-12-30 — Task 13.7 Look: cars, light, shadows, day and night
+- Concept: asked against real. The steering asks for a wheel angle, but at speed grip allows less bend, and the
+  picture now shows what the car really does.
+- Key equation(s) in words: bend is change of heading over distance; the wheel angle is the arctangent of the
+  axle distance times the bend. At 20 m/s grip allows 9 / 400 = 0.0225 per metre, so 0.056 rad (3°), although full
+  steer asks for 0.5 rad (29°). A tyre has rolled the metres driven over its radius: 0.51 / 0.34 = 1.5 rad.
+- What we observed: with the left key held down the wheels stood at 0.39 rad at 27 km/h and at 0.067 rad at 66 km/h.
+- Surprise or difficulty: a fast wheel drawn sharp seems to stand still or roll backwards, because it turns by
+  more than half a spoke gap between two pictures, so it is drawn smeared. And one planted camera fault passed
+  every unit test, because the test car faced along an axis on which the fault was zero.
+- Open question: is the picture as quick on other computers? That belongs to 13.8.

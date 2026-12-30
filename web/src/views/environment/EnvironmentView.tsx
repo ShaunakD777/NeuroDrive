@@ -222,9 +222,9 @@ export function EnvironmentView({
   }, [size, chaseReady]);
 
   // Tell the motion of every frame when it arrives, not when it is next drawn: a blend is timed from there.
-  // A new scenario gets a new motion, so nothing glides from one drive to the next.
+  // A new scenario gets a new motion, so nothing glides from one drive to the next. It listens in the top-down
+  // views too: how far the wheels are turned follows from two frames, so a 3D camera chosen while paused needs the last ones.
   useEffect(() => {
-    if (!chaseReady) return;
     let scenario = useLive.getState().scenario;
     motionRef.current = createMotion();
     const note = () => {
@@ -233,7 +233,7 @@ export function EnvironmentView({
         scenario = live.scenario;
         motionRef.current = createMotion();
       }
-      if (live.frame !== null && scenario !== null) motionRef.current?.receive(live.frame, scenario.dt, performance.now());
+      if (live.frame !== null && scenario !== null) motionRef.current?.receive(live.frame, scenario.dt, performance.now(), scenario.wheelbase);
     };
     note();
     const unsubscribe = useLive.subscribe(note);
@@ -241,7 +241,7 @@ export function EnvironmentView({
       unsubscribe();
       motionRef.current = null;
     };
-  }, [chaseReady]);
+  }, []);
 
   /** Draw the picture of the screen refresh at `time` (milliseconds, as `performance.now()`). */
   const draw = useCallback((time: number) => {
@@ -254,13 +254,20 @@ export function EnvironmentView({
       const { frame, selected, moment } = data;
       const shown = motionRef.current?.at(time, selected, mode === "driver" || reducedMotion()) ?? null;
       if (frame === null || shown === null) return;
-      const { poses, rays, step, heading, moving } = shown;
+      const { poses, rays, wheels, metres, step, heading, moving } = shown;
       const { x, y, psi } = poses;
       // While an earlier step is looked at the camera and the rays are there, exactly (task 13.5).
       const subject = moment ?? { x: x[selected], y: y[selected], psi: heading };
       chaseRef.current.draw(
         { ...data, trail: trailUntil(data.trail, step), frame: { ...frame, cars: { ...frame.cars, x, y, psi } } },
-        { ...(mode === "driver" ? driverView(subject) : chaseView(subject)), rays: moment?.rays ?? rays },
+        {
+          ...(mode === "driver" ? driverView(subject) : chaseView(subject)),
+          rays: moment?.rays ?? rays,
+          turn: wheels,
+          metres,
+          then: moment === null ? null : (motionRef.current?.wheelsAt(moment.step, selected) ?? null),
+          inside: mode === "driver",
+        },
       );
       if (moving) scheduleRef.current(); // between two frames, or the camera is still swinging
       return;
@@ -353,11 +360,15 @@ export function EnvironmentView({
     const unsubscribeLive = useLive.subscribe(schedule);
     const unsubscribeSelection = useSelection.subscribe(schedule);
     const unsubscribePlayback = usePlayback.subscribe(schedule);
+    // Day or night: the page's theme is an attribute of <html>, and a paused drive brings no frame to redraw it (task 13.7).
+    const themeWatch = new MutationObserver(schedule);
+    themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     schedule();
     return () => {
       unsubscribeLive();
       unsubscribeSelection();
       unsubscribePlayback();
+      themeWatch.disconnect();
       cancelAnimationFrame(pending);
     };
   }, [draw]);
@@ -577,7 +588,7 @@ export function EnvironmentView({
             onPointerDown={(event) => (press3D.current = event.button === 0 ? [event.clientX, event.clientY] : null)}
             onClick={onClick3D}
             role="img"
-            aria-label={mode === "driver" ? "3D view from the driver's eyes" : "3D view from behind the selected car"}
+            aria-label={mode === "driver" ? "3D view from above the driver's helmet" : "3D view from behind the selected car"}
           />
         )}
         {compact ? (

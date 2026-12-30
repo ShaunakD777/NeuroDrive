@@ -1,4 +1,4 @@
-import { PerspectiveCamera, Raycaster, Vector2 } from "three";
+import { type Mesh, PerspectiveCamera, Raycaster, Vector2, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 
 import type { FrameMessage, PopulationInfo, ScenarioMessage } from "../../../api/generated";
@@ -6,7 +6,7 @@ import type { Theme } from "../scene";
 import type { SceneData } from "../sceneData";
 import { markOf } from "./carLabels";
 import { type CarLayer, carLayer } from "./carLayer";
-import { FIELD_OF_VIEW, toWorld3D } from "./coords";
+import { chaseView, FIELD_OF_VIEW, toWorld3D } from "./coords";
 
 // Task 13.5: the cars in the 3D world, read back from it, with Three.js's own camera and line test.
 
@@ -20,15 +20,18 @@ const theme = {
   select: "#b9a6ff",
 } as Theme;
 
+/** The cars drawn, without the look-back and what-if ones. */
+const shownCars = (layer: CarLayer) => layer.group.children.filter((c) => c.renderOrder >= 10 && c.visible);
+
 /** Cars at [x, y] on the map, all heading along +x; the last one is the ghost in a race. */
-function scene(places: [number, number][], options: Partial<SceneData> & { status?: number[]; population?: Partial<PopulationInfo> } = {}): SceneData {
-  const { status = places.map(() => 0), population = null, ...rest } = options;
+function scene(places: [number, number][], options: Partial<SceneData> & { status?: number[]; action?: number[][]; population?: Partial<PopulationInfo> } = {}): SceneData {
+  const { status = places.map(() => 0), action = places.map(() => [0, 0]), population = null, ...rest } = options;
   return {
     selected: 0,
     moment: null,
     ghost: null,
     compact: false,
-    frame: { cars: { x: places.map(([x]) => x), y: places.map(([, y]) => y), psi: places.map(() => 0), status } } as unknown as FrameMessage,
+    frame: { cars: { x: places.map(([x]) => x), y: places.map(([, y]) => y), psi: places.map(() => 0), status, action } } as unknown as FrameMessage,
     scenario: { wheelbase: 2.5, car_half_width: 1, population } as unknown as ScenarioMessage,
     ...rest,
   } as SceneData;
@@ -132,6 +135,98 @@ describe("a click's line", () => {
     const hits = hitsAt(layer, 800, 460);
     const nearest = [0, 1].map((car) => Math.min(...hits.filter((h) => h.car === car).map((h) => h.distance)));
     expect(nearest[0]).toBeCloseTo(nearest[1], 9);
+  });
+});
+
+describe("a car's wheels, lamps and headlights", () => {
+  it("turn as far as they are told, and the lamps are brighter while braking than while driving", () => {
+    const layer = carLayer();
+    const places: [number, number][] = [[0, 0], [20, 0], [40, 0]];
+    layer.place(scene(places, { action: [[0.4, 1], [-1, -0.5], [0, -1]], status: [0, 0, 1] }), theme, undefined, { turn: [-0.2, 0.5, 0], metres: [0, 0, 0], then: null, inside: false });
+    expect(layer.gear()).toEqual(["-0.200", "0.500b", "0.000"]); // the last one has crashed, so no lamps
+    const lamps = layer.group.children.filter((c) => c.renderOrder >= 10 && c.visible).map((car) =>
+      car.children.flatMap((part) => {
+        const { material } = part as unknown as { material: { color: { r: number }; type: string } };
+        return part.visible && material.type === "MeshBasicMaterial" ? [material.color.r] : [];
+      }),
+    );
+    expect(lamps.map((lit) => lit.length)).toEqual([2, 2, 0]); // lamps and the light round them; none after a crash
+    expect(lamps[1][0]).toBeGreaterThan(2 * lamps[0][0]);
+  });
+
+  it("shine at night only, and only on running cars that are no ghost", () => {
+    const layer = carLayer();
+    const night = { ...theme, night: true } as Theme;
+    layer.place(scene(grid, { population: race, status: [0, 1, 0, 0, 0, 0] }), night);
+    expect(layer.gear().map((g) => g.endsWith("l"))).toEqual([true, false, true, true, true, false]);
+    layer.place(scene(grid, { population: race }), theme);
+    expect(layer.gear().some((g) => g.endsWith("l"))).toBe(false);
+  });
+});
+
+describe("the tyres", () => {
+  it("roll forward by the distance over the radius, front and rear each by its own", () => {
+    const layer = carLayer();
+    layer.place(scene([[0, 0]]), theme, undefined, { turn: [0.3], metres: [0.51], then: null, inside: false });
+    expect(layer.rolled()[0]).toBeCloseTo(0.51, 9);
+    const wheels = shownCars(layer)[0].children.filter((part) => part.rotation.z !== 0);
+    expect(wheels.map((wheel) => wheel.rotation.z).sort()).toEqual([-0.51 / 0.36, -0.51 / 0.34, -0.51 / 0.34].map((v) => expect.closeTo(v, 9)));
+    // The highest point of a front wheel moves ahead, in the direction the wheel is turned to.
+    const front = wheels.find((wheel) => wheel.rotation.y !== 0)!;
+    const top = new Vector3(0, 0.34, 0).applyEuler(front.rotation);
+    expect(top.x).toBeCloseTo(0.34 * Math.sin(1.5) * Math.cos(0.3), 9);
+    expect(top.z).toBeCloseTo(-0.34 * Math.sin(1.5) * Math.sin(0.3), 9);
+  });
+
+  it("are smeared only while driving fast", () => {
+    const shape = (v: number, playing: boolean) => {
+      const layer = carLayer();
+      const data = scene([[0, 0]]);
+      layer.place({ ...data, frame: { ...data.frame!, playing, speed: 1, cars: { ...data.frame!.cars, v: [v] } } }, theme);
+      return shownCars(layer)[0].children.map((part) => (part as Mesh).geometry?.getAttribute("position").count).join();
+    };
+    expect(shape(20, true)).not.toBe(shape(5, true));
+    expect(shape(20, false)).toBe(shape(5, true)); // paused: sharp
+  });
+});
+
+describe("the steering wheel and hands", () => {
+  const turn = { turn: [0.056, -0.5], metres: [0, 0], then: { turn: 0.1, metres: 2 }, inside: true };
+
+  it("are only in the Driver camera, in the selected car, turned 3 times as far as its front wheels", () => {
+    const layer = carLayer();
+    const both: [number, number][] = [[0, 0], [20, 0]];
+    layer.place(scene(both, { selected: 1 }), theme, undefined, turn);
+    expect(layer.steering()).toBeCloseTo(-1.5, 9);
+    layer.place(scene(both), theme, undefined, turn);
+    expect(layer.steering()).toBeCloseTo(0.168, 9);
+    layer.place(scene(both, { moment: { step: 1, x: 5, y: 0, psi: 0, rays: [] } }), theme, undefined, turn);
+    expect(layer.steering()).toBeCloseTo(0.3, 9); // at the earlier step
+    layer.place(scene(both), theme, undefined, { ...turn, inside: false });
+    expect(layer.steering()).toBeNull();
+  });
+});
+
+describe("a car between the Chase camera and the selected one", () => {
+  const places: [number, number][] = [[0, 0], [-5, 0], [10, 0]];
+  const { eye } = chaseView({ x: 0, y: 0, psi: 0 });
+
+  it("is see-through, keeps the look the rules give it, and lets a click through", () => {
+    const layer = carLayer();
+    layer.place(scene(places), theme, eye);
+    expect(layer.gear()).toEqual(["0.000", "0.000w", "0.000"]);
+    expect(layer.looks()).toEqual(Array(3).fill("#3987e5:1"));
+    // From 20 m behind through the row of cars: the one in the way is no target.
+    expect(new Set(hitsAt(layer, 800, 460).map(({ car }) => car)).has(1)).toBe(false);
+    layer.place(scene(places), theme, chaseView({ x: 0, y: 0, psi: Math.PI / 2 }).eye);
+    expect(layer.gear()[1]).toBe("0.000");
+  });
+
+  it("may be the selected car itself while its past is looked at", () => {
+    const layer = carLayer();
+    const moment = { step: 1, x: 5, y: 0, psi: 0, rays: [] };
+    layer.place(scene([[0, 0]], { moment }), theme, chaseView({ x: 5, y: 0, psi: 0 }).eye);
+    expect(layer.gear()).toEqual(["0.000w"]);
   });
 });
 

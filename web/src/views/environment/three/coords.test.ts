@@ -2,7 +2,21 @@ import { PerspectiveCamera, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 
 import { rayEnd } from "../geometry";
-import { chaseView, driverView, EYE_HEIGHT, FIELD_OF_VIEW, inFront, RAY_HEIGHT, splitAlpha, toMap, toWorld3D, type Vec3 } from "./coords";
+import {
+  chaseView,
+  driverView,
+  FIELD_OF_VIEW,
+  IN_THE_WAY,
+  inFront,
+  ONBOARD,
+  RAY_HEIGHT,
+  solidity,
+  splitAlpha,
+  toMap,
+  toWorld3D,
+  type Vec3,
+  wheelAngle,
+} from "./coords";
 
 const near = (got: number[], want: number[]) => want.forEach((v, k) => expect(got[k]).toBeCloseTo(v, 10));
 
@@ -63,10 +77,11 @@ describe("the Chase camera", () => {
 });
 
 describe("the Driver camera", () => {
-  it("stands 1.1 m above the car's centre and looks level ahead", () => {
+  it("stands over the helmet, 0.8 m behind the car's centre and 1.45 m up, and looks 16° down", () => {
     const { eye, target } = driverView({ x: 10, y: 5, psi: Math.PI / 2 });
-    near(eye, [10, 1.1, -5]);
-    near(target, [10, 1.1, -15]);
+    near(eye, [10, 1.45, -4.2]);
+    near(target, [10, 1.45 - 10 * Math.tan((16 * Math.PI) / 180), -14.2]);
+    near(driverView({ x: 10, y: 5, psi: 0 }).eye, [9.2, 1.45, -5]);
   });
 
   it("shows a ray's end where the Brief's hand calculation puts it", () => {
@@ -78,13 +93,15 @@ describe("the Driver camera", () => {
       return project(eye, target, 1600, 800, toWorld3D(x, y, RAY_HEIGHT));
     };
     near(rayEnd(10, 5, psi, Math.PI / 6, 20), [0, 5 + 10 * Math.sqrt(3)]); // (0, 22.32)
-    expect(EYE_HEIGHT - RAY_HEIGHT).toBeCloseTo(0.8, 10);
-    expect(end(30, 20)[0]).toBeCloseTo(800 - 400, 3); // 400 px left of the middle
-    expect(end(30, 20)[1]).toBeCloseTo(400 + 32, 3); // 32 px below the horizon
-    expect(end(30, 7)[0]).toBeCloseTo(400, 3); // whatever its length: the ray is an upright line
+    expect(ONBOARD.up - RAY_HEIGHT).toBeCloseTo(1.15, 10);
+    // 20 m at 30° to the left: 17.32 + 0.8 = 18.12 m ahead, 10 m to the side, 1.15 m lower. Seen 16° down it is
+    // 18.12 · 0.9613 + 1.15 · 0.2756 = 17.74 m deep and 18.12 · 0.2756 − 1.15 · 0.9613 = 3.89 m above the middle;
+    // times 692.8 pixels at 1 m: 390.7 px to the left and 151.9 px up.
+    expect(end(30, 20)[0]).toBeCloseTo(800 - 390.7, 0);
+    expect(end(30, 20)[1]).toBeCloseTo(400 - 151.9, 0);
     expect(end(0, 7)[0]).toBeCloseTo(800, 3);
-    expect(end(60, 20)[0]).toBeCloseTo(800 - 1200, 3); // outside the picture
-    expect(end(-60, 20)[0]).toBeCloseTo(800 + 1200, 3);
+    expect(end(60, 20)[0]).toBeLessThan(0); // outside the picture
+    expect(end(-60, 20)[0]).toBeGreaterThan(1600);
   });
 });
 
@@ -109,5 +126,36 @@ describe("splitAlpha", () => {
   it("reads the short forms the built app uses", () => {
     expect(splitAlpha("#ffffff4d")).toEqual({ colour: "#ffffff", alpha: 77 / 255 });
     expect(splitAlpha("#fff8")).toEqual({ colour: "#fff", alpha: 8 / 15 });
+  });
+});
+
+describe("the front wheels", () => {
+  it("turn 0.2 rad to the right for steer 0.4, and never more than 0.5 rad", () => {
+    expect(wheelAngle(0.4)).toBeCloseTo(-0.2, 12); // counter-clockwise is positive, so right is negative
+    expect(wheelAngle(-1)).toBeCloseTo(0.5, 12);
+    expect(wheelAngle(3)).toBeCloseTo(-0.5, 12);
+  });
+});
+
+describe("a car in the camera's way", () => {
+  // The Chase camera of a car at (10, 5) heading up the map stands above (10, −2).
+  const subject = { x: 10, y: 5 };
+  const { eye } = chaseView({ ...subject, psi: Math.PI / 2 });
+
+  it("is nearly clear 5 m behind in line, and solid beside, ahead, at the same place and behind the camera", () => {
+    expect(solidity(eye, subject, 10, 0)).toBeCloseTo(IN_THE_WAY, 10);
+    expect(solidity(eye, subject, 13, 0)).toBe(1);
+    expect(solidity(eye, subject, 10, 12)).toBe(1);
+    expect(solidity(eye, subject, 10, 5)).toBe(1);
+    expect(solidity(eye, subject, 10, -5.1)).toBe(1);
+  });
+
+  it("fades evenly on the way in: half gone 3 m behind", () => {
+    expect(solidity(eye, subject, 10, 2)).toBeCloseTo((1 + IN_THE_WAY) / 2, 10);
+    expect(solidity(eye, subject, 12.3, 0)).toBeCloseTo((1 + IN_THE_WAY) / 2, 10);
+  });
+
+  it("is never faded for the Driver camera, which is in the car", () => {
+    expect(solidity(driverView({ ...subject, psi: 0 }).eye, subject, 7, 5)).toBe(1);
   });
 });
