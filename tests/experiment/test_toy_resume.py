@@ -3,7 +3,6 @@ was never stopped, bit for bit, for every optimizer, batch size and decay."""
 
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 import numpy as np
@@ -110,19 +109,42 @@ def test_the_state_is_saved_about_once_a_second_and_after_the_last_epoch(tmp_pat
     assert saved == [30]
 
 
+# `nd` in a process of its own that stops by itself 5 epochs after its first saved state and waits
+# to be killed. Without it the whole run takes a few seconds, and on a busy machine it was over
+# before the test had seen the state and killed it (GitHub, 2026-12-30).
+WAITS_TO_BE_KILLED = """
+import time
+from neurodrive.cli import app
+from neurodrive.experiment.store import RunStore
+from neurodrive.learn.supervised.train_toy import ToyLearner
+ToyLearner.state_interval_s = 0.2
+save, train, since = RunStore.save_state, ToyLearner.train_unit, []
+def save_state(self, *args, **kwargs):
+    save(self, *args, **kwargs)
+    since.append(0)
+def train_unit(self, *args, **kwargs):
+    if since:
+        since[0] += 1
+        if since[0] > 5:
+            print("waiting", flush=True)
+            time.sleep(600)
+    return train(self, *args, **kwargs)
+RunStore.save_state, ToyLearner.train_unit = save_state, train_unit
+app()
+"""
+
+
 @pytest.mark.slow
 def test_a_killed_toy_process_is_finished_by_nd_resume(tmp_path):
-    """The real thing: `nd train` in its own process, killed after its first saved state."""
+    """The real thing: `nd train` in its own process, killed soon after its first saved state."""
     config, runs = CONFIGS / "toy_two_spirals.yaml", tmp_path / "cut"
     process = subprocess.Popen(
-        [sys.executable, "-m", "neurodrive", "train", "--config", str(config)]
+        [sys.executable, "-c", WAITS_TO_BE_KILLED, "train", "--config", str(config)]
         + ["--runs-dir", str(runs)],
-        stdout=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        text=True,
     )
-    deadline = time.monotonic() + 120
-    while not list(runs.glob("2*/state/latest.npz")):
-        assert time.monotonic() < deadline and process.poll() is None
-        time.sleep(0.02)
+    assert any(line.strip() == "waiting" for line in process.stdout)  # False if it ended instead
     process.kill()
     process.wait(30)
     (folder,) = [p for p in runs.iterdir() if p.is_dir()]
@@ -130,6 +152,7 @@ def test_a_killed_toy_process_is_finished_by_nd_resume(tmp_path):
     assert store.read_meta()["status"] == "running"
     unit = store.load_state()[1]["unit"]
     assert 0 < unit < 2000
+    assert len(store.read_metrics()) == unit + 5  # 5 epochs the state has not seen
     answer = CliRunner().invoke(app, ["resume", "--run", str(folder)])
     assert answer.exit_code == 0, answer.output
     same_run(store, train_toy_run(load_config(config), tmp_path / "whole").store)
